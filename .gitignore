@@ -1,0 +1,20 @@
+# Session prototypes: two of them hold song words and Scripture typed in from licensed
+# files, so the whole folder stays out of version control (spec section 7.1, decision D17).
+/prototype/
+
+# Song and service documents never belong in this repository.
+*.docx
+*.pdf
+*.lnk
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.testmondata*
+
+# Local review notes
+/reviews/

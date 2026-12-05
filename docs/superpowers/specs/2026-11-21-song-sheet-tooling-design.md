@@ -27,7 +27,7 @@ and what each one leads to, so they can be approved later in one pass.
 | **Chart** | A chord chart for one song: chords on a line above each line of words. |
 | **Numbers chart** | A chart written in Nashville numbers (1, 4, 5, 6m) instead of letter chords, so it works in any key. |
 | **Keyed chart** | A chart in letter chords for one key, or two keys when the song changes key. |
-| **Lyrics sheet** | Words only, cut into slide-sized blocks, for whoever builds the slides ("PPT lyrics"). |
+| **Lyrics sheet** | Words only, cut into slide-sized blocks, for whoever builds the slides (`- lyrics.docx`; older files say "PPT lyrics"). |
 | **Combined chords file** | One document for a service: readings and every song's chart in order (`11-22-26 chords.docx`). |
 | **Combined lyrics file** | The same for the slides: readings and every song's words, no chords. |
 | **Large print** | The same chart or combined file at 14 pt instead of 12 pt. |
@@ -316,12 +316,17 @@ Nothing below is approved. Each has a recommendation; the other options stay ava
 | **A. Yes, both (current rule; recommended)** | Consistent. Only 5 of 32 existing charts with flats do this. |
 | B. Sharps only | Matches most existing charts; `Bb` and `F#` look different in size. |
 
-### D7. What is the lyrics sheet called?
+### D7. What is the lyrics sheet called? (decided 2026-12-05: B)
+
+"PPT" was a habit from an earlier church, not part of the generic format. New slide sheets are
+`<Song> - lyrics.docx`; new congregation sheets are `<Song> - lyrics (congregation sheet).docx`.
+Existing files keep their names, so `build` must still check for an old congregation sheet
+already called `- lyrics.docx` before writing.
 
 | Option | Leads to |
 |---|---|
 | A. `<Song> - PPT lyrics.docx` | Matches 146 existing files. |
-| **B. `<Song> - lyrics.docx` (used this session; recommended)** | Matches "drop the PPT". Collides with the 8 older congregation sheets of the same name. |
+| **B. `<Song> - lyrics.docx` (chosen)** | Matches "drop the PPT". Collides with the 8 older congregation sheets of the same name. |
 | C. `<Song> - slides lyrics.docx` | No collision, new name to learn. |
 
 ### D8. What does "reformat a chart" do to the original?

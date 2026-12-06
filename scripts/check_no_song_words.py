@@ -14,11 +14,14 @@ Two things are collected: every line of four or more words (a `.cho` line withou
 and every run of `WINDOW_WORDS` consecutive words of a song file, across line breaks. A checked
 file fails when a collected line or run appears anywhere in its text as a run of words, inside
 a longer line or wrapped over several lines, compared without regard to capital letters,
-punctuation, the kind of apostrophe, or an escape (a backslash escape as Python, JSON and RTF
-write one, or an HTML character reference). Chord-only lines and road map header lines are
-never collected. Limits: a song line of three words or fewer is not collected, and an excerpt
-of fewer than `WINDOW_WORDS` words of a longer line is not found; a word split by markup or a
-hyphen added inside a word breaks the run.
+punctuation, accents, the kind of apostrophe, chords in brackets (`[G]`), markup tags, RTF
+control words, numbers standing alone (list and line numbers), or an escape (a backslash
+escape as Python, JSON, JavaScript and RTF write one, an HTML character reference, or `%20`).
+Chord-only lines and road map header lines are never collected, and they hold no words in the
+checked file either. Limits: a song line of three words or fewer is not collected, and an
+excerpt of fewer than `WINDOW_WORDS` words of a longer line is not found; a hyphen added inside
+a word breaks the run. The check guards against accidental copies: a deliberately disguised
+copy (look-alike letters, base64, a double-escaped entity) is not found.
 
 The check never prints a matching word. It prints the checked file's name and the line
 number, and counts. It cannot run in CI, which has no copy of the user's files; CI checks the
@@ -47,6 +50,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import unquote
 from xml.etree import ElementTree
 
 __all__ = [
@@ -192,13 +196,23 @@ _APOSTROPHES = "".join(
     chr(code) for code in (0x2019, 0x2018, 0x201B, 0x02BC, 0x02BB, 0x02B9, 0x2032, 0xFF07, 0xB4)
 )
 APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(_APOSTROPHES + "`", "'"))
-# A backslash escape as Python, JSON, TOML or RTF write it: a backslash, then `u` and four hex
-# digits, `U` and eight, `x` and two, one to three octal digits, a quote, the RTF apostrophes
-# `\'91` and `\'92`, `par` or `line` (RTF paragraph and line breaks), or one of `n`, `r`, `t`
-# (a line break or tab, read as a space).
+# A backslash escape as Python, JSON, TOML, JavaScript or RTF write it: a backslash, then `u` and
+# four hex digits (or `u{` and up to eight, as ES6 writes it), `U` and eight, `x` and two, one
+# to three octal digits, a quote, the RTF apostrophes `\'91` and `\'92`, `par`, `line` or `tab`
+# (RTF paragraph, line and tab breaks), or one of `n`, `r`, `t` (a line break or tab, read as
+# a space).
 _ESCAPE = re.compile(
-    r"[\\](?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|([0-7]{1,3})"
-    r"|'(?:9[12])?|\"|(?:par|line)(?![A-Za-z])|[nrt])"
+    r"[\\](?:u([0-9A-Fa-f]{4})|u\{([0-9A-Fa-f]{1,8})\}|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})"
+    r"|([0-7]{1,3})|'(?:9[12])?|\"|(?:par|line|tab)(?![A-Za-z])|[nrt])"
+)
+# An RTF control word: any word with a number (`\b0`, `\fs24`, `\ri0`, `\rtf1`) or one of the
+# common ones without (`\pard`, `\ansi`, `\b`), with the space that ends it. It is removed
+# before the escapes above are read (which would take `\ri0` for a carriage return), but an
+# escape is left alone (`\x27`, `\u` and four hex digits), and so is any other word after a
+# backslash (a path).
+_CONTROL_WORD = re.compile(
+    r"[\\](?!u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})(?:[A-Za-z]+-?\d+"
+    r"|(?:pard|plain|ulnone|ul|b|i|ansi|mac|pca|pc|qc|ql|qr|qj|intbl|cell|row)(?![A-Za-z])) ?"
 )
 _ACCIDENTAL = "#b" + chr(0x266F) + chr(0x266D)
 _CHORD_NAME = re.compile(
@@ -250,34 +264,42 @@ class SongLines(NamedTuple):
 
 
 def _unescape(text: str) -> str:
-    """Return `text` with backslash escapes and HTML character references decoded."""
+    """Return `text` with escapes and markup decoded.
+
+    Decoded: backslash escapes, RTF control words, HTML character references and `%XX`
+    sequences (a link). HTML and XML tags are replaced by a space.
+    """
 
     def decode(match: re.Match[str]) -> str:
-        octal = match.group(4)
+        octal = match.group(5)
         if octal is not None:
             return chr(int(octal, 8))
-        digits = match.group(1) or match.group(2) or match.group(3)
+        digits = match.group(1) or match.group(2) or match.group(3) or match.group(4)
         if digits is not None:
             return chr(int(digits, 16)) if int(digits, 16) <= 0x10FFFF else " "
         # An escaped apostrophe (Python, RTF) is the apostrophe; anything else is a break.
         return "'" if match.group(0).startswith(chr(92) + "'") else " "
 
-    return html.unescape(_ESCAPE.sub(decode, text))
+    text = _CONTROL_WORD.sub(" ", _MARKUP_TAG.sub(" ", text))
+    return unquote(html.unescape(_ESCAPE.sub(decode, text)))
 
 
 def normalize_line(text: str) -> str:
     """Return `text` lower-cased, with every apostrophe removed and other punctuation as a space.
 
     Two lines that differ only in capital letters, punctuation, the kind of apostrophe
-    (straight, curly, a grave accent), a composed or decomposed accent, an invisible format
-    character, or an escape (a backslash escape, `&rsquo;`) normalize to the same string.
+    (straight, curly, a grave accent), an accent (added, missing, composed or decomposed), an
+    invisible format character, a chord in brackets (`[G]`), a markup tag, an RTF control word,
+    a list number (a word of digits only), or an escape (a backslash escape, `&rsquo;`,
+    `%20`) normalize to the same string.
     """
-    text = _unescape(text).translate(APOSTROPHE_TABLE)
+    text = replace_brackets(_unescape(text), any_chord=True).translate(APOSTROPHE_TABLE)
     if not text.isascii():
-        text = unicodedata.normalize("NFKC", text)
+        text = unicodedata.normalize("NFKD", text)
         text = "".join(char for char in text if unicodedata.category(char) not in ("Cf", "Mn"))
     folded = text.casefold().replace("'", "")
-    return " ".join(re.sub(r"[\W_]+", " ", folded).split())
+    words = re.sub(r"[\W_]+", " ", folded).split()
+    return " ".join(word for word in words if not word.isdigit())
 
 
 def is_chord_name(token: str) -> bool:
@@ -514,15 +536,13 @@ def read_lines(path: Path) -> list[str]:
     and the words of each lyric line, with its inline chords removed (a short bracket with no
     space and no leading `*` counts as a chord, so a chord name this check does not know
     cannot split a lyric); the text of an annotation (`[*cresc.]`) or of a longer bracket is
-    kept. An XML kind (`.svg`, `.aup`, `.wlmp`) is read with its tags as line breaks. Raises
-    one of `READ_ERRORS` for a file that cannot be read.
+    kept. Every other file keeps its lines as written (`normalize_line` drops the markup tags).
+    Raises one of `READ_ERRORS` for a file that cannot be read.
     """
     suffix = path.suffix.lower()
     if suffix == ".docx":
         return docx_paragraphs(path)
     lines = read_text(path).splitlines()
-    if suffix in _MARKUP_KINDS:
-        return [piece for line in lines for piece in _MARKUP_TAG.split(line)]
     if suffix == ".cho":
         return [_cho_line(line) for line in lines]
     return lines
@@ -553,6 +573,11 @@ def _files_under(
             yield Path(parent) / name
 
 
+def _carries_words(line: str) -> bool:
+    """Return False for a chord-only or road map header line, which holds no song words."""
+    return not (is_chord_line(line) or is_road_map_line(line))
+
+
 def word_windows(lines: Iterable[str]) -> set[int]:
     """Return a hash of each run of `WINDOW_WORDS` consecutive words of the song `lines`.
 
@@ -561,7 +586,7 @@ def word_windows(lines: Iterable[str]) -> set[int]:
     """
     words: list[str] = []
     for line in lines:
-        if not (is_chord_line(line) or is_road_map_line(line)):
+        if _carries_words(line):
             words.extend(normalize_line(line).split())
     return {_window_hash(words[start : start + WINDOW_WORDS]) for start in _window_starts(words)}
 
@@ -615,6 +640,9 @@ def collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) 
                 unreadable += 1
                 continue
             windows |= word_windows(lines)
+            if suffix in _MARKUP_KINDS:
+                # Each piece of text between two tags is a song line of its own.
+                lines = [piece for line in lines for piece in _MARKUP_TAG.split(line)]
             known.update(key for key in map(line_key, lines) if key is not None)
         bad_folders.extend(Path(str(error.filename or folder)) for error in errors)
         bad_folders.extend(links)
@@ -639,12 +667,12 @@ def find_matches(lines: Iterable[str], index: SongIndex) -> list[int]:
     The lines are read as one stream of normalized words, so a song line is found inside a
     longer line (`x = "..."`, `1. ...`) and when it is wrapped over several lines; every
     line it touches is returned. So is every line a run of `WINDOW_WORDS` words of a song
-    file touches.
+    file touches. Chord-only and road map header lines hold no words, as in `word_windows`.
     """
     tokens: list[str] = []
     owner: list[int] = []
     for number, line in enumerate(lines, start=1):
-        line_words = normalize_line(line).split()
+        line_words = normalize_line(line).split() if _carries_words(line) else []
         tokens.extend(line_words)
         owner.extend([number] * len(line_words))
     hits: set[int] = set()

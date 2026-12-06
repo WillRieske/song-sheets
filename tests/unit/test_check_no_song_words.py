@@ -87,7 +87,46 @@ class TestNormalizeLine:
             ("a" + BACKSLASH + "paragraph", "a paragraph"),
             ("don&rsquo;t and don&#8217;t", "dont and dont"),
             ("lorem" + BACKSLASH + "nipsum", "lorem ipsum"),
-            ("e" + COMBINING_ACUTE + "t", chr(0xE9) + "t"),
+            ("e" + COMBINING_ACUTE + "t", "et"),
+            (chr(0xE9) + "t", "et"),
+            ("q" + COMBINING_ACUTE + "x", "qx"),
+            ("[G]Lorem ip[D]sum dolor [Em]sit amet", "lorem ipsum dolor sit amet"),
+            ("[Xq7zz]Lorem [*cresc.]ipsum [two words]dolor", "lorem cresc ipsum two words dolor"),
+            ("10  Lorem ipsum", "lorem ipsum"),
+            ("1. Lorem 22 ipsum", "lorem ipsum"),
+            ("L0: Lorem", "l0 lorem"),
+            ("Lorem <em>ipsum</em> dolor", "lorem ipsum dolor"),
+            ('<a href="x">Lorem</a>', "lorem"),
+            (
+                "{"
+                + BACKSLASH
+                + "rtf1"
+                + BACKSLASH
+                + "ansi"
+                + BACKSLASH
+                + "b Lorem"
+                + BACKSLASH
+                + "b0 ipsum}",
+                "lorem ipsum",
+            ),
+            (
+                BACKSLASH
+                + "pard"
+                + BACKSLASH
+                + "li720"
+                + BACKSLASH
+                + "ri0 Lorem"
+                + BACKSLASH
+                + "tab ipsum",
+                "lorem ipsum",
+            ),
+            ("Lorem%20ipsum%20dolor", "lorem ipsum dolor"),
+            ("100% sure", "sure"),
+            ("don" + BACKSLASH + "u{2019}t", "dont"),
+            ("lo" + BACKSLASH + "u{72}em", "lorem"),
+            ("a" + BACKSLASH + "u{110000}b", "a b"),
+            ("a" + BACKSLASH + "U0000006Cb", "alb"),
+            ("a" + BACKSLASH + "UFFFFFFFFb", "a b"),
             ("lo" + ZERO_WIDTH_SPACE + "rem", "lorem"),
             ("  spaced   out  ", "spaced out"),
             ("", ""),
@@ -772,20 +811,22 @@ class TestReadLines:
             "note here lorem two words ipsum",
         ]
 
-    def test_markup_tags_of_an_xml_kind_are_line_breaks(self, tmp_path: Path) -> None:
-        """When given an `.svg`, read_lines should return the text between the tags.
+    def test_an_xml_kind_keeps_its_lines_as_written(self, tmp_path: Path) -> None:
+        """When given an `.svg`, read_lines should keep its lines, so a line number is a line.
 
         Function under test: :func:`check_no_song_words.read_lines`
         """
         # Arrange
         path = tmp_path / "a.svg"
-        path.write_text('<svg><text x="1">Lorem ipsum</text><text>dolor</text></svg>', "utf-8")
+        path.write_text(
+            '<svg>\n<text x="1">Lorem ipsum</text><text>dolor</text>\n</svg>', encoding="utf-8"
+        )
 
         # Act
-        lines = [line for line in check.read_lines(path) if line]
+        lines = check.read_lines(path)
 
         # Assert
-        assert lines == ["Lorem ipsum", "dolor"]
+        assert lines == ["<svg>", '<text x="1">Lorem ipsum</text><text>dolor</text>', "</svg>"]
 
     def test_a_file_of_any_other_kind_is_read_as_text(self, tmp_path: Path) -> None:
         """When given a file of a kind not listed anywhere, read_lines should read it as text.
@@ -849,6 +890,30 @@ class TestCollectSongLines:
 
         # Assert
         assert (found.known, found.unsupported) == ({"ut enim ad minim veniam"}, {})
+
+    def test_each_piece_of_text_between_tags_of_an_xml_kind_is_a_line(self, tmp_path: Path) -> None:
+        """When an `.svg` holds two texts on one line, collect_song_lines should keep them apart.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        songs = tmp_path / "songs"
+        songs.mkdir()
+        (songs / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+        (songs / "art.svg").write_text(
+            "<svg><text>Lorem ipsum dolor sit amet</text><text>Sed do eiusmod tempor</text></svg>",
+            encoding="utf-8",
+        )
+
+        # Act
+        found = check.collect_song_lines([songs])
+
+        # Assert
+        assert found.known == {
+            "ut enim ad minim veniam",
+            "lorem ipsum dolor sit amet",
+            "sed do eiusmod tempor",
+        }
 
     def test_a_file_that_is_not_a_zip_is_counted_not_fatal(self, tmp_path: Path) -> None:
         """When one `.docx` is not a zip, collect_song_lines should count it and go on.
@@ -1140,14 +1205,46 @@ class TestFindMatches:
             (["Lorem ipsum dolor sit amet, consectetur adipiscing", "elit sed do"], [1, 2]),
             (["sit amet consectetur adipiscing elit sed"], []),
             (["Lorem ipsum dolor sit amet consectetur adipiscing elit"], [1]),
-            (["lorem ipsum dolor sit amet <b>consectetur</b> adipiscing elit"], []),
+            (["lorem ipsum dolor sit amet <b>consectetur</b> adipiscing elit"], [1]),
+            (["lorem ipsum dolor sit amet <w:t>consectetur</w:t><w:t> adipiscing elit"], [1]),
+            (["{" + BACKSLASH + "rtf1 Lorem ipsum dolor sit amet " + BACKSLASH + "par"], []),
+            (
+                [
+                    "{"
+                    + BACKSLASH
+                    + "rtf1"
+                    + BACKSLASH
+                    + "ansi "
+                    + BACKSLASH
+                    + "b Lorem ipsum "
+                    + BACKSLASH
+                    + "b0 dolor sit amet consectetur "
+                    + BACKSLASH
+                    + "par adipiscing}"
+                ],
+                [1],
+            ),
+            (
+                ["Lorem ipsum", "G   D", "dolor sit amet", "G   D", "consectetur adipiscing"],
+                [1, 3, 5],
+            ),
+            (["Lorem ipsum", "V1-C-V2  72 bpm", "dolor sit amet consectetur adipiscing"], [1, 3]),
+            (["10  Lorem ipsum", "11  dolor sit amet", "12  consectetur adipiscing"], [1, 2, 3]),
+            (["[G]Lorem ip[D]sum dolor [Em]sit amet [C]consectetur adipiscing"], [1]),
         ],
         ids=[
             "an excerpt",
             "wrapped over lines",
             "one word short",
             "the start of the line",
-            "noise",
+            "html tags between words",
+            "xml tags between words",
+            "rtf too short",
+            "rtf control words",
+            "chord lines between short lines",
+            "a road map line between lines",
+            "list numbers before short lines",
+            "inline chords",
         ],
     )
     def test_an_excerpt_of_a_song_file_is_found(
@@ -1332,6 +1429,28 @@ class TestMain:
         assert f"{tracked}:1:" not in output
         assert f"{tracked}:2:" in output
         assert f"{tracked}:3:" in output
+
+    def test_the_line_number_of_an_xml_file_is_a_line_number(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When an `.svg` holds a song line on its third line, main should report line 3.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        tracked = tmp_path / "tracked.svg"
+        tracked.write_text(
+            f"<svg>\n<g><text>x</text>\n<text>{LOREM_LINE}</text><text>y</text>\n</g></svg>\n",
+            encoding="utf-8",
+        )
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 1
+        assert f"{tracked}:3:" in capsys.readouterr().out
 
     def test_it_never_prints_the_matching_words(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

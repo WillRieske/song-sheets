@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from songsheets.chordpro import (
     ChordMark,
@@ -1228,3 +1230,348 @@ class TestSampleFile:
 
         # Assert
         assert written == text
+
+
+def _titled(*lines: str) -> str:
+    """Join lines into a source with a title, a blank line, and then the given body lines."""
+    return _cho("{title: Lorem}", "", *lines)
+
+
+# These rows hold chords but no {key}: chordpro does not enforce the spec rule that a source with
+# chords has one, so a later check that does should not be expected to pass them.
+_ROWS = {
+    "title": _cho("{title: Lorem Ipsum Dolor Sit}"),
+    "authors": _cho("{composer: Consectetur Adipiscing, Tempor Incididunt}"),
+    "ccli and copyright": _cho("{copyright: 0000 Lorem Ipsum Publishing}", "{meta: ccli 0000000}"),
+    "road map": _cho("{x_roadmap: I-V1-C-V1-C}"),
+    "tempo and time": _cho("{tempo: 60}", "{time: 4/4}"),
+    "capo kept": _cho("{capo: 2}"),
+    "unknown directives": _cho("{album: Lorem}", "{x_other: 1}"),
+    "arrangement": _cho("{x_arrangement: blues}"),
+    "bare chorus": _titled("{start_of_chorus}", "[C]Dolor [D]sit", "{end_of_chorus}"),
+    "labeled chorus": _titled("{start_of_chorus: Chorus 2}", "Dolor sit", "{end_of_chorus}"),
+    "refrain": _titled("{start_of_chorus: Refrain}", "Dolor sit", "{end_of_chorus}"),
+    "bridge": _titled("{start_of_bridge}", "[Am]Dolor sit", "{end_of_bridge}"),
+    "reading": _titled("{start_of_verse: Reading}", "Lorem ipsum dolor", "{end_of_verse}"),
+    "verse and intro": _titled(
+        "{start_of_verse: Verse 1}",
+        "[G]Lorem",
+        "{end_of_verse}",
+        "",
+        "{start_of_verse: Intro}",
+        "[G] [C] | [D]",
+        "{end_of_verse}",
+    ),
+    "cue after a label": _titled(
+        "{start_of_verse: Verse 2}", "{comment_italic: piano only}", "{end_of_verse}"
+    ),
+    "cue in a chord line": _titled(
+        "{start_of_verse: Verse 1}", "[G]Lorem [*one beat]ipsum", "{end_of_verse}"
+    ),
+    "cue at the end of a line": _titled(
+        "{start_of_verse: Verse 1}", "[G]Lorem ipsum [*cresc.]", "{end_of_verse}"
+    ),
+    "note with chords": _titled("{comment_italic: intro: [G] [C] [D] x2}"),
+    "unknown directive in a verse": _titled(
+        "{start_of_verse: Verse 1}", "[G]Lorem", "{new_page}", "{textfont: Arial}", "{end_of_verse}"
+    ),
+    "chord-only line": _titled("{start_of_verse: Verse 1}", "[A] [E] | [F]", "{end_of_verse}"),
+    "lead-in chord": _titled(
+        "{start_of_verse: Verse 1}", "[A7/C#] Lorem [D]ipsum", "{end_of_verse}"
+    ),
+    "repeat brace": _titled(
+        "{start_of_verse: Verse 1}", "[G]Lorem ipsum [*} last time x3]", "{end_of_verse}"
+    ),
+    "key change": _cho(
+        "{key: G}",
+        "",
+        "{start_of_chorus}",
+        "[C]Dolor",
+        "{end_of_chorus}",
+        "",
+        "{key: A}",
+        "{start_of_chorus}",
+        "[D]Dolor",
+        "{end_of_chorus}",
+    ),
+}
+
+
+class TestRoundTrip:
+    """Tests that read and write give each other's results back."""
+
+    @pytest.mark.parametrize("text", _ROWS.values(), ids=_ROWS.keys())
+    def test_every_row_of_the_format_table(self, text: str) -> None:
+        """When a source has a row of the format table, read then write should give it back.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = read(text)
+
+        # Act
+        written = write(song)
+
+        # Assert
+        assert written == text
+        assert read(written) == song
+
+    @pytest.mark.parametrize(
+        ("typed", "written"),
+        [
+            pytest.param(
+                _cho("{t: Lorem}", "{soc}", "[G]Lorem", "{eoc}"),
+                _cho("{title: Lorem}", "", "{start_of_chorus}", "[G]Lorem", "{end_of_chorus}"),
+                id="short directive names",
+            ),
+            pytest.param(
+                _cho("{c: lorem}", "{ci: ipsum}"),
+                _cho("{comment: lorem}", "", "{comment_italic: ipsum}"),
+                id="short comment names",
+            ),
+            pytest.param(
+                _cho('{start_of_verse label="Verse 1"}', "{eov}", "{sov}", "{eov}"),
+                _cho(
+                    "{start_of_verse: Verse 1}",
+                    "{end_of_verse}",
+                    "",
+                    "{start_of_verse: Verse}",
+                    "{end_of_verse}",
+                ),
+                id="label form and bare verse",
+            ),
+            pytest.param(_cho("{ccli: 5}"), _cho("{meta: ccli 5}"), id="ccli directive"),
+            pytest.param(_cho("{meta: CCLI 5}"), _cho("{meta: ccli 5}"), id="ccli in capitals"),
+            pytest.param(
+                _cho("{tempo: 60}", "{key: G}", "{title: Lorem}"),
+                _cho("{title: Lorem}", "{key: G}", "{tempo: 60}"),
+                id="header order",
+            ),
+            pytest.param(
+                _cho(
+                    "{title: Lorem}", "{start_of_verse: Verse 1}", "{end_of_verse}", "{tempo: 60}"
+                ),
+                _cho(
+                    "{title: Lorem}",
+                    "{tempo: 60}",
+                    "",
+                    "{start_of_verse: Verse 1}",
+                    "{end_of_verse}",
+                ),
+                id="header directive after a section",
+            ),
+            pytest.param(
+                _cho("{capo: 2}", "{title: Lorem}"),
+                _cho("{title: Lorem}", "{capo: 2}"),
+                id="unknown directive above the title",
+            ),
+            pytest.param(
+                _cho(
+                    "# lorem",
+                    "{title: Lorem}",
+                    "{start_of_verse: Verse 1}",
+                    "# ipsum",
+                    "Dolor",
+                    "{end_of_verse}",
+                ),
+                _cho("{title: Lorem}", "", "{start_of_verse: Verse 1}", "Dolor", "{end_of_verse}"),
+                id="hash lines are dropped",
+            ),
+            pytest.param(
+                _cho("{start_of_verse: Verse 1}", "", "Lorem", "", "", "Ipsum", "{end_of_verse}"),
+                _cho("{start_of_verse: Verse 1}", "Lorem", "Ipsum", "{end_of_verse}"),
+                id="blank lines inside a section",
+            ),
+            pytest.param(
+                _cho("{sov}", "{eov}", "{sov}", "{eov}"),
+                _cho(
+                    "{start_of_verse: Verse}",
+                    "{end_of_verse}",
+                    "",
+                    "{start_of_verse: Verse}",
+                    "{end_of_verse}",
+                ),
+                id="one blank line between sections",
+            ),
+            pytest.param(
+                _cho("{start_of_verse: Verse 1}", "[A]  [E]|[F]", "{end_of_verse}"),
+                _cho("{start_of_verse: Verse 1}", "[A] [E] | [F]", "{end_of_verse}"),
+                id="chord-only line spacing",
+            ),
+            pytest.param(
+                "{title: Lorem}  \r\n{key: G}",
+                _cho("{title: Lorem}", "{key: G}"),
+                id="trailing spaces, CRLF and no final newline",
+            ),
+        ],
+    )
+    def test_hand_edited_text_is_rewritten_in_house_form(self, typed: str, written: str) -> None:
+        """When hand-edited text is read and written, write should give the house form.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = read(typed)
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == written
+
+    def test_program_rewritten_form_reads_as_the_original(self) -> None:
+        """When the ChordPro program's write-back is read, read should give the original song.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        original = _cho(
+            "{title: Lorem}",
+            "{meta: ccli 0000000}",
+            "{key: G}",
+            "{tempo: 60}",
+            "",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum [*cresc.]",
+            "{end_of_verse}",
+        )
+        rewritten = _cho(
+            "{title: Lorem}",
+            "{tempo: 60}",
+            "{meta: ccli 0000000}",
+            "{key: G}",
+            "",
+            '{start_of_verse label="Verse 1"}',
+            "[G]Lorem ipsum [*cresc.]",
+            "{end_of_verse}",
+            "",
+            "#{chord: G}",
+            "#{chord: G}",
+        )
+
+        # Act
+        song = read(rewritten)
+
+        # Assert
+        assert song == read(original)
+
+
+_WORDS = ("Lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit")
+_CHORDS = ("G", "C", "D", "Em", "A7/C#", "Dsus4", "F#m7", "Bbmaj7", "N.C.")
+_NOTES = ("cresc.", "} last time x3", "one beat")
+_KEYS = ("G", "A", "Bb")
+_EXTRAS = ("{capo: 2}", "{album: Lorem}", "{x_other: 1}")
+_INSIDE = ("{new_page}", "{column_break}", "{textfont: Arial}", "{ x_other : 1 }")
+_SECTIONS = (
+    (SectionKind.VERSE, "Verse 1"),
+    (SectionKind.VERSE, "Intro"),
+    (SectionKind.CHORUS, "Chorus"),
+    (SectionKind.CHORUS, "Chorus 2"),
+    (SectionKind.CHORUS, "Refrain"),
+    (SectionKind.BRIDGE, "Bridge"),
+    (SectionKind.READING, "Reading"),
+    (SectionKind.READING, "Reading 2"),
+    (SectionKind.CHORUS, "Refrain 2"),
+    (SectionKind.VERSE, "Readings"),
+)
+_PHRASES = st.lists(st.sampled_from(_WORDS), min_size=1, max_size=6).map(" ".join)
+
+
+@st.composite
+def _lyric_lines(draw: st.DrawFn, *, chorded: bool) -> Line:
+    """Draw a lyric line, with chords, annotations and maybe a lead-in when ``chorded``."""
+    lyric = draw(_PHRASES)
+    if not chorded:
+        return Line(kind=LineKind.LYRIC, lyric=lyric)
+    marks = draw(
+        st.lists(
+            st.one_of(
+                st.builds(ChordMark, st.integers(0, len(lyric)), st.sampled_from(_CHORDS)),
+                st.builds(
+                    ChordMark, st.integers(0, len(lyric)), st.sampled_from(_NOTES), st.just(True)
+                ),
+            ),
+            max_size=4,
+        )
+    )
+    lead_in = draw(st.none() | st.builds(ChordMark, st.just(0), st.sampled_from(_CHORDS)))
+    marks.sort(key=lambda mark: mark.index)
+    return Line(kind=LineKind.LYRIC, lyric=lyric, chords=tuple(marks), lead_in=lead_in)
+
+
+_CHORD_ONLY_LINES = st.builds(
+    Line,
+    st.just(LineKind.CHORDS_ONLY),
+    tokens=st.lists(st.sampled_from([*_CHORDS, "|", "*cresc."]), min_size=1, max_size=6).map(tuple),
+)
+_DIRECTIVES = st.builds(Line, st.just(LineKind.DIRECTIVE), text=st.sampled_from(_INSIDE))
+_COMMENTS = st.builds(
+    Line,
+    st.just(LineKind.COMMENT),
+    text=_PHRASES,
+    style=st.sampled_from(["comment", "comment_italic"]),
+)
+
+
+@st.composite
+def _drawn_sections(draw: st.DrawFn) -> Section:
+    """Draw a section; a reading carries no chords."""
+    kind, label = draw(st.sampled_from(_SECTIONS))
+    if kind is SectionKind.READING:
+        lines = draw(
+            st.lists(st.one_of(_lyric_lines(chorded=False), _COMMENTS, _DIRECTIVES), max_size=3)
+        )
+    else:
+        lines = draw(
+            st.lists(
+                st.one_of(_lyric_lines(chorded=True), _CHORD_ONLY_LINES, _COMMENTS, _DIRECTIVES),
+                max_size=4,
+            )
+        )
+    key = draw(st.none() | st.sampled_from(_KEYS))
+    return Section(kind=kind, label=label, lines=tuple(lines), key=key)
+
+
+@st.composite
+def _songs(draw: st.DrawFn) -> Song:
+    """Draw a whole song: optional header fields, a body, and unknown directives."""
+    body = tuple(draw(st.lists(st.one_of(_drawn_sections(), _COMMENTS), max_size=5)))
+    placed = draw(
+        st.lists(st.tuples(st.sampled_from(_EXTRAS), st.integers(0, len(body))), max_size=3)
+    )
+    extras = tuple(Extra(text, position) for text, position in sorted(placed, key=lambda e: e[1]))
+    optional = st.none() | _PHRASES
+    return Song(
+        title=draw(optional),
+        composer=draw(optional),
+        copyright=draw(optional),
+        ccli=draw(st.none() | st.sampled_from(["0000000", "1234567"])),
+        key=draw(st.sampled_from(_KEYS)),
+        tempo=draw(st.none() | st.sampled_from(["60", "72"])),
+        time=draw(st.none() | st.sampled_from(["4/4", "3/4"])),
+        roadmap=draw(st.none() | st.just("I-V1-C-V1-C")),
+        arrangement=draw(st.none() | st.just("blues")),
+        body=body,
+        extras=extras,
+    )
+
+
+class TestRoundTripProperty:
+    """Property tests for the round trip."""
+
+    @settings(max_examples=200)
+    @given(song=_songs())
+    def test_any_song_survives_write_then_read(self, song: Song) -> None:
+        """When any song is written and read, read should give back the same song.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        # (the song comes from the strategy)
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert read(text) == song
+        assert write(read(text)) == text

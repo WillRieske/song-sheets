@@ -8,7 +8,9 @@ A `.docx` has no markup that tells a label or a cue from a lyric, so there every
 counts as structure. A `.cho` lyric line gets no exception: its words must be Lorem.
 
 Chords are not words: chord brackets (`[G]`), chord-only lines, bar lines and repeat marks
-(`x2`) are dropped. Only chord definitions (`{define}`, `{chord}`) are not read at all.
+(`x2`) are dropped. The value of a chord definition (`{define}`, `{chord}`) loses its chord
+names, numbers and the definition keywords (`base-fret`, `frets`, `fingers`, ...); any other
+word in it is checked like a lyric.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from check_no_song_words import (
     ROAD_MAP_INITIALS,
     docx_paragraphs,
     is_chord_line,
+    is_chord_name,
     replace_brackets,
 )
 
@@ -93,8 +96,12 @@ EXEMPT_WORDS = frozenset(
 # Single capitals allowed in structure: the road map initials (`V1-P-C-B2`) and the key
 # letters (`modulate to D`). No other capital word is exempt.
 _STRUCTURE_LETTERS = frozenset(ROAD_MAP_INITIALS + "ABCDEFG")
-# Directives whose value is a chord definition, not text.
-_UNCHECKED_DIRECTIVES = frozenset({"define", "chord"})
+# Directives whose value is a chord definition: a chord name, then keywords and numbers.
+_DEFINITION_DIRECTIVES = frozenset({"define", "chord"})
+# The words of a chord definition that are syntax, not text (ChordPro's `{define}`).
+_DEFINITION_KEYWORDS = frozenset(
+    {"base-fret", "frets", "fingers", "keys", "copy", "copyall", "display", "diagram", "format"}
+)
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
 
 
@@ -118,6 +125,24 @@ def fixture_files(root: Path = FIXTURES) -> list[Path]:
     )
 
 
+def _definition_words(value: str) -> str:
+    """Return the words of a chord definition's `value` that are not syntax.
+
+    A chord name, a number (a fret or a finger), `x` or `N` (a muted string), a dash and a
+    keyword of the definition (`base-fret`, `frets`, `fingers`) are dropped.
+    """
+    return " ".join(
+        token
+        for token in value.split()
+        if not (
+            is_chord_name(token)
+            or token.isdigit()
+            or token in {"x", "X", "N", "-"}
+            or token.lower() in _DEFINITION_KEYWORDS
+        )
+    )
+
+
 def _cho_texts(path: Path) -> Iterator[tuple[int, str, bool]]:
     """Yield `(line number, text, is structure)` for each text of a ChordPro file."""
     for number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
@@ -130,7 +155,9 @@ def _cho_texts(path: Path) -> Iterator[tuple[int, str, bool]]:
         directive = CHO_DIRECTIVE.fullmatch(line)
         if directive is not None:
             name, value = directive.group(1), directive.group(2)
-            if value and name.lower() not in _UNCHECKED_DIRECTIVES:
+            if value and name.lower() in _DEFINITION_DIRECTIVES:
+                yield number, _definition_words(value), False
+            elif value:
                 annotations: list[str] = []
                 text = replace_brackets(value, annotations)
                 yield number, " ".join([text, *annotations]), True

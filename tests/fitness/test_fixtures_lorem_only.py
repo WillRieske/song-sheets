@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from check_no_song_words import UncheckableFileError
 from tests.docx_helpers import word_part, write_docx
 from tests.fitness.lorem_check import (
     FIXTURES,
@@ -18,6 +19,7 @@ from tests.fitness.lorem_check import (
 )
 
 COPYRIGHT_SIGN = chr(0xA9)
+MATH_NAMESPACE = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 # The SHA-256 of tests/fixtures/lorem_words.txt as reviewed (LF line endings). A word added
 # to the list changes it, so every addition is a reviewed change of this line too.
 LOREM_WORDS_SHA256 = "418eb5d08c542a83694db6839a517ef0ba2241b08f30188b23e45e23661c1be1"
@@ -61,6 +63,103 @@ class TestForeignWords:
 
         # Assert
         assert found == []
+
+    def test_words_in_a_chord_definition_are_named_and_its_syntax_is_not(
+        self, tmp_path: Path
+    ) -> None:
+        """When a `{define}` or `{chord}` holds a word, foreign_words should name only that word.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.cho"
+        path.write_text(
+            "{define: Gsus4 base-fret 1 frets 3 x 0 0 1 3 fingers 1 - 2 N}\n"
+            "{chord: Am banana frets 0 2 2 1 0 0}\n"
+            "{define: Lorem frets 1 cherry}\n",
+            encoding="utf-8",
+        )
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(2, "banana"), (3, "cherry")]
+
+    @pytest.mark.parametrize(
+        "run",
+        [
+            "<w:del><w:r><w:delText>banana</w:delText></w:r></w:del>",
+            "<w:r><w:instrText>banana</w:instrText></w:r>",
+            f'<m:oMath xmlns:m="{MATH_NAMESPACE}"><m:r><m:t>banana</m:t></m:r></m:oMath>',
+        ],
+        ids=["deleted text", "field code", "equation"],
+    )
+    def test_a_word_in_hidden_docx_text_is_named(self, tmp_path: Path, run: str) -> None:
+        """When a `.docx` holds a foreign word as deleted text, a field code or math, name it.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.docx"
+        body = f"<w:body><w:p>{run}</w:p></w:body>"
+        write_docx(path, parts={"word/document.xml": word_part("document", body)})
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(1, "banana")]
+
+    @pytest.mark.parametrize(
+        ("name", "part"),
+        [
+            (
+                "docProps/custom.xml",
+                "<Properties><property><lpwstr>banana</lpwstr></property></Properties>",
+            ),
+            ("customXml/item1.xml", "<root><note>banana</note></root>"),
+            (
+                "word/glossary/document.xml",
+                word_part("glossaryDocument", "<w:p><w:t>banana</w:t></w:p>"),
+            ),
+        ],
+        ids=["custom properties", "custom xml", "building blocks"],
+    )
+    def test_a_word_in_a_hidden_docx_part_is_named(
+        self, tmp_path: Path, name: str, part: str
+    ) -> None:
+        """When a `.docx` holds a foreign word in a hidden XML part, foreign_words should name it.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.docx"
+        write_docx(path, ["Lorem"], parts={name: part})
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(2, "banana")]
+
+    def test_a_docx_that_cannot_be_read_in_full_is_refused(self, tmp_path: Path) -> None:
+        """When a `.docx` is ISO Strict, foreign_words should raise instead of finding no word.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "strict.docx"
+        strict = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+        part = (
+            f'<w:document xmlns:w="{strict}"><w:body><w:p><w:r><w:t>banana</w:t></w:r></w:p>'
+            "</w:body></w:document>"
+        )
+        write_docx(path, parts={"word/document.xml": part})
+
+        # Act & Assert
+        with pytest.raises(UncheckableFileError):
+            foreign_words(path, load_lorem_words())
 
     def test_a_directive_value_that_is_words_is_checked(self, tmp_path: Path) -> None:
         """When a `{title}` holds a word that is not Lorem, foreign_words should name it.

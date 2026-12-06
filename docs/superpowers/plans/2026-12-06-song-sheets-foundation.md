@@ -9900,7 +9900,7 @@ How `fill_gap` decides (the arithmetic behind each test row, at 12 pt):
 Where the minimum already overshoots (for example 1000 wanted with at least two spaces), adding
 a fine space only overshoots more, so the minimum alone is returned.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_placement.py`:
 
@@ -10018,7 +10018,7 @@ class TestFillGap:
         assert fill_gap(wanted, widths) == expected
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
@@ -10026,7 +10026,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placem
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.placement'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/placement.py`:
 
@@ -10088,7 +10088,7 @@ def fill_gap(wanted: int, widths: Widths, *, min_spaces: int = 0) -> Gap:
     return min(candidates, key=lambda gap: (abs(gap.width(widths) - wanted), gap.width(widths)))
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
@@ -10101,7 +10101,7 @@ Expected: `20 passed`; ruff `All checks passed!` and `2 files already formatted`
 `Success: no issues found in 2 source files`. testmon is on: an immediate re-run with nothing
 changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Take `placement` off `NOT_YET_WRITTEN`**
+- [x] **Step 5: Take `placement` off `NOT_YET_WRITTEN`**
 
 `src/songsheets/placement.py` now exists, so the fitness test of Task 1 fails until its name is
 removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, delete
@@ -10122,7 +10122,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 Expected: every test passes, with `placement`'s imports now checked (including the
 `NEVER_IMPORTS` rule that `placement` never imports `metrics`).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/placement.py tests/unit/test_placement.py tests/fitness/import_rules.py
@@ -10133,6 +10133,8 @@ git commit -m "feat(placement): fill chord gaps with whole and fine spaces"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`e91de9f`):** diverged — tests use strict Arrange/Act/Assert; `Widths` rejects non-positive widths, an unknown fine size is a clear `ValueError`, and each candidate's width is computed once, with a tie-break test; reason: review minors fixed, no ruling needed.
 
 ### Task 10: Laying out a lyric line: spreads, tightening, spaced hyphens and room
 
@@ -14623,6 +14625,7 @@ passed (1,319 on 2026-12-06).
 | 6 | `f883d5b` | four typeset tests got explicit Arrange/Act/Assert sections, and the small words are defined once with the token pattern built from them; the dim and aug small-word guess is still open (confirm against a house chart); reason: review minors fixed, no ruling needed. |
 | 7 | `1160648` | tests use strict Arrange/Act/Assert and assert on the caught message; `Song` is built from the fields dict, and `{meta: ccli}` with no number is a line-numbered error (one added test row); reason: review minors fixed, no ruling needed. |
 | 8 | `42bbb7d` | the property strategy is named `_drawn_sections` (the plan's `_sections` collided with a helper), tests use strict Arrange/Act/Assert, `write` also raises for a line break in a header value, section key, unknown directive, comment or chord-only token, and a second property test covers awkward lyric lines; reason: review minors fixed, no ruling needed. |
+| 9 | `e91de9f` | tests use strict Arrange/Act/Assert; `Widths` rejects non-positive widths, an unknown fine size is a clear `ValueError`, and each candidate's width is computed once, with a tie-break test; reason: review minors fixed, no ruling needed. |
 
 ## Resume State
 

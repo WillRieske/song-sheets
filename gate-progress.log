@@ -1,3 +1,4 @@
 b9064f5 task 1: 14/147 boxes; fitness 57 passed
 476c0cf task 2: 26/147 boxes expected; Task 2 tests 193 passed
 fc5a251 task 3: profile 25 + rules-doc 51 passed (76 w/ fix); fitness 79
+baa4286 task 4: metrics+profile 68 passed; fitness 79

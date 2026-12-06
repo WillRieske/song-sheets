@@ -5288,7 +5288,7 @@ file" test uses `b` (556 regular, 611 bold) instead.
   - `def space_width(size_pt: float, face: Face = Face.REGULAR) -> int` (millipoints)
   - private `_load_font(path: Path) -> dict[int, int]` (cached; code point to per-mille advance), `_parse_widths(data: bytes, path: Path) -> dict[int, int]`, `_font_dir() -> Path`; constants `FONT_DIR_ENV`, `DEFAULT_FONT_DIR`, `SYMBOL_FONT_FILE`
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 Create `tests/unit/test_metrics.py`. The flat sign and the unknown character are written with
 `chr(0x266D)` and `chr(0x378)`, not as escapes or literal characters, so that no editor or
@@ -5557,7 +5557,7 @@ class TestSpaceWidth:
         assert space_width(size, face) == expected
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_metrics.py -q`
 
@@ -5566,7 +5566,7 @@ changed selects no tests, which is not a failure.)
 
 Expected: collection error `ImportError: cannot import name 'metrics' from 'songsheets'`.
 
-- [ ] **Step 3: Write `metrics`**
+- [x] **Step 3: Write `metrics`**
 
 Create `src/songsheets/metrics.py`:
 
@@ -5763,14 +5763,14 @@ def space_width(size_pt: float, face: Face = Face.REGULAR) -> int:
     return text_width(" ", size_pt, face)
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_metrics.py tests/unit/test_profile.py -q`
 
 Expected: 61 passed (36 in `test_metrics.py`, 25 in `test_profile.py`). They need the Windows
 fonts; on a machine without them, set `SONGSHEETS_FONT_DIR`.
 
-- [ ] **Step 5: Take `metrics` off `NOT_YET_WRITTEN`**
+- [x] **Step 5: Take `metrics` off `NOT_YET_WRITTEN`**
 
 `src/songsheets/metrics.py` now exists, so the fitness test of Task 1 fails until its name is
 removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
@@ -5786,25 +5786,27 @@ Run: `uv run ruff format tests/fitness/import_rules.py` and then
 
 Expected: PASS, with `metrics`'s imports now checked.
 
-- [ ] **Step 6: Run the lint and type gates**
+- [x] **Step 6: Run the lint and type gates**
 
 Run: `uv run ruff format src tests; uv run ruff check src tests; uv run mypy src tests`
 
 Expected: ruff reports `All checks passed!` and mypy `Success: no issues found`.
 
-- [ ] **Step 7: Stage the files**
+- [x] **Step 7: Stage the files**
 
 ```bash
 git add src/songsheets/metrics.py tests/unit/test_metrics.py tests/fitness/import_rules.py
 ```
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git commit -m "feat(metrics): measure text widths from the Arial and Segoe UI Symbol font files"
 ```
 
 ---
+
+> **As built (`baa4286`):** diverged — tests restructured into strict Arrange/Act/Assert; non-finite sizes are rejected, the character-map offset is range-checked, and the damaged-font paths (missing table, no format 4, bad offset) have tests; reason: review minors fixed, no ruling needed.
 
 ### Task 5: Chord names, keys and letters-to-numbers conversion
 
@@ -14608,6 +14610,7 @@ passed (1,319 on 2026-12-06).
 | 1 | `b9064f5` | the fitness suite has 57 tests, not 51 (review fixes moved the not-yet-written assertion into its own test); reason: Minor review fix b9064f5, no ruling needed. |
 | 2 | `476c0cf` | the sample cue names the Chorus, not Verse 1, as the section whose last line it cites (the original wording equals a line in the user's song files); unlisted song-file kinds fail closed (counted by suffix, `IGNORED_KINDS` for images, audio and video), `.md` is read as text, shared regexes live once in the script, `main` fails on a non-file argument; reason: review findings, the user's rulings 2026-12-06 (also approved `!` lines for unreadable kinds and the rules document in `.songwords-paths`). |
 | 3 | `fc5a251` | the rules-document test helpers fail with clear messages (short table rows), the road-map test counts only list-position mentions and fails on a repeated initial with a different meaning, and `_pt` accepts a bare leading number because the document's size tables write some sizes without `pt`; test layout tidied to Arrange/Act/Assert; reason: review findings, no ruling needed. |
+| 4 | `baa4286` | tests restructured into strict Arrange/Act/Assert; non-finite sizes are rejected, the character-map offset is range-checked, and the damaged-font paths (missing table, no format 4, bad offset) have tests; reason: review minors fixed, no ruling needed. |
 
 ## Resume State
 

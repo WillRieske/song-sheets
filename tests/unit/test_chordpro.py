@@ -946,3 +946,170 @@ class TestWrite:
 
         # Assert
         assert re.search(message, str(caught.value))
+
+
+class TestWriteLyricLines:
+    """Tests for writing chords, annotations and lead-in chords inside lyric lines."""
+
+    def test_chords_go_back_at_their_letters(self) -> None:
+        """When a lyric line has chords, write should put each in brackets at its letter.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum dolor sit amet",
+            chords=(ChordMark(0, "G"), ChordMark(18, "G/B"), ChordMark(24, "C")),
+        )
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[G]Lorem ipsum dolor [G/B]sit am[C]et\n"
+
+    def test_annotation_and_lead_in(self) -> None:
+        """When a line has a lead-in and an annotation, write should give both in brackets.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum ",
+            chords=(ChordMark(12, "} last time x3", annotation=True),),
+            lead_in=ChordMark(0, "A7/C#"),
+        )
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[A7/C#] Lorem ipsum [*} last time x3]\n"
+
+    def test_marks_at_one_place_keep_their_order(self) -> None:
+        """When two marks share an index, write should keep them in the order given.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem",
+            chords=(ChordMark(0, "C"), ChordMark(0, "cresc.", annotation=True)),
+        )
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[C][*cresc.]Lorem\n"
+
+    @pytest.mark.parametrize("index", [-1, 6])
+    def test_chord_outside_the_lyric_is_an_error(self, index: int) -> None:
+        """When a chord index is outside the lyric, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(index, "G"),))
+        song = Song(body=(line,))
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            write(song)
+
+        # Assert
+        assert re.search("outside the lyric", str(caught.value))
+
+    def test_chords_are_written_in_index_order(self) -> None:
+        """When the chords are given out of order, write should still write them in index order.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum dolor sit amet",
+            chords=(ChordMark(18, "C"), ChordMark(0, "G")),
+        )
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[G]Lorem ipsum dolor [C]sit amet\n"
+
+    def test_brace_after_a_chord_is_allowed(self) -> None:
+        """When a lyric starts with a brace but a chord comes first, write should accept it.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.LYRIC, lyric="{Lorem", chords=(ChordMark(0, "G"),))
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[G]{Lorem\n"
+        assert read(text).body == (line,)
+
+    @pytest.mark.parametrize(
+        ("line", "message"),
+        [
+            pytest.param(Line(kind=LineKind.LYRIC, lyric=""), "no words", id="empty lyric"),
+            pytest.param(Line(kind=LineKind.LYRIC, lyric="   "), "no words", id="only spaces"),
+            pytest.param(Line(kind=LineKind.LYRIC, lyric=" | "), "no words", id="only a bar"),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="Lorem [G] ipsum"),
+                "bracket or a line break",
+                id="bracket in the lyric",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="Lorem\nipsum"),
+                "bracket or a line break",
+                id="line break in the lyric",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="{Lorem}"),
+                "directive or a comment",
+                id="lyric that starts with a brace",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="# Lorem"),
+                "directive or a comment",
+                id="lyric that starts with a hash",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="Lorem "),
+                "ends in a space",
+                id="trailing space with no mark after it",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric=" Lorem", chords=(ChordMark(0, "G"),)),
+                "starts with a space under a chord",
+                id="leading space under a chord",
+            ),
+        ],
+    )
+    def test_inconsistent_lyric_line_is_an_error(self, line: Line, message: str) -> None:
+        """When a lyric line would read back changed or refused, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(line,))
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            write(song)
+
+        # Assert
+        assert re.search(message, str(caught.value))

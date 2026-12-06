@@ -410,8 +410,32 @@ def _mark_text(mark: ChordMark) -> str:
 
 
 def _lyric_text(line: Line) -> str:
-    """Return a lyric line as written (chords are not written yet)."""
-    return line.lyric
+    """Return a lyric line as written: the lead-in chord, then the words with chords inside.
+
+    Raises ``ChordProError`` for a line that ``read`` would read back differently.
+    """
+    if line.lyric.strip(" |") == "":
+        raise ChordProError("a lyric line has no words")
+    if any(char in line.lyric for char in "[\r\n"):
+        raise ChordProError(f"the lyric {line.lyric!r} holds a bracket or a line break")
+    chord_at_start = any(mark.index == 0 and not mark.annotation for mark in line.chords)
+    if line.lead_in is None and line.lyric.startswith(" ") and chord_at_start:
+        raise ChordProError(f"the lyric {line.lyric!r} starts with a space under a chord")
+    parts = [f"{_mark_text(line.lead_in)} "] if line.lead_in is not None else []
+    position = 0
+    for mark in sorted(line.chords, key=lambda found: found.index):
+        if not 0 <= mark.index <= len(line.lyric):
+            raise ChordProError(f"chord {mark.text!r} is outside the lyric {line.lyric!r}")
+        parts.append(line.lyric[position : mark.index])
+        parts.append(_mark_text(mark))
+        position = mark.index
+    parts.append(line.lyric[position:])
+    text = "".join(parts)
+    if text != text.rstrip():
+        raise ChordProError(f"the lyric {line.lyric!r} ends in a space")
+    if text.lstrip().startswith(("{", "#")):
+        raise ChordProError(f"the lyric {line.lyric!r} would be read as a directive or a comment")
+    return text
 
 
 def _line_text(line: Line) -> str:

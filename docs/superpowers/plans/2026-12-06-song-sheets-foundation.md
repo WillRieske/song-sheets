@@ -6863,7 +6863,7 @@ Then check it landed: `git log -1 --oneline`.
   - `@dataclass(frozen=True) class Piece: text: str; style: PieceStyle; symbol_font: bool = False`.
   - `def typeset(chord: Chord) -> tuple[Piece, ...]`: the house typesetting of rules section 2.4. Extension numbers `SUPERSCRIPT`; `sus`, `maj`, `add` (and `dim`, `aug`, which the rules do not mention and which are typeset the same way as words: a guess, and an open point to confirm with the user against a real house chart; the test rows for them say so) `SMALL`, with a number after them `SUPERSCRIPT`; a sharp or flat `SUPERSCRIPT`, before the number in a numbers chord; a numbers chord's flat is U+266D with `symbol_font=True`, a letter chord's a lowercase `b`; `m`, the slash and the bass's letter or number `NORMAL`. Neighboring runs with the same style and font are joined, so `A/C#` is `A/C` + superscript `#` and `F#7` is `F` + superscript `#7` (section 12.1). Joining the texts gives `format_chord(chord)`, with the flat sign in place of `b` in a numbers chord. "Two chords in one bar" in the 2.4 table is a line-layout rule, not a chord, and is not typeset here.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_chords.py`, replace the `from songsheets.chords import (...)` block with:
 
@@ -7119,13 +7119,13 @@ class TestTypeset:
         assert numbers_text.replace(FLAT_SIGN, "b") == format_chord(numbers)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
 Expected: collection fails with `ImportError: cannot import name 'Piece' from 'songsheets.chords'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/chords.py`, replace the import lines
 
@@ -7234,29 +7234,31 @@ def _join(pieces: list[Piece]) -> tuple[Piece, ...]:
     return tuple(joined)
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
 Expected: `664 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Run the linters and type checker**
+- [x] **Step 5: Run the linters and type checker**
 
 Run: `uv run ruff check src/songsheets/chords.py tests/unit/test_chords.py; uv run ruff format --check src/songsheets/chords.py tests/unit/test_chords.py; uv run mypy src/songsheets/chords.py tests/unit/test_chords.py`
 
 Expected: `All checks passed!`, `2 files already formatted`, `Success: no issues found in 2 source files`.
 
-- [ ] **Step 6: Stage the files**
+- [x] **Step 6: Stage the files**
 
 Run: `git add src/songsheets/chords.py tests/unit/test_chords.py`
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 Run: `git commit -m "feat(chords): typeset chords in the house style"`
 
 Then check it landed: `git log -1 --oneline`.
 
 ---
+
+> **As built (`f883d5b`):** diverged — four typeset tests got explicit Arrange/Act/Assert sections, and the small words are defined once with the token pattern built from them; the dim and aug small-word guess is still open (confirm against a house chart); reason: review minors fixed, no ruling needed.
 
 ### Task 7: ChordPro model and `read`
 
@@ -14614,6 +14616,7 @@ passed (1,319 on 2026-12-06).
 | 3 | `fc5a251` | the rules-document test helpers fail with clear messages (short table rows), the road-map test counts only list-position mentions and fails on a repeated initial with a different meaning, and `_pt` accepts a bare leading number because the document's size tables write some sizes without `pt`; test layout tidied to Arrange/Act/Assert; reason: review findings, no ruling needed. |
 | 4 | `baa4286` | tests restructured into strict Arrange/Act/Assert; non-finite sizes are rejected, the character-map offset is range-checked, and the damaged-font paths (missing table, no format 4, bad offset) have tests; reason: review minors fixed, no ruling needed. |
 | 5 | `148b782` | tests restructured into strict Arrange/Act/Assert, with the rejection test asserting the specific message per case and the key docstring saying 13 accepted names; reason: review minors fixed, no ruling needed. |
+| 6 | `f883d5b` | four typeset tests got explicit Arrange/Act/Assert sections, and the small words are defined once with the token pattern built from them; the dim and aug small-word guess is still open (confirm against a house chart); reason: review minors fixed, no ruling needed. |
 
 ## Resume State
 

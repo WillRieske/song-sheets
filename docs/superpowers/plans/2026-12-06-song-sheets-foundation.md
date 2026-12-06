@@ -8503,7 +8503,7 @@ git commit -m "feat(chordpro): read chords, annotations, lead-in chords and chor
 - **What `write` changes in a file a person has edited.** `write` is for songs the toolkit builds. Given `read` of a hand-edited file it writes the house form: blank lines inside a section are dropped and one is put before each section; every `#` line is dropped, wherever it sits (whether to keep them as a `Line` kind is a decision for the owner before `meta` is built); header directives go to the fixed order (a `{tempo}` typed after a section moves to the top), `{ccli: 5}` and `{meta: CCLI 5}` become `{meta: ccli 5}`; short names (`{t:}`, `{c:}`, `{soc}`, `{eoc}`) and `label="Verse 1"` become the long spaced forms, and a bare `{start_of_verse}` becomes `{start_of_verse: Verse}`; an unknown directive typed above the title moves below the header; trailing spaces go, chord-only lines are respaced (`[A]  [E]|[F]` becomes `[A] [E] | [F]`), a missing final newline is added and CRLF becomes LF. So a later `sheets meta` must edit the lines it changes and keep the rest of the file as it is; it must not be built as `write(read(file))`.
 - Tests: `TestWrite` (Step 1) and `TestWriteLyricLines` (Step 6) test `write`; `TestReadFile` (Step 11) tests `read_file`; `TestSampleFile`, `TestRoundTrip` and `TestRoundTripProperty` (Steps 16 and 21) group the tests that check `read` and `write` together. Each test names its function under test in its docstring.
 
-- [ ] **Step 1: Write the failing tests for the header, body order, unknown directives and chord-only lines**
+- [x] **Step 1: Write the failing tests for the header, body order, unknown directives and chord-only lines**
 
 In `tests/unit/test_chordpro.py`, replace the module docstring and imports above `_cho` with:
 
@@ -8824,13 +8824,13 @@ class TestWrite:
             write(song)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: collection error, `ImportError: cannot import name 'write' from 'songsheets.chordpro'`.
 
-- [ ] **Step 3: Write `write`**
+- [x] **Step 3: Write `write`**
 
 Append to the end of `src/songsheets/chordpro.py`. Chords inside lyric lines are not written yet: `_lyric_text` is a stub that writes only the words, and the next cycle replaces it. The checks on sections and on the `Extra` positions are written now.
 
@@ -8947,13 +8947,13 @@ def write(song: Song) -> str:
     return "\n".join(out) + "\n" if out else ""
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 89 passed. testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -8963,7 +8963,7 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 git commit -m "feat(chordpro): write the header, sections, comments and unknown directives"
 ```
 
-- [ ] **Step 6: Write the failing tests for chords, annotations and lead-ins in lyric lines**
+- [x] **Step 6: Write the failing tests for chords, annotations and lead-ins in lyric lines**
 
 Append to the end of `tests/unit/test_chordpro.py`:
 
@@ -9123,13 +9123,13 @@ class TestWriteLyricLines:
             write(song)
 ```
 
-- [ ] **Step 7: Run the tests and see them fail**
+- [x] **Step 7: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 16 failed, 89 passed. Each failing chord test shows the chords missing from the written line, and each failing error row shows that `write` raised no error.
 
-- [ ] **Step 8: Write chords, annotations and the lead-in**
+- [x] **Step 8: Write chords, annotations and the lead-in**
 
 In `src/songsheets/chordpro.py`, replace the `_lyric_text` stub function with:
 
@@ -9163,13 +9163,13 @@ def _lyric_text(line: Line) -> str:
     return text
 ```
 
-- [ ] **Step 9: Run the tests and see them pass**
+- [x] **Step 9: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 105 passed.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -9179,7 +9179,7 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 git commit -m "feat(chordpro): write chords, annotations and lead-in chords"
 ```
 
-- [ ] **Step 11: Write the failing tests for `read_file`**
+- [x] **Step 11: Write the failing tests for `read_file`**
 
 In `tests/unit/test_chordpro.py`, replace the module docstring and imports above `_cho` with:
 
@@ -9262,13 +9262,13 @@ class TestReadFile:
             read_file(path)
 ```
 
-- [ ] **Step 12: Run the tests and see them fail**
+- [x] **Step 12: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: collection error, `ImportError: cannot import name 'read_file' from 'songsheets.chordpro'`.
 
-- [ ] **Step 13: Write `read_file`**
+- [x] **Step 13: Write `read_file`**
 
 In `src/songsheets/chordpro.py`, add `from pathlib import Path` to the imports so the block reads:
 
@@ -9291,13 +9291,13 @@ def read_file(path: Path) -> Song:
     return read(text)
 ```
 
-- [ ] **Step 14: Run the tests and see them pass**
+- [x] **Step 14: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 108 passed.
 
-- [ ] **Step 15: Commit**
+- [x] **Step 15: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -9307,7 +9307,7 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 git commit -m "feat(chordpro): read a source file with read_file"
 ```
 
-- [ ] **Step 16: Write the failing tests for the sample source file**
+- [x] **Step 16: Write the failing tests for the sample source file**
 
 Append to the end of `tests/unit/test_chordpro.py`:
 
@@ -9364,13 +9364,13 @@ class TestSampleFile:
         assert written == text
 ```
 
-- [ ] **Step 17: Run the tests and see them fail**
+- [x] **Step 17: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 2 failed, 108 passed. Both fail with `FileNotFoundError` for `tests/fixtures/lorem_ipsum_sample.cho`.
 
-- [ ] **Step 18: Create the sample source file**
+- [x] **Step 18: Create the sample source file**
 
 Create `tests/fixtures/lorem_ipsum_sample.cho` with exactly this content (it must end with one newline and have no blank line at the end). It is also the text `write` produces for the song it holds, which the second test checks. It holds only Lorem Ipsum words, section labels, chord names and directive names; keep it so.
 
@@ -9426,13 +9426,13 @@ Expected: `no song words in tracked files....Passed`.
 
 If the first fails, it names the line and the word that is neither a Lorem Ipsum word nor structure: replace that word in the file with a word from `tests/fixtures/lorem_words.txt`, and keep the file the text `write` produces (Step 19 shows whether it still is). If the hook fails, it names a line that matches a line in the user's song files: replace that line with Lorem Ipsum text. Never add a word to `lorem_words.txt` or to `EXEMPT_WORDS`, and never edit `.songwords-paths`, to make a check pass. A hook message that starts `no-song-words: cannot run` means `.songwords-paths` is missing: stop and report NEEDS_CONTEXT, as the Global Constraints say.
 
-- [ ] **Step 19: Run the tests and see them pass**
+- [x] **Step 19: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 110 passed.
 
-- [ ] **Step 20: Commit**
+- [x] **Step 20: Commit**
 
 ```bash
 git add tests/fixtures/lorem_ipsum_sample.cho tests/unit/test_chordpro.py
@@ -9442,7 +9442,7 @@ git add tests/fixtures/lorem_ipsum_sample.cho tests/unit/test_chordpro.py
 git commit -m "test(chordpro): read and write back a Lorem Ipsum sample source"
 ```
 
-- [ ] **Step 21: Write the round-trip tests and the property test**
+- [x] **Step 21: Write the round-trip tests and the property test**
 
 These tests check behavior built in the steps above, so they pass as soon as they run. Step 23 shows they can fail. `test_hand_edited_text_is_rewritten_in_house_form` pins what `write` changes in a hand-edited file (see the Interfaces).
 
@@ -9811,13 +9811,13 @@ class TestRoundTripProperty:
         assert write(read(text)) == text
 ```
 
-- [ ] **Step 22: Run the tests and see them pass**
+- [x] **Step 22: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 148 passed.
 
-- [ ] **Step 23: Check that the round-trip and write tests can fail**
+- [x] **Step 23: Check that the round-trip and write tests can fail**
 
 Make each change below on its own, run the command, and undo the change before the next one.
 
@@ -9829,7 +9829,7 @@ Run for each: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/u
 
 After undoing the last change, run the same command: 148 passed.
 
-- [ ] **Step 24: Run the type check and the linter**
+- [x] **Step 24: Run the type check and the linter**
 
 Run: `uv run mypy src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
@@ -9843,7 +9843,7 @@ Run: `uv run ruff format --check src/songsheets/chordpro.py tests/unit/test_chor
 
 Expected: `2 files already formatted`.
 
-- [ ] **Step 25: Commit**
+- [x] **Step 25: Commit**
 
 ```bash
 git add tests/unit/test_chordpro.py
@@ -9854,6 +9854,8 @@ git commit -m "test(chordpro): round trip every row of the format table and any 
 ```
 
 ---
+
+> **As built (`42bbb7d`):** diverged — the property strategy is named `_drawn_sections` (the plan's `_sections` collided with a helper), tests use strict Arrange/Act/Assert, `write` also raises for a line break in a header value, section key, unknown directive, comment or chord-only token, and a second property test covers awkward lyric lines; reason: review minors fixed, no ruling needed.
 
 ### Task 9: Gap filling: `Widths`, `Gap` and `fill_gap`
 
@@ -14620,6 +14622,7 @@ passed (1,319 on 2026-12-06).
 | 5 | `148b782` | tests restructured into strict Arrange/Act/Assert, with the rejection test asserting the specific message per case and the key docstring saying 13 accepted names; reason: review minors fixed, no ruling needed. |
 | 6 | `f883d5b` | four typeset tests got explicit Arrange/Act/Assert sections, and the small words are defined once with the token pattern built from them; the dim and aug small-word guess is still open (confirm against a house chart); reason: review minors fixed, no ruling needed. |
 | 7 | `1160648` | tests use strict Arrange/Act/Assert and assert on the caught message; `Song` is built from the fields dict, and `{meta: ccli}` with no number is a line-numbered error (one added test row); reason: review minors fixed, no ruling needed. |
+| 8 | `42bbb7d` | the property strategy is named `_drawn_sections` (the plan's `_sections` collided with a helper), tests use strict Arrange/Act/Assert, `write` also raises for a line break in a header value, section key, unknown directive, comment or chord-only token, and a second property test covers awkward lyric lines; reason: review minors fixed, no ruling needed. |
 
 ## Resume State
 

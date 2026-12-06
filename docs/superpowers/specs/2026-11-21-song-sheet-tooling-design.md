@@ -1,6 +1,6 @@
 # Song sheet tooling: design spec
 
-**Status:** approved
+**Status:** plan written (`2026-12-06-song-sheets-foundation.md`); phase 2 plan not yet written
 
 ## Summary
 
@@ -1596,7 +1596,7 @@ All at 12 pt.
 | Second chord, inside the same word as the first, wanted 5.0 pt after it ends | 1 whole space + one 6 pt space (5.00 pt); the word is not hyphenated |
 | Second chord, inside the same word, wanted 3.5 pt after the first ends | 1 whole space (3.34 pt); the word is not hyphenated; not reported |
 | Second chord wanted 2.0 pt after the first ends, inside the same word, on a line with room | one space is 1.34 pt past, so the word gets one spaced hyphen at that syllable break (10.67 pt; decision D24); the gap wanted is then 12.67 pt and is filled by rule 2: 4 whole spaces (13.34 pt, 0.68 pt off); not reported |
-| Second chord, inside the same word, whose syllable starts 9.0 pt before the first chord ends (a chord wider than its syllable), on a line with room | one spaced hyphen is not enough (one space would still be 1.66 pt past), so one regular space is added after the hyphen, `Lo -  rem`; the chords are 1 whole space + one 6 pt space apart (5.00 pt); one hyphen, never two; not reported |
+| Second chord, inside the same word, whose syllable starts 9.0 pt before the first chord ends (a chord wider than its syllable), on a line with room | one spaced hyphen is not enough (one space would still be 1.67 pt past), so one regular space is added after the hyphen, `Lo -  rem`; the chords are 1 whole space + one 6 pt space apart (5.00 pt); one hyphen, never two; not reported |
 | Either of those two, on a line already as wide as the column | no hyphen; one whole space between the chords; the chord is reported with how far it sits past its syllable |
 | Chart: `Fmaj7` on `lorem,` and `G7` on the next word, `ipsum`, where `Fmaj7` is too wide to end before `ipsum` starts | the lyric gets regular spaces after the comma; `G7` one space after `Fmaj7`, or one space and a fine space, and within 0.8 pt of its syllable; one lyric line, not two; nothing reported (section 5, rule 3 step 1) |
 | The same song built as a lyrics sheet | single spaces between words; no spreading |

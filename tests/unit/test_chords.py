@@ -60,20 +60,20 @@ class TestChord:
     """Tests for :class:`songsheets.chords.Chord`."""
 
     @pytest.mark.parametrize(
-        ("root", "quality", "bass"),
+        ("root", "quality", "bass", "message"),
         [
-            ("H", "", None),
-            ("", "", None),
-            ("C", "xyz", None),
-            ("C", "", "3"),
-            ("6", "", "E"),
-            ("8", "", None),
-            ("N.C.", "m", None),
-            ("N.C.", "", "C"),
+            ("H", "", None, "'H' is not a chord root"),
+            ("", "", None, "'' is not a chord root"),
+            ("C", "xyz", None, "'xyz' is not a chord quality"),
+            ("C", "", "3", "'3' is not a bass for the root 'C'"),
+            ("6", "", "E", "'E' is not a bass for the root '6'"),
+            ("8", "", None, "'8' is not a chord root"),
+            ("N.C.", "m", None, "N.C. takes no quality or bass"),
+            ("N.C.", "", "C", "N.C. takes no quality or bass"),
         ],
     )
     def test_rejects_parts_no_chord_name_gives(
-        self, root: str, quality: str, bass: str | None
+        self, root: str, quality: str, bass: str | None, message: str
     ) -> None:
         """When a part is not a root, quality or matching bass, Chord should raise ChordError.
 
@@ -87,7 +87,7 @@ class TestChord:
             Chord(root, quality, bass)
 
         # Assert
-        assert str(caught.value)
+        assert message in str(caught.value)
 
     @pytest.mark.parametrize(
         ("chord", "expected"),
@@ -390,7 +390,7 @@ class TestCheckKey:
 
     @pytest.mark.parametrize("key", KEYS)
     def test_accepts_every_major_key(self, key: str) -> None:
-        """When given one of the 12 major keys, check_key should return it unchanged.
+        """When given one of the 13 accepted major key names, check_key should return it unchanged.
 
         Function under test: :func:`songsheets.chords.check_key`
         """

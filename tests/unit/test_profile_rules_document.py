@@ -77,17 +77,34 @@ def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
         cells = [
             cell.strip().replace("`", "").replace("**", "") for cell in line.strip("|\n").split("|")
         ]
+        if len(cells) <= max(column, name_column):
+            pytest.fail(f"section {number} row {line!r} has too few cells for {row_name!r}")
         if cells[name_column].startswith(row_name):
             return cells[column]
     pytest.fail(f"section {number} has no row starting with {row_name!r}")
 
 
 def _pt(cell: str) -> float:
-    """Return the first size in points written in a cell, such as 16 from ``bold 16 pt``."""
-    match = re.search(r"(\d+(?:\.\d+)?)(?: pt)?", cell)
+    """Return a size in points: a leading bare number (alone or before a comma), else ``N pt``.
+
+    A bare number is allowed because the tables with a "Size" column write only the number;
+    any other cell must give the unit, so a reworded cell cannot pass on the wrong number.
+    """
+    bare = re.match(r"(\d+(?:\.\d+)?)\s*(?:,|$)", cell)
+    if bare:
+        return float(bare.group(1))
+    match = re.search(r"(\d+(?:\.\d+)?) pt", cell)
     if not match:
-        pytest.fail(f"no size in cell {cell!r}")
+        pytest.fail(f"no size in points in cell {cell!r}")
     return float(match.group(1))
+
+
+def _search(pattern: str, text: str) -> re.Match[str]:
+    """Return the match of ``pattern`` in ``text``, failing the test when the document lacks it."""
+    match = re.search(pattern, text)
+    if not match:
+        pytest.fail(f"the rules document no longer matches {pattern!r}")
+    return match
 
 
 def _between(text: str, first: str, last: str) -> str:
@@ -268,13 +285,11 @@ class TestPageValues:
         """
         # Arrange
         text = _flat("3A")
-        margins = re.search(
+        margins = _search(
             r"margins top ([\d.]+) in, left ([\d.]+) in, right ([\d.]+) in, bottom ([\d.]+) in",
             text,
         )
-        gap = re.search(r"two columns with a ([\d.]+) in gap", text)
-        assert margins is not None
-        assert gap is not None
+        gap = _search(r"two columns with a ([\d.]+) in gap", text)
         top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
 
         # Act
@@ -297,8 +312,7 @@ class TestPlacementConstants:
         Function under test: :data:`songsheets.profile.ALLOWANCE`
         """
         # Arrange
-        found = re.search(r"quarter of a space, ([\d.]+) pt", _flat("2.3"))
-        assert found is not None
+        found = _search(r"quarter of a space, ([\d.]+) pt", _flat("2.3"))
 
         # Act
         ours = profile.ALLOWANCE
@@ -328,8 +342,7 @@ class TestPlacementConstants:
         Function under test: :data:`songsheets.profile.FINE_SPACE_SIZES_PT`
         """
         # Arrange
-        found = re.search(r"bold space at ([\d, or]+) pt", _flat("2.3"))
-        assert found is not None
+        found = _search(r"bold space at ([\d, or]+) pt", _flat("2.3"))
 
         # Act
         ours = profile.FINE_SPACE_SIZES_PT
@@ -363,12 +376,15 @@ class TestLabelsAndRoadMap:
         """
         # Arrange
         text = _between(_flat("2.2"), "Initials:", "A repeated letter")
+        mentions = re.findall(r"(?:Initials: |, )`([A-Z])` ((?:a )?[A-Za-z-]+)", text)
         listed: dict[str, str] = {}
-        for initial, word in re.findall(r"`([A-Z])` ((?:a )?[A-Za-z-]+)", text):
-            listed.setdefault(initial, word.removeprefix("a "))  # the first mention defines it
+        for initial, word in mentions:
+            kind = "-".join(part.capitalize() for part in word.removeprefix("a ").split("-"))
+            if listed.setdefault(initial, kind) != kind:
+                pytest.fail(f"the rules document gives {initial!r} two meanings: {kind!r}")
 
         # Act
-        ours = {initial: kind.lower() for initial, kind in profile.ROADMAP_TOKENS.items()}
+        ours = dict(profile.ROADMAP_TOKENS)
 
         # Assert
         assert ours == listed

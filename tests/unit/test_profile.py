@@ -56,7 +56,14 @@ class TestColumnWidth:
 
         Function under test: :attr:`songsheets.profile.SheetProfile.column_width`
         """
-        assert sheet.column_width == 288_000
+        # Arrange
+        expected = 288_000
+
+        # Act
+        width = sheet.column_width
+
+        # Assert
+        assert width == expected
 
     @pytest.mark.parametrize("sheet", [PACKET, PACKET_LARGE_PRINT])
     def test_packet_column_is_three_point_eight_inches(self, sheet: SheetProfile) -> None:
@@ -64,8 +71,15 @@ class TestColumnWidth:
 
         Function under test: :attr:`songsheets.profile.SheetProfile.column_width`
         """
+        # Arrange
         # 12240 - 432 - 720 - 144 = 10944 twips, shared by two columns = 5472 twips = 273.6 pt
-        assert sheet.column_width == 273_600
+        expected = 273_600
+
+        # Act
+        width = sheet.column_width
+
+        # Assert
+        assert width == expected
 
     def test_one_column_has_no_gap_to_subtract(self) -> None:
         """When the page has one column, column_width should be the whole text width.
@@ -91,12 +105,14 @@ class TestSheetProfile:
 
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
-        assert (sheet.page_width, sheet.page_height, sheet.columns, sheet.column_gap) == (
-            12240,
-            15840,
-            2,
-            144,
-        )
+        # Arrange
+        expected = (12240, 15840, 2, 144)
+
+        # Act
+        found = (sheet.page_width, sheet.page_height, sheet.columns, sheet.column_gap)
+
+        # Assert
+        assert found == expected
 
     def test_profile_is_immutable(self) -> None:
         """When a field of a profile is assigned, SheetProfile should raise.
@@ -106,9 +122,12 @@ class TestSheetProfile:
         # Arrange
         sheet = CHART
 
-        # Act / Assert
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        # Act
+        with pytest.raises(dataclasses.FrozenInstanceError) as raised:
             sheet.body_pt = 99  # type: ignore[misc]
+
+        # Assert
+        assert raised.value.args
 
     def test_large_print_chart_is_larger_than_the_regular_chart(self) -> None:
         """When the two chart profiles are compared, SheetProfile should give large print more.
@@ -116,21 +135,21 @@ class TestSheetProfile:
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
         # Arrange
-        large = (CHART_LARGE_PRINT.body_pt, CHART_LARGE_PRINT.title_pt)
+        fields = ["body_pt", "title_pt", "small_word_pt", "cue_pt", "spacer_pt", "ccli_pt"]
 
         # Act
-        regular = (CHART.body_pt, CHART.title_pt)
+        larger = [getattr(CHART_LARGE_PRINT, f) > getattr(CHART, f) for f in fields]
 
         # Assert
-        assert large == (14, 18)
-        assert regular == (12, 16)
+        assert all(larger)
 
     def test_large_print_chart_keeps_the_regular_break_sizes(self) -> None:
         """When the two chart profiles are compared, SheetProfile should keep the break sizes.
 
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
-        # Arrange: the rules document gives no break sizes for large print (see Task 3 prose).
+        # Arrange
+        # The rules document gives no break sizes for large print (see Task 3 prose).
         fields = ["title_break_pt", "authors_break_pt"]
 
         # Act
@@ -176,7 +195,10 @@ class TestSheetProfile:
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
         # Arrange
-        with_marker = [sheet.name for sheet in ALL_PROFILES if sheet.repeat_marker_pt]
+        profiles = ALL_PROFILES
+
+        # Act
+        with_marker = [sheet.name for sheet in profiles if sheet.repeat_marker_pt]
 
         # Assert
         assert with_marker == ["slide-lyrics"]
@@ -187,7 +209,10 @@ class TestSheetProfile:
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
         # Arrange
-        with_footer = [sheet.name for sheet in ALL_PROFILES if sheet.footer_license_pt]
+        profiles = ALL_PROFILES
+
+        # Act
+        with_footer = [sheet.name for sheet in profiles if sheet.footer_license_pt]
 
         # Assert
         assert with_footer == ["packet", "packet-large-print"]
@@ -262,4 +287,11 @@ class TestConstants:
 
         Function under test: :data:`songsheets.profile.ROADMAP_TOKENS`
         """
-        assert sorted(profile.ROADMAP_TOKENS) == ["B", "C", "E", "I", "O", "P", "R", "V"]
+        # Arrange
+        expected = ["B", "C", "E", "I", "O", "P", "R", "V"]
+
+        # Act
+        initials = sorted(profile.ROADMAP_TOKENS)
+
+        # Assert
+        assert initials == expected

@@ -39,12 +39,18 @@ GitHub Actions.
   failure. A wait on the machine-wide lock can be long, so run the command in the background
   when a tool call has a time limit. `--co`, `pre-commit`, ruff, mypy and `lint-imports`
   commands need no wrapper.
-- **Before Task 2 starts**, whoever runs the plan asks the user for the folders that hold their
-  songs and his service documents, and passes them to the Task 2 implementer, who writes them
-  into the untracked file `.songwords-paths` (Task 2 gives the format). The song-word hook
-  runs on every commit from Task 2 on and stops with a setup error when that file is missing.
-  A subagent that needs the paths and does not have them stops and reports NEEDS_CONTEXT; it
-  does not guess paths and does not commit.
+- **The song-word folders are already chosen.** The untracked, gitignored file
+  `.songwords-paths` in the repository root was written on 2026-12-06 with the folders the user
+  approved: his Songs folder and his service-document folders (Task 2 gives the format). No
+  task rewrites its folder lines or copies them into a tracked file. The song-word hook runs
+  on every commit from Task 2 on and stops with a setup error when that file is missing. A
+  subagent that finds it missing stops and reports NEEDS_CONTEXT; it does not guess paths
+  and does not commit.
+- **The rules-document check runs on every commit from Task 3 on** (the user's decision of
+  2026-12-06): Task 3 adds the `local` rules-document test to the commit gate. It needs the
+  user environment variable `SONGSHEETS_RULES_DOC`, which the user sets once from a normal
+  terminal (Task 3 gives the command); a shell started before that does not see it, so
+  restart the Claude app after it is set. CI never runs `local` tests.
 - **Widths are integers in millipoints** (thousandths of a point). No floating-point number
   takes part in a width comparison (spec section 5, rule 2). Type sizes are points as `float`
   in half-point steps.
@@ -180,7 +186,8 @@ in `tests/fitness/`), and every later task adds its own tests under `tests/unit/
     worktree.
   - Commit gate (`.claude/gate.json`): format check, `ruff check` plus `lint-imports`, `mypy`,
     a testmon-scoped `pytest --testmon-forceselect -m "not local"`, and `tests/fitness/` in
-    full without testmon.
+    full without testmon. Task 3 adds a third test line that runs the `local`
+    rules-document test.
 
 - [ ] **Step 1: Write the project files**
 
@@ -1410,8 +1417,9 @@ something, rather than passing quietly.
 **Files:**
 
 - Create: `scripts/check_no_song_words.py`, `tests/fitness/lorem_check.py`,
-  `tests/fixtures/lorem_words.txt`, `tests/fixtures/lorem_check_sample.cho`,
-  `.songwords-paths` (untracked, written from the two folder paths the controller supplies)
+  `tests/fixtures/lorem_words.txt`, `tests/fixtures/lorem_check_sample.cho`
+- Check, do not rewrite: `.songwords-paths` (untracked; already in the repository root with
+  the user's folders)
 - Modify: `pyproject.toml` (mypy also checks `scripts`), `.pre-commit-config.yaml` (add the
   `no-song-words` hook), `tests/conftest.py` (adds the small `.docx` writer both test files
   use)
@@ -4070,19 +4078,21 @@ Expected: `14 files already formatted`, `All checks passed!`, `Contracts: 1 kept
 `Success: no issues found in 14 source files`, then `181 passed` (108 + 73), then `73 passed`
 (Task 1's 51 and this task's 22).
 
-- [ ] **Step 11: Create the untracked list of song folders and run the hook**
+- [ ] **Step 11: Check the untracked list of song folders and run the hook**
 
-The controller supplies, in this task's prompt, the full paths of the two folders that hold the
-user's song files and service documents (the Songs folder and the folder of service
-descriptions). If the prompt does not give both paths, stop here and report NEEDS_CONTEXT: do
-not guess them, do not create the file, and do not commit (the hook added in Step 5 fails every
-commit while `.songwords-paths` is missing). Create `.songwords-paths` in the repository root,
-one folder per line, then a skip line for the Lorem Ipsum sample files that `tests/fixtures`
-copies. The file is gitignored; check that `git status` does not list it.
+`.songwords-paths` already sits in the repository root, written on 2026-12-06 with the
+folders the user approved: the Songs folder and the folders of service documents. Check that
+it is there, that every folder line names a folder that exists, and that its last line is
+the skip line for the Lorem Ipsum sample files that `tests/fixtures` copies. If the file is
+missing, stop here and report NEEDS_CONTEXT: do not guess the folders, do not create the
+file, and do not commit (the hook added in Step 5 fails every commit while it is missing).
+Do not change its folder lines and do not copy them into any tracked file or commit message.
+The file is gitignored; check that `git status` does not list it. Its form is one folder per
+line, then the skip line:
 
 ```text
 C:\path\to\the\songs\folder
-C:\path\to\the\service\documents\folder
+C:\path\to\a\service\documents\folder
 !Lorem Ipsum Sample*
 ```
 
@@ -4161,10 +4171,12 @@ Facts worked out from the rules document, which the tests below pin:
 - Test: `tests/unit/test_profile.py` (ordinary unit tests)
 - Test: `tests/unit/test_profile_rules_document.py` (marked `local`; reads the rules document)
 - Modify: `tests/fitness/import_rules.py` (take `profile` off `NOT_YET_WRITTEN`)
+- Modify: `.claude/gate.json` (add the rules-document test to the commit gate)
 
 **Interfaces:**
 - Consumes: nothing (standard library only). The pytest marker `local` is registered in
-  `pyproject.toml` by the project scaffold task.
+  `pyproject.toml` by the project scaffold task, which also wrote `.claude/gate.json` with
+  two lines under `"test"`.
 - Produces, all in `songsheets.profile`:
   - `ALLOWANCE: int = 800`, `MIN_CHORD_GAP_SPACES: int = 2`, `TIGHT_CHORD_GAP_SPACES: int = 1`,
     `FINE_SPACE_SIZES_PT: tuple[float, ...] = (2, 4, 6, 8, 10)`,
@@ -5169,19 +5181,47 @@ Run: `uv run ruff format tests/fitness/import_rules.py` and then
 
 Expected: PASS, with `profile`'s imports now checked.
 
-- [ ] **Step 8: Run the lint and type gates**
+- [ ] **Step 8: Add the rules-document test to the commit gate**
+
+Every commit from here on checks `profile` against the rules document, so the two cannot
+drift apart unnoticed. In `.claude/gate.json`, add a third line to the `"test"` list (the
+first two lines stay as they are):
+
+```json
+  "test": [
+    ["uv", "run", "pytest", "--testmon-forceselect", "-q", "-m", "not local"],
+    ["uv", "run", "pytest", "tests/fitness/", "--no-testmon", "-n", "auto", "-q"],
+    ["uv", "run", "pytest", "tests/unit/test_profile_rules_document.py", "--no-testmon", "-q"]
+  ]
+```
+
+The new line fails, by design, in any shell where `SONGSHEETS_RULES_DOC` is not set. The
+user sets it once for the account from a normal terminal (not a Claude shell, whose registry
+writes do not reach Windows), with the path used in Step 6:
+
+```powershell
+setx SONGSHEETS_RULES_DOC "<Songs folder>\__About, Other\Template\Song Sheet Formatting Rules.md"
+```
+
+Check it from a fresh shell: `python -c "import os; print(os.environ['SONGSHEETS_RULES_DOC'])"`
+prints the path. If it raises `KeyError`, the variable is not set for this session: stop and
+report NEEDS_CONTEXT, asking for the command above to be run and the Claude app restarted. Do
+not take the line back out of the gate and do not set the variable only inside the commit
+command.
+
+- [ ] **Step 9: Run the lint and type gates**
 
 Run: `uv run ruff format src tests; uv run ruff check src tests; uv run mypy src tests`
 
 Expected: ruff reports `All checks passed!` and mypy `Success: no issues found`.
 
-- [ ] **Step 9: Stage the files**
+- [ ] **Step 10: Stage the files**
 
 ```bash
-git add src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py tests/fitness/import_rules.py
+git add src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py tests/fitness/import_rules.py .claude/gate.json
 ```
 
-- [ ] **Step 10: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
 git commit -m "feat(profile): add sheet profiles and placement constants checked against the rules document"
@@ -14528,8 +14568,8 @@ passed (1,319 on 2026-12-06).
   serves the combined lyrics file.
 - A test that `profile.ROADMAP_TOKENS` and the `ROAD_MAP_INITIALS` copy in
   `scripts/check_no_song_words.py` hold the same initials is still to be written.
-- The rules-document test (`local` marker) runs only when someone runs it: the commit gate
-  and CI leave it out, because it needs `SONGSHEETS_RULES_DOC` set on the machine.
+- The rules-document test (`local` marker) runs in the commit gate from Task 3 on, and needs
+  `SONGSHEETS_RULES_DOC` set on the machine. CI leaves it out.
 - Chord names the `chords` module still rejects, because their meaning or house styling is
   not settled: `Cmin`, `Cmin7`, `C-`, `CMaj7`, `C(add9)`, `NC`, `C6/9`, `Cmaj7#11`, `C7#5`,
   `Caug7`, `C+7`, `Cmmaj7`, `Csus4add9`, `Cmaj11`, `C7sus2`, `Cm7sus4`. The catalog dry run
@@ -14539,5 +14579,7 @@ passed (1,319 on 2026-12-06).
 
 - Last task completed: none (plan written and reviewed 2026-12-06, not yet started).
 - Next task: Task 1.
-- Caveats: the first `uv sync` is a cold run and is done by hand; Task 2 needs the folders
-  that hold the user's songs and service documents (see Global Constraints) before it can commit.
+- Caveats: the first `uv sync` is a cold run and is done by hand; `.songwords-paths` is
+  already written (untracked) with the user's folders; Task 3 cannot commit until the user has run
+  the `setx SONGSHEETS_RULES_DOC` command of its Step 8 in a normal terminal and the Claude
+  app has been restarted.

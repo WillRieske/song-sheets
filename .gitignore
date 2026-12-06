@@ -7,6 +7,9 @@
 *.pdf
 *.lnk
 
+# The list of the user's own song and service folders that the song-word check reads.
+/.songwords-paths
+
 # Python
 __pycache__/
 *.py[cod]

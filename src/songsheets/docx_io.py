@@ -886,3 +886,32 @@ def split_paragraph(paragraph: Paragraph, line_index: int) -> tuple[Paragraph, P
     first = replace(paragraph, lines=paragraph.lines[:line_index])
     second = replace(paragraph, lines=paragraph.lines[line_index:], column_break_before=True)
     return first, second
+
+
+def _is_blank(line: Line) -> bool:
+    """Whether a line has no text beyond spaces."""
+    return not "".join(run.text for run in line.runs).strip(" ")
+
+
+def normalize_blank_lines(paragraph: Paragraph) -> Paragraph:
+    """Remove padding blank lines: at the edges, and a run of three or more becomes one.
+
+    One or two blank lines in a row are kept. A line is blank when its text is empty or only
+    spaces. The last line of a paragraph is its paragraph mark, so a blank last line stays and
+    is not counted among the blank lines before it. A paragraph with no lines comes back with
+    none. Not checked: that the paragraph would be accepted by ``to_bytes``.
+    """
+    lines = paragraph.lines
+    mark = lines[-1:] if lines and _is_blank(lines[-1]) else ()
+    body = lines[: len(lines) - len(mark)]
+    kept: list[Line] = []
+    pending: list[Line] = []
+    for line in body:
+        if _is_blank(line):
+            pending.append(line)
+            continue
+        if kept:
+            kept.extend(pending[:1] if len(pending) >= 3 else pending)
+        pending = []
+        kept.append(line)
+    return replace(paragraph, lines=(*kept, *mark))

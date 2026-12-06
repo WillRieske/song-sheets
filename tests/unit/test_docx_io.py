@@ -21,6 +21,7 @@ from songsheets.docx_io import (
     Paragraph,
     Run,
     from_bytes,
+    normalize_blank_lines,
     read_docx,
     split_paragraph,
     to_bytes,
@@ -1656,3 +1657,129 @@ class TestSplitParagraph:
         # Assert
         assert [p.column_break_before for p in again.paragraphs] == [False, True]
         assert again.paragraphs == (first, second)
+
+
+class TestNormalizeBlankLines:
+    """Tests for removing padding blank lines."""
+
+    @pytest.mark.parametrize(
+        ("pattern", "expected"),
+        [
+            ("--x-", "x-"),
+            ("-x", "x"),
+            ("x---", "x-"),
+            ("x--", "x-"),
+            ("x---x-", "x-x-"),
+            ("x-----x-", "x-x-"),
+            ("x--x-", "x--x-"),
+            ("x-x-", "x-x-"),
+            ("x-x", "x-x"),
+            ("---", "-"),
+            ("-", "-"),
+            ("x", "x"),
+        ],
+    )
+    def test_when_a_paragraph_has_padding_normalize_blank_lines_should_remove_it(
+        self, pattern: str, expected: str
+    ) -> None:
+        """When a paragraph has padding blank lines, normalize_blank_lines should remove it.
+
+        In a pattern, ``x`` is a text line and ``-`` a blank line; the last character is the
+        paragraph mark's line.
+
+        Function under test: :func:`songsheets.docx_io.normalize_blank_lines`
+        """
+        # Arrange
+        paragraph = single(*(make_line("Lorem" if mark == "x" else "") for mark in pattern))
+
+        # Act
+        result = normalize_blank_lines(paragraph)
+
+        # Assert
+        assert "".join("x" if line.runs else "-" for line in result.lines) == expected
+
+    def test_when_a_run_of_blank_lines_is_cut_normalize_blank_lines_should_keep_the_first(
+        self,
+    ) -> None:
+        """When a run of three blank lines is cut, normalize_blank_lines should keep the first.
+
+        Function under test: :func:`songsheets.docx_io.normalize_blank_lines`
+        """
+        # Arrange
+        paragraph = single(
+            make_line("Lorem"),
+            make_line(break_size=7.0),
+            make_line(break_size=6.0),
+            make_line(break_size=5.0),
+            make_line("Ipsum"),
+        )
+
+        # Act
+        result = normalize_blank_lines(paragraph)
+
+        # Assert
+        assert [line.break_size for line in result.lines] == [12.0, 7.0, 12.0]
+
+    def test_when_a_line_holds_only_spaces_normalize_blank_lines_should_treat_it_as_blank(
+        self,
+    ) -> None:
+        """When a line holds only spaces, normalize_blank_lines should treat it as blank.
+
+        Function under test: :func:`songsheets.docx_io.normalize_blank_lines`
+        """
+        # Arrange
+        paragraph = single(
+            make_line("   "), make_line("Lorem"), make_line("  "), make_line("Ipsum"), make_line()
+        )
+
+        # Act
+        result = normalize_blank_lines(paragraph)
+
+        # Assert
+        assert [line.runs[0].text if line.runs else "" for line in result.lines] == [
+            "Lorem",
+            "  ",
+            "Ipsum",
+            "",
+        ]
+
+    def test_when_a_paragraph_is_cleaned_normalize_blank_lines_should_keep_its_settings(
+        self,
+    ) -> None:
+        """When a paragraph is cleaned, normalize_blank_lines should keep its break and spacing.
+
+        Function under test: :func:`songsheets.docx_io.normalize_blank_lines`
+        """
+        # Arrange
+        paragraph = Paragraph(
+            lines=(make_line(), make_line("Lorem"), make_line()),
+            column_break_before=True,
+            spacing_after=0,
+            line_spacing=240,
+        )
+
+        # Act
+        result = normalize_blank_lines(paragraph)
+
+        # Assert
+        assert (result.column_break_before, result.spacing_after, result.line_spacing) == (
+            True,
+            0,
+            240,
+        )
+
+    def test_when_a_paragraph_has_no_lines_normalize_blank_lines_should_give_it_back_unchanged(
+        self,
+    ) -> None:
+        """When a paragraph has no lines, normalize_blank_lines should give it back unchanged.
+
+        Function under test: :func:`songsheets.docx_io.normalize_blank_lines`
+        """
+        # Arrange
+        paragraph = Paragraph(lines=())
+
+        # Act
+        result = normalize_blank_lines(paragraph)
+
+        # Assert
+        assert result == paragraph

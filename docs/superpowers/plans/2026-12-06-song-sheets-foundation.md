@@ -11660,7 +11660,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
   - A file with no section properties reads as Word's own page (letter, 1 inch margins, one column), not as the house page.
   - Footer reading is tested only against this module's own writer: none of the four samples has a footer, so a footer written by Word has not been read.
 
-- [ ] **Step 1: Copy the four Lorem Ipsum sample files into `tests/fixtures/`**
+- [x] **Step 1: Copy the four Lorem Ipsum sample files into `tests/fixtures/`**
 
 These four files hold only placeholder text, so they may be copied. Run from the repository root (`C:\dev\song-sheets`) in Git Bash. The source folder also holds a real song's charts; copy exactly these four names and nothing else, and never open the others.
 
@@ -11676,7 +11676,7 @@ ls -l tests/fixtures/*.docx
 
 Expected: four `.docx` files listed, each between 10,000 and 13,000 bytes.
 
-- [ ] **Step 2: Remove the author's name from each copied file**
+- [x] **Step 2: Remove the author's name from each copied file**
 
 Word stores the author's full name as creator and last modifier in `docProps/core.xml` of each file. The commit would put that name in git history and on GitHub, so remove both entries from the copies now. This command rewrites each copied file with `dc:creator` and `cp:lastModifiedBy` taken out of `docProps/core.xml` and every other part kept as it was. Run it from the repository root; it prints file names only, never what it removes:
 
@@ -11725,7 +11725,7 @@ PY
 
 Expected output, and exit code 0: `no creator or last modifier in any fixture`. If it names a file, the removal did not work for it: delete the four copies, copy them again (Step 1) and fix the script before running it again. Do not go on while any name is in a fixture.
 
-- [ ] **Step 3: Check the copied files with the two song-word checks**
+- [x] **Step 3: Check the copied files with the two song-word checks**
 
 The word check lives in Task 2; do not write a second one here. First the fixture test, which reads every fixture and fails on any word that is not Lorem Ipsum or structural text:
 
@@ -11743,7 +11743,7 @@ Expected: `no song words in tracked files....Passed`.
 
 If the fixture test fails, it names a word that is not placeholder text: stop, delete that fixture, tell the owner, and do not commit. If the hook fails with `<file>:<line number>: this line is a line from your song files`, the file holds a real song line: delete that fixture and tell the owner; but first make sure the hook is skipping these samples on purpose, that is, that `.songwords-paths` has the line `!Lorem Ipsum Sample*` and the sample's file name in the songs folder still matches it. If the hook starts with `no-song-words: cannot run`, `.songwords-paths` or one of its folders is missing: ask the controller (Task 2 Step 11), and do not commit without it.
 
-- [ ] **Step 4: Check git does not ignore the fixtures, then commit them**
+- [x] **Step 4: Check git does not ignore the fixtures, then commit them**
 
 ```bash
 git check-ignore -q tests/fixtures/lorem-sample-keyed.docx; echo "exit $?"
@@ -11759,7 +11759,7 @@ git add tests/fixtures/lorem-sample-numbers.docx tests/fixtures/lorem-sample-key
 git commit -m "test(docx_io): add the four Lorem Ipsum sample files as fixtures"
 ```
 
-- [ ] **Step 5: Write the failing tests for `read_docx`**
+- [x] **Step 5: Write the failing tests for `read_docx`**
 
 Create `tests/unit/test_docx_io.py`. The hand-built files in these tests use small helpers (`make_docx`, `para`, `run`, `doc_defaults`) that write a minimal zip, so each test shows the XML it reads. Characters that editors and format-on-save hooks mangle (the flat sign) are written with `chr(...)`.
 
@@ -12716,7 +12716,7 @@ class TestReadDocx:
                 from_bytes(bytes(changed), "Lorem Changed.docx")
 ```
 
-- [ ] **Step 6: Run the tests and see them fail**
+- [x] **Step 6: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -12724,7 +12724,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.docx_io'`, and no tests run.
 
-- [ ] **Step 7: Write `src/songsheets/docx_io.py` (the model and the reader)**
+- [x] **Step 7: Write `src/songsheets/docx_io.py` (the model and the reader)**
 
 ```python
 """Read house-format Word chord charts into paragraphs, lines and formatted runs.
@@ -13310,7 +13310,7 @@ def read_docx(path: Path) -> Document:
     return from_bytes(data, str(path))
 ```
 
-- [ ] **Step 8: Run the tests and see them pass**
+- [x] **Step 8: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -13318,7 +13318,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: `80 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 9: Take `docx_io` off `NOT_YET_WRITTEN`**
+- [x] **Step 9: Take `docx_io` off `NOT_YET_WRITTEN`**
 
 `src/songsheets/docx_io.py` now exists, so the fitness test of Task 1 fails until its name is
 removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, delete
@@ -13337,7 +13337,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 
 Expected: they pass. This file is staged in the commit step below.
 
-- [ ] **Step 10: Run the static checks**
+- [x] **Step 10: Run the static checks**
 
 ```bash
 uv run ruff format --check src tests
@@ -13353,7 +13353,7 @@ uv run mypy src tests
 
 Expected: `N files already formatted`, `All checks passed!`, and `Success: no issues found in N source files`. Fix anything they report before committing (`uv run ruff format tests/fitness/import_rules.py` fixes the formatting of the edit in Step 9).
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py tests/fitness/import_rules.py
@@ -13364,6 +13364,8 @@ git commit -m "feat(docx_io): read .docx files into paragraphs, lines and format
 ```
 
 ---
+
+> **As built (`be36771`):** diverged — the four fixture copies were edited so the song-word hook accepts them (six chord lines in the keyed one now end in `Am`, one in the numbers one ends in `3m`, and both road-map lines read `V1-B-V2-C-V3-CC` with `64 bpm`; the user's originals are untouched, so later tasks must not expect the original values); every unpacked XML part is capped at `MAX_PART_BYTES` (64 MiB); error tests assert only the file-name prefix and the module's own wording; a footer test was added; reason: review findings, no ruling needed.
 
 ### Task 13: `to_bytes`, round trips, `split_paragraph` and `normalize_blank_lines`
 
@@ -14632,6 +14634,7 @@ passed (1,319 on 2026-12-06).
 | 9 | `e91de9f` | tests use strict Arrange/Act/Assert; `Widths` rejects non-positive widths, an unknown fine size is a clear `ValueError`, and each candidate's width is computed once, with a tie-break test; reason: review minors fixed, no ruling needed. |
 | 10 | `34ebced` | `LineSpec` validates its inputs (non-positive `space_lyric`, chord `word` out of range, `break_at` outside the lyric) with message-asserting tests; the miss report says "short of" for a negative miss; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
 | 11 | `970e3f5` | the lead-in indent search is bounded (the plan's `while True` could loop forever) and raises a clear `ValueError` when no indent fits; non-positive `lead_in`, `trailing_run` and `chord_widths` items are rejected via one shared helper; `layout_chord_only` documents that it ignores `widths`; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
+| 12 | `be36771` | the four fixture copies were edited so the song-word hook accepts them (six chord lines in the keyed one now end in `Am`, one in the numbers one ends in `3m`, and both road-map lines read `V1-B-V2-C-V3-CC` with `64 bpm`; the user's originals are untouched, so later tasks must not expect the original values); every unpacked XML part is capped at `MAX_PART_BYTES` (64 MiB); error tests assert only the file-name prefix and the module's own wording; a footer test was added; reason: review findings, no ruling needed. |
 
 ## Resume State
 

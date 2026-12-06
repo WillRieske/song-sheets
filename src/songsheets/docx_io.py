@@ -18,10 +18,15 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
-_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+# Each namespace address is written once; the reader uses it as a tag prefix (in braces) and
+# the writer as plain text in attributes.
+_URI_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_URI_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_URI_PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+_W = "{" + _URI_W + "}"
+_R = "{" + _URI_R + "}"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
-_PACKAGE_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_PACKAGE_REL = "{" + _URI_PACKAGE_REL + "}"
 MAX_PART_BYTES = 64 * 1024 * 1024  # most one XML part may unpack to (a guard against zip bombs)
 _OFF_VALUES = ("0", "false", "off")
 _BUILT_IN_SIZE = 10.0  # Word's size when a file names none anywhere
@@ -647,15 +652,10 @@ def read_docx(path: Path) -> Document:
 
 # ---------- writing ----------
 
-_NAMESPACES = (
-    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
-)
+_NAMESPACES = f'xmlns:w="{_URI_W}" xmlns:r="{_URI_R}"'
 _XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 _ZIP_DATE = (1980, 1, 1, 0, 0, 0)  # a fixed date, so the same document gives the same bytes
 _HOUSE_FONT = "Arial"
-_NS_PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
-_NS_OFFICE_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml"
 
 _CONTENT_TYPES_HEAD = (
@@ -671,8 +671,8 @@ _CONTENT_TYPES_FOOTER = (
     f'<Override PartName="/word/footer1.xml" ContentType="{_WORD_TYPE}.footer+xml"/>'
 )
 _ROOT_RELS = (
-    f'<Relationships xmlns="{_NS_PACKAGE_RELS}">'
-    f'<Relationship Id="rId1" Type="{_NS_OFFICE_RELS}/officeDocument" Target="word/document.xml"/>'
+    f'<Relationships xmlns="{_URI_PACKAGE_REL}">'
+    f'<Relationship Id="rId1" Type="{_URI_R}/officeDocument" Target="word/document.xml"/>'
     "</Relationships>"
 )
 _SETTINGS = (
@@ -812,12 +812,12 @@ def _styles_xml(default_size: float) -> str:
 def _document_rels(*, footer: bool) -> str:
     """Write the relationships from document.xml to its styles, settings and footer."""
     rels = (
-        f'<Relationship Id="rId1" Type="{_NS_OFFICE_RELS}/styles" Target="styles.xml"/>'
-        f'<Relationship Id="rId2" Type="{_NS_OFFICE_RELS}/settings" Target="settings.xml"/>'
+        f'<Relationship Id="rId1" Type="{_URI_R}/styles" Target="styles.xml"/>'
+        f'<Relationship Id="rId2" Type="{_URI_R}/settings" Target="settings.xml"/>'
     )
     if footer:
-        rels += f'<Relationship Id="rId3" Type="{_NS_OFFICE_RELS}/footer" Target="footer1.xml"/>'
-    return f'{_XML_HEADER}<Relationships xmlns="{_NS_PACKAGE_RELS}">{rels}</Relationships>'
+        rels += f'<Relationship Id="rId3" Type="{_URI_R}/footer" Target="footer1.xml"/>'
+    return f'{_XML_HEADER}<Relationships xmlns="{_URI_PACKAGE_REL}">{rels}</Relationships>'
 
 
 def to_bytes(document: Document) -> bytes:
@@ -826,7 +826,9 @@ def to_bytes(document: Document) -> bytes:
     The same document always gives the same bytes on one machine and one zlib build, so
     compare documents (``from_bytes(to_bytes(document))``) across machines. ``left_behind`` is
     not written. A paragraph whose ``spacing_after`` or ``line_spacing`` is ``None`` (only
-    possible for one built in code) is written with 0 pt after and single spacing. Nothing
+    possible for one built in code) is written with 0 pt after and single spacing. A footer
+    with no text and no page number (``Footer(center=(), page_number_size=None)``) is written
+    but reads back as ``footer=None``, so that document does not round-trip equal. Nothing
     here writes to a path; the caller saves the bytes.
 
     Raises ``DocxError`` for run text or a font name holding a character XML cannot hold, an

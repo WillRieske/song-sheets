@@ -1474,7 +1474,8 @@ class TestToBytes:
 
         Function under test: :func:`songsheets.docx_io.to_bytes`
         """
-        # Arrange (the parametrized ``document`` is the arrange)
+        # Arrange
+        # (the document is the parametrized value)
 
         # Act
         with pytest.raises(DocxError) as caught:
@@ -1537,7 +1538,8 @@ class TestToBytes:
 
         Function under test: :func:`songsheets.docx_io.to_bytes`
         """
-        # Arrange (the drawn ``text`` is the arrange)
+        # Arrange
+        # (the text is the @given parameter, drawn by the strategy)
         line = Line(runs=(Run(text=text, size=12.0),), break_size=12.0)
         document = make_document(single(line))
 
@@ -1546,6 +1548,118 @@ class TestToBytes:
 
         # Assert
         assert again == document
+
+    def test_when_the_document_is_written_to_bytes_should_fix_every_date_and_compression(
+        self,
+    ) -> None:
+        """When a document is written, to_bytes should give every part the fixed date, deflated.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        footer = Footer(center=(Run(text="Lorem", size=6.0),), page_number_size=12.0)
+        document = make_document(single(make_line("Lorem")), footer=footer)
+
+        # Act
+        with zipfile.ZipFile(io.BytesIO(to_bytes(document))) as archive:
+            infos = archive.infolist()
+
+        # Assert
+        assert len(infos) == 7
+        assert {info.date_time for info in infos} == {(1980, 1, 1, 0, 0, 0)}
+        assert {info.compress_type for info in infos} == {zipfile.ZIP_DEFLATED}
+
+    def test_when_a_footer_has_no_text_and_no_page_number_to_bytes_should_read_back_as_none(
+        self,
+    ) -> None:
+        """When a footer has no text and no page number, it reads back as no footer at all.
+
+        Such a footer has nothing to carry, so ``from_bytes`` gives ``None`` for it: the
+        document does not round-trip equal, by design.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        footer = Footer(center=(), page_number_size=None)
+        document = make_document(single(make_line("Lorem")), footer=footer)
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again.footer is None
+        assert again != document
+
+    @given(
+        font=st.text(
+            alphabet=st.characters(
+                min_codepoint=0x20,
+                exclude_categories=["Cs"],
+                exclude_characters=chr(0xFFFE) + chr(0xFFFF),
+            ),
+            min_size=1,
+        )
+    )
+    def test_when_a_font_name_is_any_text_to_bytes_should_read_back_the_same_name(
+        self, font: str
+    ) -> None:
+        """When a font name holds only characters XML can hold, to_bytes should keep it.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        # (the font is the @given parameter, drawn by the strategy)
+        styled = Run(text="Lorem", size=12.0, font=font)
+        document = make_document(single(Line(runs=(styled,), break_size=12.0)))
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again == document
+
+    @given(half_points=st.integers(min_value=1, max_value=3000))
+    def test_when_a_size_is_any_whole_half_point_to_bytes_should_read_back_the_same_size(
+        self, half_points: int
+    ) -> None:
+        """When a size is a positive whole number of half-points, to_bytes should keep it.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        # (the size is the @given parameter, drawn by the strategy)
+        size = half_points / 2
+        document = make_document(
+            single(Line(runs=(Run(text="Lorem", size=size),), break_size=size))
+        )
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again == document
+
+    @given(half_points=st.integers(min_value=1, max_value=3000))
+    def test_when_a_size_is_between_half_points_to_bytes_should_raise(
+        self, half_points: int
+    ) -> None:
+        """When a size falls between two half-points, to_bytes should raise a DocxError.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        # (the size is built from the @given parameter, drawn by the strategy)
+        size = half_points / 2 + 0.25
+        document = make_document(
+            single(Line(runs=(Run(text="Lorem", size=size),), break_size=12.0))
+        )
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "half-points" in str(caught.value)
 
     def test_when_a_run_has_no_text_to_bytes_should_write_nothing_for_it(self) -> None:
         """When a run has no text, to_bytes should write nothing for it.

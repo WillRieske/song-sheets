@@ -46,6 +46,91 @@ PACKET_PAGE_FIELDS = [
     "footer_page_number_pt",
 ]
 
+_SHEET_MARGINS: dict[str, float | int | None] = {
+    "margin_top": 432,
+    "margin_bottom": 288,
+    "margin_left": 288,
+    "margin_right": 288,
+}
+_PACKET_MARGINS: dict[str, float | int | None] = {
+    "margin_top": 432,
+    "margin_bottom": 720,
+    "margin_left": 432,
+    "margin_right": 720,
+}
+_NO_EXTRAS: dict[str, float | int | None] = {
+    "small_word_pt": None,
+    "cue_pt": None,
+    "repeat_marker_pt": None,
+    "repeat_marker_break_pt": None,
+    "blank_slide_note_pt": None,
+    "footer_license_pt": None,
+    "footer_page_number_pt": None,
+}
+_CHART_SIZES: dict[str, float | int | None] = {
+    "title_pt": 16,
+    "title_break_pt": 14,
+    "authors_pt": 10,
+    "authors_break_pt": 12,
+    "body_pt": 12,
+    "spacer_pt": 7,
+    "ccli_pt": 6,
+}
+_LARGE_SIZES: dict[str, float | int | None] = {
+    **_CHART_SIZES,
+    "title_pt": 18,
+    "body_pt": 14,
+    "spacer_pt": 8,
+    "ccli_pt": 7,
+}
+_LYRICS_SIZES: dict[str, float | int | None] = {**_CHART_SIZES, "title_pt": 14, "body_pt": 14}
+HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
+    "chart": {
+        **_NO_EXTRAS,
+        **_CHART_SIZES,
+        **_SHEET_MARGINS,
+        "small_word_pt": 10,
+        "cue_pt": 11,
+    },
+    "chart-large-print": {
+        **_NO_EXTRAS,
+        **_LARGE_SIZES,
+        **_SHEET_MARGINS,
+        "small_word_pt": 11,
+        "cue_pt": 12,
+    },
+    "slide-lyrics": {
+        **_NO_EXTRAS,
+        **_LYRICS_SIZES,
+        **_SHEET_MARGINS,
+        "authors_break_pt": 10,
+        "repeat_marker_pt": 12,
+        "repeat_marker_break_pt": 7,
+        "blank_slide_note_pt": 12,
+    },
+    "congregation-lyrics": {**_NO_EXTRAS, **_LYRICS_SIZES, **_SHEET_MARGINS},
+    "packet": {
+        **_NO_EXTRAS,
+        **_CHART_SIZES,
+        **_PACKET_MARGINS,
+        "small_word_pt": 10,
+        "cue_pt": 11,
+        "footer_license_pt": 6,
+        "footer_page_number_pt": 12,
+    },
+    "packet-large-print": {
+        **_NO_EXTRAS,
+        **_LARGE_SIZES,
+        **_PACKET_MARGINS,
+        "small_word_pt": 11,
+        "cue_pt": 12,
+        "footer_license_pt": 6,
+        "footer_page_number_pt": 12,
+    },
+}
+"""Every size and margin of each profile, written out so CI pins the house values. The rules
+document test (local only) proves these equal the document."""
+
 
 class TestColumnWidth:
     """Tests of the column_width property."""
@@ -81,6 +166,22 @@ class TestColumnWidth:
         # Assert
         assert width == expected
 
+    @pytest.mark.parametrize("columns", [0, -1])
+    def test_a_profile_needs_at_least_one_column(self, columns: int) -> None:
+        """When a profile has fewer than one column, SheetProfile should raise ValueError.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        template = CHART
+
+        # Act
+        with pytest.raises(ValueError, match="columns must be at least 1") as raised:
+            dataclasses.replace(template, columns=columns)
+
+        # Assert
+        assert str(columns) in str(raised.value)
+
     def test_one_column_has_no_gap_to_subtract(self) -> None:
         """When the page has one column, column_width should be the whole text width.
 
@@ -110,6 +211,21 @@ class TestSheetProfile:
 
         # Act
         found = (sheet.page_width, sheet.page_height, sheet.columns, sheet.column_gap)
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize("sheet", ALL_PROFILES, ids=lambda sheet: sheet.name)
+    def test_every_size_and_margin_is_the_house_value(self, sheet: SheetProfile) -> None:
+        """When a profile is read, SheetProfile should hold the house sizes and margins.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        expected = HOUSE_VALUES[sheet.name]
+
+        # Act
+        found = {field: getattr(sheet, field) for field in expected}
 
         # Assert
         assert found == expected

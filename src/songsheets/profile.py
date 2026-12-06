@@ -32,10 +32,10 @@ SPACED_HYPHEN: str = " - "
 CCLI_LICENSE: str = "00000"
 """The church's CCLI license number, printed once per page in a combined file's footer."""
 
-CONTAINER_FOLDERS = ("Christmas songs", "Psalms")
+CONTAINER_FOLDERS: tuple[str, ...] = ("Christmas songs", "Psalms")
 """Folders directly inside ``Songs`` that hold song folders and are not song folders."""
 
-MASHUP_PREFIX = "mashup"
+MASHUP_PREFIX: str = "mashup"
 """A folder whose name starts with this (any case) is a mashup, a song of its own."""
 
 NEVER_READ_FOLDERS: tuple[str, ...] = ("__MACOSX", "thumbnail", "CCLI docs", "_backups")
@@ -113,6 +113,16 @@ class SheetProfile:
     blank_slide_note_pt: float | None = None
     footer_license_pt: float | None = None
     footer_page_number_pt: float | None = None
+
+    def __post_init__(self) -> None:
+        """Reject a profile with no column, which has no column width.
+
+        Raises:
+            ValueError: ``columns`` is less than 1.
+
+        """
+        if self.columns < 1:
+            raise ValueError(f"columns must be at least 1, got {self.columns}")
 
     @property
     def column_width(self) -> int:

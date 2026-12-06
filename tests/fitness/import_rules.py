@@ -5,11 +5,19 @@ are stated once, in the import-linter contracts in pyproject.toml (a `layers` co
 `forbidden` contract), and read from there by `load_rules`, so `lint-imports` and the fitness
 test cannot drift apart. This module adds what import-linter cannot check: the standard
 library only, and no dynamic imports.
+
+"No dynamic imports" means the forms that arise by accident or in one line: a reference to
+`__import__`, `import_module`, `exec`, `eval`, `__builtins__` or the name `compile`; a string
+equal to one of those names (`getattr(builtins, "__import__")`); and an import of a module
+that exists to load code (`importlib`, `runpy`, `pkgutil`, `zipimport`, `builtins`, `code`,
+and the interpreter's own import machinery). Deliberate disguise stays accepted: a name built
+from pieces, a `sys.modules[...]` lookup, and a subprocess. A reviewer catches those.
 """
 
 from __future__ import annotations
 
 import ast
+import importlib.machinery
 import sys
 import tomllib
 from collections.abc import Mapping
@@ -22,10 +30,12 @@ __all__ = [
     "NOT_YET_WRITTEN",
     "PACKAGE",
     "PACKAGE_ROOT",
+    "SOURCE_SUFFIXES",
     "SRC",
     "allowed_internal",
     "load_rules",
     "module_files",
+    "unchecked_files",
     "violations",
 ]
 
@@ -90,8 +100,29 @@ LAYERS, NEVER_IMPORTS = load_rules(tomllib.loads(_PYPROJECT.read_text(encoding="
 NOT_YET_WRITTEN: frozenset[str] = frozenset()
 
 # Names that load code the import statements do not show, and modules that exist to do it.
-_DYNAMIC_NAMES = frozenset({"__import__", "import_module", "exec", "eval"})
-_LOADER_MODULES = frozenset({"importlib", "runpy", "pkgutil"})
+_DYNAMIC_NAMES = frozenset({"__import__", "import_module", "exec", "eval", "__builtins__"})
+# `compile` is flagged as a bare name only: `re.compile` is an attribute and is fine.
+_DYNAMIC_BARE_NAMES = _DYNAMIC_NAMES | {"compile"}
+_LOADER_MODULES = frozenset(
+    {
+        "importlib",
+        "runpy",
+        "pkgutil",
+        "zipimport",
+        "builtins",
+        "code",
+        "_imp",
+        "_frozen_importlib",
+        "_frozen_importlib_external",
+    }
+)
+
+# The file suffixes Python runs as source. The project is Windows only, where `.pyw` is
+# importable as well as `.py` (importlib.machinery.SOURCE_SUFFIXES there); named here so the
+# checks do not depend on the platform they run on.
+SOURCE_SUFFIXES = (".py", ".pyw")
+# Everything Python can import from a folder: source, bytecode and extension modules.
+_IMPORTABLE_SUFFIXES = frozenset(importlib.machinery.all_suffixes()) | set(SOURCE_SUFFIXES)
 
 
 def allowed_internal(module: str) -> frozenset[str]:
@@ -112,15 +143,41 @@ def allowed_internal(module: str) -> frozenset[str]:
 
 
 def module_files(module: str, src: Path = SRC) -> list[Path]:
-    """Return the source files of `module`: `<module>.py` and/or every file in `<module>/`."""
+    """Return the source files of `module`: `<module>.py` and/or every file in `<module>/`.
+
+    A `.pyw` file counts as source, as it is importable on Windows.
+    """
     files: list[Path] = []
-    single = src / f"{module}.py"
-    if single.is_file():
-        files.append(single)
+    for suffix in SOURCE_SUFFIXES:
+        single = src / f"{module}{suffix}"
+        if single.is_file():
+            files.append(single)
     package = src / module
     if package.is_dir():
-        files.extend(sorted(package.rglob("*.py")))
+        files.extend(
+            sorted(
+                path
+                for path in package.rglob("*")
+                if path.is_file() and path.suffix in SOURCE_SUFFIXES
+            )
+        )
     return files
+
+
+def unchecked_files(src: Path, checked: set[Path]) -> list[str]:
+    """Return the files under `src` Python could import that are not in `checked`.
+
+    Any importable suffix counts (source, bytecode or extension module), not only `.py`;
+    `__pycache__` folders are skipped. Paths are relative to `src`, sorted.
+    """
+    return sorted(
+        str(path.relative_to(src))
+        for path in src.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix in _IMPORTABLE_SUFFIXES
+        and path not in checked
+    )
 
 
 def _absolute_names(node: ast.Import | ast.ImportFrom, package_parts: tuple[str, ...]) -> list[str]:
@@ -150,8 +207,13 @@ def violations(source: str, package_parts: tuple[str, ...], owner: str) -> list[
     for node in ast.walk(ast.parse(source)):
         # Any reference, not only a call: `f = importlib.import_module; f("x")` is the same hole.
         name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
-        if isinstance(node, ast.Name | ast.Attribute) and name in _DYNAMIC_NAMES:
+        if (isinstance(node, ast.Name) and name in _DYNAMIC_BARE_NAMES) or (
+            isinstance(node, ast.Attribute) and name in _DYNAMIC_NAMES
+        ):
             found.append(f"line {node.lineno}: dynamic import `{name}` hides what is imported")
+        # The same names reached through a string: `getattr(builtins, "__import__")`.
+        if isinstance(node, ast.Constant) and node.value in _DYNAMIC_NAMES:
+            found.append(f"line {node.lineno}: dynamic import `{node.value}` named as a string")
         if not isinstance(node, ast.Import | ast.ImportFrom):
             continue
         for dotted in _absolute_names(node, package_parts):

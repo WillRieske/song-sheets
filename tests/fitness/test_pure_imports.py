@@ -16,6 +16,7 @@ from tests.fitness.import_rules import (
     allowed_internal,
     load_rules,
     module_files,
+    unchecked_files,
     violations,
 )
 
@@ -83,6 +84,17 @@ class TestViolations:
             ("import runpy\n", "chords", "runpy"),
             ("from pkgutil import get_data\n", "chords", "pkgutil"),
             ("from songsheets.profile import SIZE\n", PACKAGE_ROOT, "songsheets.profile"),
+            ("import builtins\n", "chords", "builtins"),
+            ("import zipimport\n", "chords", "zipimport"),
+            ("import _imp\n", "chords", "_imp"),
+            ("import _frozen_importlib\n", "chords", "_frozen_importlib"),
+            ("import _frozen_importlib_external\n", "chords", "_frozen_importlib_external"),
+            ("import code\n", "chords", "code"),
+            ("f = compile\n", "chords", "compile"),
+            ("x = __builtins__['__import__']\n", "chords", "__builtins__"),
+            ("x = getattr(b, '__import__')\n", "chords", "as a string"),
+            ("x = getattr(b, 'exec')\n", "chords", "as a string"),
+            ("x = getattr(b, 'import_module')\n", "chords", "as a string"),
         ],
     )
     def test_forbidden_imports_are_reported(self, source: str, owner: str, fragment: str) -> None:
@@ -95,6 +107,22 @@ class TestViolations:
 
         # Assert
         assert any(fragment in line for line in found), found
+
+    @pytest.mark.parametrize(
+        "source",
+        ["import re\nx = re.compile('a')\n", "x = 'import the words'\n"],
+        ids=["re.compile is an attribute", "an ordinary string"],
+    )
+    def test_ordinary_uses_of_compile_and_strings_are_not_reported(self, source: str) -> None:
+        """When `compile` is an attribute or a string is ordinary, violations should be quiet.
+
+        Function under test: :func:`tests.fitness.import_rules.violations`
+        """
+        # Arrange & Act
+        found = violations(source, (PACKAGE,), "chords")
+
+        # Assert
+        assert found == []
 
     def test_a_relative_import_inside_a_package_resolves_against_that_package(self) -> None:
         """When a file in songsheets/chordpro/ imports `..profile`, violations should allow it.
@@ -152,8 +180,32 @@ class TestLoadRules:
             {"tool": {"importlinter": {"contracts": []}}},
             {"tool": {"importlinter": {"contracts": [{"type": "layers", "layers": []}]}}},
             {"tool": {"importlinter": {"contracts": [{"type": "layers", "layers": ["a.b"]}]}}},
+            {
+                "tool": {
+                    "importlinter": {
+                        "contracts": [
+                            {"type": "layers", "layers": ["songsheets.a"]},
+                            {"type": "layers", "layers": ["songsheets.b"]},
+                        ]
+                    }
+                }
+            },
+            {
+                "tool": {
+                    "importlinter": {
+                        "contracts": [{"type": "layers", "layers": ["songsheets.a.b"]}]
+                    }
+                }
+            },
         ],
-        ids=["no tool table", "no contracts", "empty layers", "layer outside the package"],
+        ids=[
+            "no tool table",
+            "no contracts",
+            "empty layers",
+            "layer outside the package",
+            "two layers contracts",
+            "a dotted submodule",
+        ],
     )
     def test_a_missing_or_malformed_contract_raises(self, pyproject: dict[str, object]) -> None:
         """When the contracts are missing or malformed, load_rules should raise, not return none.
@@ -217,6 +269,26 @@ class TestModuleFiles:
             package / "reader.py",
         ]
 
+    def test_a_pyw_file_is_source_too(self, tmp_path: Path) -> None:
+        """When a module has a `.pyw` file, module_files should return it, so it is scanned.
+
+        Function under test: :func:`tests.fitness.import_rules.module_files`
+        """
+        # Arrange
+        (tmp_path / "chords.pyw").write_text("", encoding="utf-8")
+        package = tmp_path / "chordpro"
+        package.mkdir()
+        (package / "reader.pyw").write_text("", encoding="utf-8")
+        (package / "notes.txt").write_text("", encoding="utf-8")
+
+        # Act
+        single = module_files("chords", tmp_path)
+        folder = module_files("chordpro", tmp_path)
+
+        # Assert
+        assert single == [tmp_path / "chords.pyw"]
+        assert folder == [package / "reader.pyw"]
+
     def test_an_absent_module_has_no_files(self, tmp_path: Path) -> None:
         """When a module has neither a file nor a folder, module_files should return nothing.
 
@@ -227,6 +299,45 @@ class TestModuleFiles:
 
         # Assert
         assert files == []
+
+
+class TestUncheckedFiles:
+    """Tests of unchecked_files."""
+
+    @pytest.mark.parametrize("name", ["stray.pyw", "stray.py", "stray.pyc", "stray.pyd"])
+    def test_an_importable_file_that_is_not_checked_is_listed(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """When an importable file is not in `checked`, unchecked_files should list it.
+
+        Function under test: :func:`tests.fitness.import_rules.unchecked_files`
+        """
+        # Arrange
+        (tmp_path / name).write_text("", encoding="utf-8")
+
+        # Act
+        found = unchecked_files(tmp_path, set())
+
+        # Assert
+        assert found == [name]
+
+    def test_checked_data_and_cache_files_are_not_listed(self, tmp_path: Path) -> None:
+        """When a file is checked, not importable, or in `__pycache__`, it should not be listed.
+
+        Function under test: :func:`tests.fitness.import_rules.unchecked_files`
+        """
+        # Arrange
+        checked = tmp_path / "chords.py"
+        checked.write_text("", encoding="utf-8")
+        (tmp_path / "py.typed").write_text("", encoding="utf-8")
+        (tmp_path / "__pycache__").mkdir()
+        (tmp_path / "__pycache__" / "chords.cpython-312.pyc").write_text("", encoding="utf-8")
+
+        # Act
+        found = unchecked_files(tmp_path, {checked})
+
+        # Assert
+        assert found == []
 
 
 class TestAllowedInternal:
@@ -360,19 +471,18 @@ class TestModuleSources:
         assert found == []
 
     def test_every_source_file_is_the_init_or_belongs_to_a_module(self) -> None:
-        """When the source folder is listed, every .py file should be a checked one.
+        """When the source folder is listed, every importable file should be a checked one.
 
         Rule under test: a file under src/songsheets/ that is not `__init__.py` or part of a
-        module in LAYERS would never be scanned, so it fails here.
+        module in LAYERS would never be scanned, so it fails here. That includes a `.pyw`
+        file, which Windows imports like a `.py` one.
         """
         # Arrange
         checked = {path for name in ALL_MODULES for path in module_files(name)}
         checked.add(SRC / "__init__.py")
 
         # Act
-        unchecked = sorted(
-            str(path.relative_to(SRC)) for path in SRC.rglob("*.py") if path not in checked
-        )
+        unchecked = unchecked_files(SRC, checked)
 
         # Assert
         assert unchecked == []

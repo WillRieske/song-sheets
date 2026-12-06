@@ -377,6 +377,12 @@ Word is noticed before it is left out of a new chart (decisions D1, D25); it sto
 in the files and works on charts made before the toolkit existed. A difference can equally
 come from a change to the song source; the person decides which copy is right.
 
+`service` writes several files for one Sunday, and it is all or nothing. It works out every
+file first. If any of them already exists, it writes none: it names each file in the way
+and says how it differs from the new build. The person then renames the old file, or runs
+again with `--overwrite`, which backs the old file up first (section 7.2). A service
+folder therefore never holds files from two different builds under their normal names.
+
 **Names for new files.** A new chart takes the name the folder's existing charts start with
 (`All Creatures - #.docx` in `All Creatures Of Our God And King`); where the folder has no
 chart to follow, the folder's name. The song source is always named after the folder.
@@ -542,7 +548,9 @@ These were worked out and confirmed during the session.
 
 1. A chord's position is the width of the lyric text before its syllable, in the lyric's font
    and size.
-2. Fill the gap with the whole number of body-size spaces that lands closest. If that is
+2. Fill the gap with the whole number of body-size spaces that lands closest; when two
+   counts are equally close, the smaller, so a chord errs toward its syllable and never
+   past it. If that is
    more than 0.8 pt off, use instead whichever lands closest of: some whole spaces plus one
    bold space at 2, 4, 6, 8 or 10 pt. (A 5.0 pt gap at 12 pt is one whole space plus a 6 pt
    space; a 5.5 pt gap is one whole space plus an 8 pt space.) The rules document's 2.3
@@ -1115,6 +1123,7 @@ All at 12 pt.
 | A superscript `7` at 12 pt | 4.34 pt wide (0.556 of the size, times 65%), to within 0.01 pt |
 | First chord, gap wanted 4.136 pt (one space is exactly 0.8 pt off) | 1 whole space; no fine space, because the rule is "more than 0.8 pt" |
 | First chord, gap wanted 4.14 pt (one space is 0.804 pt off) | 1 whole space + one 2 pt space (3.89 pt, 0.25 pt off) |
+| A gap exactly midway between two whole-space counts, and the same input run twice | the smaller count is the starting point both times; the layout is identical on both runs |
 | Second chord wanted 8.0 pt after the previous chord ends | 2 whole spaces + one 4 pt space (7.78 pt); not reported as crowded |
 | Two chords inside one word that would each move 0.7 pt | no hyphens added; both chords within 0.8 pt of their syllables |
 | The 14/12 scaling of 4, 8 and 10 pt fine spaces | 4.5, 9.5 and 11.5 pt; each moves a chord by less than 0.05 pt |
@@ -1263,8 +1272,10 @@ mistakes made on 2026-12-05.
 | Rendering with Word, where Word does not answer (a stand-in program that sleeps) | stopped at the time limit and reported; no Word process is left running |
 | A stand-in program named `chordpro` on the path that records every call, during the whole test run | it is never called |
 | Whole catalog, after the real run (local test group) | every song folder has a `.cho` or is listed in the report with the reason it has none; every imported chart's round trip is in the report; every imported file was a plain chart |
-| `service` where one of its output files already exists (a hand-edited combined chords file) | that file is not written over: it is named, and how it differs from the new build is printed; its bytes are unchanged |
+| `service` where one of its output files already exists (a hand-edited combined chords file) | that file is not written over: it is named, and how it differs from the new build is printed; its bytes are unchanged; none of the run's other files is written either |
 | `service` where a shortcut of the same name already exists | the shortcut is not replaced |
+| `service --overwrite` where the combined chords file already exists | the old file is copied into `_backups` first; then every file of the run is written |
+| `service` run a second time with nothing changed | writes nothing; says each existing file is the same |
 | `build --lyrics` in a folder where `<Song> - lyrics.docx` is an old congregation sheet (decision D7) | the old file is not written over; `build` says the existing file differs and proposes another name; the old file's bytes are unchanged |
 | `build` in a folder with no chart, for `--key G`, `--key G,A`, `--numbers`, `--lyrics`, `--congregation`, `--large-print --key G` | `<folder> - G.docx`, `- G,A.docx`, `- #.docx`, `- lyrics.docx`, `- lyrics (congregation sheet).docx`, `- G (large print).docx` |
 | `build --key G` in folder `All Creatures Of Our God And King` whose charts are named `All Creatures - #.docx` | writes `All Creatures - G.docx` |

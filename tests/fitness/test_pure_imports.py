@@ -105,7 +105,9 @@ class TestAllowedInternal:
         ],
     )
     def test_each_module_may_import_the_lower_layers(self, module: str, expected: set[str]) -> None:
-        """When asked for a module, allowed_internal should give the lower layers it may import.
+        """When asked for a module, allowed_internal should give the layers below it.
+
+        That is the lower layers it may import, less the ones it never imports.
 
         Function under test: :func:`tests.fitness.import_rules.allowed_internal`
         """
@@ -132,17 +134,11 @@ class TestModuleSources:
     def test_module_imports_only_the_standard_library_and_lower_layers(self, module: str) -> None:
         """When a module's sources are read, they should import nothing it may not import.
 
-        Rule under test: a pure module imports the standard library and lower layers only;
-        a module with no file passes only while NOT_YET_WRITTEN lists it.
+        Rule under test: a pure module imports the standard library and lower layers only.
+        A module with no file has nothing to check here; the next test covers that case.
         """
         # Arrange
         files = module_files(module)
-        if not files:
-            assert module in NOT_YET_WRITTEN, (
-                f"{module} has no source file and is not listed in NOT_YET_WRITTEN "
-                "(tests/fitness/import_rules.py)"
-            )
-            return
 
         # Act
         found = {
@@ -156,6 +152,21 @@ class TestModuleSources:
 
         # Assert
         assert {path: lines for path, lines in found.items() if lines} == {}
+
+    @pytest.mark.parametrize("module", ALL_MODULES)
+    def test_a_module_with_no_file_is_listed_as_not_yet_written(self, module: str) -> None:
+        """When a module has no source file, NOT_YET_WRITTEN should list it.
+
+        Rule under test: a module absent from the repository passes only while listed.
+        """
+        # Arrange & Act
+        files = module_files(module)
+
+        # Assert
+        assert files or module in NOT_YET_WRITTEN, (
+            f"{module} has no source file and is not listed in NOT_YET_WRITTEN "
+            "(tests/fitness/import_rules.py)"
+        )
 
     @pytest.mark.parametrize("module", ALL_MODULES)
     def test_a_module_listed_as_not_yet_written_has_no_file(self, module: str) -> None:
@@ -188,4 +199,8 @@ class TestModuleSources:
 
         Rule under test: the SRC path the checks read exists, so a move cannot empty them.
         """
-        assert SRC.is_dir()
+        # Arrange & Act
+        exists = SRC.is_dir()
+
+        # Assert
+        assert exists

@@ -50,7 +50,7 @@ class TestFailSkippedReport:
     @pytest.mark.parametrize(
         "outcome",
         ["skipped", "passed", "failed"],
-        ids=["xfail", "passed unexpectedly", "failed as expected"],
+        ids=["skipped", "passed unexpectedly", "failed as expected"],
     )
     def test_an_xfail_report_becomes_a_failure(self, outcome: str) -> None:
         """When a report is marked xfail, fail_skipped_report should mark it failed.

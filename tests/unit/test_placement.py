@@ -47,9 +47,77 @@ class TestGapWidth:
         # Assert
         assert actual == expected
 
+    def test_unknown_fine_size(self) -> None:
+        """When a gap names a fine size that is not offered, width should say which sizes are.
+
+        Function under test: :meth:`songsheets.placement.Gap.width`
+        """
+        # Arrange
+        gap = Gap(1, 3)
+        widths = widths_at(12)
+
+        # Act
+        with pytest.raises(ValueError, match="fine") as caught:
+            gap.width(widths)
+
+        # Assert
+        assert str(caught.value) == "no fine space of 3 pt; available sizes: [2, 4, 6, 8, 10]"
+
+
+class TestWidths:
+    """Tests of :class:`songsheets.placement.Widths`."""
+
+    @pytest.mark.parametrize(
+        ("space", "fine", "hyphen", "message"),
+        [
+            pytest.param(0, _FINE, 10668, "space must be positive, got 0", id="zero space"),
+            pytest.param(-1, _FINE, 10668, "space must be positive, got -1", id="negative space"),
+            pytest.param(3336, _FINE, 0, "hyphen must be positive, got 0", id="zero hyphen"),
+            pytest.param(
+                3336, ((4, 0),), 10668, "fine width at 4 pt must be positive, got 0", id="zero fine"
+            ),
+            pytest.param(
+                3336, ((0, 556),), 10668, "fine size 0 must be positive, got 0", id="zero size"
+            ),
+        ],
+    )
+    def test_rejects_non_positive(
+        self, space: int, fine: tuple[tuple[float, int], ...], hyphen: int, message: str
+    ) -> None:
+        """When a width or fine size is not positive, Widths should refuse it by name.
+
+        Function under test: :class:`songsheets.placement.Widths`
+        """
+        # Arrange
+        # (the parameters are the Arrange)
+
+        # Act
+        with pytest.raises(ValueError, match="positive") as caught:
+            Widths(space=space, fine=fine, hyphen=hyphen)
+
+        # Assert
+        assert str(caught.value) == message
+
 
 class TestFillGap:
     """Tests of :func:`songsheets.placement.fill_gap`."""
+
+    def test_tie_prefers_smaller_width(self) -> None:
+        """When two gaps miss equally, fill_gap should pick the one with the smaller width.
+
+        Function under test: :func:`songsheets.placement.fill_gap`
+        """
+        # Arrange
+        # Space 4000, one fine space of 2000, 3000 wanted. One space is 4000 (1000 over) and
+        # is more than ALLOWANCE off, so fine is tried: 0 + fine is 2000 (1000 under), a tie
+        # with one space on the miss; the smaller width, 2000, must win.
+        widths = Widths(space=4000, fine=((2, 2000),), hyphen=10000)
+
+        # Act
+        actual = fill_gap(3000, widths)
+
+        # Assert
+        assert actual == Gap(0, 2)
 
     @pytest.mark.parametrize(
         ("wanted", "expected"),

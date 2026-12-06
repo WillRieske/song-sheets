@@ -14574,7 +14574,7 @@ If a count differs, or the script prints a LibreOffice error, the file is not va
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -14641,9 +14641,8 @@ passed (1,319 on 2026-12-06).
 
 ## Resume State
 
-- Last task completed: none (plan written and reviewed 2026-12-06, not yet started).
-- Next task: Task 1.
-- Caveats: the first `uv sync` is a cold run and is done by hand; `.songwords-paths` is
-  already written (untracked) with the user's folders; Task 3 cannot commit until the user has run
-  the `setx SONGSHEETS_RULES_DOC` command of its Step 8 in a normal terminal and the Claude
-  app has been restarted.
+- Last completed task: Task 13: `to_bytes`, round trips, `split_paragraph` and `normalize_blank_lines`
+- Commit SHA: f5e8726
+- Checkboxes: 147/147 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: full gate green by hand (ruff format/check, lint-imports, mypy, 1393 tests, 2026-12-06); the four Lorem fixture copies differ from the user's samples (see Task 12's note); open: the dim/aug small-word guess (Task 6) needs a house-chart check; the spec still holds 24 lines the song-word hook flags, so any commit that edits the spec fails the hook until they are reworded; two ci.yml minors deferred (fitness suite runs twice in CI, choco packages unpinned); no plan_end_gate.py exists in this repo, so the plan's own whole-gate step was run instead

@@ -23,6 +23,7 @@ pytestmark = pytest.mark.local
 
 RULES_DOC_ENV = "SONGSHEETS_RULES_DOC"
 HEADING = re.compile(r"^#{2,3} (\d+A?(?:\.\d+)?)\.?\s")
+ANY_HEADING = re.compile(r"^#+\s")
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3}
 
 
@@ -44,8 +45,9 @@ def _rules_text() -> str:
 def _section(number: str) -> list[str]:
     """Return the lines under the heading numbered ``number`` (for example ``2.6``).
 
-    Fails the test when the heading is not in the document, so a renumbered rules document
-    is reported instead of read as empty.
+    The section ends at the next heading of any kind, numbered or not. Fails the test when the
+    heading is not in the document, so a renumbered rules document is reported instead of read
+    as empty.
     """
     lines: list[str] = []
     inside = False
@@ -53,6 +55,9 @@ def _section(number: str) -> list[str]:
         match = HEADING.match(line)
         if match:
             inside = match.group(1) == number
+            continue
+        if ANY_HEADING.match(line):
+            inside = False
             continue
         if inside:
             lines.append(line)
@@ -67,21 +72,34 @@ def _flat(number: str) -> str:
 
 
 def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
-    """Return one cell of the first table row in a section whose name cell starts ``row_name``.
+    """Return one cell of the table row in a section whose name cell is ``row_name``.
 
     The section's table lines are searched in order after the first two (the header row and
-    the ``|---|`` separator). Bold and code marks are removed from every cell.
+    the ``|---|`` separator). Bold and code marks are removed from every cell. The name must
+    match the whole cell. A name ending in ``*`` is a deliberate prefix and must match exactly
+    one row. When a whole-cell name matches several rows (the spacer rows of a table), they
+    must all give the same cell. Fails the test when nothing matches or the rows disagree.
     """
+    prefix = row_name.endswith("*")
+    wanted = row_name.removesuffix("*")
     table_lines = [line for line in _section(number) if line.startswith("|")]
+    found: list[str] = []
     for line in table_lines[2:]:
         cells = [
             cell.strip().replace("`", "").replace("**", "") for cell in line.strip("|\n").split("|")
         ]
         if len(cells) <= max(column, name_column):
             pytest.fail(f"section {number} row {line!r} has too few cells for {row_name!r}")
-        if cells[name_column].startswith(row_name):
-            return cells[column]
-    pytest.fail(f"section {number} has no row starting with {row_name!r}")
+        name = cells[name_column]
+        if name.startswith(wanted) if prefix else name == wanted:
+            found.append(cells[column])
+    if not found:
+        pytest.fail(f"section {number} has no row named {row_name!r}")
+    if prefix and len(found) > 1:
+        pytest.fail(f"section {number} has {len(found)} rows starting with {wanted!r}")
+    if len(set(found)) > 1:
+        pytest.fail(f"section {number} has rows named {wanted!r} that disagree: {found}")
+    return found[0]
 
 
 def _pt(cell: str) -> float:
@@ -143,17 +161,17 @@ class TestSizeTables:
         ("section", "sheet", "row", "text_field", "break_field"),
         [
             ("2.1", CHART, "Song title", "title_pt", "title_break_pt"),
-            ("2.1", CHART, "Authors", "authors_pt", "authors_break_pt"),
+            ("2.1", CHART, "Authors*", "authors_pt", "authors_break_pt"),
             ("2.1", CHART, "Spacer", None, "spacer_pt"),
             ("2.1", CHART, "CCLI line", "ccli_pt", "ccli_pt"),
             ("3.1", SLIDE_LYRICS, "Song title", "title_pt", "title_break_pt"),
-            ("3.1", SLIDE_LYRICS, "Authors", "authors_pt", "authors_break_pt"),
+            ("3.1", SLIDE_LYRICS, "Authors*", "authors_pt", "authors_break_pt"),
             ("3.1", SLIDE_LYRICS, "Spacer", None, "spacer_pt"),
-            ("3.1", SLIDE_LYRICS, "Verse or bridge slide", "body_pt", "body_pt"),
-            ("3.1", SLIDE_LYRICS, "Repeat marker", "repeat_marker_pt", "repeat_marker_break_pt"),
+            ("3.1", SLIDE_LYRICS, "Verse or bridge slide*", "body_pt", "body_pt"),
+            ("3.1", SLIDE_LYRICS, "Repeat marker*", "repeat_marker_pt", "repeat_marker_break_pt"),
             ("3.1", SLIDE_LYRICS, "CCLI line", "ccli_pt", "ccli_pt"),
             ("3.2", CONGREGATION_LYRICS, "Song title", "title_pt", "title_break_pt"),
-            ("3.2", CONGREGATION_LYRICS, "Authors", "authors_pt", "authors_break_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Authors*", "authors_pt", "authors_break_pt"),
             ("3.2", CONGREGATION_LYRICS, "Spacer", None, "spacer_pt"),
             ("3.2", CONGREGATION_LYRICS, "Verse lines", "body_pt", "body_pt"),
             ("3.2", CONGREGATION_LYRICS, "CCLI line", "ccli_pt", "ccli_pt"),
@@ -229,8 +247,8 @@ class TestSizeTables:
             ("Cue", CHART, "cue_pt"),
             ("Spacer line break", CHART, "spacer_pt"),
             ("CCLI line", CHART, "ccli_pt"),
-            ("CCLI license number, combined file footer", PACKET, "footer_license_pt"),
-            ("Page number, combined file footer", PACKET, "footer_page_number_pt"),
+            ("CCLI license number, combined file footer*", PACKET, "footer_license_pt"),
+            ("Page number, combined file footer*", PACKET, "footer_page_number_pt"),
         ],
     )
     def test_quick_reference_table(self, element: str, sheet: SheetProfile, field: str) -> None:
@@ -262,9 +280,9 @@ class TestPageValues:
         columns_cell = _cell("1.1", "Columns", 1, 0)
         columns = int(columns_cell.split(",")[0])
         (gap,) = _numbers(columns_cell, r"\((\d+)\)")
-        (top,) = _numbers(_cell("1.1", "Top", 1, 0), r"\((\d+)\)")
-        (bottom,) = _numbers(_cell("1.1", "Bottom", 1, 0), r"\((\d+)\)")
-        (sides,) = _numbers(_cell("1.1", "Left and right", 1, 0), r"\((\d+)\)")
+        (top,) = _numbers(_cell("1.1", "Top margin", 1, 0), r"\((\d+)\)")
+        (bottom,) = _numbers(_cell("1.1", "Bottom margin", 1, 0), r"\((\d+)\)")
+        (sides,) = _numbers(_cell("1.1", "Left and right margins", 1, 0), r"\((\d+)\)")
 
         # Act
         found = (

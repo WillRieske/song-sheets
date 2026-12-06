@@ -131,6 +131,17 @@ class _Format:
     superscript: bool
     font: str
 
+    def run(self, text: str) -> Run:
+        """Make a run of ``text`` in this format."""
+        return Run(
+            text=text,
+            size=self.size,
+            bold=self.bold,
+            italic=self.italic,
+            superscript=self.superscript,
+            font=self.font,
+        )
+
 
 @dataclass(frozen=True)
 class _SpacingStyles:
@@ -166,7 +177,8 @@ class _SpacingStyles:
 class _Context:
     """What reading needs from the whole file: its defaults and the running left-behind counts.
 
-    ``sized_styles`` holds the ids of the styles that set a size, apart from the default
+    ``sized_styles`` holds the ids of the styles that set a size (directly or through a style they
+    are based on), apart from the default
     paragraph style (whose size is already the default). Text that names one of them is counted.
     """
 
@@ -179,8 +191,7 @@ class _Context:
     def format_of(self, rpr: ET.Element | None, *, count: bool) -> _Format:
         """Resolve a run's properties; ``count`` also tallies formatting that cannot be kept."""
         half = _int_attr(rpr.find(_W + "sz"), "val") if rpr is not None else None
-        fonts = rpr.find(_W + "rFonts") if rpr is not None else None
-        font = (fonts.get(_W + "ascii") or fonts.get(_W + "hAnsi")) if fonts is not None else None
+        font = _font_name(rpr.find(_W + "rFonts")) if rpr is not None else None
         vert = rpr.find(_W + "vertAlign") if rpr is not None else None
         if count and rpr is not None:
             self._count_unsupported(rpr)
@@ -258,78 +269,103 @@ def _spacing_of(ppr: ET.Element | None) -> tuple[int | None, int | None]:
     return _int_attr(spacing, "after"), line
 
 
-def _spacing_styles(styles: ET.Element | None) -> _SpacingStyles:
+@dataclass(frozen=True)
+class _Style:
+    """One style of styles.xml, with the parts of it the reader looks at."""
+
+    kind: str
+    is_default: bool
+    based_on: str | None
+    rpr: ET.Element | None
+    ppr: ET.Element | None
+
+
+def _style_table(styles: ET.Element | None) -> dict[str, _Style]:
+    """Read every style of styles.xml once, by id (a later style of the same id wins)."""
+    table: dict[str, _Style] = {}
+    if styles is None:
+        return table
+    for style in styles.iter(_W + "style"):
+        kind = style.get(_W + "type", "")
+        parent = style.find(_W + "basedOn")
+        table[style.get(_W + "styleId", "")] = _Style(
+            kind=kind,
+            is_default=kind == "paragraph" and style.get(_W + "default") == "1",
+            based_on=None if parent is None else parent.get(_W + "val", ""),
+            rpr=style.find(_W + "rPr"),
+            ppr=style.find(_W + "pPr"),
+        )
+    return table
+
+
+def _chain(table: dict[str, _Style], style_id: str, *, own: bool = True) -> Iterator[str]:
+    """Yield a style's id (if ``own``), then the id of each style it is based on, nearest first."""
+    seen: set[str] = set()
+    current: str | None = style_id
+    while current and current not in seen:
+        seen.add(current)
+        if own or current != style_id:
+            yield current
+        style = table.get(current)
+        current = style.based_on if style is not None else None
+
+
+def _spacing_styles(styles: ET.Element | None, table: dict[str, _Style]) -> _SpacingStyles:
     """Read the default paragraph spacing and each paragraph style's spacing from styles.xml."""
     if styles is None:
         return _SpacingStyles()
     after, line = _spacing_of(styles.find(f"{_W}docDefaults/{_W}pPrDefault/{_W}pPr"))
-    by_style: dict[str, tuple[int | None, int | None]] = {}
-    based_on: dict[str, str] = {}
-    default_id: str | None = None
-    for style in styles.iter(_W + "style"):
-        if style.get(_W + "type") != "paragraph":
-            continue
-        style_id = style.get(_W + "styleId", "")
-        by_style[style_id] = _spacing_of(style.find(_W + "pPr"))
-        parent = style.find(_W + "basedOn")
-        if parent is not None:
-            based_on[style_id] = parent.get(_W + "val", "")
-        if style.get(_W + "default") == "1":
-            default_id = style_id
+    paragraph_styles = {i: s for i, s in table.items() if s.kind == "paragraph"}
     return _SpacingStyles(
         after=0 if after is None else after,
         line=240 if line is None else line,
-        by_style=by_style,
-        based_on=based_on,
-        default_id=default_id,
+        by_style={i: _spacing_of(s.ppr) for i, s in paragraph_styles.items()},
+        based_on={i: s.based_on for i, s in paragraph_styles.items() if s.based_on is not None},
+        default_id=next((i for i, s in paragraph_styles.items() if s.is_default), None),
     )
 
 
-def _inherits_size(default_id: str | None, based_on: dict[str, str], sized: set[str]) -> bool:
-    """Whether the default paragraph style is based, however far up, on a style with a size."""
-    seen: set[str] = set()
-    parent = based_on.get(default_id or "")
-    while parent and parent not in seen:
-        if parent in sized:
-            return True
-        seen.add(parent)
-        parent = based_on.get(parent)
-    return False
+def _sizes_through_styles(table: dict[str, _Style]) -> tuple[frozenset[str], bool]:
+    """Find what the reader cannot resolve: sizes a named style gives, directly or inherited.
+
+    The first result is the ids of the styles (the default paragraph style apart) that set a
+    size in their own run properties or in any style they are based on, however far up. The
+    second says whether the default paragraph style is based on a style that sets one.
+    """
+    own = {
+        i
+        for i, s in table.items()
+        if not s.is_default and s.rpr is not None and s.rpr.find(_W + "sz") is not None
+    }
+    sized = frozenset(
+        i
+        for i, s in table.items()
+        if not s.is_default and any(link in own for link in _chain(table, i))
+    )
+    default_id = next((i for i, s in table.items() if s.is_default), None)
+    inherits = default_id is not None and any(
+        link in own for link in _chain(table, default_id, own=False)
+    )
+    return sized, inherits
 
 
-def _style_defaults(styles: ET.Element | None) -> tuple[float, str, frozenset[str], bool]:
-    """Return what text with no style of its own gets, and what the reader cannot resolve.
+def _style_defaults(styles: ET.Element | None, table: dict[str, _Style]) -> tuple[float, str]:
+    """Return the size and font text with no style of its own gets.
 
-    The size and font are the document defaults, then the default paragraph style's. The third
-    result is the ids of the other styles that set a size, and the fourth says whether the
-    default paragraph style is based on one of them.
+    They are the document defaults, then the default paragraph style's own.
     """
     size, font = _BUILT_IN_SIZE, _FALLBACK_FONT
     if styles is None:
-        return size, font, frozenset(), False
+        return size, font
     defaults = styles.find(f"{_W}docDefaults/{_W}rPrDefault/{_W}rPr")
     sources = [] if defaults is None else [defaults]
-    sized: set[str] = set()
-    based_on: dict[str, str] = {}
-    default_id: str | None = None
-    for style in styles.iter(_W + "style"):
-        style_id = style.get(_W + "styleId", "")
-        parent = style.find(_W + "basedOn")
-        if parent is not None:
-            based_on[style_id] = parent.get(_W + "val", "")
-        rpr = style.find(_W + "rPr")
-        if style.get(_W + "type") == "paragraph" and style.get(_W + "default") == "1":
-            default_id = style_id
-            if rpr is not None:
-                sources.append(rpr)
-        elif rpr is not None and rpr.find(_W + "sz") is not None:
-            sized.add(style_id)
+    sources += [s.rpr for s in table.values() if s.is_default and s.rpr is not None]
     for rpr in sources:
         half = _int_attr(rpr.find(_W + "sz"), "val")
         if half:
             size = half / 2
         font = _font_name(rpr.find(_W + "rFonts")) or font
-    return size, font, frozenset(sized), _inherits_size(default_id, based_on, sized)
+    return size, font
 
 
 class _ParagraphReader:
@@ -345,16 +381,7 @@ class _ParagraphReader:
     def add_text(self, text: str, fmt: _Format) -> None:
         """Add text to the current line."""
         if text:
-            self._runs.append(
-                Run(
-                    text=text,
-                    size=fmt.size,
-                    bold=fmt.bold,
-                    italic=fmt.italic,
-                    superscript=fmt.superscript,
-                    font=fmt.font,
-                )
-            )
+            self._runs.append(fmt.run(text))
 
     def end_line(self, fmt: _Format) -> None:
         """End the current line with a break of the given format."""
@@ -497,16 +524,7 @@ def _read_footer(footer: ET.Element, context: _Context) -> Footer | None:
             elif child.tag == _W + "tab":
                 tabs += 1
             elif child.tag == _W + "t" and child.text and not in_field:
-                pieces.setdefault(tabs, []).append(
-                    Run(
-                        text=child.text,
-                        size=fmt.size,
-                        bold=fmt.bold,
-                        italic=fmt.italic,
-                        superscript=fmt.superscript,
-                        font=fmt.font,
-                    )
-                )
+                pieces.setdefault(tabs, []).append(fmt.run(child.text))
         if in_field and page_size is None:
             page_size = fmt.size
     center = tuple(pieces.get(1 if tabs else 0, []))
@@ -609,12 +627,14 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
     """Read the parts of an opened .docx into a ``Document``."""
     names = archive.namelist()
     styles = _parse_part(archive, "word/styles.xml", name) if "word/styles.xml" in names else None
-    default_size, default_font, sized_styles, inherits_size = _style_defaults(styles)
+    table = _style_table(styles)
+    default_size, default_font = _style_defaults(styles, table)
+    sized_styles, inherits_size = _sizes_through_styles(table)
     context = _Context(
         default_size=default_size,
         default_font=default_font,
         sized_styles=sized_styles,
-        spacing=_spacing_styles(styles),
+        spacing=_spacing_styles(styles, table),
     )
     if inherits_size:
         context.left["styles"] += 1

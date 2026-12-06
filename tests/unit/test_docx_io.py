@@ -505,6 +505,27 @@ class TestReadDocx:
         # Assert
         assert runs[0].bold is False
 
+    def test_when_a_run_names_only_a_theme_font_read_docx_should_read_the_fallback_font(
+        self, tmp_path: Path
+    ) -> None:
+        """When a run names only a theme font, read_docx should give it the fallback font.
+
+        The same fallback is used for the file's default font, so the two agree.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        rpr = '<w:rFonts w:asciiTheme="minorHAnsi"/>'
+        styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii='Lorem Sans'/>"
+        styles += "</w:rPr></w:rPrDefault></w:docDefaults>"
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem", rpr)), styles=styles)
+
+        # Act
+        runs = read_docx(path).paragraphs[0].lines[0].runs
+
+        # Assert
+        assert runs[0].font == "Calibri"
+
     def test_when_text_holds_xml_characters_and_edge_spaces_read_docx_should_keep_them(
         self, tmp_path: Path
     ) -> None:
@@ -717,6 +738,29 @@ class TestReadDocx:
                 SIZED_STYLES + "<w:style w:type='paragraph' w:default='1' w:styleId='Normal'>"
                 "<w:basedOn w:val='Big'/></w:style>",
                 id="default style based on a sized style",
+            ),
+            pytest.param(
+                para(run("Lorem"), '<w:pStyle w:val="Heading2"/>'),
+                SIZED_STYLES
+                + "<w:style w:type='paragraph' w:styleId='Heading2'><w:basedOn w:val='Big'/>"
+                "</w:style>",
+                id="paragraph style based on a sized style",
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:rStyle w:val="Huge2"/>')),
+                SIZED_STYLES
+                + "<w:style w:type='character' w:styleId='Huge2'><w:basedOn w:val='Huge'/>"
+                "</w:style>",
+                id="character style based on a sized style",
+            ),
+            pytest.param(
+                para(run("Lorem"), '<w:pStyle w:val="Heading3"/>'),
+                SIZED_STYLES
+                + "<w:style w:type='paragraph' w:styleId='Heading2'><w:basedOn w:val='Big'/>"
+                "</w:style>"
+                "<w:style w:type='paragraph' w:styleId='Heading3'><w:basedOn w:val='Heading2'/>"
+                "</w:style>",
+                id="paragraph style two steps from a sized style",
             ),
         ],
     )

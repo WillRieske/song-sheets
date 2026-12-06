@@ -4,7 +4,16 @@ import re
 
 import pytest
 
-from songsheets.chordpro import ChordProError, Extra, read
+from songsheets.chordpro import (
+    ChordProError,
+    Extra,
+    Line,
+    LineKind,
+    Section,
+    SectionKind,
+    Song,
+    read,
+)
 
 
 def _cho(*lines: str) -> str:
@@ -175,6 +184,202 @@ class TestRead:
     )
     def test_bad_header_names_the_line(self, text: str, message: str) -> None:
         """When a directive is unclosed, has text after it or repeats, read should name the line.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        # (the text and the expected message come from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read(text)
+
+        # Assert
+        assert re.search(message, str(caught.value))
+
+
+def _sections(song: Song) -> list[Section]:
+    """Return the sections in the body of a song, leaving out the loose lines."""
+    return [item for item in song.body if isinstance(item, Section)]
+
+
+class TestReadSections:
+    """Tests for reading sections, their labels and kinds, and key changes."""
+
+    @pytest.mark.parametrize(
+        "start",
+        ["{start_of_verse: Verse 1}", '{start_of_verse label="Verse 1"}', "{sov: Verse 1}"],
+    )
+    def test_label_forms_read_the_same(self, start: str) -> None:
+        """When a verse label is written in any accepted form, read should give one section.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho(start, "Lorem ipsum dolor sit amet", "{end_of_verse}")
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert song.body == (
+            Section(
+                kind=SectionKind.VERSE,
+                label="Verse 1",
+                lines=(Line(kind=LineKind.LYRIC, lyric="Lorem ipsum dolor sit amet"),),
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        ("start", "end", "kind", "label"),
+        [
+            ("{start_of_chorus}", "{end_of_chorus}", SectionKind.CHORUS, "Chorus"),
+            ("{soc}", "{eoc}", SectionKind.CHORUS, "Chorus"),
+            ("{start_of_chorus: Chorus 2}", "{end_of_chorus}", SectionKind.CHORUS, "Chorus 2"),
+            ("{start_of_chorus: Refrain}", "{end_of_chorus}", SectionKind.CHORUS, "Refrain"),
+            ("{start_of_verse: Refrain}", "{end_of_verse}", SectionKind.CHORUS, "Refrain"),
+            ("{start_of_bridge}", "{end_of_bridge}", SectionKind.BRIDGE, "Bridge"),
+            ("{sob: Bridge 2}", "{eob}", SectionKind.BRIDGE, "Bridge 2"),
+            ("{start_of_verse: Reading}", "{end_of_verse}", SectionKind.READING, "Reading"),
+            ("{start_of_verse: reading}", "{end_of_verse}", SectionKind.READING, "reading"),
+            ("{start_of_verse: Reading 2}", "{end_of_verse}", SectionKind.READING, "Reading 2"),
+            (
+                "{start_of_verse: Reading (Lorem 2)}",
+                "{end_of_verse}",
+                SectionKind.READING,
+                "Reading (Lorem 2)",
+            ),
+            ('{start_of_verse label="Reading"}', "{end_of_verse}", SectionKind.READING, "Reading"),
+            ('{start_of_verse label="Refrain"}', "{end_of_verse}", SectionKind.CHORUS, "Refrain"),
+            ("{start_of_verse: Refrain 2}", "{end_of_verse}", SectionKind.CHORUS, "Refrain 2"),
+            ("{start_of_verse: Readings}", "{end_of_verse}", SectionKind.VERSE, "Readings"),
+            ("{start_of_chorus: Chorus*}", "{end_of_chorus}", SectionKind.CHORUS, "Chorus*"),
+            ("{start_of_verse: Intro}", "{end_of_verse}", SectionKind.VERSE, "Intro"),
+            ("{start_of_verse}", "{eov}", SectionKind.VERSE, "Verse"),
+        ],
+    )
+    def test_section_kind_and_label(
+        self, start: str, end: str, kind: SectionKind, label: str
+    ) -> None:
+        """When a section is opened in any form, read should give its kind and its label.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho(start, "Lorem ipsum", end)
+
+        # Act
+        sections = _sections(read(text))
+
+        # Assert
+        assert [(section.kind, section.label) for section in sections] == [(kind, label)]
+
+    def test_second_key_belongs_to_the_next_section(self) -> None:
+        """When a second ``{key}`` precedes a section, read should put it on that section.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho(
+            "{key: G}",
+            "{start_of_chorus}",
+            "Lorem ipsum",
+            "{end_of_chorus}",
+            "{comment_italic: modulate}",
+            "{key: A}",
+            "{start_of_chorus}",
+            "Lorem ipsum",
+            "{end_of_chorus}",
+        )
+
+        # Act
+        song = read(text)
+
+        # Assert
+        keys = [section.key for section in _sections(song)]
+        assert (song.key, keys, len(song.body)) == ("G", [None, "A"], 3)
+
+    def test_comments_and_notes_between_sections_stay_in_the_body(self) -> None:
+        """When a comment sits between sections, read should keep it in file order in the body.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho(
+            "{comment_italic: intro: last line of Chorus}",
+            "{start_of_verse: Verse 1}",
+            "{end_of_verse}",
+            "{c: lorem solum}",
+        )
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert [type(item).__name__ for item in song.body] == ["Line", "Section", "Line"]
+        assert song.body[2] == Line(kind=LineKind.COMMENT, text="lorem solum", style="comment")
+
+    def test_unknown_directive_inside_a_section_is_kept_in_place(self) -> None:
+        """When an unknown directive is inside a section, read should keep it as a line there.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho(
+            "{start_of_verse: Verse 1}",
+            "Lorem ipsum",
+            "{new_page}",
+            "{ textfont : Arial }",
+            "{end_of_verse}",
+        )
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert [section.lines[1:] for section in _sections(song)] == [
+            (
+                Line(kind=LineKind.DIRECTIVE, text="{new_page}"),
+                Line(kind=LineKind.DIRECTIVE, text="{ textfont : Arial }"),
+            )
+        ]
+        assert song.extras == ()
+
+    def test_known_metadata_inside_a_section_is_an_error(self) -> None:
+        """When a known header directive is inside a section, read should raise naming its line.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{start_of_verse: Verse 1}", "{title: Lorem}", "{end_of_verse}")
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read(text)
+
+        # Assert
+        assert re.search("line 2", str(caught.value))
+
+    @pytest.mark.parametrize(
+        ("text", "message"),
+        [
+            (_cho("{title: Lorem}", "{start_of_verse: Verse 1}", "Lorem ipsum"), "line 2"),
+            (
+                _cho("{start_of_verse: Verse 1}", "{end_of_chorus}"),
+                "line 2: .*does not close .*from line 1",
+            ),
+            (_cho("{end_of_verse}"), "line 1: .*has no matching start"),
+            (_cho("{start_of_verse: Verse 1}", "{start_of_chorus}"), "line 2"),
+            (_cho("{key: G}", "", "{key: A}"), "line 3"),
+            (
+                _cho("{key: G}", "{key: A}", "{key: B}", "{start_of_verse}"),
+                "line 3: another .*before the same section",
+            ),
+            (_cho("{start_of_verse}", "{key: A}", "{end_of_verse}"), "line 2"),
+        ],
+    )
+    def test_structure_errors_name_the_line(self, text: str, message: str) -> None:
+        """When sections are unclosed, mismatched or a key change is stray, read should name it.
 
         Function under test: :func:`songsheets.chordpro.read`
         """

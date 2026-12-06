@@ -158,6 +158,48 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
     return Line(kind=LineKind.LYRIC, lyric=raw)
 
 
+_DIRECTIVE_WORDS = ("verse", "chorus", "bridge")
+_DEFAULT_LABELS = {"verse": "Verse", "chorus": "Chorus", "bridge": "Bridge"}
+_FIRST_WORD = re.compile(r"[A-Za-z]+")
+_LABEL = re.compile(r'label\s*=\s*(?:"([^"]*)"|(\S.*))')
+
+
+def _label_of(value: str) -> str:
+    """Return the label in a section directive, whether written plainly or as ``label="..."``."""
+    match = _LABEL.fullmatch(value)
+    if match is None:
+        return value
+    return match.group(1) if match.group(1) is not None else match.group(2)
+
+
+def _kind_of(word: str, label: str) -> SectionKind:
+    """Return the section kind for a directive word and label.
+
+    A verse whose label starts with the word ``Reading`` is a reading, and one whose label starts
+    with ``Refrain`` is a chorus, ignoring case, digits, a trailing ``*`` and anything in
+    parentheses (``Reading 2``, ``Refrain (Lorem 2)``). ``write`` calls this too, so the two agree.
+    """
+    found = _FIRST_WORD.match(label.strip())
+    first = found.group(0).casefold() if found else ""
+    if word == "verse" and first == "reading":
+        return SectionKind.READING
+    if word == "verse" and first == "refrain":
+        return SectionKind.CHORUS
+    return SectionKind(word)
+
+
+@dataclass
+class _Open:
+    """A section whose closing directive has not been read yet."""
+
+    word: str
+    kind: SectionKind
+    label: str
+    key: str | None
+    start: int
+    lines: list[Line]
+
+
 class _Parser:
     """Reads one ChordPro text line by line and builds the ``Song``."""
 
@@ -166,6 +208,8 @@ class _Parser:
         self.fields: dict[str, str] = {}
         self.body: list[Section | Line] = []
         self.extras: list[Extra] = []
+        self.open: _Open | None = None
+        self.pending_key: tuple[str, int] | None = None
 
     def feed(self, number: int, raw: str) -> None:
         """Read line ``number`` (counted from 1)."""
@@ -175,10 +219,18 @@ class _Parser:
         if stripped.startswith("{"):
             self._directive(number, stripped)
         else:
-            self.body.append(_content_line(number, raw.rstrip(), reading=False))
+            reading = self.open is not None and self.open.kind is SectionKind.READING
+            self._add_line(_content_line(number, raw.rstrip(), reading=reading))
 
     def finish(self) -> Song:
-        """Return the song read so far."""
+        """Return the finished song, or raise if a section or a key change is left open."""
+        if self.open is not None:
+            raise ChordProError(
+                f"line {self.open.start}: {{start_of_{self.open.word}}} is never closed"
+            )
+        if self.pending_key is not None:
+            key, number = self.pending_key
+            raise ChordProError(f"line {number}: {{key: {key}}} is not followed by a section")
         return Song(
             title=self.fields.get("title"),
             composer=self.fields.get("composer"),
@@ -193,28 +245,89 @@ class _Parser:
             extras=tuple(self.extras),
         )
 
+    def _add_line(self, line: Line) -> None:
+        """Put a line in the open section, or in the body when none is open."""
+        if self.open is not None:
+            self.open.lines.append(line)
+        else:
+            self.body.append(line)
+
     def _directive(self, number: int, stripped: str) -> None:
         """Read one ``{...}`` line."""
         match = _match_directive(number, stripped)
         name = match.group(1).lower()
         name = _ALIASES.get(name, name)
         value = match.group(2)
-        if name in ("comment", "comment_italic"):
+        word = name.removeprefix("start_of_").removeprefix("end_of_")
+        if name.startswith("start_of_") and word in _DIRECTIVE_WORDS:
+            self._start(number, word, value)
+        elif name.startswith("end_of_") and word in _DIRECTIVE_WORDS:
+            self._end(number, word)
+        elif name in ("comment", "comment_italic"):
             line = Line(
                 kind=LineKind.COMMENT,
                 text=value,
                 style="comment" if name == "comment" else "comment_italic",
             )
-            self.body.append(line)
-            return
+            self._add_line(line)
+        elif name == "key":
+            self._key(number, value)
+        else:
+            self._metadata(number, name, value, stripped)
+
+    def _start(self, number: int, word: str, value: str) -> None:
+        """Open a section."""
+        if self.open is not None:
+            raise ChordProError(
+                f"line {number}: {{start_of_{self.open.word}}} on line {self.open.start} "
+                "is not closed"
+            )
+        label = _label_of(value) or _DEFAULT_LABELS[word]
+        key = self.pending_key[0] if self.pending_key is not None else None
+        self.pending_key = None
+        self.open = _Open(word, _kind_of(word, label), label, key, number, [])
+
+    def _end(self, number: int, word: str) -> None:
+        """Close the open section."""
+        if self.open is None:
+            raise ChordProError(f"line {number}: {{end_of_{word}}} has no matching start")
+        if self.open.word != word:
+            raise ChordProError(
+                f"line {number}: {{end_of_{word}}} does not close "
+                f"{{start_of_{self.open.word}}} from line {self.open.start}"
+            )
+        section = Section(
+            kind=self.open.kind,
+            label=self.open.label,
+            lines=tuple(self.open.lines),
+            key=self.open.key,
+        )
+        self.body.append(section)
+        self.open = None
+
+    def _key(self, number: int, value: str) -> None:
+        """Read a ``{key}``: the first is the song's key, later ones belong to a section."""
+        if self.open is not None:
+            raise ChordProError(f"line {number}: {{key}} is not allowed inside a section")
+        if "key" not in self.fields:
+            self.fields["key"] = value
+        elif self.pending_key is not None:
+            raise ChordProError(f"line {number}: another {{key}} before the same section")
+        else:
+            self.pending_key = (value, number)
+
+    def _metadata(self, number: int, name: str, value: str, stripped: str) -> None:
+        """Read a metadata directive, or keep an unknown one as an ``Extra`` or a line."""
         field = _FIELDS.get(name)
         if name == "meta":
             parts = value.split(None, 1)
             if parts and parts[0].lower() == "ccli":
                 field, value = "ccli", (parts[1] if len(parts) > 1 else "")
-        elif name == "key":
-            field = "key"
-        if field is None:
+        if field is None and self.open is not None:
+            self.open.lines.append(Line(kind=LineKind.DIRECTIVE, text=stripped))
+        elif self.open is not None:
+            raise ChordProError(f"line {number}: {{{name}}} is not allowed inside a section")
+        elif field is None:
             self.extras.append(Extra(text=stripped, position=len(self.body)))
         elif field in self.fields:
             raise ChordProError(f"line {number}: {{{name}}} appears twice")

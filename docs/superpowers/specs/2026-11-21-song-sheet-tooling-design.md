@@ -184,7 +184,7 @@ How each part of the house format is written:
 | Capo | Not in the source: a capo belongs to a Sunday, so it is the `capo N` option of the service description (section 4.4). A `{capo}` already in a file is kept for other apps and changes no build |
 | Chorus | `{start_of_chorus}` ... `{end_of_chorus}`; bold on lyrics sheets. Labels of the chorus family (`Chorus 1`, `Chorus 2`, `Chorus*`) keep their label: `{start_of_chorus: Chorus 2}` |
 | Bridge | `{start_of_bridge}` ... `{end_of_bridge}`; `Bridge 2` keeps its label the same way |
-| Verse 1, Intro, Ending, Pre-Chorus, Interlude, Outro, Tag, Instrumental | `{start_of_verse: <label>}` ... `{end_of_verse}`; the label is printed as written. A label outside the rules document's list (2.3), such as `Tag`, is imported and printed as written, and `check` reports it |
+| Verse 1, Intro, Ending, Pre-Chorus, Interlude, Outro, Tag, Instrumental | `{start_of_verse: <label>}` ... `{end_of_verse}`; the label is printed as written. A label outside the rules document's list (2.3), such as `Refrain`, is imported and printed as written, and `check` reports it |
 | Which kind a label is (import) | By its first word, ignoring case, digits, a trailing `*` and anything in parentheses: `Chorus...` is a chorus, `Bridge...` a bridge, everything else a verse-kind section. `Prechorus` is read as `Pre-Chorus`, and `End:` as `Ending`. A first word the importer does not know becomes a verse-kind section and is reported. The label's own spelling is kept in the source |
 | A label line with a cue after it (`Verse 2  piano only`) | Split at the run of two or more spaces: the label, then `{comment_italic: piano only}` as the section's first line |
 | A first line holding road map, tempo and key together (`V1-C-V2-C  72 bpm  Key: G`) | Split into `{x_roadmap}`, `{tempo}` and `{key}`; a part that cannot be read is reported, not guessed |
@@ -193,7 +193,7 @@ How each part of the house format is written:
 | Cue at the end of a lyric line | an annotation after the last word |
 | Instrumental or intro note (rules 2.7) | `{comment_italic: instrumental: piano, first two lines of Bridge}`; the build bolds the label before the colon and any section name |
 | Chord-only line | a line of chords and bars only: `[A] [E] | [D]` |
-| Key change | `{key: A}` before the section that changes; the build adds the `modulate to A` cue. The ChordPro program accepts a second `{key}` in strict mode and numbers each section from its own key (probe P7) |
+| Key change | `{key: A}` before the section that changes; the build adds the `modulate to A` cue. Only the sections played in the new key are written after it, which need not be the whole song (decision D12). The ChordPro program accepts a second `{key}` in strict mode and numbers each section from its own key (probe P7) |
 | Congregation lyrics sheet (rules 3.2) | nothing extra: every section once, in the order written, choruses bold |
 | Order of slides on the lyrics sheet | Worked out from the road map; nothing extra is written (below) |
 | Arrangement | `{x_arrangement: blues}` in the arrangement's own file |
@@ -317,7 +317,7 @@ section 12):
   else, for example `m7b5`, `dim`, `aug`, `6`.
 - Labels: `build_nbtb.LABELS` (`build_nbtb.py:66`) has only Verse 1-4 and Chorus;
   `verify_pdf.py:77` matches only Verse, Chorus, Bridge, Ending and Intro. The rules document
-  (2.3) lists ten labels.
+  (2.3) lists eleven labels.
 - `verify_pdf.py` reads only 12 and 14 pt text (`BODY_SIZES`) and splits columns at a fixed
   306 pt. It pairs each chord line with the next text line, so a chord line left at the
   bottom of column one is compared with the lyric at the top of column two. On 2026-12-05
@@ -566,14 +566,16 @@ These were worked out and confirmed during the session.
    space; a 5.5 pt gap is one whole space plus an 8 pt space.) The rules document's 2.3
    item 4a says to "add" a fine space to the closest whole count, which cannot fix a count
    that already overshoots; it needs the same wording (section 13).
-3. Two chords are never closer than two spaces. When that pushes a chord right by more than
-   0.8 pt, report it; a smaller push is inside the allowance and is not reported.
-   Exceptions: on a chord-only line (rules document 2.4, item 3), and in a run of chords
-   typed one space apart after the last word, chords and bar lines are one space apart. In a
-   song source such a run is written with single spaces, `[A] [E] | [D]`. The second
-   exception is not in the rules document, whose 2.3 item 5 puts every chord after the last
-   word two spaces from the one before; decision D28. A third exception is a packed line
-   (rule 10), where two chords on different words may be one space apart.
+3. Two chords are normally at least two spaces apart (decision D9). Where two spaces would
+   put a chord more than 0.8 pt past its syllable, a very tight spot, the gap shrinks: first
+   to one space plus one fine space, then to one space. It is never less than one whole
+   space. If the chord is still more than 0.8 pt off with one space, the lyric is spread on a
+   chord sheet: between words by rule 10, inside a word with spaced hyphens (decision D24).
+   A chord that still ends more than 0.8 pt from its syllable is reported; a smaller miss is
+   inside the allowance and is not.
+   Chords are also one space apart on a chord-only line (rules document 2.4, item 3) and in
+   a run of chords typed one space apart after the last word (decision D28), bar lines
+   included. In a song source such a run is written with single spaces, `[A] [E] | [D]`.
 4. Changing key or symbol format changes widths, so every chord line is laid out again from
    positions, never by replacing text.
 5. Scaling every character by the same factor keeps alignment, so large print reuses the
@@ -765,11 +767,16 @@ The 146 and 8 are from the 2026-11-21 survey. A recount on 2026-12-05 found 107 
 | B. Replace in place after a dated backup | Tidy folders. One wrong run changes a file the band may be using. |
 | C. Replace in place, no backup | What was done once this session on request, with the only backup in a temporary folder. Not recommended as a default. |
 
-### D9. Minimum gap between crowded chords
+### D9. Minimum gap between crowded chords (decided 2026-12-05: A, with one space allowed in tight lines)
+
+Two spaces is the normal minimum. The user's existing sheets also have chords one space
+apart, or one space plus a smaller-font space, and that is allowed in a very tight line. So
+the gap shrinks before anything else is tried (section 5, rule 3), and is never less than
+one whole space. The rules document's 2.3 item 5 was changed to say so.
 
 | Option | Leads to |
 |---|---|
-| **A. Two spaces (current; recommended)** | Chords never read as one symbol. A chord over a short word can sit up to 9 pt right of its syllable. |
+| **A. Two spaces, shrinking to one space plus a fine space, then one space, where two would put the chord more than 0.8 pt past its syllable (chosen)** | Chords stay over their syllables in tight lines, as on the existing sheets. `A D` one space apart can read as one chord at a glance. |
 | B. One space when crowded | Closer to the syllable, by about 3 pt. `A D` can read as one chord at a glance. |
 | C. One space, plus a fine space | Closest. Hardest to edit by hand afterwards. |
 
@@ -803,6 +810,12 @@ B can be added when a real line cuts badly.
 
 In a combined file the song always runs straight down, as was done on 2026-11-21.
 
+A song that changes key does not always repeat the whole song in the new key. The song
+source holds, after `{key: A}`, only the sections that are played in the new key, written
+as they are played; nothing is repeated automatically. Column two then holds just those
+sections. With only one or two sections in the new key, the second column is short, and
+"lined up" means only that its first label sits level with column one's first label.
+
 ### D13. How many skills? (decided 2026-12-05: A)
 
 `chart-format` is used to make a chart comply with the format, so it writes a corrected
@@ -830,11 +843,11 @@ Two changes decided 2026-12-05. No placeholder ("stub") files: a folder with not
 import has no `.cho` and is listed in the report. And the real run comes late in the build
 order (section 11, step 9), after the dry run and a few weeks of per-song imports.
 
-### D15. The 0.2 in vs 0.3 in bottom margin, and other house-format values
+### D15. The 0.2 in vs 0.3 in bottom margin, and other house-format values (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. The rules document is final; builds always use it (recommended)** | Consistent output. Rebuilt charts can differ slightly from their old versions. |
+| **A. The rules document is final; builds always use it (chosen)** | Consistent output. Rebuilt charts can differ slightly from their old versions. |
 | B. Keep each song's existing values when rebuilding | No visible change per song. Inconsistency stays forever. |
 
 ### D16. Combined file names (decided 2026-12-05: A)
@@ -1126,14 +1139,15 @@ All at 12 pt.
 | Gap wanted 10.0 pt | 3 whole spaces (10.01 pt); no fine space |
 | Gap wanted 5.0 pt | 1 whole space + one 6 pt space (5.00 pt). Whole spaces alone would be 1.66 pt off |
 | Gap wanted 4.0 pt | 1 whole space (3.34 pt); 0.66 pt off is inside the 0.8 pt allowance, so no fine space |
-| Second chord wanted 2 pt after the first ends, inside the same word | 2 whole spaces; reported as crowded with how far it moved (or hyphens, decision D24) |
-| Chord wanted left of where the previous chord ends, inside the same word | same: 2 whole spaces, reported |
+| Second chord wanted 5.0 pt after the first ends (two spaces would land 1.67 pt past) | 1 whole space + one 6 pt space (5.00 pt); no hyphens and no spreading; not reported (decision D9) |
+| Second chord wanted 3.5 pt after the first ends | 1 whole space (3.34 pt); not reported |
+| Second chord wanted 2 pt after the first ends, or left of where it ends, inside the same word | one space is still more than 0.8 pt past, so on a chord sheet the word is spread with spaced hyphens until the chord is within 0.8 pt (decision D24); never less than one whole space between the chords |
 | Chart: `Fmaj7` on `Emmanuel,` and `G7` on the next word, `Emmanuel` (Lorem Ipsum equivalent) | the lyric gets regular spaces after the comma; `G7` one space after `Fmaj7` and within 0.8 pt of its syllable; one lyric line, not two; nothing reported (section 5, rule 10) |
 | The same song built as a lyrics sheet | single spaces between words; no spreading |
 | Chord past the end of the words by 3 fixed-width columns | placed 3 spaces after the width of the words |
 | Chords typed one space apart past the end of the words | kept together as a run, one space apart |
-| Any uncrowded layout (property test) | every chord within 0.8 pt of its wanted position; positions strictly increase; no two chords closer than 2 spaces, except inside a run past the words or on a chord-only line, where they are 1 space apart |
-| Two chords inside one word that would move more than 0.8 pt (decision D24, option A) | spaced hyphens added to the word on the chart; each chord within 0.8 pt of its syllable; the song source is unchanged |
+| Any uncrowded layout (property test) | every chord within 0.8 pt of its wanted position; positions strictly increase; no two chords closer than 1 whole space; closer than 2 spaces only in a tight spot, a packed line, a run past the words or a chord-only line |
+| Two chords inside one word that would move more than 0.8 pt even one space apart (decision D24, option A) | spaced hyphens added to the word on the chart; each chord within 0.8 pt of its syllable; the song source is unchanged |
 | The same song built as a slide lyrics sheet, a congregation lyrics sheet, and in a combined lyrics file | the word printed whole (`Lorem` for `Lo[..]rem`), no hyphens and no extra spaces, in all three |
 | The same song as a numbers chart and as a letter chart | hyphens decided separately for each from its own chord widths; a word may be hyphenated in one and whole in the other |
 | Gap wanted 5.5 pt | 1 whole space + one 8 pt space (5.56 pt). The closest whole count, 2, overshoots by 1.17 pt, so adding to it cannot work |
@@ -1303,7 +1317,7 @@ mistakes made on 2026-12-05.
 | Lorem source with ccli `0000000` and copyright `0000 Lorem Ipsum Publishing`, built as a single chart | the last line is exactly `CCLI Song # 0000000 © 0000 Lorem Ipsum Publishing CCLI License # <profile number>` |
 | `build` with no CCLI details; with no road map; with no tempo | `[CCLI details needed]`; `[road map needed]`; no tempo on the line; each named in the output |
 | Sections of 1, 3, 4, 5, 6, 7, 8 and 9 lines on the slide lyrics sheet; a section with no lines | blocks of 1; 3; 4; 5; 6; 4 and 3; 4 and 4; 4 and 5; no block and no marker |
-| Second chord, inside the same word, wanted 6.0 pt after the previous chord ends; and wanted 2.0 pt after | both get 2 whole spaces; the first is pushed 0.67 pt and not reported; the second is pushed 4.67 pt and reported |
+| Second chord wanted 6.0 pt after the previous chord ends | 2 whole spaces (6.67 pt); 0.67 pt past, inside the allowance; not reported |
 | Wide line with commas at 36% and 50% of its width | cut after the one at 50% |
 | `build --arrangement blues --key G`; `build --key G --skip Bridge,Chorus#2` | `- G (blues).docx`; `- G (no bridge, no chorus 2).docx` |
 | `catalog --dry-run` with no `--report` | the report is printed; no file is written anywhere |
@@ -1318,6 +1332,7 @@ mistakes made on 2026-12-05.
 | `build --lyrics` on a Lorem source with chords, `[*cresc.]`, a chord-only line, a cue after a label and an instrumental note | words only: no chord, annotation, chord-only line, cue or instrumental note on the sheet |
 | Lorem numbers source built with `--key Bb`, `--key F#` and `--key E` | every uncrowded chord within 0.8 pt of its syllable in each, chords with sharps, flats and superscripts included |
 | `build --key G,A`: the chords in column two | each within 0.8 pt of its syllable |
+| `build --key G,A` on a source where only the last chorus follows `{key: A}` | column one holds the whole song in G; column two holds only that chorus in A, with `modulate to A`, its label level with column one's first label; no other section is repeated |
 | `build --large-print --key G` on a Lorem source with one line too wide at 14 pt | body text 14 pt; the wide line split by section 5 rule 6; every chord within 0.8 pt of its syllable, plus 0.05 pt for each fine space before it |
 | A numbers chart with a flat 7 | the flat sign is U+266D in Segoe UI Symbol; its width is read from that font; chords after it on the line are within 0.8 pt of their syllables |
 | `{capo: 2}` in a source | the built chart is the same as without it; the directive is written back unchanged |
@@ -1338,7 +1353,7 @@ mistakes made on 2026-12-05.
 | Lorem service: combined chords file, large print file and combined lyrics file | the footer and CCLI line checks of the combined-file row above, without the user's files |
 | `check --against` on a two-column Lorem chart whose first column ends with a chord line and whose second starts with a lyric line | no shift reported between them; each chord line is paired with the lyric under it in its own column and page |
 | `check --against` a copy with one word changed; with one chord added; with one chord removed | "1 line changed" and no chord moved; the chord reported as added; as removed, neither as a move |
-| `check` on single charts with 11 pt body text, with two paragraphs, with a column break, and with the label `Tag` | each reports that one break by name; the clean sample reports none |
+| `check` on single charts with 11 pt body text, with two paragraphs, with a column break, and with the label `Refrain` | each reports that one break by name; the clean sample reports none |
 | `check --pages` | one image per page; an existing image is never written over |
 | `check` on a file that is not there | an error naming the file, and a failing exit code |
 | `catalog` fixture tree: top-level folders `__About` and `__MACOSX` | neither is a song folder or gets a report row as one; `build __About` is "no such song" |
@@ -1384,16 +1399,15 @@ Notes on these:
 
 ## 13. Changes the rules document needs
 
-This design disagrees with, or adds to, the rules document in nine places. D15 makes the rules document
-final, so each needs an edit there, approved with the decision it belongs to. The 2.3
-item 5 edit was made on 2026-12-05 with decision D28, and the packed-lines edit (2.9) the same
-day at the user's request; the others have not been made.
+This design disagreed with, or added to, the rules document in the places below. D15 makes the
+rules document final, so each needed an edit there. All were made on 2026-12-05 except the
+road map initials, which wait for the catalog dry run to show which ones the catalog uses.
 
 | Rules document | Now says | Needs to say | Decision |
 |---|---|---|---|
 | 2.3 item 4a | Add one smaller space to the closest whole count | The closest of: whole spaces plus one smaller space (section 5, rule 2) | none: a correction |
 | 2.3 item 5 | A chord after the last word goes two spaces after the chord before it | Except in a run typed one space apart | D28 (done) |
-| 2.3 label list | Ten labels | Add `Tag`, or leave it out and let `check` report it | none |
+| 2.3 label list | Ten labels | `Tag` added | none |
 | 6, items 1 and 4 | One paragraph; no column or page breaks | For single sheets only; key-change charts and combined files excepted | D5 |
 | 2.2 item 1 | Initials `V`, `C`, `B`, `I`, `E`; a doubled letter means twice | Add the initials the catalog really uses (from the dry run), and say the road map also sets the slide order | none |
 | 3A items 4 and 7 | Reading headings (`CTW:`, `Benediction:`) and other items (`Prayer`, `Sermon`) are separate kinds | One kind, the service section: a bold heading that may carry a note (presenter, sermon text) and a reading | none |

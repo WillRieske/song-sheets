@@ -462,7 +462,12 @@ Song lines also take, as the 2026-12-06 service needed:
 
 - `hymnal 140`: printed after the title in the combined chords file, `Emmanuel  (140)`. Used
   when the congregation sings from a hymnal; the service then has no combined lyrics file
-  (`lyrics-file: none`).
+  (`lyrics-file: none`). A title never wraps (rules document 3A item 6b): if title and number
+  don't fit on one line of the column, the number moves to the start of the authors line,
+  `(130) Charles Wesley, ...` in regular 12 pt; if the title alone still doesn't fit, it is
+  set in bold 14 pt. `render` measures the title with the Arial widths in `metrics` against
+  the column width. The user did this by hand for O For A Thousand Tongues To Sing on
+  2026-12-05 (bold 16 pt plus `  (130)` wrapped in the 3.8 in column).
 - `capo 3`: the chart is built in the key three half steps below the service key, with the
   cue `capo 3 (Bb)` on the road map line. `key Bb | capo 3` gives a G chart.
 - `skip Bridge`: drops sections, as `build --skip` does.
@@ -1344,6 +1349,8 @@ mistakes made on 2026-12-05.
 | Service line `song Lorem's Ipsum (Dolor) \| key D` | read as the song `Lorem's Ipsum (Dolor)` in D |
 | Lorem service: `key Bb \| capo 3` on a source whose reference key is G | the chart is in G; the road map line carries `capo 3 (Bb)`; every chord within 0.8 pt of its syllable |
 | Lorem service: `hymnal 140` | the title line is the title, two spaces, `(140)` |
+| Lorem service: `hymnal 130` on a title that fits at bold 16 pt only without the number | `(130)` starts the authors line in regular 12 pt; the title stays 16 pt, on one line |
+| Lorem service: `hymnal 130` on a title too long for one line even at 16 pt alone | `(130)` starts the authors line; the title is bold 14 pt, on one line |
 | Lorem service: `arrangement blues`; `note: lorem ipsum` | built from the file holding `{x_arrangement: blues}`; the note printed on the road map line with no warning |
 | Lorem service with a song that changes key | the song runs straight down its column with the `modulate to` cue, and no column break inside it (decision D12) |
 | Lorem service naming a song that has no source | stops and names the song; no combined file is written |

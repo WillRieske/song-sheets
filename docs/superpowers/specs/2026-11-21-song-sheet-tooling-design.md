@@ -269,7 +269,9 @@ order written.
 
 **Syllable hyphens.** Old charts spread a word to fit its chords: `Is - ra - el`. Only a
 hyphen with a space on each side is such a spread: import removes it and joins the parts,
-and reports each word it joined. A hyphen with no spaces (`lorem-ipsum`) is part of the
+and reports each word it joined. This applies to lyric lines only, never to the CCLI line,
+where ` - ` separates names (`1982 Universal Music - Brentwood Benson`; 7 of the 251
+existing lyrics sheets have one, and none has a spread word). A hyphen with no spaces (`lorem-ipsum`) is part of the
 word and is kept. The song
 source holds the plain word with chords inside it, `Is[Em]ra[F#m]el`, and the build decides
 how to show crowded chords (decision D24): a chord sheet gets spaced hyphens where its chords
@@ -1177,6 +1179,7 @@ All at 12 pt.
 | House numbers chart imported (Lorem Ipsum sample `- #`) with reference key G | letters in G at the letters the numbers sat over; label cues become `{comment_italic}`; chord-line cues become annotations |
 | Old chart with `Is - ra - el` | song source holds `Is[..]ra[..]el` with no hyphens; each chord on the same syllable |
 | Old lyrics sheet with `lo - rem` copied from a chart | song source holds `lorem`; reported as a joined word, as for charts |
+| CCLI line `© 0000 Lorem Music - Ipsum Publishing` | kept exactly, ` - ` included; nothing reported as joined |
 | Chords-over-words text in short fragments, with `--words` from a lyrics sheet of longer lines (the Emmanuel shape) | each chord on the letter it was typed over; a chord typed past a fragment's end lands on the next fragment's first letter, or after the last word if the fragment ends the line |
 | Chords-over-words text whose words do not match the lyrics sheet | rejected, naming the first line that differs |
 | Lyrics sheet imported with no chords (blocks: verse, bold chorus, verse, `(Chorus x2)`) | each plain block becomes its own verse-kind section, numbered in order, and is reported as a guess; the bold block is `{start_of_chorus}`; the order and repeats become `{x_roadmap: V1-C-V2-CC}` |

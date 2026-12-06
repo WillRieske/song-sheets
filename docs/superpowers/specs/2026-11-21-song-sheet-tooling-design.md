@@ -24,13 +24,13 @@ repeatable commands and Claude skills:
   convert the whole catalog, check a file);
 - three **skills** that tell Claude which command to run and what to check afterwards.
 
-The free ChordPro program (chordpro.org) is used where it helps, for importing plain
-chords-over-words text and for PDF output, but it cannot write Word files, so the Word side
-is this toolkit's own code.
+The free ChordPro program (chordpro.org, version 6.101.0 installed 2026-12-05) is used where
+it helps, for PDF output and for checking that song sources are valid ChordPro, but it cannot
+write Word files, so the Word side is this toolkit's own code.
 
 Nothing here is built yet. Section 9 lists every decision that is still open, with the options
-and what each one leads to, so they can be approved later in one pass. Section 10.1 lists the
-probes of the ChordPro program to run before planning.
+and what each one leads to, so they can be approved later in one pass. Section 10.1 records
+what the ChordPro program actually does with our files (probes run 2026-12-05).
 
 ## Key terms
 
@@ -129,7 +129,10 @@ A difference that is only key, size or a dropped section is not; those are build
 
 The file is **standard ChordPro**, so the ChordPro program and other apps can open it. House
 details with no standard directive use `x_` directives, which the format reserves for
-programs' own extensions; other programs ignore them without a warning.
+programs' own extensions; other programs ignore them without a warning (confirmed for the
+ChordPro program, probe P2). `ccli` is not one of the program's known metadata names, so
+the repository carries a ChordPro config file, `chordpro/house.prp`, with the one line
+`metadata.keys : [ append ccli ]`; every call to the program passes it with `--config`.
 
 ```text
 {title: Lorem Ipsum Dolor Sit}
@@ -160,7 +163,7 @@ How each part of the house format is written:
 |---|---|
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
-| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile` |
+| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`. In a combined chords file the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5 and 3A) |
 | Road map | `{x_roadmap}` (no standard directive exists) |
 | Tempo, time, capo | `{tempo}`, `{time}`, `{capo}` |
 | Chorus | `{start_of_chorus}` ... `{end_of_chorus}`; bold on lyrics sheets |
@@ -183,11 +186,16 @@ computed from it. Two rules keep that consistent with the house numbers charts:
 - `{key}` is always the major key whose 1 the numbers chart counts from, even for a song in a
   minor mode. "O Come O Come Emmanuel" in B minor is `{key: D}`, so its tonic is `6m`, as on
   the existing numbers chart. The ChordPro program numbers chords from the `{key}` root when
-  it converts to Nashville numbers (`--transcode=nashville`), so `{key: Bm}` would print that
-  chord as 1 and disagree with the house charts.
+  it converts to Nashville numbers (`--transcode=nashville`), so `{key: Bm}` prints that chord
+  as `1m` and disagrees with the house charts (probe P4).
 - A chord keeps the spelling it was written with. `C#` in C is `#1`, `Db` in C is `b2`. Spelling
   never comes from a table of preferred notes; the prototype's table spelled `A7/C#` in C as
-  `A7/Db` (`songkit.DEGREES`, `songkit.py:39`).
+  `A7/Db` (`songkit.DEGREES`, `songkit.py:39`). The ChordPro program does not keep spelling
+  either: it numbers `F` in D as `#2`, and when transposing it writes sharps going up and flats
+  going down (`Db` up a whole step is `D#`). So numbers charts and key changes always come
+  from our `chords` module, never from the program's `--transcode` or `--transpose` (probe P4).
+- A diminished chord is written `dim` (`Cdim`). The program rejects the degree sign (`C°`)
+  as an unknown chord (probe P3).
 
 **Syllable hyphens.** Old charts spread a word to fit its chords: `Is - ra - el`. The song
 source holds the plain word with chords inside it, `Is[Em]ra[F#m]el`, and the build decides
@@ -237,10 +245,13 @@ section 12):
   bottom of column one is compared with the lyric at the top of column two. On 2026-12-05
   that showed as a 295 pt "shift". It also merges pages, so it works only on one-page files.
 
-**The ChordPro program** is an optional tool, not a dependency of the library. `importers`
-may call `chordpro --a2crd` for plain chords-over-words text; `sheets pdf` calls it for a PDF
-in the program's own layout. Without it, those two features report that it is missing, and
-everything else works.
+**The ChordPro program** is an optional tool, not a dependency of the library. `sheets pdf`
+calls it for a PDF in the program's own layout, and `check` uses it for the strict-mode
+check of section 6. Without it, those two features report that it is missing, and everything
+else works. `importers` does not call its `--a2crd` import: probe P5 showed it places chords
+by character column only, leaves `Key: C` as a lyric line, keeps `by <author>` inside the
+title, and pushes a chord past the end of a line onto the line's last letter, so our own
+importer (`songkit.mono` today) is needed for all of that anyway.
 
 ### 4.3 Commands
 
@@ -387,7 +398,7 @@ These were worked out and confirmed during the session.
 | Follows the rules | Read runs, compare each to the profile | Not built; the rules document's section 6 lists the tests |
 | Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned |
 | Round trip | Import a chart, build it again, compare chord positions of the two rendered files | Not built. Needs `check` to handle more than `verify_pdf.py` does (section 4.2): any body size, real column edges, one page at a time |
-| Valid ChordPro | Our `chordpro` module reads every file it writes. Where the program is installed, it also opens the file in strict mode (its default), which warns on unknown directives | Strict mode's behavior with `{meta: ccli N}` and `x_` directives is probe P2 (section 10.1) |
+| Valid ChordPro | Our `chordpro` module reads every file it writes. Where the program is installed, `check` also runs `chordpro --strict --config=chordpro/house.prp --generate=Text`, which warns on unknown directives, unknown metadata names and unknown chords; any warning fails the check | Works (probes P2, P3). Strict is not the program's default: without `--strict` it accepts unknown directives silently. Unknown chords warn in both modes |
 | Unit tests | Lorem Ipsum sources as fixtures; expected run lists stored as text | Not built |
 
 Renderers, from this session's experience:
@@ -634,14 +645,18 @@ A numbers chart has no key, but a song source holds letters.
 
 | Option | Leads to |
 |---|---|
-| **A. Optional: used for chords-over-words import and `sheets pdf`; everything else works without it (recommended)** | No hard new install. Two features report it missing. |
-| B. Required | Strict-mode checks run on every build. One more program to install and keep current. |
-| C. Not used | No install. Chords-over-words import is this toolkit's own (`songkit.mono` does it today), and there is no PDF in the program's layout. |
+| **A. Optional: used for `sheets pdf` and the strict-mode check; everything else works without it (recommended)** | No hard new install. Two features report it missing. |
+| B. Required | Strict-mode checks run on every build. One more program to keep current. |
+| C. Not used | No install to maintain. No PDF in the program's layout, and song sources are checked only by our own reader. |
+
+Probe P5 removed chords-over-words import from the program's job (section 4.2), so option A
+is narrower than first written.
 
 It installs from the Windows installer on the project's GitHub releases page, into
-`C:\Program Files\ChordPro.ORG\ChordPro\`. The installer must be run by the user from a normal
-terminal or Explorer: installs started from the Claude desktop app's shell are redirected into
-the app's private copy of Windows.
+`C:\Program Files\ChordPro.ORG\ChordPro\`. Version 6.101.0 was installed that way on
+2026-12-05 (silent install, `/VERYSILENT`, elevated). An elevated install into Program Files
+works from the Claude desktop app's shell; only per-user installs under AppData are redirected
+into the app's private copy of Windows. winget's `Vromans.ChordPro` is older (6.70).
 
 ### D23. Song sources: one file per song, or per arrangement
 
@@ -672,16 +687,16 @@ chords right instead; on 2026-12-05 that moved three chords in "O Come O Come Em
 - External programs, each a hard requirement of the command that uses it and reported
   clearly when missing: LibreOffice (rendering, and converting `.doc` copies in the catalog
   conversion), Ghostscript (page images and character positions), and the ChordPro program
-  (chords-over-words import and `sheets pdf`, decision D22).
+  (`sheets pdf` and the strict-mode check, decision D22).
 - The flat sign in numbers charts uses Segoe UI Symbol, which Arial does not cover.
 - The skills live in `~/.claude/skills/`, are written and tested with the
   `superpowers:writing-skills` skill, and are committed in the `~/.claude` repository.
 
-### 10.1 Probes to run before planning
+### 10.1 Probes of the ChordPro program (run 2026-12-05)
 
-The design rests on how the ChordPro program behaves, so these run first, each with its result
-and evidence recorded here. P1 needs the user to run the installer (decision D22); the rest
-are Lorem Ipsum files in a scratch folder.
+The design rests on how the ChordPro program behaves, so these ran before planning, on Lorem
+Ipsum files in a scratch folder, with ChordPro 6.101.0. Results are below the table; the
+sections they changed cite them.
 
 | # | Probe | The design depends on it because |
 |---|---|---|
@@ -691,6 +706,41 @@ are Lorem Ipsum files in a scratch folder.
 | P4 | `--transcode=nashville` on `{key: D}` with a `Bm` tonic, and on `{key: Bm}` | Section 4.1's minor-mode rule |
 | P5 | `--a2crd` on a chords-over-words file shaped like the Emmanuel one (short fragments, a chord past the end of a line, `A7/C#`) | Whether the program's import is good enough to use, or `importers` keeps its own (`songkit.mono`) |
 | P6 | Open a written `.cho` in the program and write it back as ChordPro (`-o out.cho`) | Whether the program keeps annotations, comments and `x_` lines, which matters if the user edits sources in its editor |
+
+Results:
+
+- **P1.** Installed from `ChordPro-Installer-6-101-0-1-msw-x64.exe` (GitHub release R6.101.0,
+  unsigned, Inno Setup). `chordpro --version` prints `This is ChordPro core 6.101.0`.
+- **P2.** Strict mode is **not** the default; it needs `--strict`. Without it, nothing in the
+  file warns. With it, every `x_` directive passes silently, but `{meta: ccli 0000000}` warns
+  `Unknown metadata item: ccli`, and `%{ccli}` prints empty in a PDF. With the config line
+  `metadata.keys : [ append ccli ]`, both `{meta: ccli N}` and `{ccli: N}` pass strict mode
+  and `%{ccli}` prints the number. Section 4.1 keeps `{meta: ccli N}`, which other apps that
+  don't know `ccli` can still skip, and adds the config file. Strict mode also warns
+  `Song is missing {key} directive`, which our sources never lack.
+- **P3.** Accepted in both modes: `A7/C#`, `Dsus4`, `Dsus`, `Asus`, `Gsus`, `Bbmaj7`, `F#m7`,
+  `C7/E`, `Em7b5`, `Bm7b5`, `Cadd9`, `Cmaj9`, `A2`, `Bbsus2`, `Esus4`, `E7sus4`, `Cdim`,
+  `Caug`, `C+`, `Fm6`, `N.C.` and slash chords. Rejected in both modes, as `Unknown chord`:
+  `C°`. Unknown chords warn even without `--strict`.
+- **P4.** With `{key: D}`, `Bm` is `6m`, `A7/C#` is 5 with a 7 over bass 7, `Bb` is `b6`, and
+  `F` is `#2` (the house charts write `b3`). With `{key: Bm}`, the same `Bm` is `1m`. With
+  `{key: C}`, `A7/C#` is 6 with a 7 over bass `#1`, and `Db` is `b2`. `--transpose=2` on `{key: C}` turns `A7/C#` into
+  `B7/D#` and `Db` into `D#`; `--transpose=-2` turns `Ab` into `Gb`. The text backend also
+  prints Perl `Use of uninitialized value $fsiz` warnings in Nashville mode, so `check` must
+  not treat stderr from `--transcode` runs as failures.
+- **P5.** `--a2crd` on an Emmanuel-shaped file: chords land by character column, which is
+  right only for monospaced text; `Key: C` stays a lyric line; the title keeps `by <author>`;
+  a chord past the end of a line is attached to the line's last letter (`Consect et a[C]d[A7/C#]`).
+  Not used (section 4.2).
+- **P6.** `--generate=ChordPro` keeps `x_` directives, `{comment_italic}`, annotations
+  (`[*cresc.]`, `[*} last time x3]`) and chords exactly. It rewrites
+  `{start_of_verse: Verse 1}` as `{start_of_verse label="Verse 1"}`, moves `{tempo}` above
+  `{meta}`, and appends a block of `#{chord: ...}` diagram comments. A second pass appends a
+  second block, so repeated write-backs grow the file. Consequences: our `chordpro` reader
+  accepts both label forms and ignores `#` comment lines, and no command writes a source back
+  through the program. Whether the program's own editor (`wxchordpro.exe`) saves the text as
+  typed or rewrites it the same way was not probed; until it is, sources are edited in a text
+  editor.
 
 ## 11. Build order
 
@@ -793,6 +843,8 @@ All at 12 pt.
 | Lorem Ipsum song source with every row of the section 4.1 table, written then read (`chordpro`) | the same song: metadata, sections and labels, chords at the same letters, annotations, comments, `x_` directives |
 | A ChordPro file with a directive the module does not know (`{x_other: 1}`, `{album: x}`) | read without error; written back unchanged |
 | A ChordPro file with `[A] [E] | [D]` on its own line | one chord-only line, chords and bars one space apart |
+| The Lorem Ipsum source as the ChordPro program writes it back (`{start_of_verse label="Verse 1"}`, `{tempo}` moved above `{meta}`, two blocks of `#{chord: ...}` lines) | read as the same song as the original; the `#` lines are ignored (probe P6) |
+| An old chart with `C°` or `Co7` | the song source holds `Cdim`, `Cdim7` (probe P3) |
 | House numbers chart imported (Lorem Ipsum sample `- #`) with reference key G | letters in G at the letters the numbers sat over; label cues become `{comment_italic}`; chord-line cues become annotations |
 | Old chart with `Is - ra - el` | song source holds `Is[..]ra[..]el` with no hyphens; each chord on the same syllable |
 | Chords-over-words text in short fragments, with `--words` from a lyrics sheet of longer lines (the Emmanuel shape) | each chord on the letter it was typed over; a chord typed past a fragment's end lands on the next fragment's first letter, or after the last word if the fragment ends the line |
@@ -821,6 +873,8 @@ mistakes made on 2026-12-05.
 | 2026-11-22 combined lyrics file | 1 page; three songs, four readings, benediction; no chord symbols |
 | 2026-12-06 service, regular size, from its service description | 3 pages; page 1 left Emmanuel, right O Come O Come Emmanuel; page 2 left To God Be The Glory, right Jesus Paid It All with no bridge and `capo 3 (Bb)`; page 3 Thousand Tongues verses 1-2 left, verse 3 right; each title followed by its hymnal number |
 | `build --skip Bridge` | writes `- G (no bridge).docx`; the road map loses the bridge's letters; the source is unchanged |
+| Combined chords file, regular and large print | no song's CCLI line contains `CCLI License #`; every page's footer is one line with `CCLI License # <number from profile>` centered in 6 pt and the page number right-aligned in 12 pt. A single chart built from the same source keeps the license number on its CCLI line |
+| `check` with the ChordPro program installed, on the Lorem Ipsum source with every section 4.1 row | no warnings with `--strict --config=chordpro/house.prp`; the same file plus `{foo: 1}` or `[C°]` fails, naming the line |
 | `service` | one shortcut per song, numbered in order, each pointing at the song's folder (nested folders included) |
 | A song name that matches no folder, and one that matches two | error naming the song; for two, both folders listed |
 | `build` on a stub | refuses and says the song has no chords or words yet |

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import given, reject, settings
 from hypothesis import strategies as st
 
 from songsheets.chordpro import (
@@ -1065,6 +1065,63 @@ class TestWriteLyricLines:
         assert text == "[G]{Lorem\n"
         assert read(text).body == (line,)
 
+    def test_leading_space_under_an_annotation_is_allowed(self) -> None:
+        """When a lyric starts with a space under an annotation, write should accept it.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric=" Lorem",
+            chords=(ChordMark(0, "cresc.", annotation=True),),
+        )
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[*cresc.] Lorem\n"
+        assert read(text) == song
+
+    def test_leading_space_under_a_chord_is_allowed_after_a_lead_in(self) -> None:
+        """When a lead-in chord comes first, write should accept a lyric that starts with a space.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric=" Lorem",
+            chords=(ChordMark(0, "G"),),
+            lead_in=ChordMark(0, "A7/C#"),
+        )
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[A7/C#] [G] Lorem\n"
+        assert read(text) == song
+
+    def test_chord_only_line_of_a_single_bar(self) -> None:
+        """When a chord-only line is just a bar, write should give it back and read should agree.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.CHORDS_ONLY, tokens=("|",))
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "|\n"
+        assert read(text) == song
+
     @pytest.mark.parametrize(
         ("line", "message"),
         [
@@ -1136,11 +1193,10 @@ class TestReadFile:
 
         # Act
         song = read_file(path)
+        section = _sections(song)[0]
 
         # Assert
         assert song.title == "Lorem"
-        section = song.body[0]
-        assert isinstance(section, Section)
         assert section.lines[0].lyric == "Lorem ipsum"
 
     def test_non_ascii_text_is_read_as_utf8(self, tmp_path: Path) -> None:
@@ -1192,10 +1248,10 @@ class TestSampleFile:
 
         # Act
         song = read_file(path)
+        sections = _sections(song)
+        verse = sections[0]
 
         # Assert
-        sections = [item for item in song.body if isinstance(item, Section)]
-        verse = sections[0]
         assert (song.title, song.ccli, song.key, song.roadmap) == (
             "Lorem Ipsum Dolor Sit",
             "0000000",
@@ -1567,7 +1623,7 @@ class TestRoundTripProperty:
         Function under test: :func:`songsheets.chordpro.write`
         """
         # Arrange
-        # (the song comes from the strategy)
+        # (the song is the @given parameter, drawn by the strategy)
 
         # Act
         text = write(song)
@@ -1575,3 +1631,112 @@ class TestRoundTripProperty:
         # Assert
         assert read(text) == song
         assert write(read(text)) == text
+
+
+_AWKWARD_PIECES = " |{#Lm"
+
+
+@st.composite
+def _awkward_lines(draw: st.DrawFn) -> Line:
+    """Draw a lyric line made of spaces, bars, braces and hashes, with chords and a lead-in."""
+    lyric = draw(st.text(alphabet=_AWKWARD_PIECES, min_size=1, max_size=8))
+    marks = draw(
+        st.lists(
+            st.one_of(
+                st.builds(ChordMark, st.integers(0, len(lyric)), st.sampled_from(_CHORDS)),
+                st.builds(
+                    ChordMark, st.integers(0, len(lyric)), st.sampled_from(_NOTES), st.just(True)
+                ),
+            ),
+            max_size=3,
+        )
+    )
+    lead_in = draw(st.none() | st.builds(ChordMark, st.just(0), st.sampled_from(_CHORDS)))
+    marks.sort(key=lambda mark: mark.index)
+    return Line(kind=LineKind.LYRIC, lyric=lyric, chords=tuple(marks), lead_in=lead_in)
+
+
+_BARE_BARS = st.builds(
+    Line,
+    st.just(LineKind.CHORDS_ONLY),
+    tokens=st.lists(st.just("|"), min_size=1, max_size=3).map(tuple),
+)
+
+
+class TestRoundTripAwkwardLines:
+    """Property tests for lines that hold leading or trailing spaces, bars, braces and hashes."""
+
+    @settings(max_examples=500)
+    @given(line=st.one_of(_awkward_lines(), _BARE_BARS))
+    def test_any_line_write_accepts_reads_back_the_same(self, line: Line) -> None:
+        """When write accepts an awkward line, read should give back the same line.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(line,))
+
+        # Act
+        try:
+            text = write(song)
+        except ChordProError:
+            reject()
+
+        # Assert
+        assert read(text) == song
+
+
+class TestWriteLineBreaks:
+    """Tests for the line-break checks on header values, directives, comments and tokens."""
+
+    @pytest.mark.parametrize(
+        "song",
+        [
+            pytest.param(Song(title="Lorem" + chr(10) + "ipsum"), id="title"),
+            pytest.param(Song(composer="Lorem" + chr(13) + "ipsum"), id="composer"),
+            pytest.param(Song(copyright="Lorem" + chr(10)), id="copyright"),
+            pytest.param(Song(ccli="0" + chr(10) + "1"), id="ccli"),
+            pytest.param(Song(key="G" + chr(10)), id="key"),
+            pytest.param(Song(tempo="6" + chr(10) + "0"), id="tempo"),
+            pytest.param(Song(time="4/4" + chr(10)), id="time"),
+            pytest.param(Song(roadmap="I-V1" + chr(10) + "C"), id="road map"),
+            pytest.param(Song(arrangement="blues" + chr(10)), id="arrangement"),
+            pytest.param(
+                Song(
+                    key="G",
+                    body=(Section(SectionKind.VERSE, "Verse 1", (), key="A" + chr(10)),),
+                ),
+                id="section key",
+            ),
+            pytest.param(
+                Song(extras=(Extra(text="{capo: 2}" + chr(10) + "{x_other: 1}", position=0),)),
+                id="unknown directive",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.DIRECTIVE, text="{new_page}" + chr(10)),)),
+                id="directive line",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="lorem" + chr(10) + "ipsum"),)),
+                id="comment",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=("G" + chr(10), "|")),)),
+                id="chord-only token",
+            ),
+        ],
+    )
+    def test_line_break_is_an_error(self, song: Song) -> None:
+        """When a value that must stay on one line holds a line break, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        # (the song comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            write(song)
+
+        # Assert
+        assert re.search("holds a line break", str(caught.value))

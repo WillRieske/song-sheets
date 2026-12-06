@@ -405,6 +405,12 @@ def _directive_text(name: str, value: str) -> str:
     return f"{{{name}}}" if value == "" else f"{{{name}: {value}}}"
 
 
+def _one_line(what: str, value: str) -> None:
+    """Raise ``ChordProError`` when ``value`` holds a line break, which would split it in two."""
+    if "\r" in value or "\n" in value:
+        raise ChordProError(f"{what} {value!r} holds a line break")
+
+
 def _mark_text(mark: ChordMark) -> str:
     """Return a chord or annotation as written in brackets."""
     return f"[*{mark.text}]" if mark.annotation else f"[{mark.text}]"
@@ -442,10 +448,14 @@ def _lyric_text(line: Line) -> str:
 def _line_text(line: Line) -> str:
     """Return one line as written."""
     if line.kind is LineKind.DIRECTIVE:
+        _one_line("the directive", line.text)
         return line.text
     if line.kind is LineKind.COMMENT:
+        _one_line("the comment", line.text)
         return _directive_text(line.style, line.text)
     if line.kind is LineKind.CHORDS_ONLY:
+        for token in line.tokens:
+            _one_line("the chord-only token", token)
         return " ".join("|" if token == "|" else f"[{token}]" for token in line.tokens)
     return _lyric_text(line)
 
@@ -474,6 +484,7 @@ def _section_lines(song: Song, section: Section) -> list[str]:
     if section.key is not None:
         if song.key is None:
             raise ChordProError("a section key needs the song's own key")
+        _one_line("the section key", section.key)
         lines.append(_directive_text("key", section.key))
     word = _WRITE_WORDS[section.kind]
     label = "" if _BARE_LABELS.get(section.kind) == section.label else section.label
@@ -487,11 +498,13 @@ def write(song: Song) -> str:
     """Write a ``Song`` as ChordPro text, always in the long directive forms.
 
     The header comes first in a fixed order, then the body in order with one blank line before
-    each item. The text uses ``\n`` line endings. Raises ``ChordProError`` for a song that
-    ``read`` would refuse or change: a section key with no song key, a negative ``Extra``
-    position, a section label that is not plain text or would be read as another kind of section,
-    a chord in a ``READING`` section, and a lyric line that is empty, holds a bracket, starts with
-    ``{`` or ``#``, ends in a space, or starts with a space under a chord.
+    each item. The text uses LF line endings, so the file writer must open the file in text mode
+    with the newline argument set to LF. Raises ``ChordProError`` for a song that ``read`` would
+    refuse or change: a line break in a header value, a section key, an unknown directive, a
+    comment or a chord-only token; a section key with no song key; a negative ``Extra`` position;
+    a section label that is not plain text or would be read as another kind of section; a chord in
+    a ``READING`` section; and a lyric line that is empty, holds a bracket, starts with ``{`` or
+    ``#``, ends in a space, or starts with a space under a chord.
 
     ``write`` is for songs the toolkit builds. Given a song read from a file a person has edited,
     it writes the house form: ``#`` lines and blank lines inside a section are lost, the header is
@@ -509,11 +522,15 @@ def write(song: Song) -> str:
         ("x_roadmap", song.roadmap),
         ("x_arrangement", song.arrangement),
     )
+    for name, value in pairs:
+        if value is not None:
+            _one_line(f"the {name} value", value)
     out = [_directive_text(name, value) for name, value in pairs if value is not None]
     extras: dict[int, list[str]] = {}
     for extra in song.extras:
         if extra.position < 0:
             raise ChordProError(f"the directive {extra.text!r} has a negative position")
+        _one_line("the directive", extra.text)
         extras.setdefault(min(extra.position, len(song.body)), []).append(extra.text)
     out.extend(extras.get(0, []))
     for index in range(len(song.body) + 1):
@@ -528,7 +545,11 @@ def write(song: Song) -> str:
 
 
 def read_file(path: Path) -> Song:
-    """Read a ChordPro file: UTF-8, with or without a byte order mark, any line endings."""
+    """Read a ChordPro file: UTF-8, with or without a byte order mark, any line endings.
+
+    Raises ``ChordProError`` for text that is not UTF-8 or not a song source. A file that cannot
+    be opened or read raises the ``OSError`` from the file system unchanged.
+    """
     try:
         text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:

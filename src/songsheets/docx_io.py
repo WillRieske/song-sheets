@@ -4,6 +4,20 @@ A house chart is one paragraph whose lines end in manual line breaks, with every
 directly on the runs. This module keeps exactly what the house format uses (font, size, bold,
 italic, superscript, the format of each line break, column breaks, page setup, the packet
 footer) and counts what it cannot carry. It imports nothing else from the package.
+
+``Document.left_behind`` counts, by these keys, each place the file holds something the model
+cannot carry (a count is also the sign that a size or format may have been read wrongly):
+
+- Text: ``underlined text``, ``colored text``, ``highlights``, ``hidden text``,
+  ``strikethrough``, ``subscript``, ``capitals``, ``tabs``, ``symbols``, ``comments``,
+  ``footnotes``, ``pictures``, ``links``, ``fields`` (a footer field other than the page number).
+- Paragraphs: ``alignment``, ``indents``, ``space before``, ``lists``, ``fixed line heights``,
+  ``section breaks``, ``page breaks`` (a page break, or a break-before setting).
+- Whole file: ``tables``, ``content controls``, ``footers`` (a footer the file names but does not
+  hold).
+- Named styles: ``styles`` (text that gets its size from a style, directly or through a style
+  it is based on, which is read at the file's default size) and ``style formatting`` (bold,
+  italic, superscript or a font given by a style, which is read from the run only).
 """
 
 import io
@@ -34,6 +48,7 @@ _PACKAGE_REL = "{" + _URI_PACKAGE_REL + "}"
 MAX_PART_BYTES = 8 * 1024 * 1024  # most one XML part may unpack to (a guard against zip bombs)
 MAX_FILE_BYTES = 32 * 1024 * 1024  # largest .docx read_docx opens
 _OFF_VALUES = ("0", "false", "off")
+_PICTURE_TAGS = (_W + "drawing", _W + "pict", _W + "object", _MC + "AlternateContent")
 _BUILT_IN_SIZE = 10.0  # Word's size when a file names none anywhere
 _FALLBACK_FONT = "Calibri"  # a run whose font comes from a theme we do not read
 
@@ -184,12 +199,15 @@ class _Context:
 
     ``sized_styles`` holds the ids of the styles that set a size (directly or through a style they
     are based on), apart from the default
-    paragraph style (whose size is already the default). Text that names one of them is counted.
+    paragraph style (whose size is already the default). ``formatted_styles`` holds the ids of the
+    styles that set bold, italic, superscript or a font, which the reader takes from the run only.
+    Text that names one of either is counted.
     """
 
     default_size: float
     default_font: str
     sized_styles: frozenset[str] = frozenset()
+    formatted_styles: frozenset[str] = frozenset()
     spacing: _SpacingStyles = field(default_factory=_SpacingStyles)
     left: Counter[str] = field(default_factory=Counter)
 
@@ -208,11 +226,39 @@ class _Context:
             font=font or self.default_font,
         )
 
-    def _count_unsupported(self, rpr: ET.Element) -> None:
-        """Tally underline, color, highlight and a sized character style (the house never uses)."""
-        style = rpr.find(_W + "rStyle")
-        if style is not None and style.get(_W + "val") in self.sized_styles:
+    def count_style(self, style_id: str | None) -> None:
+        """Tally a use of a named style whose size or format the reader does not resolve."""
+        if style_id in self.sized_styles:
             self.left["styles"] += 1
+        if style_id in self.formatted_styles:
+            self.left["style formatting"] += 1
+
+    def count_paragraph(self, ppr: ET.Element) -> None:
+        """Tally paragraph properties the model cannot carry."""
+        alignment = ppr.find(_W + "jc")
+        if alignment is not None and alignment.get(_W + "val", "left") not in ("left", "start"):
+            self.left["alignment"] += 1
+        indent = ppr.find(_W + "ind")
+        if indent is not None and any(_is_nonzero(value) for value in indent.attrib.values()):
+            self.left["indents"] += 1
+        if _number(ppr.find(_W + "spacing"), "before", 0):
+            self.left["space before"] += 1
+        numbering = ppr.find(f"{_W}numPr/{_W}numId")
+        if numbering is not None and numbering.get(_W + "val") != "0":
+            self.left["lists"] += 1
+        if _is_on(ppr, "pageBreakBefore"):
+            self.left["page breaks"] += 1
+
+    def _count_unsupported(self, rpr: ET.Element) -> None:
+        """Tally what a run has that the model cannot carry (the house format never uses it)."""
+        style = rpr.find(_W + "rStyle")
+        self.count_style(style.get(_W + "val") if style is not None else None)
+        for tag, key in _RUN_TOGGLES:
+            if _is_on(rpr, tag):
+                self.left[key] += 1
+        vert = rpr.find(_W + "vertAlign")
+        if vert is not None and vert.get(_W + "val") == "subscript":
+            self.left["subscript"] += 1
         underline = rpr.find(_W + "u")
         if underline is not None and underline.get(_W + "val", "single") != "none":
             self.left["underlined text"] += 1
@@ -222,6 +268,24 @@ class _Context:
         highlight = rpr.find(_W + "highlight")
         if highlight is not None and highlight.get(_W + "val") != "none":
             self.left["highlights"] += 1
+
+
+# Run toggles the model cannot carry, and what each is counted as.
+_RUN_TOGGLES = (
+    ("vanish", "hidden text"),
+    ("strike", "strikethrough"),
+    ("dstrike", "strikethrough"),
+    ("caps", "capitals"),
+    ("smallCaps", "capitals"),
+)
+
+
+def _is_nonzero(value: str) -> bool:
+    """Whether an attribute value is a whole number other than zero."""
+    try:
+        return int(value) != 0
+    except ValueError:
+        return False
 
 
 def _int_attr(element: ET.Element | None, name: str) -> int | None:
@@ -330,19 +394,14 @@ def _spacing_styles(styles: ET.Element | None, table: dict[str, _Style]) -> _Spa
     )
 
 
-def _sizes_through_styles(table: dict[str, _Style]) -> tuple[frozenset[str], bool]:
-    """Find what the reader cannot resolve: sizes a named style gives, directly or inherited.
+def _through_chain(table: dict[str, _Style], own: set[str]) -> tuple[frozenset[str], bool]:
+    """Find the styles that reach one of the ``own`` styles through their ``basedOn`` chain.
 
-    The first result is the ids of the styles (the default paragraph style apart) that set a
-    size in their own run properties or in any style they are based on, however far up. The
-    second says whether the default paragraph style is based on a style that sets one.
+    The first result is the ids of the styles (the default paragraph style apart) that are in
+    ``own`` or are based, however far up, on a style in it. The second says whether the default
+    paragraph style is based on a style in ``own``.
     """
-    own = {
-        i
-        for i, s in table.items()
-        if not s.is_default and s.rpr is not None and s.rpr.find(_W + "sz") is not None
-    }
-    sized = frozenset(
+    reaching = frozenset(
         i
         for i, s in table.items()
         if not s.is_default and any(link in own for link in _chain(table, i))
@@ -351,7 +410,47 @@ def _sizes_through_styles(table: dict[str, _Style]) -> tuple[frozenset[str], boo
     inherits = default_id is not None and any(
         link in own for link in _chain(table, default_id, own=False)
     )
-    return sized, inherits
+    return reaching, inherits
+
+
+def _sets_unread_format(rpr: ET.Element | None, *, font: bool) -> bool:
+    """Whether run properties set bold, italic, superscript or (if ``font``) a font."""
+    if rpr is None:
+        return False
+    vert = rpr.find(_W + "vertAlign")
+    return (
+        _is_on(rpr, "b")
+        or _is_on(rpr, "i")
+        or (vert is not None and vert.get(_W + "val") == "superscript")
+        or (font and rpr.find(_W + "rFonts") is not None)
+    )
+
+
+def _unresolved_styles(
+    table: dict[str, _Style],
+) -> tuple[frozenset[str], bool, frozenset[str], bool]:
+    """Find what the reader cannot resolve through named styles.
+
+    The results are: the ids of the styles that give a size (in their own run properties or in
+    any style they are based on); whether the default paragraph style is based on one; the ids
+    of the styles that give bold, italic, superscript or a font the same way; and whether the
+    default paragraph style does (through its own bold, italic or superscript, which the
+    reader does not take from a style, or through any style it is based on).
+    """
+    sized = {
+        i
+        for i, s in table.items()
+        if not s.is_default and s.rpr is not None and s.rpr.find(_W + "sz") is not None
+    }
+    formatted = {
+        i for i, s in table.items() if not s.is_default and _sets_unread_format(s.rpr, font=True)
+    }
+    sized_styles, default_sized = _through_chain(table, sized)
+    formatted_styles, default_based = _through_chain(table, formatted)
+    default_own = any(
+        s.is_default and _sets_unread_format(s.rpr, font=False) for s in table.values()
+    )
+    return sized_styles, default_sized, formatted_styles, default_based or default_own
 
 
 def _style_defaults(styles: ET.Element | None, table: dict[str, _Style]) -> tuple[float, str]:
@@ -455,7 +554,7 @@ def _read_run(run: ET.Element, reader: _ParagraphReader, context: _Context) -> N
             context.left["tabs"] += 1
         elif tag in (_W + "sym", _W + "noBreakHyphen", _W + "softHyphen", _W + "ptab"):
             context.left["symbols"] += 1
-        elif tag in (_W + "drawing", _W + "pict", _W + "object", _MC + "AlternateContent"):
+        elif tag in _PICTURE_TAGS:
             context.left["pictures"] += 1
         elif tag == _W + "commentReference":
             context.left["comments"] += 1
@@ -474,8 +573,9 @@ def _read_paragraph(paragraph: ET.Element, context: _Context) -> list[Paragraph]
         context.left["section breaks"] += 1
     style = ppr.find(_W + "pStyle") if ppr is not None else None
     style_id = style.get(_W + "val") if style is not None else None
-    if style_id in context.sized_styles:
-        context.left["styles"] += 1
+    context.count_style(style_id)
+    if ppr is not None:
+        context.count_paragraph(ppr)
     for _ in paragraph.iter(_W + "hyperlink"):
         context.left["links"] += 1
     for _ in paragraph.iter(_W + "sdt"):
@@ -508,34 +608,96 @@ def _read_page(sect: ET.Element | None) -> PageSetup:
     )
 
 
+def _iter_field_runs(
+    parent: ET.Element, simple: ET.Element | None = None
+) -> Iterator[tuple[ET.Element, ET.Element | None]]:
+    """Yield every run under a paragraph with the ``w:fldSimple`` element it sits in, if any."""
+    for child in parent:
+        if child.tag == _W + "r":
+            yield child, simple
+        elif child.tag == _W + "fldSimple":
+            yield from _iter_field_runs(child, child)
+        elif child.tag != _W + "pPr":
+            yield from _iter_field_runs(child, simple)
+
+
+class _FooterScan:
+    """Walks the runs of a footer paragraph, keeping the text and the page number's size.
+
+    Text is kept by the number of tabs before it. A field (simple or complex) holds no text of
+    its own to keep; one whose instruction starts with ``PAGE`` gives the page number's size,
+    and any other field is counted.
+    """
+
+    def __init__(self, context: _Context) -> None:
+        self._context = context
+        self.pieces: dict[int, list[Run]] = {}
+        self.tabs = 0
+        self.page_size: float | None = None
+        self._depth = 0
+        self._simple: ET.Element | None = None
+        self._instruction = ""
+        self._field_size: float | None = None
+
+    def feed(self, run: ET.Element, simple: ET.Element | None) -> None:
+        """Take in one run, and the ``w:fldSimple`` around it, if any."""
+        if simple is not self._simple:
+            self.close_field()
+            self._simple = simple
+            self._instruction = "" if simple is None else simple.get(_W + "instr", "")
+        fmt = self._context.format_of(run.find(_W + "rPr"), count=True)
+        in_field = self._depth > 0 or simple is not None
+        for child in run:
+            if child.tag == _W + "fldChar":
+                in_field = True
+                kind = child.get(_W + "fldCharType")
+                if kind == "begin" and self._depth == 0:
+                    self.close_field()
+                self._depth += 1 if kind == "begin" else -1 if kind == "end" else 0
+            elif child.tag == _W + "instrText":
+                in_field = True
+                self._instruction += child.text or ""
+            elif child.tag == _W + "tab":
+                self.tabs += 1
+            elif child.tag in _PICTURE_TAGS:
+                self._context.left["pictures"] += 1
+            elif child.tag == _W + "t" and child.text and not in_field:
+                self.pieces.setdefault(self.tabs, []).append(fmt.run(child.text))
+        if in_field and self._field_size is None:
+            self._field_size = fmt.size
+        if self._depth <= 0 and simple is None and self._field_size is not None:
+            self._depth = 0
+            self.close_field()
+
+    def close_field(self) -> None:
+        """End the field being read, if any: a PAGE field gives the size, another is counted."""
+        if self._field_size is None:
+            return
+        words = self._instruction.split()
+        if words and words[0].upper() == "PAGE":
+            if self.page_size is None:
+                self.page_size = self._field_size
+        else:
+            self._context.left["fields"] += 1
+        self._instruction = ""
+        self._field_size = None
+
+
 def _read_footer(footer: ET.Element, context: _Context) -> Footer | None:
     """Read a packet footer: text between the first and second tab, and a page number field."""
     paragraph = footer.find(_W + "p")
     if paragraph is None:
         return None
-    pieces: dict[int, list[Run]] = {}
-    tabs, depth = 0, 0
-    page_size: float | None = None
-    for run in _iter_runs(paragraph):
-        fmt = context.format_of(run.find(_W + "rPr"), count=False)
-        in_field = depth > 0
-        for child in run:
-            if child.tag == _W + "fldChar":
-                in_field = True
-                kind = child.get(_W + "fldCharType")
-                depth += 1 if kind == "begin" else -1 if kind == "end" else 0
-            elif child.tag == _W + "instrText":
-                in_field = True
-            elif child.tag == _W + "tab":
-                tabs += 1
-            elif child.tag == _W + "t" and child.text and not in_field:
-                pieces.setdefault(tabs, []).append(fmt.run(child.text))
-        if in_field and page_size is None:
-            page_size = fmt.size
-    center = tuple(pieces.get(1 if tabs else 0, []))
+    for _ in paragraph.iter(_W + "hyperlink"):
+        context.left["links"] += 1
+    scan = _FooterScan(context)
+    for run, simple in _iter_field_runs(paragraph):
+        scan.feed(run, simple)
+    scan.close_field()
+    center = tuple(scan.pieces.get(1 if scan.tabs else 0, []))
     return (
-        Footer(center=center, page_number_size=page_size)
-        if center or page_size is not None
+        Footer(center=center, page_number_size=scan.page_size)
+        if center or scan.page_size is not None
         else None
     )
 
@@ -611,9 +773,15 @@ def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
         raise _unreadable(name, error) from error
 
 
-def _footer_part(archive: zipfile.ZipFile, sect: ET.Element | None, name: str) -> ET.Element | None:
-    """Find the default footer of the section through the document's relationships."""
-    if sect is None or "word/_rels/document.xml.rels" not in archive.namelist():
+def _footer_part(
+    archive: zipfile.ZipFile, sect: ET.Element | None, name: str, context: _Context
+) -> ET.Element | None:
+    """Find the default footer of the section through the document's relationships.
+
+    A footer the section names but the file does not hold (no relationship, an external or
+    outside target, a missing part) is counted under ``footers`` and the chart is read without it.
+    """
+    if sect is None:
         return None
     refs = [
         r
@@ -622,13 +790,19 @@ def _footer_part(archive: zipfile.ZipFile, sect: ET.Element | None, name: str) -
     ]
     if not refs:
         return None
-    rels = _parse_part(archive, "word/_rels/document.xml.rels", name)
-    for rel in rels.findall(_PACKAGE_REL + "Relationship"):
-        if rel.get("Id") == refs[0].get(_R + "id"):
-            target = rel.get("Target", "")
-            part = target.lstrip("/") if target.startswith("/") else posixpath.join("word", target)
-            return _parse_part(archive, posixpath.normpath(part), name)
-    return None
+    names = set(archive.namelist())
+    part = None
+    if "word/_rels/document.xml.rels" in names:
+        rels = _parse_part(archive, "word/_rels/document.xml.rels", name)
+        for rel in rels.findall(_PACKAGE_REL + "Relationship"):
+            if rel.get("Id") == refs[0].get(_R + "id") and rel.get("TargetMode") != "External":
+                target = rel.get("Target", "")
+                joined = target.lstrip("/") if target.startswith("/") else f"word/{target}"
+                part = posixpath.normpath(joined)
+    if part not in names:
+        context.left["footers"] += 1
+        return None
+    return _parse_part(archive, part, name)
 
 
 def from_bytes(data: bytes, name: str = "document") -> Document:
@@ -683,21 +857,24 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
     styles = _parse_part(archive, "word/styles.xml", name) if "word/styles.xml" in names else None
     table = _style_table(styles)
     default_size, default_font = _style_defaults(styles, table)
-    sized_styles, inherits_size = _sizes_through_styles(table)
+    sized_styles, inherits_size, formatted_styles, default_formatted = _unresolved_styles(table)
     context = _Context(
         default_size=default_size,
         default_font=default_font,
         sized_styles=sized_styles,
+        formatted_styles=formatted_styles,
         spacing=_spacing_styles(styles, table),
     )
     if inherits_size:
         context.left["styles"] += 1
+    if default_formatted:
+        context.left["style formatting"] += 1
     body = _parse_part(archive, "word/document.xml", name).find(_W + "body")
     if body is None:
         raise DocxError(f"{name}: word/document.xml has no body")
     paragraphs: list[Paragraph] = []
     sect = _read_blocks(body, context, paragraphs)
-    footer_root = _footer_part(archive, sect, name)
+    footer_root = _footer_part(archive, sect, name, context)
     return Document(
         paragraphs=tuple(paragraphs),
         page=_read_page(sect),

@@ -674,6 +674,21 @@ class TestReadDocx:
                 para("<w:sdt><w:sdtContent>" + run("Lorem") + "</w:sdtContent></w:sdt>"),
                 "content controls",
             ),
+            (para(run("Lorem", "<w:vanish/>")), "hidden text"),
+            (para(run("Lorem", "<w:strike/>")), "strikethrough"),
+            (para(run("Lorem", "<w:dstrike/>")), "strikethrough"),
+            (para(run("Lorem", '<w:vertAlign w:val="subscript"/>')), "subscript"),
+            (para(run("Lorem", "<w:caps/>")), "capitals"),
+            (para(run("Lorem", "<w:smallCaps/>")), "capitals"),
+            (para(run("Lorem"), '<w:jc w:val="center"/>'), "alignment"),
+            (para(run("Lorem"), '<w:ind w:left="720"/>'), "indents"),
+            (para(run("Lorem"), '<w:ind w:firstLine="360"/>'), "indents"),
+            (para(run("Lorem"), '<w:spacing w:before="240"/>'), "space before"),
+            (
+                para(run("Lorem"), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr>'),
+                "lists",
+            ),
+            (para(run("Lorem"), "<w:pageBreakBefore/>"), "page breaks"),
         ],
     )
     def test_when_file_holds_something_the_model_cannot_carry_read_docx_should_count_it(
@@ -877,6 +892,94 @@ class TestReadDocx:
 
         # Assert
         assert document.left_behind == {}
+
+    @pytest.mark.parametrize(
+        ("ppr", "rpr"),
+        [
+            pytest.param('<w:jc w:val="left"/>', "", id="left alignment"),
+            pytest.param('<w:jc w:val="start"/>', "", id="start alignment"),
+            pytest.param('<w:ind w:left="0" w:firstLine="0"/>', "", id="zero indents"),
+            pytest.param('<w:spacing w:before="0"/>', "", id="no space before"),
+            pytest.param('<w:numPr><w:numId w:val="0"/></w:numPr>', "", id="list turned off"),
+            pytest.param('<w:pageBreakBefore w:val="0"/>', "", id="no page break"),
+            pytest.param("", '<w:vanish w:val="0"/>', id="hidden text turned off"),
+            pytest.param("", '<w:strike w:val="false"/>', id="strikethrough turned off"),
+            pytest.param("", '<w:vertAlign w:val="baseline"/>', id="baseline"),
+            pytest.param("", '<w:caps w:val="off"/>', id="capitals turned off"),
+        ],
+    )
+    def test_when_formatting_is_set_to_its_default_read_docx_should_not_count_it(
+        self, tmp_path: Path, ppr: str, rpr: str
+    ) -> None:
+        """When paragraph or run formatting is written with its default value, it is not counted.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem", rpr), ppr))
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.left_behind == {}
+
+    @pytest.mark.parametrize(
+        ("body", "styles"),
+        [
+            pytest.param(
+                para(run("Lorem"), '<w:pStyle w:val="Strong"/>'),
+                "<w:style w:type='paragraph' w:styleId='Strong'><w:rPr><w:b/></w:rPr></w:style>",
+                id="paragraph style that is bold",
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:rStyle w:val="Emph"/>')),
+                "<w:style w:type='character' w:styleId='Emph'><w:rPr><w:i/></w:rPr></w:style>",
+                id="character style that is italic",
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:rStyle w:val="Up"/>')),
+                "<w:style w:type='character' w:styleId='Up'><w:rPr>"
+                '<w:vertAlign w:val="superscript"/></w:rPr></w:style>',
+                id="character style that is superscript",
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:rStyle w:val="Fancy"/>')),
+                "<w:style w:type='character' w:styleId='Fancy'><w:rPr>"
+                '<w:rFonts w:ascii="Lorem Serif"/></w:rPr></w:style>',
+                id="character style with a font",
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:rStyle w:val="Emph2"/>')),
+                "<w:style w:type='character' w:styleId='Emph'><w:rPr><w:b/></w:rPr></w:style>"
+                "<w:style w:type='character' w:styleId='Emph2'><w:basedOn w:val='Emph'/></w:style>",
+                id="character style based on a bold one",
+            ),
+            pytest.param(
+                para(run("Lorem")),
+                "<w:style w:type='paragraph' w:default='1' w:styleId='Normal'><w:rPr><w:b/>"
+                "</w:rPr></w:style>",
+                id="default paragraph style that is bold",
+            ),
+        ],
+    )
+    def test_when_a_named_style_sets_a_format_the_reader_skips_read_docx_should_count_it(
+        self, tmp_path: Path, body: str, styles: str
+    ) -> None:
+        """When text uses a style that sets bold, italic, superscript or a font, it is counted.
+
+        The reader reads those from the run only, so the count is the sign they may be wrong.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(tmp_path / "t.docx", body, styles=styles)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.left_behind == {"style formatting": 1}
 
     @pytest.mark.parametrize("suffix", [".DOCX", ".Docx", ".docx"])
     def test_when_file_type_is_in_any_letter_case_read_docx_should_read_it(
@@ -1111,6 +1214,167 @@ class TestReadDocx:
         # Assert
         centered = Run(text="Lorem Ipsum", size=7.0, italic=True, font="Arial")
         assert result == Footer(center=(centered,), page_number_size=8.0)
+
+
+def make_footer_docx(
+    tmp_path: Path,
+    footer_body: str,
+    *,
+    target: str = "footer1.xml",
+    mode: str = "",
+    with_part: bool = True,
+) -> Path:
+    """Write a .docx whose section names a footer holding ``footer_body`` (a paragraph's XML)."""
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006/relationships"
+    document = (
+        f'<w:document {NAMESPACE} xmlns:r="{office}"><w:body>{para(run("Lorem"))}'
+        '<w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr>'
+        "</w:body></w:document>"
+    )
+    rels = (
+        f'<Relationships xmlns="{package}"><Relationship Id="rId1" Type="footer" '
+        f'Target="{target}"{mode}/></Relationships>'
+    )
+    parts = {"word/document.xml": document, "word/_rels/document.xml.rels": rels}
+    if with_part:
+        parts["word/footer1.xml"] = f"<w:ftr {NAMESPACE}><w:p>{footer_body}</w:p></w:ftr>"
+    return make_zip(tmp_path / "Lorem Footer.docx", parts)
+
+
+FOOTER_TEXT = (
+    '<w:r><w:tab/></w:r><w:r><w:rPr><w:sz w:val="14"/></w:rPr><w:t>Lorem Ipsum</w:t></w:r>'
+    "<w:r><w:tab/></w:r>"
+)
+FOOTER_CENTER = Run(text="Lorem Ipsum", size=7.0, font="Calibri")
+
+
+class TestReadDocxFooter:
+    """Tests for the footers read_docx finds in files Word wrote."""
+
+    def test_when_the_page_number_is_a_simple_field_read_docx_should_read_its_size(
+        self, tmp_path: Path
+    ) -> None:
+        """When the page number is a w:fldSimple PAGE field, read_docx should read its size.
+
+        Word writes this form as well as the three-run form, and its result text must not be
+        mistaken for footer text.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        field = (
+            '<w:fldSimple w:instr=" PAGE \\* MERGEFORMAT ">'
+            '<w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t>1</w:t></w:r></w:fldSimple>'
+        )
+        path = make_footer_docx(tmp_path, FOOTER_TEXT + field)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=8.0)
+        assert document.left_behind == {}
+
+    @pytest.mark.parametrize(
+        "field",
+        [
+            pytest.param(
+                '<w:fldSimple w:instr=" DATE "><w:r><w:t>Lorem</w:t></w:r></w:fldSimple>',
+                id="simple date",
+            ),
+            pytest.param(
+                '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+                "<w:r><w:instrText> NUMPAGES </w:instrText></w:r>"
+                '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r>'
+                '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+                id="complex number of pages",
+            ),
+            pytest.param(
+                '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+                "<w:r><w:instrText> DATE </w:instrText></w:r>"
+                '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+                id="complex date",
+            ),
+        ],
+    )
+    def test_when_a_footer_field_is_not_the_page_number_read_docx_should_count_it_instead(
+        self, tmp_path: Path, field: str
+    ) -> None:
+        """When a footer field is not PAGE, read_docx should count it and give no page number.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_footer_docx(tmp_path, FOOTER_TEXT + field)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=None)
+        assert document.left_behind == {"fields": 1}
+
+    @pytest.mark.parametrize(
+        ("target", "mode", "with_part"),
+        [
+            pytest.param("footer1.xml", "", False, id="part missing"),
+            pytest.param("footer9.xml", "", True, id="target names another part"),
+            pytest.param("../../footer1.xml", "", True, id="target outside the file"),
+            pytest.param(
+                "https://example.test/f.xml", ' TargetMode="External"', True, id="external"
+            ),
+        ],
+    )
+    def test_when_the_footer_part_cannot_be_found_read_docx_should_read_the_chart_without_it(
+        self, tmp_path: Path, target: str, mode: str, with_part: bool
+    ) -> None:
+        """When the footer relationship points nowhere, read_docx should read the chart, no footer.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_footer_docx(
+            tmp_path, FOOTER_TEXT, target=target, mode=mode, with_part=with_part
+        )
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.footer is None
+        assert document.left_behind == {"footers": 1}
+        assert document.paragraphs[0].lines[0].runs[0].text == "Lorem"
+
+    @pytest.mark.parametrize(
+        ("content", "key"),
+        [
+            pytest.param("<w:r><w:drawing/></w:r>", "pictures", id="picture"),
+            pytest.param(
+                "<w:hyperlink><w:r><w:t>Lorem</w:t></w:r></w:hyperlink>", "links", id="link"
+            ),
+            pytest.param(
+                '<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>Lorem</w:t></w:r>',
+                "underlined text",
+                id="underline",
+            ),
+        ],
+    )
+    def test_when_a_footer_holds_something_the_model_cannot_carry_read_docx_should_count_it(
+        self, tmp_path: Path, content: str, key: str
+    ) -> None:
+        """When a footer holds a picture, link or underline, read_docx should count it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_footer_docx(tmp_path, FOOTER_TEXT + content)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.left_behind == {key: 1}
 
 
 class TestFromBytes:

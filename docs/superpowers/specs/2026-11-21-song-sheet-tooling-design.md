@@ -233,14 +233,15 @@ separate slide-order line to keep in step. Each token of the road map names a se
 | `E` | `Ending` |
 | `O` | `Outro` |
 | `I` | an intro or instrumental: no words, so no slide |
+| `R` | a reading placed inside the song: a section labelled `Reading`. Each `R` takes the next `Reading` section in the order written, since a reading is not repeated. Its text is printed on a slide of its own, in regular type, and on the chart under its label |
 
 A token repeated means that many times: `CC` twice, `BBB` three times, `BBBB` four; the
 marker is `(Bridge x3)`, or the words with `(x3)` under them the first time.
 
 The table lives in `profile` and matches the rules document (2.2). It was filled in from a
 survey of the catalog on 2026-12-05: 231 of 431 chart files have a road map line, and these
-tokens cover every one of them except a single `R` in one chart, which matches no label in
-that chart and so stops that song's lyrics sheet until its road map is corrected. No chart
+tokens cover every one of them. `R` is used in one chart, a version of "It Is Well With My
+Soul" with readings from Ephesians between its sections. No chart
 uses a token for `Tag`, `Turn` or `Interlude`, though two charts have a `Turn` label; the
 label lookup below covers those. Walking the road map:
 
@@ -1301,7 +1302,8 @@ All at 12 pt.
 | Road map tokens `C2`, `E`, `V3` on a source holding `Chorus 2`, `Ending`, `Verse 3` | each matched through the table; nothing reported as guessed |
 | Road map tokens `V`, `P`, `P2`, `C1`, `O` on a source holding `Verse`, `Prechorus`, `Pre-Chorus 2`, `Chorus 1`, `Outro` | each matched through the table; nothing reported as guessed |
 | Road map `V1-C-BBB-C` and `V1-BBBB` | the bridge's words, then `(x3)` under them; and `(x4)` the first time it is sung four times; a later `BBB` prints `(Bridge x3)` |
-| Road map token `R` on a source with only `Verse 1` and `Chorus` | the lyrics sheet stops and names the token; charts still build |
+| Road map `V1-C-R-V2-C-R` on a Lorem source with two sections labelled `Reading` | the first `R` prints the first reading's text on its own slide, the second `R` the second's; neither prints a repeat marker |
+| Road map token `R` on a source with no `Reading` section; and with one `Reading` section but two `R` tokens | both stop the lyrics sheet and name the token; charts still build |
 | Road map token `Int` on a source with an `Interlude` section that has words | matched because the label starts with it, and reported; its words are printed |
 | A `.doc` chart (fixture made from the Lorem Ipsum sample) | a `.docx` copy is made in a temporary folder and imported; the `.doc` and its folder are unchanged; with LibreOffice missing, the folder is reported and skipped |
 | Anything a command prints about what it read (rule 7.1) | no more than the first two words of any line of the fixture |

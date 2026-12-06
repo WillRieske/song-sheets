@@ -1,10 +1,12 @@
 """Unit tests for songsheets.chordpro (Lorem Ipsum examples only)."""
 
 import re
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
-from hypothesis import given, reject, settings
+from hypothesis import event, given, reject, settings
 from hypothesis import strategies as st
 
 from songsheets.chordpro import (
@@ -1716,25 +1718,28 @@ class TestRoundTripProperty:
         assert write(read(text)) == text
 
 
-_AWKWARD_PIECES = " |{#Lm"
+_AWKWARD_PIECES = " |{#Lm[" + chr(0xFEFF)
+_MARK_TEXTS = (*_CHORDS, *_NOTES, "", "*x", "*", "a]b", "a[b", "x y", "a\nb", " ", "C ")
 
 
 @st.composite
 def _awkward_lines(draw: st.DrawFn) -> Line:
-    """Draw a lyric line made of spaces, bars, braces and hashes, with chords and a lead-in."""
+    """Draw a lyric line of spaces, bars, braces, hashes and brackets, with odd marks."""
     lyric = draw(st.text(alphabet=_AWKWARD_PIECES, min_size=1, max_size=8))
     marks = draw(
         st.lists(
-            st.one_of(
-                st.builds(ChordMark, st.integers(0, len(lyric)), st.sampled_from(_CHORDS)),
-                st.builds(
-                    ChordMark, st.integers(0, len(lyric)), st.sampled_from(_NOTES), st.just(True)
-                ),
+            st.builds(
+                ChordMark,
+                st.integers(0, len(lyric)),
+                st.sampled_from(_MARK_TEXTS),
+                st.booleans(),
             ),
             max_size=3,
         )
     )
-    lead_in = draw(st.none() | st.builds(ChordMark, st.just(0), st.sampled_from(_CHORDS)))
+    lead_in = draw(
+        st.none() | st.builds(ChordMark, st.just(0), st.sampled_from(_MARK_TEXTS), st.booleans())
+    )
     marks.sort(key=lambda mark: mark.index)
     return Line(kind=LineKind.LYRIC, lyric=lyric, chords=tuple(marks), lead_in=lead_in)
 
@@ -1742,7 +1747,9 @@ def _awkward_lines(draw: st.DrawFn) -> Line:
 _BARE_BARS = st.builds(
     Line,
     st.just(LineKind.CHORDS_ONLY),
-    tokens=st.lists(st.just("|"), min_size=1, max_size=3).map(tuple),
+    tokens=st.lists(
+        st.sampled_from(("|", "|", "G", "*cresc.", "", "*", "a]b", "G\n")), min_size=1, max_size=3
+    ).map(tuple),
 )
 
 
@@ -1769,17 +1776,109 @@ class TestRoundTripAwkwardLines:
         assert read(text) == song
 
 
+_SECTION_LABELS = (
+    "Verse 1", "Chorus", "Bridge", "Refrain 2", "Reading 1", "Reading", "Refrain", "Lorem", "",
+    " Lorem", "Lorem ", "a}b", "a{b", "label=Lorem", 'label="x"', "a\nb",
+)  # fmt: skip
+
+
+_PLAIN_LINES = (
+    Line(kind=LineKind.LYRIC, lyric="Lorem ipsum"),
+    Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(0, "C"),)),
+    Line(kind=LineKind.LYRIC, lyric="Lorem", lead_in=ChordMark(0, "C")),
+    Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "|")),
+)
+
+
+class TestRoundTripAwkwardSections:
+    """Property tests for a section with an odd label or key."""
+
+    @settings(max_examples=300)
+    @given(
+        kind=st.sampled_from(list(SectionKind)),
+        label=st.sampled_from(_SECTION_LABELS),
+        section_key=st.sampled_from((None, "A", " A")),
+        song_key=st.sampled_from((None, "G")),
+        lines=st.lists(st.sampled_from(_PLAIN_LINES), max_size=2),
+    )
+    def test_any_section_write_accepts_reads_back_the_same(
+        self,
+        kind: SectionKind,
+        label: str,
+        section_key: str | None,
+        song_key: str | None,
+        lines: list[Line],
+    ) -> None:
+        """When write accepts a section with an odd label or key, read should give it back.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(key=song_key, body=(Section(kind, label, tuple(lines), section_key),))
+
+        # Act
+        try:
+            text = write(song)
+        except ChordProError:
+            return
+
+        # Assert
+        assert read(text) == song
+
+
 _TEXT_PIECES = [
-    "[", "]", "{", "}", "*", "|", "#", "\t", chr(0xA0), " ", " ", "\r", "\n", "\n", "Lorem",
-    "[C]", "[*x]", "{title: ", "{comment: ", "{key: G}", "{x_other: 1}", "{meta: ccli ",
+    "[", "]", "{", "}", "*", "|", "#", "\t", chr(0xA0), chr(0xFEFF), " ", " ", "\r", "\n", "\n",
+    "Lorem", "[C]", "[*x]", "{title: ", "{comment: ", "{key: G}", "{x_other: 1}", "{meta: ccli ",
     "{start_of_verse: ", "{start_of_verse}", "{end_of_verse}", "{start_of_chorus: Refrain}",
     "{end_of_chorus}", "label=", "{c: ", "{eov}",
 ]  # fmt: skip
-_TEXTS = st.lists(st.sampled_from(_TEXT_PIECES), max_size=14).map("".join)
+# Whole lines that make a readable section likely within a few draws.
+_TEXT_LINES = [
+    "{start_of_verse: Lorem}\n", "{start_of_verse}\n", "{start_of_chorus}\n",
+    "{start_of_chorus: Refrain 2}\n", "{start_of_verse: Reading 1}\n", "{start_of_bridge}\n",
+    '{start_of_verse label="Lorem ipsum"}\n', "\n{end_of_verse}\n", "{end_of_verse}\n",
+    "{end_of_chorus}\n", "{end_of_bridge}\n", "{key: A}\n", "{key: G}\n", "{new_page}\n",
+    "{comment: Lorem}\n", "{ci: Lorem [*} x]}\n", "[G]Lorem ipsum\n", "[C] Lorem ipsum [D]dolor\n",
+    "[G] [D] [*cresc.] |\n", "Lorem ipsum\n", "#Lorem\n", chr(0xFEFF) + "Lorem\n", "\n",
+]  # fmt: skip
+_SECTION_BODY_LINES = (
+    "{comment: Lorem}\n", "{ci: Lorem [*} x]}\n", "{new_page}\n", "[G]Lorem ipsum\n",
+    "[C] Lorem ipsum [D]dolor\n", "[G] [D] [*cresc.] |\n", "Lorem ipsum\n", "#Lorem\n",
+    chr(0xFEFF) + "Lorem\n", "\n", "[C][D] Lorem\n", "Lorem [C]\n", "{title: x}\n",
+)  # fmt: skip
+_SECTION_WORDS = ("verse", "chorus", "bridge")
+_SECTION_STARTS = (
+    "{start_of_%s}", "{start_of_%s: Lorem}", "{start_of_%s: Refrain 2}", "{sov}",
+    "{start_of_%s: Reading 1}", '{start_of_%s label="Lorem ipsum"}', "{start_of_%s: label=x}",
+)  # fmt: skip
+
+
+@st.composite
+def _section_texts(draw: st.DrawFn) -> str:
+    """Draw a section as text: optional key line, start, a few lines, and (mostly) its end."""
+    word = draw(st.sampled_from(_SECTION_WORDS))
+    start = draw(st.sampled_from(_SECTION_STARTS)).replace("%s", word)
+    end_word = word if draw(st.integers(0, 9)) else draw(st.sampled_from(_SECTION_WORDS))
+    body = draw(st.lists(st.sampled_from(_SECTION_BODY_LINES), max_size=4))
+    key = draw(st.sampled_from(("", "", "{key: A}\n")))
+    return f"{key}{start}\n{''.join(body)}{{end_of_{end_word}}}\n"
+
+
+_PIECE_TEXTS = st.lists(st.sampled_from(_TEXT_PIECES), max_size=14).map("".join)
+_LINE_TEXTS = st.lists(
+    st.one_of(st.sampled_from(_TEXT_LINES), _section_texts(), _section_texts(), _PIECE_TEXTS),
+    max_size=6,
+).map("".join)
+_TEXTS = st.one_of(_PIECE_TEXTS, _LINE_TEXTS, _LINE_TEXTS)
 
 
 class TestReadWriteTextProperty:
-    """Property tests that start from text, so read sees input a person might type."""
+    """Property tests that start from text, so read sees input a person might type.
+
+    This test checks only that read and write agree. A guard that is broken on both sides, or a
+    write guard for a value read never produces, is pinned by the example rows and by the
+    song-level property tests.
+    """
 
     @settings(max_examples=400)
     @given(text=_TEXTS)
@@ -1789,20 +1888,245 @@ class TestReadWriteTextProperty:
         Function under test: :func:`songsheets.chordpro.read`
         """
         # Arrange
-        # (the text is the @given parameter, drawn from awkward pieces)
+        # (the text is the @given parameter, drawn from awkward pieces and whole lines)
 
         # Act
         try:
             song = read(text)
         except ChordProError:
             return
+        event("read accepted")
+        if any(isinstance(item, Section) for item in song.body):
+            event("song has a section")
         try:
             written = write(song)
         except ChordProError:
             return
+        event("write accepted")
 
         # Assert
         assert read(written) == song
+
+
+class _Picker:
+    """Draws values from a pool of good ones, or now and then from a pool of awkward ones."""
+
+    def __init__(self, draw: st.DrawFn, rate: int) -> None:
+        """Remember ``draw`` and how many draws in ten should be awkward."""
+        self._draw = draw
+        self._rate = rate
+
+    def pick(self, good: tuple[Any, ...], awkward: tuple[Any, ...]) -> Any:
+        """Return one value, awkward in ``rate`` of ten draws."""
+        use_awkward = self._draw(st.integers(0, 9)) < self._rate
+        return self._draw(st.sampled_from(awkward if use_awkward else good))
+
+
+_GOOD_TEXT = ("Lorem", "ipsum dolor", "Lorem [*} x]", "Lorem ipsum")
+_BAD_TEXT = (
+    " Lorem", "Lorem ", "Lo}rem", "Lo{rem", "Lo[rem", "a\nb", "a\rb", "", "#Lorem", "{Lorem}",
+    "label=Lorem", chr(0xFEFF),
+)  # fmt: skip
+_GOOD_MARKS = ("C", "Em", "A7/C#", "D", "G")
+_BAD_MARKS = ("", "*x", "*", "a]b", "a[b", "x y", "a\nb", " ", "C ")
+_GOOD_LYRICS = ("Lorem ipsum", "Lorem", "dolor sit amet", "| Lorem |")
+_BAD_LYRICS = (" Lorem", "Lorem ", "|", " | ", "", "{Lorem", "#Lorem", "Lo[rem", chr(0xFEFF) + "x")
+_GOOD_TOKENS = ("G", "|", "Em", "*cresc.")
+_BAD_TOKENS = ("", "*", "a]b", "G\n", "[G")
+_GOOD_DIRECTIVE_LINES = ("{new_page}", "{ x_other : 1 }", "{column_break}")
+_BAD_DIRECTIVE_LINES = (
+    "{title: Lorem}", "{meta: ccli 1}", "{capo: 2} x", " {new_page}", "new_page",
+    "{start_of_verse}", "{c: Lorem}", "{new_page}\n",
+)  # fmt: skip
+_GOOD_EXTRAS = ("{capo: 2}", "{x_other: 1}", "{album: Lorem}")
+_BAD_EXTRAS = (
+    "{title: Lorem}", "{meta: ccli 1}", "{c: x}", "{capo: 2} x", " {capo: 2}", "capo",
+    "{key: G}", "{start_of_verse}",
+)  # fmt: skip
+_GOOD_LABELS = ("Verse 1", "Verse", "Chorus", "Bridge", "Refrain 2", "Reading 1", "Lorem")
+_BAD_LABELS = (
+    "", " Lorem", "Lorem ", "a}b", "label=Lorem", 'label="x"', "Reading", "Refrain", "a\nb",
+)  # fmt: skip
+_BAD_STYLES = ("title", "start_of_chorus")
+_UNUSED_FIELDS: tuple[dict[str, Any], ...] = (
+    {"tokens": ("G",)},
+    {"text": "Lorem"},
+    {"style": "comment"},
+    {"lyric": "Lorem"},
+    {"chords": (ChordMark(0, "C"),)},
+    {"lead_in": ChordMark(0, "C")},
+)
+
+
+def _draw_marks(
+    draw: st.DrawFn, picker: _Picker, lyric: str, *, chords: bool
+) -> tuple[ChordMark, ...]:
+    """Draw marks over a lyric: good ones in index order, or awkward ones."""
+    count = draw(st.integers(0, 3))
+    marks = []
+    for _ in range(count):
+        in_range = picker.pick((0, len(lyric)), (-1, len(lyric) + 1))
+        index = draw(st.integers(0, len(lyric))) if in_range in (0, len(lyric)) else in_range
+        annotation = (not chords) or draw(st.booleans())
+        marks.append(ChordMark(index, picker.pick(_GOOD_MARKS, _BAD_MARKS), annotation))
+    if picker.pick((True,), (False,)):
+        marks.sort(key=lambda mark: mark.index)
+    return tuple(marks)
+
+
+def _draw_line(draw: st.DrawFn, picker: _Picker, *, reading: bool) -> Line:
+    """Draw a line of any kind, with awkward values and unused fields now and then."""
+    kind = draw(st.sampled_from(list(LineKind)))
+    if kind is LineKind.LYRIC:
+        lyric = picker.pick(_GOOD_LYRICS, _BAD_LYRICS)
+        lead = None
+        if draw(st.booleans()) and not reading:
+            lead = ChordMark(picker.pick((0,), (2,)), picker.pick(_GOOD_MARKS, _BAD_MARKS))
+        marks = _draw_marks(draw, picker, lyric, chords=not reading)
+        line = Line(kind, lyric=lyric, chords=marks, lead_in=lead)
+    elif kind is LineKind.CHORDS_ONLY:
+        tokens = draw(st.lists(st.just(0), max_size=3))
+        line = Line(kind, tokens=tuple(picker.pick(_GOOD_TOKENS, _BAD_TOKENS) for _ in tokens))
+    elif kind is LineKind.COMMENT:
+        style = picker.pick(("comment", "comment_italic"), _BAD_STYLES)
+        line = Line(kind, text=picker.pick(_GOOD_TEXT, _BAD_TEXT), style=style)
+    else:
+        line = Line(kind, text=picker.pick(_GOOD_DIRECTIVE_LINES, _BAD_DIRECTIVE_LINES))
+    if picker.pick((False,), (True,)):
+        line = replace(line, **draw(st.sampled_from(_UNUSED_FIELDS)))
+    return line
+
+
+@st.composite
+def _awkward_songs(draw: st.DrawFn) -> Song:
+    """Draw a song whose values are often, but not always, ones read cannot give back."""
+    picker = _Picker(draw, draw(st.sampled_from((0, 1, 1, 2, 3))))
+    body: list[Section | Line] = []
+    for _ in range(draw(st.integers(0, 3))):
+        if draw(st.booleans()):
+            body.append(_draw_line(draw, picker, reading=False))
+            continue
+        kind = draw(st.sampled_from(list(SectionKind)))
+        label = picker.pick(_GOOD_LABELS, _BAD_LABELS)
+        key = (
+            draw(st.none() | st.just("A"))
+            if picker.pick((True,), (False,))
+            else picker.pick((None,), _BAD_TEXT)
+        )
+        lines = tuple(
+            _draw_line(draw, picker, reading=kind is SectionKind.READING)
+            for _ in range(draw(st.integers(0, 3)))
+        )
+        body.append(Section(kind, label, lines, key))
+    extras = tuple(
+        Extra(
+            picker.pick(_GOOD_EXTRAS, _BAD_EXTRAS), picker.pick((0, len(body)), (-1, len(body) + 1))
+        )
+        for _ in range(draw(st.integers(0, 2)))
+    )
+    values = [picker.pick((None, "Lorem"), _BAD_TEXT) for _ in range(7)]
+    return Song(
+        title=values[0],
+        composer=values[1],
+        copyright=values[2],
+        ccli=picker.pick((None, "1"), ("", " 1", "1 ", "1\n")),
+        key=picker.pick(("G", None), (" G", "G}")),
+        tempo=values[3],
+        time=values[4],
+        roadmap=values[5],
+        arrangement=values[6],
+        body=tuple(body),
+        extras=extras,
+    )
+
+
+class TestWriteAwkwardSongProperty:
+    """Property tests that start from a song whose values read may not be able to give back."""
+
+    @settings(max_examples=400)
+    @given(song=_awkward_songs())
+    def test_any_song_write_accepts_reads_back_the_same(self, song: Song) -> None:
+        """When write accepts a song with awkward values, read should give back the same song.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        # (the song is the @given parameter, drawn from good and awkward values)
+
+        # Act
+        try:
+            text = write(song)
+        except ChordProError:
+            return
+        event("write accepted")
+        if any(isinstance(item, Section) for item in song.body):
+            event("song has a section")
+        if any(isinstance(item, Section) and item.lines for item in song.body):
+            event("section has lines")
+
+        # Assert
+        ordered = sorted(
+            (Extra(extra.text, min(extra.position, len(song.body))) for extra in song.extras),
+            key=lambda extra: extra.position,
+        )
+        assert read(text) == replace(song, extras=tuple(ordered))
+        assert write(read(text)) == text
+
+
+_VALID_LINES = ("", "Lorem ipsum", "[G]Lorem ipsum", "{comment: Lorem}", "#Lorem", "[G] [D] |")
+_TRAILING_JUNK = (" x", "}", " {c: y}", "x", " [G]")
+
+
+class TestReadRefusesProperty:
+    """Property tests for text that read must refuse, whatever valid lines surround it."""
+
+    @settings(max_examples=100)
+    @given(
+        before=st.lists(st.sampled_from(_VALID_LINES), max_size=3),
+        directive=st.sampled_from(("{title: Lorem}", "{comment: Lorem}", "{new_page}", "{key: G}")),
+        junk=st.sampled_from(_TRAILING_JUNK),
+        after=st.lists(st.sampled_from(_VALID_LINES), max_size=3),
+    )
+    def test_text_after_a_closing_brace_is_an_error(
+        self, before: list[str], directive: str, junk: str, after: list[str]
+    ) -> None:
+        """When a directive line has text after its closing brace, read should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = "\n".join([*before, directive + junk, *after]) + "\n"
+
+        # Act
+        with pytest.raises(ChordProError, match="text after the closing brace"):
+            read(text)
+
+        # Assert
+        # (the error is the whole check)
+
+    @settings(max_examples=100)
+    @given(
+        before=st.lists(st.sampled_from(_VALID_LINES), max_size=3),
+        marks=st.tuples(st.sampled_from(_CHORDS), st.sampled_from([*_CHORDS, "*cresc."])),
+        after=st.lists(st.sampled_from(_VALID_LINES), max_size=3),
+    )
+    def test_two_marks_at_the_start_before_a_space_are_an_error(
+        self, before: list[str], marks: tuple[str, str], after: list[str]
+    ) -> None:
+        """When two marks start a line that goes on with a space, read should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        line = f"[{marks[0]}][{marks[1]}] Lorem ipsum"
+        text = "\n".join([*before, line, *after]) + "\n"
+
+        # Act
+        with pytest.raises(ChordProError, match="lead-in chord"):
+            read(text)
+
+        # Assert
+        # (the error is the whole check)
 
 
 class TestReadByteOrderMarks:

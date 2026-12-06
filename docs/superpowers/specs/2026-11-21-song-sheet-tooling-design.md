@@ -52,7 +52,7 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 | **Build** | Making Word sheets in the house format from a song source. |
 | **Round trip** | Import a Word chart, then build it again; every chord should land where it was. |
 | **Catalog conversion** | The one-time import of every song folder (section 4.5). |
-| **Song folder** | A folder directly inside `Songs` or inside a container folder (`Christmas songs`, `Psalms`). Folders inside a song folder are not song folders (section 4.3). |
+| **Song folder** | A folder directly inside `Songs` or inside a container folder (`Christmas songs`, `Psalms`). A folder inside a song folder is a song folder only if its name starts with `mashup` (section 4.3). |
 | **Plain chart** | A chart whose file name ends in just `- #`, `- G` or `- D,E`, with no variant note such as `(large print)`, `capo`, `chorus only` or `alt.` (section 4.5). |
 | **Arrangement** | A second song source for the same song with different chords or structure, marked inside the file with `{x_arrangement: <name>}` (section 4.1). |
 | **Reference key** | The key a song source's letter chords are written in. Numbers charts are built relative to it. |
@@ -353,9 +353,19 @@ never by file name.
 
 A **song folder** is a folder directly inside `Songs`, or directly inside one of the
 **container folders** named in `profile` (`Christmas songs` and `Psalms` today). Folders whose
-names start with `__` are neither. A folder inside a song folder (`__MACOSX`, `thumbnail`,
-`sample charts`, `mashup- ...`) is not a song folder: no command looks inside it, and the
-catalog report lists each one so a person can decide what to do with it (decision D26).
+names start with `__` are neither.
+
+A folder inside a song folder whose name starts with `mashup`, in any letter case
+(`mashup- All Hail + Great Are You Lord`, `mashup of Psalm 118 & Hosanna`), is a song
+folder of its own (decision D26). It gets its own song source, named after it, and is
+built and named in a service description by its full folder name, like any other song. It
+is independent of the songs it is made from: a change to their sources does not reach it.
+The prefix is kept in `profile`. Mashups do not nest: a folder inside a mashup folder is
+not a song folder.
+
+Any other folder inside a song folder (`__MACOSX`, `thumbnail`, `sample charts`,
+`_backups`) is not a song folder: no command looks inside it, and the catalog report lists
+each one, so a mashup named some other way ("medley") is seen there and not lost.
 
 Sections are named by their label, exactly as written in the song source. Where a label
 occurs more than once (a chart that changes key writes the chorus out again in the new
@@ -989,15 +999,15 @@ what OnlyOffice does to a hidden property on save, which was never tested.
 | B. A hash stored inside each built file, and a `stale` command that lists files whose content no longer matches | One command lists every edited chart. The holes above. |
 | C. File times only | Simplest. Lists every folder after every build, so the list is noise. |
 
-### D26. Folders inside a song folder
+### D26. Folders inside a song folder (decided 2026-12-05: B)
 
 22 song folders hold a subfolder: `__MACOSX`, `thumbnail`, `sample charts`,
 `free online resources`, and several mashups (`mashup- All Hail + Great Are You Lord`).
 
 | Option | Leads to |
 |---|---|
-| **A. Not song folders; never looked inside; listed in the catalog report (recommended)** | Predictable lookup. A mashup's charts get no song source until a person moves the mashup to its own song folder. |
-| B. A subfolder whose name starts with `mashup` is a song folder of its own | Mashups get sources in the first run. Song lookup needs a third level, and the name rule is a guess from five folders. |
+| A. Not song folders; never looked inside; listed in the catalog report | Predictable lookup. A mashup's charts get no song source until a person moves the mashup to its own song folder. |
+| **B. A subfolder whose name starts with `mashup` is a song folder of its own; other subfolders are not (chosen)** | Mashups get sources and can be built and put in a service. Song lookup has one more level. The rule rests on the naming habit of the four mashup folders there today; one named differently is passed over, and the catalog report shows it. |
 
 ### D27. Naming a section whose label repeats
 
@@ -1336,7 +1346,11 @@ mistakes made on 2026-12-05.
 | A command stopped while writing a file (the write is made to fail halfway) | no file of the final name exists, and no temporary file is left in the folder; a later run writes it normally |
 | `import` into a folder with no source, and into one whose source has words | the first writes `<folder name>.cho`; the second refuses, and with `--as` writes that second file and leaves the source alone |
 | `check` on a key-change chart with its one column break, and on a combined file | neither is reported for having a column break or more than one paragraph; a single chart with a column break is |
-| A song folder holding a subfolder (`mashup- x`, `__MACOSX`) in the catalog fixture tree (decision D26) | the subfolder gets no song source and is listed in the report; a song name matching only the subfolder is "no such song" |
+| A song folder holding subfolders `mashup- Lorem + Ipsum`, `Mashup of Dolor`, `__MACOSX` and `sample charts` in the catalog fixture tree (decision D26) | the two mashup folders each get their own song source, named after the folder; the other two get none and are listed in the report |
+| `build "mashup- Lorem + Ipsum"`; a service line `song mashup- Lorem + Ipsum \| key G` | both find the mashup folder inside its parent song folder and build from its own source |
+| The parent song's source is changed, then the mashup is built | the mashup's sheets are unchanged |
+| A folder named `medley of Lorem` inside a song folder; a folder inside a mashup folder | neither is a song folder; both are listed in the report; `build` of either name is "no such song" |
+| A mashup folder with the same name inside two different song folders | `build` of that name is an error that lists both |
 | A service line with `chart: alt. 2` | that existing chart is pasted, not built, and its CCLI line stops before `CCLI License #` |
 | Rendering with Word, where Word does not answer (a stand-in program that sleeps) | stopped at the time limit and reported; no Word process is left running |
 | A stand-in program named `chordpro` on the path that records every call, during the whole test run | it is never called |

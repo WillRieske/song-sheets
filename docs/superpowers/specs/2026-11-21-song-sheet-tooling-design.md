@@ -163,7 +163,7 @@ How each part of the house format is written:
 |---|---|
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
-| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`. In a combined chords file the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5 and 3A) |
+| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
 | Road map | `{x_roadmap}` (no standard directive exists) |
 | Tempo, time, capo | `{tempo}`, `{time}`, `{capo}` |
 | Chorus | `{start_of_chorus}` ... `{end_of_chorus}`; bold on lyrics sheets |
@@ -845,6 +845,7 @@ All at 12 pt.
 | A ChordPro file with `[A] [E] | [D]` on its own line | one chord-only line, chords and bars one space apart |
 | The Lorem Ipsum source as the ChordPro program writes it back (`{start_of_verse label="Verse 1"}`, `{tempo}` moved above `{meta}`, two blocks of `#{chord: ...}` lines) | read as the same song as the original; the `#` lines are ignored (probe P6) |
 | An old chart with `C°` or `Co7` | the song source holds `Cdim`, `Cdim7` (probe P3) |
+| A sheet whose CCLI line ends `CCLI License # 00000`, and one ending `CCLI License: #99999` with `profile` holding 00000 | both sources hold no license number; the second is reported as a different license |
 | House numbers chart imported (Lorem Ipsum sample `- #`) with reference key G | letters in G at the letters the numbers sat over; label cues become `{comment_italic}`; chord-line cues become annotations |
 | Old chart with `Is - ra - el` | song source holds `Is[..]ra[..]el` with no hyphens; each chord on the same syllable |
 | Chords-over-words text in short fragments, with `--words` from a lyrics sheet of longer lines (the Emmanuel shape) | each chord on the letter it was typed over; a chord typed past a fragment's end lands on the next fragment's first letter, or after the last word if the fragment ends the line |
@@ -873,7 +874,7 @@ mistakes made on 2026-12-05.
 | 2026-11-22 combined lyrics file | 1 page; three songs, four readings, benediction; no chord symbols |
 | 2026-12-06 service, regular size, from its service description | 3 pages; page 1 left Emmanuel, right O Come O Come Emmanuel; page 2 left To God Be The Glory, right Jesus Paid It All with no bridge and `capo 3 (Bb)`; page 3 Thousand Tongues verses 1-2 left, verse 3 right; each title followed by its hymnal number |
 | `build --skip Bridge` | writes `- G (no bridge).docx`; the road map loses the bridge's letters; the source is unchanged |
-| Combined chords file, regular and large print | no song's CCLI line contains `CCLI License #`; every page's footer is one line with `CCLI License # <number from profile>` centered in 6 pt and the page number right-aligned in 12 pt. A single chart built from the same source keeps the license number on its CCLI line |
+| Combined chords file (regular and large print) and combined lyrics file | no song's CCLI line contains `CCLI License #`; every page's footer is one line with `CCLI License # <number from profile>` centered in 6 pt and the page number right-aligned in 12 pt. A single chart built from the same source keeps the license number on its CCLI line |
 | `check` with the ChordPro program installed, on the Lorem Ipsum source with every section 4.1 row | no warnings with `--strict --config=chordpro/house.prp`; the same file plus `{foo: 1}` or `[C°]` fails, naming the line |
 | `service` | one shortcut per song, numbered in order, each pointing at the song's folder (nested folders included) |
 | A song name that matches no folder, and one that matches two | error naming the song; for two, both folders listed |

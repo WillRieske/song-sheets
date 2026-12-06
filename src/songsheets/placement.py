@@ -173,6 +173,9 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     (the caller is going to cut the line); ``has_room=False`` never uses them. With
     ``has_room=None``, a result wider than ``spec.column`` means the line is to be cut (rule 6):
     lay it out again with ``has_room=True`` and cut that layout.
+
+    A chord past the words (``word=None``) is placed where wanted: it is never fixed with a
+    spread or hyphen, and never reported.
     """
     if has_room is not False:
         fixed = _arrange(spec, widths, may_insert=True)
@@ -207,8 +210,8 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
         placed.append(Placed(gap, position, miss))
         if chord.word is not None and abs(miss) > ALLOWANCE:
             reports.append(
-                f'Chord {number} on "{_quote(spec.lyric)}" sits {_points(miss)} pt past'
-                " its syllable"
+                f'Chord {number} on "{_quote(spec.lyric)}" sits {_points(abs(miss))} pt'
+                f" {'past' if miss > 0 else 'short of'} its syllable"
             )
         x = position + chord.width
         has_previous = True

@@ -290,7 +290,7 @@ class TestLineSpec:
             ),
             pytest.param(
                 3336,
-                (ChordSpot(width=9336, offset=0, word=0), ChordSpot(9336, 0, -1)),
+                (ChordSpot(width=9336, offset=0, word=0), ChordSpot(width=9336, offset=0, word=-1)),
                 "chord 2 word -1 is out of range for 2 words",
                 id="negative word",
             ),
@@ -316,18 +316,18 @@ class TestLineSpec:
         Function under test: :class:`songsheets.placement.LineSpec`
         """
         # Arrange
-        # (the parameters are the Arrange)
+        fields = {
+            "lyric": "lorem ipsum",
+            "chords": chords,
+            "word_starts": (0, 6),
+            "lyric_width": 65340,
+            "space_lyric": space_lyric,
+            "column": ROOMY,
+        }
 
         # Act
-        with pytest.raises(ValueError, match=r"space_lyric|chord") as caught:
-            LineSpec(
-                lyric="lorem ipsum",
-                chords=chords,
-                word_starts=(0, 6),
-                lyric_width=65340,
-                space_lyric=space_lyric,
-                column=ROOMY,
-            )
+        with pytest.raises(ValueError) as caught:
+            LineSpec(**fields)  # type: ignore[arg-type]
 
         # Assert
         assert str(caught.value) == message
@@ -723,6 +723,24 @@ class TestLayoutLine:
         assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
         assert layout.reports == ()
         assert " ".join(re.sub(r" *- *", "", layout.lyric).split()) == spec.lyric
+
+    def test_short_of_the_syllable(self) -> None:
+        """When the closest gap lands more than 0.8 pt short, layout_line should say short of.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # Space 4000, one fine space of 2000: 3000 wanted ties at 1000 over and 1000 under, and
+        # the smaller width wins, so the chord lands 1000 short.
+        widths = Widths(space=4000, fine=((2, 2000),), hyphen=10000)
+        spec = _two_words((ChordSpot(width=9336, offset=3000, word=0),))
+
+        # Act
+        layout = layout_line(spec, widths)
+
+        # Assert
+        assert layout.chords[0].miss == -1000
+        assert layout.reports == ('Chord 1 on "lorem ipsum" sits 1.00 pt short of its syllable',)
 
     def test_past_the_words(self) -> None:
         """When a chord is 3 spaces past the words, layout_line should keep that distance.

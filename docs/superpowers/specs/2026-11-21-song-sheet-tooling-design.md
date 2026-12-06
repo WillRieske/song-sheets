@@ -243,11 +243,24 @@ The table lives in `profile` and matches the rules document (2.2). Walking the r
   is one section here: its words are printed once.
 - `--skip Bridge` removes the bridge's tokens first.
 
-A token that is not in the table, or that names a section the source does not have, stops
-the lyrics sheet with a message naming the token; it is never guessed, because a wrong
-guess puts the wrong words on a slide. The catalog dry run lists every road map token it
-finds, so the table can be completed (pre-chorus, tag, outro) before it is relied on. A
-source with no road map prints each section that has words once, in the order written.
+A token that is not in the table is looked up in the song itself, because the section it
+stands for is normally spelled out as a label on a chord chart:
+
+1. In the song source: a section whose label has the token as its initials (`PC` is
+   `Pre-Chorus`, `T` is `Tag`, `O` is `Outro`) or starts with it (`Int` is `Interlude`). One
+   match is used, and reported.
+2. If the source has no such section, in the folder's chord charts, most recently saved
+   first. A match there means the source is missing a section the road map sings: the
+   lyrics sheet stops and names the token, the label and the chart it was found in, so the
+   section can be added to the source. Words are never pulled into a lyrics sheet from a
+   chart that is not the source.
+3. No match anywhere, or two different matches in the source: the lyrics sheet stops and
+   names the token. It is never guessed, because a wrong guess puts the wrong words on a
+   slide.
+
+Charts still build in every case. The catalog dry run lists every road map token and how
+it was matched. A source with no road map prints each section that has words once, in the
+order written.
 
 **Syllable hyphens.** Old charts spread a word to fit its chords: `Is - ra - el`. The song
 source holds the plain word with chords inside it, `Is[Em]ra[F#m]el`, and the build decides
@@ -1103,7 +1116,9 @@ All at 12 pt.
 | Road map `I-V1-C-V2-CC-B-C`, built as a slide lyrics sheet | Verse 1's words, the chorus's words, Verse 2's words, `(Chorus x2)`, the bridge's words, `(Chorus)`; nothing for the intro |
 | Road map `V1-CC-V2-C`: the chorus is doubled the first time it is sung | the chorus's words, then `(x2)` under them; later `(Chorus)` |
 | Road map naming a section with no words (`I`, or a token for an Interlude or Instrumental section) | no slide and no marker for it |
-| Road map with a token that is not in `profile`'s table, or that names a section the source does not have | `build --lyrics` stops and names the token; no lyrics sheet is written; charts still build |
+| Road map `V1-PC-C-T` on a source with sections `Pre-Chorus` and `Tag` (tokens not in `profile`'s table) | `PC` and `T` are matched to those sections by their labels' initials, and reported; their words are printed |
+| Road map token `T`, no `Tag` section in the source, and a `Tag` label in the folder's most recently saved chord chart | `build --lyrics` stops and names the token, the label and that chart; no lyrics sheet is written; no words are taken from the chart; charts still build |
+| Road map token `X` that matches no label in the source or the folder's charts; and a token that matches two different sections in the source | `build --lyrics` stops and names the token; no lyrics sheet is written; charts still build |
 | A source with no road map | each section that has words, once, in the order written; reported |
 | A key-change source with `Chorus` written twice (G, then A) and road map `V1-C-V2-C` | the chorus's words once, then `(Chorus)`; the second writing adds no slide |
 | Numbers chart imported where the folder has no keyed chart (decision D20) | reference key C |

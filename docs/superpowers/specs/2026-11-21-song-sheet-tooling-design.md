@@ -178,7 +178,7 @@ How each part of the house format is written:
 |---|---|
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
-| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`, exactly as `CCLI Song # <ccli> © <copyright as written> CCLI License # <license>` (rules document 1.5). With no CCLI number or copyright in the source the line reads `[CCLI details needed]`; a missing road map prints `[road map needed]`; a missing tempo is left out, as the rules document says (2.2). Each is listed in the build's output (decision D10). Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of 652 files) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
+| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`, exactly as `CCLI Song # <ccli> © <copyright as written> CCLI License # <license>` (rules document 1.5). With no CCLI number or copyright in the source the CCLI line is left out; a missing road map or tempo is left out the same way. Nothing is printed in their place. The build's output names each thing left out, and the skill tells the user in chat (decision D10). Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of 652 files) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
 | Road map | `{x_roadmap}` (no standard directive exists). It also sets the order of the slide lyrics sheet (below) |
 | Tempo, time | `{tempo}`, `{time}` |
 | Capo | Not in the source: a capo belongs to a Sunday, so it is the `capo N` option of the service description (section 4.4). A `{capo}` already in a file is kept for other apps and changes no build |
@@ -550,7 +550,7 @@ Three skills in `~/.claude/skills/`, each a checklist that ends in a verificatio
 
 | Skill | Use when | Steps in short |
 |---|---|---|
-| `song-chart` | "make a chart", "version in E", "modulates to A", "reformat this chart", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file); build; if `build` says an existing file differs, show the user the difference before going on; run `check --against` the chart it came from; report largest chord shift, anything guessed, and files written. |
+| `song-chart` | "make a chart", "version in E", "modulates to A", "reformat this chart", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file); build; if `build` says an existing file differs, show the user the difference before going on; run `check --against` the chart it came from; report largest chord shift, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), and files written. |
 | `service-files` | "build Sunday's files", "large print version" | Write or update the service description; import any song that has no source yet; build; look at every page; fix column fitting; report page count and where each song starts. |
 | `chart-format` | "make this chart follow the format", "fix this chart's format", "update the rules" | Makes a chart compliant; it writes. Run `check` on the chart; import it if the folder has no song source; build the chart again in the house format beside the old one (never over it); run `check` on the new chart and `check --against` the old one; report each break that was fixed and any chord that moved. An agent can stop after the first `check` to only report whether a chart complies. For a rule change, edit the rules document and the profile together. |
 
@@ -572,10 +572,16 @@ These were worked out and confirmed during the session.
    item 4a says to "add" a fine space to the closest whole count, which cannot fix a count
    that already overshoots; it needs the same wording (section 13).
 3. Two chords are normally at least two spaces apart (decision D9). Where two spaces would
-   put a chord more than 0.8 pt past its syllable, a very tight spot, the gap shrinks: first
-   to one space plus one fine space, then to one space. It is never less than one whole
-   space. If the chord is still more than 0.8 pt off with one space, the lyric is spread on a
-   chord sheet: between words by rule 10, inside a word with spaced hyphens (decision D24).
+   put a chord more than 0.8 pt past its syllable, a crowded spot, a chord sheet tries these
+   in order and stops at the first that puts the chord within 0.8 pt:
+   1. **Spread the lyric between words**, if the two chords are over different words and the
+      line has room, meaning the spread line is still no wider than the column (rule 10).
+      This is the preferred fix: space between words reads better than a broken word.
+   2. **Shrink the gap** to one space plus one fine space, then to one space. Never less than
+      one whole space. This is for a line too full to spread, and for chords inside one word.
+   3. **Spaced hyphens inside the word** (decision D24), the last resort, only when both
+      chords are over the same word, shrinking was not enough, and the line has room.
+
    A chord that still ends more than 0.8 pt from its syllable is reported; a smaller miss is
    inside the allowance and is not.
    Chords are also one space apart on a chord-only line (rules document 2.4, item 3) and in
@@ -740,11 +746,13 @@ lost hand edits turn out to be a real problem.
 | B. Blank lines, as edited by hand | Matches current habit and is easy to nudge. Breaks when anything above changes or another program measures a line differently. |
 | C. Column breaks for songs, blank lines only for lining up two key columns | Each tool where it is strongest. Two mechanisms to explain. |
 
-### D6. Are flats superscript like sharps?
+### D6. Are flats superscript like sharps? (decided 2026-12-05: A)
+
+Confirmed by the user from a side-by-side example sheet.
 
 | Option | Leads to |
 |---|---|
-| **A. Yes, both (current rule; recommended)** | Consistent. Only 5 of 32 existing charts with flats do this. |
+| **A. Yes, both (current rule; chosen)** | Consistent. Only 5 of 32 existing charts with flats do this. |
 | B. Sharps only | Matches most existing charts; `Bb` and `F#` look different in size. |
 
 ### D7. What is the lyrics sheet called? (decided 2026-12-05: B)
@@ -775,23 +783,29 @@ The 146 and 8 are from the 2026-11-21 survey. A recount on 2026-12-05 found 107 
 ### D9. Minimum gap between crowded chords (decided 2026-12-05: A, with one space allowed in tight lines)
 
 Two spaces is the normal minimum. The user's existing sheets also have chords one space
-apart, or one space plus a smaller-font space, and that is allowed in a very tight line. So
-the gap shrinks before anything else is tried (section 5, rule 3), and is never less than
-one whole space. The rules document's 2.3 item 5 was changed to say so.
+apart, or one space plus a smaller-font space, and that is allowed in a very tight line. The
+order of fixes is the user's (section 5, rule 3): spread the lyric between words first, if
+the line has room, because more space between words is better than a hyphenated word; then
+shrink the gap; hyphens inside a word last. The gap is never less than one whole space. The
+rules document's 2.3 item 5 and 2.9 say the same.
 
 | Option | Leads to |
 |---|---|
-| **A. Two spaces, shrinking to one space plus a fine space, then one space, where two would put the chord more than 0.8 pt past its syllable (chosen)** | Chords stay over their syllables in tight lines, as on the existing sheets. `A D` one space apart can read as one chord at a glance. |
+| **A. Two spaces; in a crowded spot, spread between words if the line has room, else shrink to one space plus a fine space, then one space (chosen)** | Chords stay over their syllables in tight lines, as on the existing sheets. `A D` one space apart can read as one chord at a glance. |
 | B. One space when crowded | Closer to the syllable, by about 3 pt. `A D` can read as one chord at a glance. |
 | C. One space, plus a fine space | Closest. Hardest to edit by hand afterwards. |
 
-### D10. When the road map, tempo or copyright details are missing
+### D10. When the road map, tempo or copyright details are missing (decided 2026-12-05: C, and tell the user)
+
+Nothing is printed in place of a missing detail. The build's output names each thing it
+left out, and the skill that ran the build tells the user in chat, every time, so a missing
+CCLI line is not forgotten.
 
 | Option | Leads to |
 |---|---|
-| **A. Build with a visible placeholder and list it in the report (recommended)** | Nothing blocks. Placeholders can reach print if the report is not read. |
+| A. Build with a visible placeholder and list it in the report | Nothing blocks. Placeholders can reach print if the report is not read. |
 | B. Refuse to build until supplied | Nothing incomplete is ever printed. Slower when details are simply unknown. |
-| C. Leave the line out | Clean page. Easy to forget the CCLI line entirely. |
+| **C. Leave the line out, and say so to the user in chat (chosen)** | Clean page. The reminder is in the chat, not on the sheet. |
 
 ### D11. Where large print line cuts come from
 
@@ -1144,9 +1158,12 @@ All at 12 pt.
 | Gap wanted 10.0 pt | 3 whole spaces (10.01 pt); no fine space |
 | Gap wanted 5.0 pt | 1 whole space + one 6 pt space (5.00 pt). Whole spaces alone would be 1.66 pt off |
 | Gap wanted 4.0 pt | 1 whole space (3.34 pt); 0.66 pt off is inside the 0.8 pt allowance, so no fine space |
-| Second chord wanted 5.0 pt after the first ends (two spaces would land 1.67 pt past) | 1 whole space + one 6 pt space (5.00 pt); no hyphens and no spreading; not reported (decision D9) |
-| Second chord wanted 3.5 pt after the first ends | 1 whole space (3.34 pt); not reported |
-| Second chord wanted 2 pt after the first ends, or left of where it ends, inside the same word | one space is still more than 0.8 pt past, so on a chord sheet the word is spread with spaced hyphens until the chord is within 0.8 pt (decision D24); never less than one whole space between the chords |
+| Second chord, on the next word, wanted 5.0 pt after the first ends (two spaces would land 1.67 pt past), on a line with room in the column | the lyric is spread between the two words (rule 10) until the chord is within 0.8 pt; no fine space, no hyphens; not reported |
+| The same, on a line already as wide as the column | no spreading; the gap shrinks to 1 whole space + one 6 pt space (5.00 pt); not reported |
+| Second chord, inside the same word as the first, wanted 5.0 pt after it ends | 1 whole space + one 6 pt space (5.00 pt); the word is not hyphenated |
+| Second chord, inside the same word, wanted 3.5 pt after the first ends | 1 whole space (3.34 pt); the word is not hyphenated; not reported |
+| Second chord wanted 2 pt after the first ends, or left of where it ends, inside the same word, on a line with room | one space is still more than 0.8 pt past, so the word is spread with spaced hyphens until the chord is within 0.8 pt (decision D24); never less than one whole space between the chords |
+| The same, on a line already as wide as the column | one whole space between the chords; the chord is reported with how far it sits from its syllable |
 | Chart: `Fmaj7` on `Emmanuel,` and `G7` on the next word, `Emmanuel` (Lorem Ipsum equivalent) | the lyric gets regular spaces after the comma; `G7` one space after `Fmaj7` and within 0.8 pt of its syllable; one lyric line, not two; nothing reported (section 5, rule 10) |
 | The same song built as a lyrics sheet | single spaces between words; no spreading |
 | Chord past the end of the words by 3 fixed-width columns | placed 3 spaces after the width of the words |
@@ -1262,7 +1279,7 @@ mistakes made on 2026-12-05.
 | Case | Expected |
 |---|---|
 | `build` when the output file exists | refuses; names the file; writes nothing |
-| `build` with no CCLI details in the source | builds with the placeholder; the report lists it (decision D10) |
+| `build` with no CCLI details in the source | builds; the chart has no CCLI line and no placeholder text; the output says the CCLI line was left out (decision D10) |
 | `meta` for one song with two built charts | the song source's `{copyright}`, `{meta: ccli}` and `{composer}` change; both charts' bytes are unchanged |
 | `check --against` on a chart and a copy with one chord moved 3 pt | reports that chord and no other |
 | `import` of a chart | the input file's bytes are unchanged afterwards |
@@ -1320,7 +1337,7 @@ mistakes made on 2026-12-05.
 | `build --key G` in folder `All Creatures Of Our God And King` whose charts are named `All Creatures - #.docx` | writes `All Creatures - G.docx` |
 | `build --key G,A,B` | an error naming the option; nothing written |
 | Lorem source with ccli `0000000` and copyright `0000 Lorem Ipsum Publishing`, built as a single chart | the last line is exactly `CCLI Song # 0000000 © 0000 Lorem Ipsum Publishing CCLI License # <profile number>` |
-| `build` with no CCLI details; with no road map; with no tempo | `[CCLI details needed]`; `[road map needed]`; no tempo on the line; each named in the output |
+| `build` with no road map; with no tempo | the chart has neither, and no placeholder text; the output names each thing left out |
 | Sections of 1, 3, 4, 5, 6, 7, 8 and 9 lines on the slide lyrics sheet; a section with no lines | blocks of 1; 3; 4; 5; 6; 4 and 3; 4 and 4; 4 and 5; no block and no marker |
 | Second chord wanted 6.0 pt after the previous chord ends | 2 whole spaces (6.67 pt); 0.67 pt past, inside the allowance; not reported |
 | Wide line with commas at 36% and 50% of its width | cut after the one at 50% |

@@ -90,7 +90,8 @@ class TestTheHooksAreWired:
 
         Rule under test: the two conftest files turn skips under tests/fitness/ into failures.
 
-        The child run holds a marked skip, a runtime skip and a module-level skip there; a test
+        The child run holds a marked skip, a runtime skip, a module-level skip, a marked xfail,
+        a runtime xfail and a runtime `importorskip` there; a test
         module outside the folder that imports a fitness helper which skips at module level
         (the collection hook's second branch); and a marked skip elsewhere that must stay a
         skip.
@@ -105,6 +106,13 @@ class TestTheHooksAreWired:
         (fitness / "test_marked.py").write_text(
             "import pytest\n\n\n@pytest.mark.skip(reason='x')\ndef test_marked() -> None: ...\n\n\n"
             "def test_runtime() -> None:\n    pytest.skip('y')\n",
+            encoding="utf-8",
+        )
+        (fitness / "test_xfail.py").write_text(
+            "import pytest\n\n\n@pytest.mark.xfail(reason='a')\ndef test_marked_xfail() -> None:\n"
+            "    assert False\n\n\ndef test_runtime_xfail() -> None:\n    pytest.xfail('b')\n\n\n"
+            "def test_runtime_importorskip() -> None:\n"
+            "    pytest.importorskip('no_such_module_for_fitness')\n",
             encoding="utf-8",
         )
         (fitness / "test_module.py").write_text(
@@ -146,6 +154,9 @@ class TestTheHooksAreWired:
         assert "1 skipped" in result.stdout  # the one outside tests/fitness/ keeps its skip
         assert "ERROR tests/fitness/test_marked.py::test_marked" in result.stdout
         assert "FAILED tests/fitness/test_marked.py::test_runtime" in result.stdout
+        assert "FAILED tests/fitness/test_xfail.py::test_marked_xfail" in result.stdout
+        assert "FAILED tests/fitness/test_xfail.py::test_runtime_xfail" in result.stdout
+        assert "FAILED tests/fitness/test_xfail.py::test_runtime_importorskip" in result.stdout
         assert "ERROR tests/fitness/test_module.py" in result.stdout
         assert "ERROR tests/test_outside.py" in result.stdout
         assert "do not skip it" in result.stdout

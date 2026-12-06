@@ -30,7 +30,7 @@ line-length = 100
 target-version = "py312"
 src = ["src", "tests", "scripts"]
 # docs/ holds specs and plans with illustrative code fences, not code to lint.
-extend-exclude = ["docs", "prototype"]
+extend-exclude = ["docs", "prototype", ".claude/worktrees"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "RUF", "D2", "D4"]
@@ -67,11 +67,10 @@ markers = [
     "local: reads the user's own files on this machine; fails, never skips, when they are missing; not run in CI",
 ]
 
-# The layer contracts of spec section 10, highest layer first. A name in parentheses is optional:
-# import-linter checks it once the module exists and skips it before then. That is safe because
-# tests/fitness/test_pure_imports.py fails when a module is missing without being listed as not
-# yet written, and also asserts the same direction and the standard-library-only rule from the
-# module sources; keep the two in step.
+# The layer rules of spec section 10, stated once: tests/fitness/import_rules.py reads these
+# contracts, so `lint-imports` and the fitness test (which adds the standard-library-only and
+# no-dynamic-import rules) cannot drift apart. The first layer is the highest; modules in one
+# `|` entry are independent of each other.
 [tool.importlinter]
 root_package = "songsheets"
 
@@ -79,8 +78,14 @@ root_package = "songsheets"
 name = "The pure modules form layers and never import upward"
 type = "layers"
 layers = [
-    "(songsheets.chordpro) | (songsheets.placement) | (songsheets.docx_io)",
-    "(songsheets.chords)",
-    "(songsheets.metrics)",
-    "(songsheets.profile)",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
 ]
+
+[[tool.importlinter.contracts]]
+name = "placement works on widths it is handed and never imports metrics"
+type = "forbidden"
+source_modules = ["songsheets.placement"]
+forbidden_modules = ["songsheets.metrics"]

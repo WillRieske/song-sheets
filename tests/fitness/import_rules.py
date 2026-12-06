@@ -1,24 +1,30 @@
 """What each pure module may import (spec section 10): the standard library, and lower layers.
 
-`tests/fitness/test_pure_imports.py` applies these rules to the module sources. The same
-direction is stated for import-linter in pyproject.toml; keep the two in step. NEVER_IMPORTS
-is checked here only: an import-linter `forbidden` contract fails while a module it names
-does not exist.
+`tests/fitness/test_pure_imports.py` applies these rules to the module sources. The rules
+are stated once, in the import-linter contracts in pyproject.toml (a `layers` contract and a
+`forbidden` contract), and read from there by `load_rules`, so `lint-imports` and the fitness
+test cannot drift apart. This module adds what import-linter cannot check: the standard
+library only, and no dynamic imports.
 """
 
 from __future__ import annotations
 
 import ast
 import sys
+import tomllib
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 __all__ = [
     "LAYERS",
     "NEVER_IMPORTS",
     "NOT_YET_WRITTEN",
     "PACKAGE",
+    "PACKAGE_ROOT",
     "SRC",
     "allowed_internal",
+    "load_rules",
     "module_files",
     "violations",
 ]
@@ -26,18 +32,56 @@ __all__ = [
 PACKAGE = "songsheets"
 SRC = Path(__file__).resolve().parents[2] / "src" / PACKAGE
 
-# Lowest layer first. A module may import the standard library and any module in a lower
-# layer. It may not import a module in its own layer or a higher one.
-LAYERS: tuple[frozenset[str], ...] = (
-    frozenset({"profile"}),
-    frozenset({"metrics"}),
-    frozenset({"chords"}),
-    frozenset({"chordpro", "placement", "docx_io"}),
-)
+# Stands for `songsheets/__init__.py`, which every module import runs: it may import no
+# first-party module.
+PACKAGE_ROOT = ""
 
-# Lower-layer modules a module must still never import. `placement` works on widths handed
+_PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+_PREFIX = f"{PACKAGE}."
+
+
+def _module_name(dotted: str) -> str:
+    """Return the module name in an import-linter `songsheets.<name>` entry."""
+    name = dotted.strip().removeprefix("(").removesuffix(")").strip()
+    if not name.startswith(_PREFIX) or "." in name[len(_PREFIX) :]:
+        raise ValueError(f"import-linter contract names {dotted!r}, not a {_PREFIX}<module>")
+    return name[len(_PREFIX) :]
+
+
+def load_rules(
+    pyproject: Mapping[str, Any],
+) -> tuple[tuple[frozenset[str], ...], dict[str, frozenset[str]]]:
+    """Return `(layers, never_imports)` from the import-linter contracts in `pyproject`.
+
+    `layers` is lowest layer first (the contract lists the highest first); `never_imports`
+    maps a module to the lower-layer modules a `forbidden` contract bars it from importing.
+    Raises `ValueError` when there is no layers contract, or an entry is not `songsheets.<name>`,
+    so a damaged contract fails the fitness tests instead of emptying them.
+    """
+    contracts = pyproject.get("tool", {}).get("importlinter", {}).get("contracts", [])
+    layered = [c for c in contracts if c.get("type") == "layers"]
+    if len(layered) != 1 or not layered[0].get("layers"):
+        raise ValueError("pyproject.toml needs exactly one non-empty import-linter layers contract")
+    layers = tuple(
+        frozenset(_module_name(part) for part in entry.split("|"))
+        for entry in reversed(layered[0]["layers"])
+    )
+    never: dict[str, frozenset[str]] = {}
+    for contract in contracts:
+        if contract.get("type") != "forbidden":
+            continue
+        barred = frozenset(_module_name(name) for name in contract["forbidden_modules"])
+        for source in contract["source_modules"]:
+            owner = _module_name(source)
+            never[owner] = never.get(owner, frozenset()) | barred
+    return layers, never
+
+
+# Lowest layer first. A module may import the standard library and any module in a lower
+# layer. It may not import a module in its own layer or a higher one. NEVER_IMPORTS lists
+# lower-layer modules a module must still never import: `placement` works on widths handed
 # to it and never measures text itself (spec section 5), so it never imports `metrics`.
-NEVER_IMPORTS: dict[str, frozenset[str]] = {"placement": frozenset({"metrics"})}
+LAYERS, NEVER_IMPORTS = load_rules(tomllib.loads(_PYPROJECT.read_text(encoding="utf-8")))
 
 # The modules whose source file does not exist yet. A module absent from the repository
 # passes only while it is listed here; once its file exists it must be taken off this set, so
@@ -45,15 +89,20 @@ NEVER_IMPORTS: dict[str, frozenset[str]] = {"placement": frozenset({"metrics"})}
 # that creates a module deletes its name from this set in the same commit.
 NOT_YET_WRITTEN: frozenset[str] = frozenset()
 
-_DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
+# Names that load code the import statements do not show, and modules that exist to do it.
+_DYNAMIC_NAMES = frozenset({"__import__", "import_module", "exec", "eval"})
+_LOADER_MODULES = frozenset({"importlib", "runpy", "pkgutil"})
 
 
 def allowed_internal(module: str) -> frozenset[str]:
     """Return the first-party modules `module` may import.
 
     That is every module in a lower layer, less the ones NEVER_IMPORTS names for `module`.
-    Raises `KeyError` for a name that is not in LAYERS.
+    `PACKAGE_ROOT` stands for the package's `__init__.py` and allows none. Raises `KeyError`
+    for a name that is not in LAYERS.
     """
+    if module == PACKAGE_ROOT:
+        return frozenset()
     allowed: set[str] = set()
     for layer in LAYERS:
         if module in layer:
@@ -99,11 +148,10 @@ def violations(source: str, package_parts: tuple[str, ...], owner: str) -> list[
     allowed = allowed_internal(owner)
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call):
-            func = node.func
-            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
-            if name in _DYNAMIC_IMPORTS:
-                found.append(f"line {node.lineno}: dynamic import `{name}` hides what is imported")
+        # Any reference, not only a call: `f = importlib.import_module; f("x")` is the same hole.
+        name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
+        if isinstance(node, ast.Name | ast.Attribute) and name in _DYNAMIC_NAMES:
+            found.append(f"line {node.lineno}: dynamic import `{name}` hides what is imported")
         if not isinstance(node, ast.Import | ast.ImportFrom):
             continue
         for dotted in _absolute_names(node, package_parts):
@@ -112,6 +160,8 @@ def violations(source: str, package_parts: tuple[str, ...], owner: str) -> list[
                 target = parts[1] if len(parts) > 1 else ""
                 if target != owner and target not in allowed:
                     found.append(f"line {node.lineno}: `{dotted}` is not a lower layer")
+            elif parts[0] in _LOADER_MODULES:
+                found.append(f"line {node.lineno}: `{dotted}` loads code the imports do not show")
             elif parts[0] not in sys.stdlib_module_names:
                 found.append(f"line {node.lineno}: `{dotted}` is not in the standard library")
     return found

@@ -178,7 +178,7 @@ How each part of the house format is written:
 |---|---|
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
-| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`. Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of 652 files) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
+| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`, exactly as `CCLI Song # <ccli> © <copyright as written> CCLI License # <license>` (rules document 1.5). With no CCLI number or copyright in the source the line reads `[CCLI details needed]`; a missing road map prints `[road map needed]`; a missing tempo is left out, as the rules document says (2.2). Each is listed in the build's output (decision D10). Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of 652 files) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
 | Road map | `{x_roadmap}` (no standard directive exists). It also sets the order of the slide lyrics sheet (below) |
 | Tempo, time | `{tempo}`, `{time}` |
 | Capo | Not in the source: a capo belongs to a Sunday, so it is the `capo N` option of the service description (section 4.4). A `{capo}` already in a file is kept for other apps and changes no build |
@@ -233,8 +233,10 @@ separate slide-order line to keep in step. Each token of the road map names a se
 
 The table lives in `profile` and matches the rules document (2.2). Walking the road map:
 
-- The first time a section comes up, its words are printed (in blocks of four lines, rules
-  3.1).
+- The first time a section comes up, its words are printed in blocks of four lines (rules
+  3.1). A remainder of one or two lines joins the block before it, so no slide has fewer
+  than three lines unless the whole section does: five or six lines stay one block, seven
+  are four and three, eight are four and four, nine are four and five.
 - When it comes up again, a repeat marker is printed instead: `(Chorus)`. On the lyrics
   sheet this holds for any section, not only the chorus: `(Verse 1)`, `(Bridge)`.
 - A doubled token means twice: `CC` is `(Chorus x2)`, or, where it is the first time the
@@ -285,7 +287,7 @@ A Python package with these modules. Each exists in prototype form.
 
 | Module | Job | Prototype |
 |---|---|---|
-| `metrics` | Arial character widths read from the font files | `build_samples.load_widths` |
+| `metrics` | Arial character widths read from the font files. A character in neither Arial nor Segoe UI Symbol is an error naming the character and its line, never a width of zero | `build_samples.load_widths` |
 | `chords` | Parse a chord name; letters to numbers and back in any of the 12 major keys, keeping the written spelling; typesetting rules (superscripts, small words, flats) | `songkit.to_number`, `to_letters`, `build_1206.transpose` (partial, see below); `build_1205b.to_number` takes the degree from the letter name, so it keeps the written spelling (`A7/C#` in C is `6⁷/#1`) |
 | `chordpro` | Read and write ChordPro: directives, sections, chords at letter positions, annotations, the `x_` directives of section 4.1. Writing then reading gives the same song back | none |
 | `placement` | Turn "chord at this syllable" into spaces, with fine spaces and a minimum gap | `build_nbtb.gap_runs`, `songkit.chord_line` |
@@ -332,7 +334,7 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 | `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` in the folder that holds `{x_arrangement: blues}`; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once in singing order, choruses bold, no slide-sized blocks and no repeat markers, so it ignores the road map's order and repeats. `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. In a folder with no source it says "no song source; import one first". With none of `--key`, `--numbers`, `--lyrics` or `--congregation` it lists the sheets it could build and writes nothing. A `--skip` that leaves no section is an error. |
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, and write a report. |
 | `sheets service <service.txt>` | Build the combined chords file, the large print file, the combined lyrics file and the shortcuts. |
-| `sheets check <file.docx> [--against <other.docx>] [--pages]` | Report rule breaks; with `--against`, report how far each chord moved; with `--pages`, also write page images for a look. |
+| `sheets check <file.docx> [--against <other.docx>] [--pages]` | Report rule breaks; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look. |
 | `sheets meta <song> --ccli ... --copyright ... --composer ...` | Set copyright details in the song source, after copying the source into `_backups` (section 7.2). It changes only the directives named and does not touch built Word files: build again to get sheets with the new line. |
 
 There is no `reformat` command: reformatting an old chart is `import` (if the folder has no
@@ -385,7 +387,10 @@ folder therefore never holds files from two different builds under their normal 
 
 **Names for new files.** A new chart takes the name the folder's existing charts start with
 (`All Creatures - #.docx` in `All Creatures Of Our God And King`); where the folder has no
-chart to follow, the folder's name. The song source is always named after the folder.
+chart to follow, the folder's name. The song source is always named after the folder. A
+variant note goes in parentheses after the key, as the rules document says (5): an
+arrangement gives `- G (blues).docx`, and skipped sections are listed together,
+`- G (no bridge, no chorus 2).docx`.
 
 ### 4.4 Service description
 
@@ -526,7 +531,8 @@ A run can be stopped and resumed. Each row is added to the report as its folder 
 Running the command again only works on folders that still have no song source; it keeps
 the rows already in the report and replaces only the rows of the folders it works on. A
 folder listed with no source is tried again on every run, so adding a chart to it later is
-enough. `--dry-run` writes nothing in the song folders; its report goes to the file named
+enough. Without `--report`, a dry run prints its report to the screen and writes no file anywhere.
+`--dry-run` writes nothing in the song folders; its report goes to the file named
 with `--report`.
 
 ### 4.6 Skills
@@ -556,7 +562,8 @@ These were worked out and confirmed during the session.
    space; a 5.5 pt gap is one whole space plus an 8 pt space.) The rules document's 2.3
    item 4a says to "add" a fine space to the closest whole count, which cannot fix a count
    that already overshoots; it needs the same wording (section 13).
-3. Two chords are never closer than two spaces. When that pushes a chord right, report it.
+3. Two chords are never closer than two spaces. When that pushes a chord right by more than
+   0.8 pt, report it; a smaller push is inside the allowance and is not reported.
    Exceptions: on a chord-only line (rules document 2.4, item 3), and in a run of chords
    typed one space apart after the last word, chords and bar lines are one space apart. In a
    song source such a run is written with single spaces, `[A] [E] | [D]`. The second
@@ -574,7 +581,8 @@ These were worked out and confirmed during the session.
    in. Chords that run on past the words move to their own line underneath. The second
    half of any cut line starts with a capital letter, whether the cut is after punctuation
    or at a word gap (rules document 3A item 10). A line still too wide after one cut, wider
-   than two columns, is reported and left as it was.
+   than two columns, is reported and left as it was. Where more than one punctuation mark
+   qualifies, the cut is after the one that leaves the two halves most nearly equal.
 7. Superscript width is taken as 65% of the full-size character. In the two charts measured
    in Word, predicted and measured chord positions agreed to within 0.3 pt. Word's actual
    superscript scale was not measured directly. On 2026-12-05, three charts built this way
@@ -824,11 +832,11 @@ order (section 11, step 9), after the dry run and a few weeks of per-song import
 | **A. The rules document is final; builds always use it (recommended)** | Consistent output. Rebuilt charts can differ slightly from their old versions. |
 | B. Keep each song's existing values when rebuilding | No visible change per song. Inconsistency stays forever. |
 
-### D16. Combined file names
+### D16. Combined file names (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Keep `m-d-yy chords.docx` (recommended)** | Matches every existing service folder. Does not sort by date. |
+| **A. Keep `m-d-yy chords.docx` (chosen)** | Matches every existing service folder. Does not sort by date. |
 | B. `yyyy-mm-dd chords.docx` | Sorts correctly and matches the folder name. Differs from the older folders. |
 
 ### D17. What happens to the prototype scripts
@@ -1280,6 +1288,16 @@ mistakes made on 2026-12-05.
 | `build` in a folder with no chart, for `--key G`, `--key G,A`, `--numbers`, `--lyrics`, `--congregation`, `--large-print --key G` | `<folder> - G.docx`, `- G,A.docx`, `- #.docx`, `- lyrics.docx`, `- lyrics (congregation sheet).docx`, `- G (large print).docx` |
 | `build --key G` in folder `All Creatures Of Our God And King` whose charts are named `All Creatures - #.docx` | writes `All Creatures - G.docx` |
 | `build --key G,A,B` | an error naming the option; nothing written |
+| Lorem source with ccli `0000000` and copyright `0000 Lorem Ipsum Publishing`, built as a single chart | the last line is exactly `CCLI Song # 0000000 © 0000 Lorem Ipsum Publishing CCLI License # <profile number>` |
+| `build` with no CCLI details; with no road map; with no tempo | `[CCLI details needed]`; `[road map needed]`; no tempo on the line; each named in the output |
+| Sections of 1, 3, 4, 5, 6, 7, 8 and 9 lines on the slide lyrics sheet; a section with no lines | blocks of 1; 3; 4; 5; 6; 4 and 3; 4 and 4; 4 and 5; no block and no marker |
+| Second chord wanted 6.0 pt after the previous chord ends; and wanted 2.0 pt after | both get 2 whole spaces; the first is pushed 0.67 pt and not reported; the second is pushed 4.67 pt and reported |
+| Wide line with commas at 36% and 50% of its width | cut after the one at 50% |
+| `build --arrangement blues --key G`; `build --key G --skip Bridge,Chorus#2` | `- G (blues).docx`; `- G (no bridge, no chorus 2).docx` |
+| `catalog --dry-run` with no `--report` | the report is printed; no file is written anywhere |
+| `check --against` a copy with one chord moved 0.5 pt and one moved 0.9 pt; the same with `--all` | lists only the second, and says one smaller move was found; lists both |
+| A lyric holding a character that is in neither Arial nor Segoe UI Symbol | an error naming the character and the line; nothing written |
+| Lorem service with `date: 2026-01-04` | the combined chords file is `1-4-26 chords.docx` and the large print one `1-4-26 chords (large print).docx` |
 | `build <song>` with no sheet flag | lists the sheets it could build; writes nothing |
 | `build --skip` naming every section of the song | an error, "nothing left to build"; nothing written |
 | `build` on a source with `{key: Bm}` | stops; the message says to write `{key: D}` |

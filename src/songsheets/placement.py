@@ -6,6 +6,7 @@ text: the caller hands it widths, which keeps it testable with exact numbers.
 """
 
 from dataclasses import dataclass
+from itertools import pairwise
 
 from songsheets.profile import (
     ALLOWANCE,
@@ -91,12 +92,23 @@ class ChordSpot:
     its syllable (rule 1), or for a chord after the last word its wanted distance from the line
     start. ``word`` is the index of the word it sits over, None for a chord after the last word.
     ``break_at`` is, for a chord inside a word, the character index where its syllable starts.
+
+    Raises:
+        ValueError: ``width`` is not positive or ``offset`` is negative.
+
     """
 
     width: int
     offset: int
     word: int | None
     break_at: int | None = None
+
+    def __post_init__(self) -> None:
+        """Reject a chord with no width or a negative offset."""
+        if self.width <= 0:
+            raise ValueError(f"width must be positive, got {self.width}")
+        if self.offset < 0:
+            raise ValueError(f"offset must not be negative, got {self.offset}")
 
 
 @dataclass(frozen=True)
@@ -109,6 +121,12 @@ class LineSpec:
     width of a lead-in chord (rule 11), or None. ``trailing_run`` holds the widths of the chords
     and bar lines typed one space apart after the line's last chord, which heads the run
     (decision D28).
+
+    Two chords may share a syllable (`Lo[A][E]rem`): the second cannot sit on it, so it is
+    tightened and reported, never moved by a hyphen. A ``break_at`` must fall after the first
+    letter of its word, on a letter of it. ``lead_in`` is searched for an indent in time
+    proportional to ``lead_in / space_lyric`` plus ``Widths.space`` steps, so a caller keeps it
+    to a real chord width.
     """
 
     lyric: str
@@ -123,11 +141,19 @@ class LineSpec:
     def __post_init__(self) -> None:
         """Reject a bad space, lead-in or run width, and a chord pointing outside the line.
 
-        Not checked here: that a trailing run has a chord to head it (``layout_line`` does), and
+        Chords must come in lyric order, and ``word_starts`` must ascend inside the lyric. Not
+        checked here: that a trailing run has a chord to head it (``layout_line`` does), and
         that ``lyric_width`` or the chord offsets agree with the lyric.
         """
         if self.space_lyric <= 0:
             raise ValueError(f"space_lyric must be positive, got {self.space_lyric}")
+        starts = self.word_starts
+        ascending = all(a < b for a, b in pairwise(starts))
+        if not ascending or any(not 0 <= start < len(self.lyric) for start in starts):
+            raise ValueError(
+                "word_starts must ascend and start inside the lyric of"
+                f" {len(self.lyric)} characters, got {starts}"
+            )
         if self.lead_in is not None and self.lead_in <= 0:
             raise ValueError(f"lead_in must be positive, got {self.lead_in}")
         _require_positive_items("trailing_run", self.trailing_run)
@@ -142,11 +168,36 @@ class LineSpec:
                     f"chord {number} break_at {chord.break_at} is outside"
                     f" the lyric of {len(self.lyric)} characters"
                 )
+            if chord.word is not None and chord.break_at is not None:
+                first = self.word_starts[chord.word]
+                last = self._word_end(chord.word) - 1
+                if not first < chord.break_at <= last:
+                    raise ValueError(
+                        f"chord {number} break_at {chord.break_at} is not inside word"
+                        f" {chord.word}, which has its letters at {first} to {last}"
+                    )
+        chars = [_syllable_char(self, chord) for chord in self.chords]
+        for number, (before, after) in enumerate(pairwise(chars), start=2):
+            if after < before:
+                raise ValueError(
+                    f"chord {number} sits over an earlier part of the lyric than chord {number - 1}"
+                )
+
+    def _word_end(self, word: int) -> int:
+        """Return the index just past the last letter of word ``word``."""
+        if word + 1 < len(self.word_starts):
+            return self.word_starts[word + 1] - 1
+        return len(self.lyric)
 
 
 @dataclass(frozen=True)
 class Placed:
-    """Where one chord landed: its gap, its position, and its miss (positive is past)."""
+    """Where one chord landed: its gap, its position, and its miss (positive is past).
+
+    ``gap`` is measured from the end of the chord before it; ``position`` from the start of the
+    line, counting any lead-in chord. ``miss`` is ``position`` less the chord's syllable in the
+    lyric as printed.
+    """
 
     gap: Gap
     position: int
@@ -159,10 +210,11 @@ class LineLayout:
 
     ``lyric`` is the lyric as printed, with its lead-in indent, spreads and spaced hyphens;
     ``indent`` is the number of regular spaces of that indent. A lead-in chord sits at the left
-    edge with no gap; ``chords`` match ``LineSpec.chords`` one for one, the first measured from
-    the lead-in chord's end when there is one. ``run_gaps`` is the gap before each item of the
-    trailing run. ``reports`` has one line per chord still more than ``ALLOWANCE`` off its
-    syllable. ``width`` is the wider of the chord line and the lyric line.
+    edge with no gap and is not in ``chords``; ``chords`` match ``LineSpec.chords`` one for one,
+    the first measured from the lead-in chord's end when there is one. ``run_gaps`` is the gap
+    before each item of the trailing run. ``reports`` has one line per chord still more than
+    ``ALLOWANCE`` off its syllable, numbered by its place in ``LineSpec.chords`` from 1 (the
+    lead-in chord is not counted). ``width`` is the wider of the chord line and the lyric line.
     """
 
     lyric: str
@@ -197,6 +249,12 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     space when that chord is on the last word and ends past the last letter. It is never fixed
     with a spread or hyphen, and never reported. A lead-in chord (rule 11) indents the lyric.
 
+    The guarantee: when the line is laid out, every chord over a word is within ``ALLOWANCE`` of
+    its syllable in ``LineLayout.lyric`` or has a line in ``reports``. Each chord is measured
+    again against the finished lyric, so a fix made for a later chord cannot hide a miss. A
+    spaced hyphen is never put at or before an earlier chord's syllable, because that would
+    move a chord already placed; two chords on one syllable are tightened and reported.
+
     Raises:
         ValueError: ``spec.trailing_run`` is set on a line with no chords, or no indent lets a
             chord over the first word follow the lead-in chord within the allowance.
@@ -211,12 +269,11 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     return _arrange(spec, widths, may_insert=False)
 
 
-def layout_chord_only(chord_widths: tuple[int, ...], widths: Widths) -> tuple[Gap, ...]:
+def layout_chord_only(chord_widths: tuple[int, ...]) -> tuple[Gap, ...]:
     """Return the gap before each chord or bar of a chord-only line.
 
     The first starts at the left edge; each one after it follows by one body space, whatever
-    the widths, so ``widths`` only fixes the sheet size the gaps belong to. Not reported:
-    whether the line fits a column.
+    the widths. Not reported: whether the line fits a column.
 
     Raises:
         ValueError: a width in ``chord_widths`` is not positive.
@@ -233,13 +290,14 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
     indent = _lead_in_indent(spec, widths)
     indent_width = indent * spec.space_lyric
     inserts: list[_Insert] = []
-    placed: list[Placed] = []
-    reports: list[str] = []
     x = 0 if spec.lead_in is None else spec.lead_in
     has_previous = spec.lead_in is not None
     previous_word: int | None = None
+    previous_char: int | None = None
     last_word = len(spec.word_starts) - 1
-    for number, chord in enumerate(spec.chords, start=1):
+    gaps: list[Gap] = []
+    positions: list[int] = []
+    for chord in spec.chords:
         char = _syllable_char(spec, chord)
         syllable = chord.offset + indent_width + sum(i.width for i in inserts if i.at <= char)
         lyric_end = spec.lyric_width + indent_width + sum(i.width for i in inserts)
@@ -251,12 +309,30 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
             if x + gap.width(widths) - syllable > ALLOWANCE:
                 gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
                 overrun = x + widths.space - syllable
-                insert = _fix(spec, widths, chord, previous_word, overrun) if may_insert else None
+                insert = (
+                    _fix(spec, widths, chord, previous_word, previous_char, overrun)
+                    if may_insert
+                    else None
+                )
                 if insert is not None:
                     inserts.append(insert)
                     syllable += insert.width
                     gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
         position = x + gap.width(widths)
+        gaps.append(gap)
+        positions.append(position)
+        x = position + chord.width
+        has_previous = True
+        previous_word = chord.word
+        previous_char = char
+    # Measure every chord again against the finished inserts (see the guarantee in layout_line).
+    placed: list[Placed] = []
+    reports: list[str] = []
+    for number, (chord, gap, position) in enumerate(
+        zip(spec.chords, gaps, positions, strict=True), start=1
+    ):
+        char = _syllable_char(spec, chord)
+        syllable = chord.offset + indent_width + sum(i.width for i in inserts if i.at <= char)
         miss = position - syllable
         placed.append(Placed(gap, position, miss))
         if chord.word is not None and abs(miss) > ALLOWANCE:
@@ -264,9 +340,6 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
                 f'Chord {number} on "{_quote(spec.lyric)}" sits {_points(abs(miss))} pt'
                 f" {'past' if miss > 0 else 'short of'} its syllable"
             )
-        x = position + chord.width
-        has_previous = True
-        previous_word = chord.word
     run_gaps = tuple(Gap(TIGHT_CHORD_GAP_SPACES, None) for _ in spec.trailing_run)
     x += sum(widths.space + width for width in spec.trailing_run)
     lyric = spec.lyric
@@ -284,14 +357,21 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
 
 
 def _fix(
-    spec: LineSpec, widths: Widths, chord: ChordSpot, previous_word: int | None, overrun: int
+    spec: LineSpec,
+    widths: Widths,
+    chord: ChordSpot,
+    previous_word: int | None,
+    previous_char: int | None,
+    overrun: int,
 ) -> _Insert | None:
     """Return the spread or spaced hyphen that brings a crowded chord within the allowance.
 
     ``overrun`` is how far past its syllable the chord would sit one whole space after the chord
     before it. A spread (rule 3 step 1) adds the fewest regular spaces before the chord's word;
     a spaced hyphen (step 3) goes at the syllable break, padded alternately after and before
-    with the fewest regular spaces. None when tightening alone is enough or neither applies.
+    with the fewest regular spaces. None when tightening alone is enough or neither applies,
+    and for a hyphen that would sit at or before the previous chord's syllable
+    (``previous_char``), which would move a chord already placed.
     """
     beyond = overrun - ALLOWANCE
     if beyond <= 0 or chord.word is None:
@@ -299,7 +379,7 @@ def _fix(
     if chord.word != previous_word:
         count = -(-beyond // spec.space_lyric)
         return _Insert(spec.word_starts[chord.word], " " * count, count * spec.space_lyric)
-    if chord.break_at is None:
+    if chord.break_at is None or (previous_char is not None and chord.break_at <= previous_char):
         return None
     count = max(0, -(-(beyond - widths.hyphen) // spec.space_lyric))
     text = " " * (count // 2) + SPACED_HYPHEN + " " * (count - count // 2)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 import time
 import zipfile
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import check_no_song_words as check
+from songsheets import chords, profile
 from tests.docx_helpers import word_part, write_docx
 
 LOREM_LINE = "Lorem ipsum dolor sit amet"
@@ -18,6 +20,12 @@ LEFT_QUOTE = chr(0x2018)  # the other curly one
 BACKSLASH = chr(92)
 ZERO_WIDTH_SPACE = chr(0x200B)
 COMBINING_ACUTE = chr(0x0301)
+FLAT_SIGN = chr(0x266D)
+MATH_NAMESPACE = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+CORE_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+DC_NAMESPACE = "http://purl.org/dc/elements/1.1/"
+TERMS_NAMESPACE = "http://purl.org/dc/terms/"
+DEGREE_SIGN = chr(0xB0)
 
 
 def _make_song_folder(root: Path) -> Path:
@@ -37,6 +45,14 @@ def _make_song_folder(root: Path) -> Path:
     paths_file = root / ".songwords-paths"
     paths_file.write_text(f"# the stand-in folder\n\n{songs}\n", encoding="utf-8")
     return paths_file
+
+
+def _core_properties(fields: str) -> str:
+    """Return a `docProps/core.xml` part holding the `fields` markup."""
+    return (
+        f'<cp:coreProperties xmlns:cp="{CORE_NAMESPACE}" xmlns:dc="{DC_NAMESPACE}" '
+        f'xmlns:dcterms="{TERMS_NAMESPACE}">{fields}</cp:coreProperties>'
+    )
 
 
 def _words(text: str) -> set[str]:
@@ -61,6 +77,14 @@ class TestNormalizeLine:
             ("don" + chr(0xFF07) + "t", "dont"),
             ("don" + chr(0xB4) + "t", "dont"),
             ("don" + BACKSLASH + "u2019t", "dont"),
+            ("don" + BACKSLASH + "'t", "dont"),
+            ("don" + BACKSLASH + "x27t", "dont"),
+            ("don" + BACKSLASH + "047t", "dont"),
+            ("don" + BACKSLASH + '"t', "don t"),
+            ("don" + BACKSLASH + "'92t", "dont"),
+            ("lorem" + BACKSLASH + "par ipsum", "lorem ipsum"),
+            ("lorem" + BACKSLASH + "line ipsum", "lorem ipsum"),
+            ("a" + BACKSLASH + "paragraph", "a paragraph"),
             ("don&rsquo;t and don&#8217;t", "dont and dont"),
             ("lorem" + BACKSLASH + "nipsum", "lorem ipsum"),
             ("e" + COMBINING_ACUTE + "t", chr(0xE9) + "t"),
@@ -95,9 +119,22 @@ class TestIsChordName:
             ("4sus", True),
             ("b7", True),
             ("N.C.", True),
+            ("E7sus4", True),
+            ("D9sus4", True),
+            ("A7sus", True),
+            ("Gm7add9", True),
+            ("Csus4add9", True),
+            ("Cm(maj7)", True),
+            ("C6/9", True),
+            ("Cmaj7sus", True),
+            ("E" + FLAT_SIGN, True),
+            ("D" + DEGREE_SIGN, True),
+            ("B" + FLAT_SIGN + "m7", True),
             ("Banana split", False),
             ("Lorem", False),
             ("H", False),
+            ("Go", False),
+            ("Do", False),
         ],
     )
     def test_it_tells_a_chord_from_a_word(self, token: str, expected: bool) -> None:
@@ -110,6 +147,42 @@ class TestIsChordName:
 
         # Assert
         assert result is expected
+
+    def test_every_chord_the_package_reads_is_a_chord_name(self) -> None:
+        """When songsheets.chords reads a name as a chord, is_chord_name should accept it too.
+
+        Function under test: :func:`check_no_song_words.is_chord_name`
+        """
+        # Arrange
+        letter_names = [
+            f"{key}{quality}{bass}"
+            for key in (*chords.KEYS, "C#", "A" + FLAT_SIGN)
+            for quality in (*chords.QUALITIES, DEGREE_SIGN, DEGREE_SIGN + "7", "o7", "+")
+            for bass in ("", "/E", "/F#", "/Bb")
+        ]
+        number_names = [
+            f"{root}{quality}{bass}"
+            for root in ("1", "4", "b7", "#4")
+            for quality in (*chords.QUALITIES, "+")
+            for bass in ("", "/3", "/#4")
+        ]
+        read: list[str] = []
+        for name in [*letter_names, *number_names, chords.NO_CHORD_NAME]:
+            parse = (
+                chords.parse_letters if name[0] in chords.LETTERS + "N" else chords.parse_numbers
+            )
+            try:
+                parse(name)
+            except chords.ChordError:
+                continue
+            read.append(name)
+
+        # Act
+        rejected = [name for name in read if not check.is_chord_name(name)]
+
+        # Assert
+        assert len(read) > 500
+        assert rejected == []
 
 
 class TestIsChordLine:
@@ -338,6 +411,210 @@ class TestDocxParagraphs:
             "Ipsum creator",
         ]
 
+    @pytest.mark.parametrize(
+        "run",
+        [
+            "<w:del><w:r><w:delText>Lorem ipsum</w:delText></w:r></w:del>",
+            "<w:r><w:instrText>Lorem ipsum</w:instrText></w:r>",
+            "<w:r><w:delInstrText>Lorem ipsum</w:delInstrText></w:r>",
+            f'<m:oMath xmlns:m="{MATH_NAMESPACE}"><m:r><m:t>Lorem ipsum</m:t></m:r></m:oMath>',
+            "<w:r><w:drawing><w:txbxContent><w:p><w:r><w:t>Lorem ipsum</w:t></w:r></w:p>"
+            "</w:txbxContent></w:drawing></w:r>",
+        ],
+        ids=["deleted text", "field code", "deleted field code", "equation", "text box"],
+    )
+    def test_every_kind_of_text_element_is_read(self, tmp_path: Path, run: str) -> None:
+        """When words sit in any kind of text element, docx_paragraphs should return them.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        body = f"<w:body><w:p>{run}</w:p></w:body>"
+        write_docx(path, parts={"word/document.xml": word_part("document", body)})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert [line for line in lines if line] == ["Lorem ipsum"]
+
+    def test_text_between_runs_of_a_nested_paragraph_stays_in_order(self, tmp_path: Path) -> None:
+        """When a text box sits inside a paragraph, each paragraph should keep its own words.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        box = "<w:txbxContent><w:p><w:r><w:t>inner words</w:t></w:r></w:p></w:txbxContent>"
+        body = f"<w:body><w:p><w:r><w:t>outer</w:t></w:r>{box}<w:r><w:t> text</w:t></w:r></w:p>"
+        write_docx(path, parts={"word/document.xml": word_part("document", body + "</w:body>")})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == ["inner words", "outer text"]
+
+    @pytest.mark.parametrize(
+        ("name", "part"),
+        [
+            (
+                "word/glossary/document.xml",
+                word_part("glossaryDocument", "<w:p><w:t>Lorem ipsum</w:t></w:p>"),
+            ),
+            ("customXml/item1.xml", "<root><note>Lorem ipsum</note></root>"),
+            (
+                "docProps/custom.xml",
+                "<Properties><property><lpwstr>Lorem ipsum</lpwstr></property></Properties>",
+            ),
+            (
+                "docProps/core.xml",
+                _core_properties("<dc:description>Lorem ipsum</dc:description>"),
+            ),
+            (
+                "docProps/core.xml",
+                _core_properties("<cp:category>Lorem ipsum</cp:category>"),
+            ),
+            ("docProps/app.xml", "<Properties><Company>Lorem ipsum</Company></Properties>"),
+        ],
+        ids=[
+            "building blocks",
+            "custom xml",
+            "custom properties",
+            "comments property",
+            "category",
+            "company",
+        ],
+    )
+    def test_every_xml_part_of_the_archive_is_read(
+        self, tmp_path: Path, name: str, part: str
+    ) -> None:
+        """When words sit in any XML part under word/, docProps/ or customXml/, they should be read.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        write_docx(path, ["Dolor"], parts={name: part})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == ["Dolor", "Lorem ipsum"]
+
+    def test_numbers_dates_and_word_s_own_name_in_properties_are_dropped(
+        self, tmp_path: Path
+    ) -> None:
+        """When docProps hold only machine values, docx_paragraphs should return no line for them.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        app = (
+            '<Properties xmlns:vt="urn:vt"><Template>Normal.dotm</Template><Pages>1</Pages>'
+            "<Application>Microsoft Office Word</Application><AppVersion>16.0000</AppVersion>"
+            "<SharedDoc>false</SharedDoc><vt:lpstr>Title</vt:lpstr></Properties>"
+        )
+        core = (
+            f'<cp:coreProperties xmlns:cp="{CORE_NAMESPACE}" xmlns:dcterms="{TERMS_NAMESPACE}">'
+            "<cp:revision>2</cp:revision><dcterms:created>2018-07-14T17:33:00Z</dcterms:created>"
+            "</cp:coreProperties>"
+        )
+        write_docx(path, ["Dolor"], parts={"docProps/app.xml": app, "docProps/core.xml": core})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == ["Dolor"]
+
+    def test_a_document_that_is_not_transitional_raises(self, tmp_path: Path) -> None:
+        """When the main part is an ISO Strict `w:document`, docx_paragraphs should raise.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        strict = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+        part = (
+            f'<w:document xmlns:w="{strict}"><w:body><w:p><w:r><w:t>Lorem ipsum</w:t></w:r>'
+            "</w:p></w:body></w:document>"
+        )
+        write_docx(path, parts={"word/document.xml": part})
+
+        # Act & Assert
+        with pytest.raises(check.UncheckableFileError, match=r"a\.docx"):
+            check.docx_paragraphs(path)
+
+    @pytest.mark.parametrize(
+        "name",
+        ["word/embeddings/oleObject1.bin", "xl/sheet.xml", "secret.txt"],
+        ids=["embedded object", "member outside the known folders", "text member at the top"],
+    )
+    def test_a_member_it_cannot_read_raises(self, tmp_path: Path, name: str) -> None:
+        """When the archive holds an embedded object or an unknown member, docx_paragraphs raises.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        write_docx(path, ["Lorem"], parts={name: "Lorem ipsum"})
+
+        # Act & Assert
+        with pytest.raises(check.UncheckableFileError, match=name):
+            check.docx_paragraphs(path)
+
+    @pytest.mark.parametrize("name", ["_rels/.rels", "[Content_Types].xml", "word/media/a.png"])
+    def test_package_plumbing_and_pictures_are_not_read(self, tmp_path: Path, name: str) -> None:
+        """When the archive holds package plumbing or a picture, docx_paragraphs should skip it.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        write_docx(path, ["Lorem"], parts={name: "<x>Not words here</x>"})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == ["Lorem"]
+
+    def test_a_part_that_unpacks_too_large_raises(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a part unpacks to more than MAX_PART_BYTES, docx_paragraphs should raise.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        write_docx(path, ["Lorem ipsum dolor sit amet"])
+        monkeypatch.setattr(check, "MAX_PART_BYTES", 50)
+
+        # Act & Assert
+        with pytest.raises(check.UncheckableFileError, match="too many bytes"):
+            check.docx_paragraphs(path)
+
+    def test_an_archive_that_unpacks_too_large_raises(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When all parts together unpack to more than MAX_DOCX_BYTES, docx_paragraphs raises.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        write_docx(path, ["Lorem"], parts={"word/header1.xml": word_part("hdr", "<w:p/>")})
+        monkeypatch.setattr(check, "MAX_DOCX_BYTES", 300)
+
+        # Act & Assert
+        with pytest.raises(check.UncheckableFileError, match="too many bytes"):
+            check.docx_paragraphs(path)
+
     def test_a_zip_without_a_document_raises_key_error(self, tmp_path: Path) -> None:
         """When the zip has no word/document.xml, docx_paragraphs should raise KeyError.
 
@@ -378,10 +655,12 @@ class TestReadText:
         ("data", "expected"),
         [
             ("Lorem ipsum".encode("utf-16"), "Lorem ipsum"),
+            ("Lorem ipsum".encode("utf-32"), "Lorem ipsum"),
+            (codecs.BOM_UTF32_BE + "Lorem ipsum".encode("utf-32-be"), "Lorem ipsum"),
             (b"don" + bytes((0x92,)) + b"t", "don" + RIGHT_QUOTE + "t"),
             (("don" + RIGHT_QUOTE + "t").encode("utf-8"), "don" + RIGHT_QUOTE + "t"),
         ],
-        ids=["utf-16", "windows-1252", "utf-8"],
+        ids=["utf-16", "utf-32", "utf-32 big endian", "windows-1252", "utf-8"],
     )
     def test_utf16_utf8_and_windows_text_are_decoded(
         self, tmp_path: Path, data: bytes, expected: str
@@ -402,11 +681,18 @@ class TestReadText:
 
     @pytest.mark.parametrize(
         "data",
-        [b"Lorem" + bytes(1) + b"ipsum", b"PK" + bytes((3, 4)) + b"Lorem ipsum"],
-        ids=["nul bytes", "a zip"],
+        [
+            b"Lorem" + bytes(1) + b"ipsum",
+            b"PK" + bytes((3, 4)) + b"Lorem ipsum",
+            b"%PDF-1.7 Lorem ipsum",
+            bytes((0x1F, 0x8B)) + b"Lorem ipsum",
+            "Lorem".encode("utf-16-le"),
+            codecs.BOM_UTF16_LE + b"L" + bytes(1) + b"o" + bytes(3),
+        ],
+        ids=["nul bytes", "a zip", "a pdf", "gzip", "utf-16 with no mark", "nul in utf-16 text"],
     )
     def test_a_file_that_is_not_text_raises(self, tmp_path: Path, data: bytes) -> None:
-        """When a file holds NUL bytes or is a zip, read_text should raise UncheckableFileError.
+        """When a file holds NUL bytes or is a zip or PDF, read_text should raise.
 
         Function under test: :func:`check_no_song_words.read_text`
         """
@@ -462,6 +748,45 @@ class TestReadLines:
             "",
         ]
 
+    def test_a_short_bracket_with_no_space_is_taken_for_a_chord(self, tmp_path: Path) -> None:
+        """When a `.cho` holds a bracket that is no known chord, read_lines should drop it.
+
+        Function under test: :func:`check_no_song_words.read_lines`
+        """
+        # Arrange
+        path = tmp_path / "a.cho"
+        path.write_text(
+            "Lo[Xq7zz]rem ipsum dolor [Qx9] sit amet\n"
+            "{comment: Lo[Wq]rem ipsum}\n"
+            "[*note here]Lorem [two words]ipsum\n",
+            encoding="utf-8",
+        )
+
+        # Act
+        lines = check.read_lines(path)
+
+        # Assert
+        assert [check.normalize_line(line) for line in lines] == [
+            "lorem ipsum dolor sit amet",
+            "lorem ipsum",
+            "note here lorem two words ipsum",
+        ]
+
+    def test_markup_tags_of_an_xml_kind_are_line_breaks(self, tmp_path: Path) -> None:
+        """When given an `.svg`, read_lines should return the text between the tags.
+
+        Function under test: :func:`check_no_song_words.read_lines`
+        """
+        # Arrange
+        path = tmp_path / "a.svg"
+        path.write_text('<svg><text x="1">Lorem ipsum</text><text>dolor</text></svg>', "utf-8")
+
+        # Act
+        lines = [line for line in check.read_lines(path) if line]
+
+        # Assert
+        assert lines == ["Lorem ipsum", "dolor"]
+
     def test_a_file_of_any_other_kind_is_read_as_text(self, tmp_path: Path) -> None:
         """When given a file of a kind not listed anywhere, read_lines should read it as text.
 
@@ -493,16 +818,22 @@ class TestCollectSongLines:
         found = check.collect_song_lines([tmp_path / "songs"])
 
         # Assert
-        assert found == check.SongLines(
-            known={
-                "lorem ipsum dolor sit amet",
-                "consectetur adipiscing elit sed",
-                "ut enim ad minim veniam",
-                "lorem ipsum dont sit amet",
-            },
-            unreadable=0,
-            unsupported={},
-            empty_folders=[],
+        assert found.known == {
+            "lorem ipsum dolor sit amet",
+            "consectetur adipiscing elit sed",
+            "ut enim ad minim veniam",
+            "lorem ipsum dont sit amet",
+        }
+        assert (found.unreadable, found.unsupported) == (0, {})
+        assert (found.empty_folders, found.bad_folders) == ([], [])
+        assert found.windows == check.word_windows(
+            [
+                "Lorem Song",
+                "Lorem ipsum dolor sit amet",
+                "Sed do eiusmod",
+            ]
+        ) | check.word_windows(["Consectetur adipiscing elit sed"]) | check.word_windows(
+            ["Ut enim ad minim veniam", "Lorem ipsum don't sit amet", "short line"]
         )
 
     def test_a_markdown_file_is_read_as_text(self, tmp_path: Path) -> None:
@@ -600,9 +931,9 @@ class TestCollectSongLines:
             "README",
             "d.jpg",
             "e.mp3",
-            "f.ini",
+            "f.tmp",
             "g.au",
-            "h.wlmp",
+            "h.db",
         ):
             (tmp_path / name).write_bytes(b"x")
         (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
@@ -612,6 +943,44 @@ class TestCollectSongLines:
 
         # Assert
         assert found.unsupported == {".pub": 2, ".zip": 1, "(no extension)": 1}
+
+    def test_text_kinds_are_read_but_not_counted_as_song_files(self, tmp_path: Path) -> None:
+        """When a folder holds `.ini`, `.url` and `.svg` files, collect_song_lines should read them.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        (tmp_path / "desktop.ini").write_text("[x]\nLorem ipsum dolor sit amet\n", "utf-8")
+        (tmp_path / "a.url").write_text("Ut enim ad minim veniam\n", "utf-8")
+        (tmp_path / "a.svg").write_text("<svg><text>Sed do eiusmod tempor</text></svg>", "utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path])
+
+        # Assert
+        assert found.known == {
+            "lorem ipsum dolor sit amet",
+            "ut enim ad minim veniam",
+            "sed do eiusmod tempor",
+        }
+        assert found.unsupported == {}
+        assert found.empty_folders == [tmp_path]
+
+    def test_midi_files_are_counted_as_unreadable_song_kinds(self, tmp_path: Path) -> None:
+        """When a folder holds `.mid` and `.midi` files, collect_song_lines should count them.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        (tmp_path / "a.mid").write_bytes(b"x")
+        (tmp_path / "b.midi").write_bytes(b"x")
+        (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path])
+
+        # Assert
+        assert found.unsupported == {".mid": 1, ".midi": 1}
 
     def test_a_skip_line_acknowledges_a_file_of_an_unlisted_kind(self, tmp_path: Path) -> None:
         """When a skip pattern names an unlisted kind, collect_song_lines should not count it.
@@ -677,8 +1046,8 @@ class TestCollectSongLines:
         # Assert
         assert found.empty_folders == [empty]
 
-    def test_a_folder_it_cannot_list_is_counted(self, tmp_path: Path) -> None:
-        """When a listed folder cannot be listed, collect_song_lines should count it.
+    def test_a_folder_it_cannot_list_is_named(self, tmp_path: Path) -> None:
+        """When a listed folder cannot be listed, collect_song_lines should name it.
 
         Function under test: :func:`check_no_song_words.collect_song_lines`
         """
@@ -690,7 +1059,34 @@ class TestCollectSongLines:
         found = check.collect_song_lines([not_a_folder])
 
         # Assert
-        assert found.unreadable == 1
+        assert found.bad_folders == [not_a_folder]
+        assert found.unreadable == 0
+
+    def test_a_symbolic_link_to_a_folder_is_named_unless_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a folder holds a symbolic link to a folder, collect_song_lines should name it.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        songs = tmp_path / "songs"
+        (songs / "Linked Folder").mkdir(parents=True)
+        (songs / "Real Folder").mkdir()
+        (songs / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+        real_is_symlink = Path.is_symlink
+        monkeypatch.setattr(
+            Path, "is_symlink", lambda path: path.name == "Linked Folder" or real_is_symlink(path)
+        )
+
+        # Act
+        found = check.collect_song_lines([songs])
+        acknowledged = check.collect_song_lines([songs], ["Linked*"])
+
+        # Assert
+        assert found.bad_folders == [songs / "Linked Folder"]
+        assert found.known == {"ut enim ad minim veniam"}
+        assert acknowledged.bad_folders == []
 
 
 class TestFindMatches:
@@ -737,6 +1133,40 @@ class TestFindMatches:
         # Assert
         assert matches == expected
 
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            (["dolor sit amet consectetur adipiscing elit sed"], [1]),
+            (["Lorem ipsum dolor sit amet, consectetur adipiscing", "elit sed do"], [1, 2]),
+            (["sit amet consectetur adipiscing elit sed"], []),
+            (["Lorem ipsum dolor sit amet consectetur adipiscing elit"], [1]),
+            (["lorem ipsum dolor sit amet <b>consectetur</b> adipiscing elit"], []),
+        ],
+        ids=[
+            "an excerpt",
+            "wrapped over lines",
+            "one word short",
+            "the start of the line",
+            "noise",
+        ],
+    )
+    def test_an_excerpt_of_a_song_file_is_found(
+        self, lines: list[str], expected: list[int]
+    ) -> None:
+        """When WINDOW_WORDS consecutive words of a song file appear, find_matches should find them.
+
+        Function under test: :func:`check_no_song_words.find_matches`
+        """
+        # Arrange
+        song = ["Lorem ipsum dolor sit amet consectetur adipiscing elit sed", "do eiusmod tempor"]
+        index = check.index_song_lines((), check.word_windows(song))
+
+        # Act
+        matches = check.find_matches(lines, index)
+
+        # Assert
+        assert matches == expected
+
     def test_a_short_line_never_matches(self) -> None:
         """When a known line is shorter than four words, find_matches should ignore it.
 
@@ -750,6 +1180,57 @@ class TestFindMatches:
 
         # Assert
         assert matches == []
+
+
+class TestWordWindows:
+    """Tests of word_windows."""
+
+    def test_runs_cross_line_breaks_and_skip_chord_and_road_map_lines(self) -> None:
+        """When given lines, word_windows should hash each run of WINDOW_WORDS consecutive words.
+
+        Function under test: :func:`check_no_song_words.word_windows`
+        """
+        # Arrange
+        lines = [
+            "Lorem ipsum dolor",
+            "G  D/F#  Em7  C",
+            "V1-C-V2  72 bpm",
+            "sit amet, consectetur adipiscing",
+        ]
+
+        # Act
+        windows = check.word_windows(lines)
+
+        # Assert
+        assert len(windows) == 1
+        assert windows == check.word_windows(["lorem ipsum dolor sit amet consectetur adipiscing"])
+
+    def test_fewer_words_than_a_run_give_none(self) -> None:
+        """When the lines hold fewer than WINDOW_WORDS words, word_windows should return none.
+
+        Function under test: :func:`check_no_song_words.word_windows`
+        """
+        # Arrange & Act
+        windows = check.word_windows(["Lorem ipsum dolor sit amet"])
+
+        # Assert
+        assert windows == set()
+
+
+class TestRoadMapInitials:
+    """Tests that the script's copy of the road map initials follows the package."""
+
+    def test_the_initials_are_those_of_the_profile(self) -> None:
+        """When the profile's road map tokens change, ROAD_MAP_INITIALS should have to follow.
+
+        Rule under test: ROAD_MAP_INITIALS equals the keys of songsheets.profile.ROADMAP_TOKENS.
+        """
+        # Arrange & Act
+        initials = set(check.ROAD_MAP_INITIALS)
+
+        # Assert
+        assert initials == set(profile.ROADMAP_TOKENS)
+        assert len(check.ROAD_MAP_INITIALS) == len(profile.ROADMAP_TOKENS)
 
 
 class TestReadPathsFile:
@@ -994,7 +1475,7 @@ class TestMain:
 
         # Assert
         assert status == 0
-        assert "1 song file(s) or folder(s) could not be read" in capsys.readouterr().err
+        assert "1 song file(s) could not be read" in capsys.readouterr().err
 
     def test_too_many_unreadable_song_files_stop_with_status_2(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -1075,7 +1556,7 @@ class TestMain:
 
         # Assert
         assert status == 2
-        assert "(1 .pub)" in capsys.readouterr().err
+        assert "(1 .pub (a kind not known here))" in capsys.readouterr().err
 
     def test_an_argument_that_is_not_a_file_fails_naming_it(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

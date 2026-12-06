@@ -3,28 +3,39 @@
 Spec sections 7.1 and 12.4. The user's song and service folders are listed, one per line, in
 the untracked file `.songwords-paths` in the repository root; a line starting with `!` there
 is a file name pattern to skip (`!Lorem Ipsum Sample*`, for the Lorem Ipsum sample files that
-tests/fixtures copies). Every line of four or more words in a `.docx`, `.txt` or `.cho` file
-under those folders is collected (for a `.docx`: the body, headers, footers, notes, comments
-and the title fields of `docProps/core.xml`). A checked file fails when such a line appears
-anywhere in its text as a run of words, inside a longer line or wrapped over several lines,
-compared without regard to capital letters, punctuation, the kind of apostrophe, or an
-escape (a backslash escape as Python and JSON write one, or an HTML character reference).
-Chord-only lines and road map header lines are never collected.
+tests/fixtures copies). Song files are read from those folders: `.docx`, `.txt`, `.cho` and
+`.md` files, and `.svg`, `.url`, `.ini`, `.aup`, `.osp` and `.wlmp` files read as text. A
+`.docx` is read through every XML part of its archive (`word/`, `docProps/`, `customXml/`),
+including deleted text, field codes and equations. A file of any other kind that is not a
+known non-song kind (picture, sound, video, system file) is counted and stops the check until
+a `!` line skips it by name, because its songs cannot be protected.
+
+Two things are collected: every line of four or more words (a `.cho` line without its chords),
+and every run of `WINDOW_WORDS` consecutive words of a song file, across line breaks. A checked
+file fails when a collected line or run appears anywhere in its text as a run of words, inside
+a longer line or wrapped over several lines, compared without regard to capital letters,
+punctuation, the kind of apostrophe, or an escape (a backslash escape as Python, JSON and RTF
+write one, or an HTML character reference). Chord-only lines and road map header lines are
+never collected. Limits: a song line of three words or fewer is not collected, and an excerpt
+of fewer than `WINDOW_WORDS` words of a longer line is not found; a word split by markup or a
+hyphen added inside a word breaks the run.
 
 The check never prints a matching word. It prints the checked file's name and the line
 number, and counts. It cannot run in CI, which has no copy of the user's files; CI checks the
 fixtures against a fixed Lorem Ipsum word list instead (tests/fitness/test_fixtures_lorem_only.py).
 
 Exit status: 0 clean; 1 a checked file holds a song line or could not be checked; 2 the setup
-is wrong (the paths file or one of its folders is missing, a folder holds no song file, song
-files of a kind this check cannot read are not skipped by a `!` line, or too many song files
-could not be read), so a check that could not run never passes quietly.
+is wrong (the paths file or one of its folders is missing, a folder holds no song file, a folder
+could not be listed or is a symbolic link, song files of a kind this check cannot read are not
+skipped by a `!` line, or too many song files could not be read), so a check that could not
+run never passes quietly.
 """
 
 from __future__ import annotations
 
 import argparse
 import codecs
+import hashlib
 import html
 import os
 import re
@@ -44,13 +55,17 @@ __all__ = [
     "BRACKET",
     "CHO_DIRECTIVE",
     "IGNORED_KINDS",
+    "MAX_DOCX_BYTES",
+    "MAX_PART_BYTES",
     "MAX_UNREADABLE",
     "MIN_WORDS",
     "PATHS_FILE_NAME",
     "READ_ERRORS",
     "ROAD_MAP_INITIALS",
     "SOURCE_SUFFIXES",
+    "TEXT_KINDS",
     "UNREADABLE_KINDS",
+    "WINDOW_WORDS",
     "PathsConfig",
     "SongIndex",
     "SongLines",
@@ -69,9 +84,21 @@ __all__ = [
     "read_paths_file",
     "read_text",
     "replace_brackets",
+    "word_windows",
 ]
 
 MIN_WORDS = 4
+# A run of this many consecutive words of a song file is collected too, so an excerpt of a long
+# line, or a song quoted as many short lines, is found. Run over every tracked file of the
+# repository against a real song library: runs of 4 flagged 314 lines (ordinary English in
+# docs and code), 5 flagged 58, 6 flagged 25, and 7 flagged 24, the same 24 lines of the spec
+# the whole-line check already flagged (a longer run flagged no more). Seven is the shortest
+# run that adds no false positive there.
+WINDOW_WORDS = 7
+# The most one XML part of a `.docx` may unpack to, and the most a whole `.docx` may (a guard
+# against zip bombs; the same cap as songsheets.docx_io.MAX_PART_BYTES). Over it: unreadable.
+MAX_PART_BYTES = 64 * 1024 * 1024
+MAX_DOCX_BYTES = 256 * 1024 * 1024
 # More song files than this that cannot be read stop the check: the known lines would be too
 # incomplete to trust. Up to this many are reported on every run and the check goes on, so one
 # damaged old chart does not stop every commit.
@@ -79,25 +106,29 @@ MAX_UNREADABLE = 5
 PATHS_FILE_NAME = ".songwords-paths"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# The song files read from the user's folders.
+# The song files read from the user's folders and counted as song files.
 SOURCE_SUFFIXES = frozenset({".docx", ".txt", ".cho", ".md"})
-# Documentation only: the song kinds known to be unreadable here. No logic uses this set; any
-# kind outside SOURCE_SUFFIXES and IGNORED_KINDS is counted the same way. Each one is a song
-# this check cannot protect, so `main` stops (exit 2) until a `!` line in .songwords-paths
+# Kinds that are plain text or XML and may hold words (a picture's text, a link file, a
+# settings file, an audio or video project's labels). They are read as text, with the markup
+# tags of an XML kind turned into line breaks, but they do not count as song files (a folder
+# with only `desktop.ini` still holds no song).
+TEXT_KINDS = frozenset({".svg", ".url", ".ini", ".aup", ".osp", ".wlmp"})
+_MARKUP_KINDS = frozenset({".svg", ".aup", ".wlmp"})
+# The song kinds known to be unreadable here. They are named in the setup message; any kind
+# outside SOURCE_SUFFIXES, TEXT_KINDS and IGNORED_KINDS is counted the same way. Each one is a
+# song this check cannot protect, so `main` stops (exit 2) until a `!` line in .songwords-paths
 # skips it by name (`!*.doc`): the gap is then the user's decision, not an accident. Reading
 # them (converting `.doc` with LibreOffice and reading PDF text with Ghostscript) is left to
 # a later plan.
-UNREADABLE_KINDS = frozenset({".doc", ".pdf", ".rtf", ".odt", ".pptx"})
+UNREADABLE_KINDS = frozenset({".doc", ".pdf", ".rtf", ".odt", ".pptx", ".mid", ".midi"})
 # File kinds in a song folder that are known not to be songs: pictures, sound and video, and
 # the files the operating system or Windows adds. Any other suffix, or none, is a file this
-# check cannot vouch for, so it is counted like an UNREADABLE_KINDS file until a `!` line
-# skips it by name.
+# check cannot vouch for, so it is counted until a `!` line skips it by name.
 IGNORED_KINDS = frozenset(
     {
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg", ".ico",
-        ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".mid", ".midi", ".mp4", ".mov",
-        ".au", ".aup", ".osp", ".wlmp",
-        ".lnk", ".db", ".ini", ".tmp", ".url",
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".ico",
+        ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".mp4", ".mov", ".au",
+        ".lnk", ".db", ".tmp",
     }
 )  # fmt: skip
 # The road map initials of the spec's road map table (verse, chorus, prechorus, bridge,
@@ -127,32 +158,58 @@ READ_ERRORS: tuple[type[Exception], ...] = (
 )
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-_DC = "{http://purl.org/dc/elements/1.1/}"
-_CP = "{http://schemas.openxmlformats.org/package/2006/metadata/core-properties}"
-# The parts of a `.docx` whose paragraphs are read, after word/document.xml.
-_DOCX_PARTS = re.compile(r"^word/(?:header\d*|footer\d*|footnotes|endnotes|comments)\.xml$")
-# The fields of docProps/core.xml that hold words.
-_CORE_FIELDS = (
-    f"{_DC}title",
-    f"{_DC}subject",
-    f"{_DC}creator",
-    f"{_CP}keywords",
-    f"{_CP}lastModifiedBy",
+# The tag names (in any namespace) of the elements that hold the text of a run: `w:t`, deleted
+# text, field code text, deleted field code text, and the `m:t` and `a:t` of equations and
+# drawings. Their text joins the paragraph that holds them.
+_RUN_TEXT = frozenset({"t", "delText", "instrText", "delInstrText"})
+# A docProps value that is a number, a date or a flag, or one of the stock names Word writes
+# (`Application`, `Template`, the `Title` heading of `HeadingPairs`). It holds no song words
+# and would only add noise.
+_MACHINE_VALUE = re.compile(
+    r"\d[\d.,:+\-]*(?:T[\d:.+\-]*Z?)?|true|false|Microsoft Office Word|Microsoft Word"
+    r"|Normal(?:\.dotm?)?|Title|Headings",
+    re.IGNORECASE,
 )
-_ZIP_START = b"PK" + bytes((3, 4))
+# The folders of a `.docx` archive whose XML parts are read. Package plumbing is skipped; a
+# member anywhere else makes the file unreadable, since it may hold words unseen.
+_DOCX_READ_FOLDERS = ("word/", "docProps/", "customXml/")
+_DOCX_PLUMBING = ("[Content_Types].xml", "_rels/")
+# Embedded objects (a whole document inside the document) are not read.
+_DOCX_EMBEDDED = "word/embeddings/"
+# The start of files that are not text: zip, PDF, gzip, 7-Zip, RAR, xz and the old Word format.
+_BINARY_MAGIC = (
+    b"PK" + bytes((3, 4)),
+    b"PK" + bytes((5, 6)),
+    b"PK" + bytes((7, 8)),
+    b"%PDF-",
+    bytes((0x1F, 0x8B)),
+    b"7z" + bytes((0xBC, 0xAF, 0x27, 0x1C)),
+    b"Rar!" + bytes((0x1A, 7)),
+    bytes((0xFD,)) + b"7zXZ" + bytes(1),
+    bytes((0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1)),
+)
 _APOSTROPHES = "".join(
     chr(code) for code in (0x2019, 0x2018, 0x201B, 0x02BC, 0x02BB, 0x02B9, 0x2032, 0xFF07, 0xB4)
 )
 APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(_APOSTROPHES + "`", "'"))
-# A backslash escape as Python, JSON or TOML write it: a backslash, then `u` and four hex
-# digits, `U` and eight, or one of `n`, `r`, `t` (a line break or tab, read as a space).
-_ESCAPE = re.compile(r"[\\](?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|[nrt])")
+# A backslash escape as Python, JSON, TOML or RTF write it: a backslash, then `u` and four hex
+# digits, `U` and eight, `x` and two, one to three octal digits, a quote, the RTF apostrophes
+# `\'91` and `\'92`, `par` or `line` (RTF paragraph and line breaks), or one of `n`, `r`, `t`
+# (a line break or tab, read as a space).
+_ESCAPE = re.compile(
+    r"[\\](?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|([0-7]{1,3})"
+    r"|'(?:9[12])?|\"|(?:par|line)(?![A-Za-z])|[nrt])"
+)
+_ACCIDENTAL = "#b" + chr(0x266F) + chr(0x266D)
 _CHORD_NAME = re.compile(
-    r"(?:[A-G][#b]?|[#b]?[1-7])"  # root: a letter, or a number in a numbers chart
-    # Quality and extensions. Each repeated part starts with its own character, so a run of
-    # digits can be matched only one way (no catastrophic backtracking).
-    r"(?:maj|min|m|M|dim|aug|sus|add|\+|-)*\d*(?:[#b]\d+|\([#b]?\d+\))*"
-    r"(?:/(?:[A-G][#b]?|[#b]?[1-7]))?"  # bass note
+    rf"(?:[A-G][{_ACCIDENTAL}]?|[{_ACCIDENTAL}]?[1-7])"  # root: a letter, or a number
+    # Quality and extensions, in any order and number (`E7sus4`, `Gm7add9`, `Cm(maj7)`, `C6/9`,
+    # a degree sign). Each item starts with a character no other item starts with, and digits
+    # are taken one at a time, so a run of them can be matched only one way (no catastrophic
+    # backtracking).
+    rf"(?:maj|min|m|M|dim|aug|sus|add|o(?=\d)|{chr(0xB0)}|{chr(0xF8)}|{chr(0x394)}|\+|-|\d"
+    rf"|[{_ACCIDENTAL}]\d|\([{_ACCIDENTAL}]?(?:maj|M|add)?\d+(?:,[{_ACCIDENTAL}]?\d+)*\))*"
+    rf"(?:/(?:[A-G][{_ACCIDENTAL}]?|[{_ACCIDENTAL}]?[1-9]))?"  # bass note
     r"|N\.?C\.?"  # no chord
 )
 BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
@@ -164,9 +221,14 @@ _HEADER_WORD = re.compile(r"\d+(?:/\d+)?|bpm|key|capo|time|tempo", re.IGNORECASE
 # `{name: value}`: group 1 is the name, group 2 the value (None for `{name}`).
 CHO_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
 BRACKET = re.compile(r"\[([^\]]*)\]")
+_MARKUP_TAG = re.compile(r"<[^<>]*>")
 
-# For each first MIN_WORDS words, the known lines (as word tuples) that start with them.
-type SongIndex = dict[tuple[str, ...], list[tuple[str, ...]]]
+
+class SongIndex(NamedTuple):
+    """The known song text, indexed for `find_matches`."""
+
+    starts: dict[tuple[str, ...], list[tuple[str, ...]]]  # known lines, by their first words
+    windows: frozenset[int]  # hashes of the `WINDOW_WORDS`-word runs of the song files
 
 
 class PathsConfig(NamedTuple):
@@ -180,19 +242,25 @@ class SongLines(NamedTuple):
     """What `collect_song_lines` found under the user's folders."""
 
     known: set[str]  # the normalized song lines
-    unreadable: int  # song files (or folders) that could not be read
-    unsupported: dict[str, int]  # files of any unlisted kind not skipped, by suffix
+    windows: set[int]  # hashes of every `WINDOW_WORDS`-word run of each song file
+    unreadable: int  # song files that could not be read
+    unsupported: dict[str, int]  # files of a kind not read or ignored and not skipped, by suffix
     empty_folders: list[Path]  # listed folders that hold no song file at all
+    bad_folders: list[Path]  # folders that could not be listed, and symbolic links to folders
 
 
 def _unescape(text: str) -> str:
     """Return `text` with backslash escapes and HTML character references decoded."""
 
     def decode(match: re.Match[str]) -> str:
-        digits = match.group(1) or match.group(2)
-        if digits is None or int(digits, 16) > 0x10FFFF:
-            return " "
-        return chr(int(digits, 16))
+        octal = match.group(4)
+        if octal is not None:
+            return chr(int(octal, 8))
+        digits = match.group(1) or match.group(2) or match.group(3)
+        if digits is not None:
+            return chr(int(digits, 16)) if int(digits, 16) <= 0x10FFFF else " "
+        # An escaped apostrophe (Python, RTF) is the apostrophe; anything else is a break.
+        return "'" if match.group(0).startswith(chr(92) + "'") else " "
 
     return html.unescape(_ESCAPE.sub(decode, text))
 
@@ -258,73 +326,163 @@ def line_key(text: str) -> str | None:
     return normalized
 
 
-def _paragraph_lines(root: ElementTree.Element) -> list[str]:
-    """Return the text lines of every paragraph under `root`, one per paragraph or line break."""
+def _local_name(tag: str) -> str:
+    """Return `tag` without its `{namespace}` prefix."""
+    return tag.rpartition("}")[2]
+
+
+def _part_lines(root: ElementTree.Element, *, metadata: bool) -> list[str]:
+    """Return the text lines of one XML part: one per paragraph, line break and loose text.
+
+    The text of a run element (`w:t`, `w:delText`, `w:instrText`, `m:t`, `a:t`) joins the
+    paragraph (`p`, in any namespace) that holds it; a tab becomes a space, a non-breaking
+    hyphen a hyphen, a line break splits the paragraph. Any other element's text, and text
+    between elements, is a line of its own; with `metadata` set, a value that is only a
+    number, a date or a flag (or Word's own name) is dropped.
+    """
     lines: list[str] = []
-    for paragraph in root.iter(f"{_W}p"):
-        parts: list[str] = []
-        for element in paragraph.iter():
-            if element.tag == f"{_W}t":
-                parts.append(element.text or "")
-            elif element.tag == f"{_W}tab":
-                parts.append(" ")
-            elif element.tag == f"{_W}noBreakHyphen":
-                parts.append("-")
-            elif element.tag in (f"{_W}br", f"{_W}cr"):
-                parts.append("\n")
-        lines.extend("".join(parts).split("\n"))
+    paragraphs: list[list[str]] = []
+
+    def loose(text: str | None) -> None:
+        stripped = (text or "").strip()
+        if stripped and not (metadata and _MACHINE_VALUE.fullmatch(stripped)):
+            lines.append(stripped)
+
+    # An explicit stack, not recursion: a deeply nested part must not exhaust the call stack.
+    stack: list[tuple[ElementTree.Element, bool]] = [(root, False)]
+    while stack:
+        element, leaving = stack.pop()
+        name = _local_name(element.tag)
+        if leaving:
+            if name == "p":
+                lines.extend("".join(paragraphs.pop()).split("\n"))
+            continue
+        loose(element.tail)
+        if name == "p":
+            paragraphs.append([])
+        if name in _RUN_TEXT:
+            if paragraphs:
+                paragraphs[-1].append(element.text or "")
+            else:
+                loose(element.text)
+        elif name == "tab" and paragraphs:
+            paragraphs[-1].append(" ")
+        elif name == "noBreakHyphen" and paragraphs:
+            paragraphs[-1].append("-")
+        elif name in ("br", "cr") and paragraphs:
+            paragraphs[-1].append("\n")
+        else:
+            loose(element.text)
+        stack.append((element, True))
+        stack.extend((child, False) for child in reversed(element))
     return lines
 
 
-def docx_paragraphs(path: Path) -> list[str]:
-    """Return the text lines of a `.docx` file, one per paragraph or line break.
+def _docx_part_names(archive: zipfile.ZipFile) -> list[str]:
+    """Return the XML parts of `archive` to read, `word/document.xml` first.
 
-    Reads `word/document.xml`, then every header, footer, footnote, endnote and comment part,
-    then the title, subject, creator, keywords and last-modified-by fields of
-    `docProps/core.xml`. A tab becomes a space, a non-breaking hyphen a hyphen, and a line
-    break splits the paragraph. Raises one of `READ_ERRORS` for a file that is not a readable
-    Word document (`KeyError` when it has no `word/document.xml`).
+    Raises `KeyError` without `word/document.xml`, and `UncheckableFileError` for a member
+    this check cannot read (an embedded object, or a member outside the known folders) or
+    for a part or archive that unpacks to more than `MAX_PART_BYTES` or `MAX_DOCX_BYTES`.
+    """
+    main = archive.getinfo("word/document.xml").filename
+    names: list[str] = []
+    total = 0
+    for info in archive.infolist():
+        name = info.filename
+        if name.endswith("/") or name == "[Content_Types].xml" or name.startswith("_rels/"):
+            continue
+        if name.startswith(_DOCX_EMBEDDED):
+            raise UncheckableFileError(f"{name} is an embedded object, which is not read")
+        if not name.startswith(_DOCX_READ_FOLDERS):
+            raise UncheckableFileError(f"{name} is a member this check does not read")
+        if not name.lower().endswith(".xml"):
+            continue  # a picture, a font, a relationship file
+        total += info.file_size
+        if info.file_size > MAX_PART_BYTES or total > MAX_DOCX_BYTES:
+            raise UncheckableFileError(f"{name} unpacks to too many bytes")
+        if name != main:
+            names.append(name)
+    folders = {folder: index for index, folder in enumerate(_DOCX_READ_FOLDERS)}
+    names.sort(key=lambda name: (folders[name.partition("/")[0] + "/"], name))
+    return [main, *names]
+
+
+def docx_paragraphs(path: Path) -> list[str]:
+    """Return the text lines of a `.docx` file, one per paragraph, line break or loose value.
+
+    Reads `word/document.xml`, then every other XML part under `word/`, `docProps/` and
+    `customXml/` (headers, footers, notes, comments, building blocks, properties, custom
+    properties), including deleted text, field codes and equations. Raises one of
+    `READ_ERRORS` for a file that is not a readable Word document: `KeyError` without a
+    `word/document.xml`, and `UncheckableFileError` when that part is not a transitional
+    `w:document` (an ISO Strict file, say), when the archive holds an embedded object or a
+    member outside the known folders, or when it unpacks to more than `MAX_PART_BYTES` per
+    part or `MAX_DOCX_BYTES` in all.
     """
     with zipfile.ZipFile(path) as archive:
-        names = archive.namelist()
-        parts = ["word/document.xml", *sorted(name for name in names if _DOCX_PARTS.match(name))]
-        roots = [ElementTree.fromstring(archive.read(name)) for name in parts]
-        core = (
-            ElementTree.fromstring(archive.read("docProps/core.xml"))
-            if "docProps/core.xml" in names
-            else None
-        )
-    lines = [line for root in roots for line in _paragraph_lines(root)]
-    if core is not None:
-        for field in _CORE_FIELDS:
-            lines.extend(element.text for element in core.iter(field) if element.text)
+        names = _docx_part_names(archive)
+        lines: list[str] = []
+        for name in names:
+            root = ElementTree.fromstring(archive.read(name))
+            if name == "word/document.xml":
+                if root.tag != f"{_W}document":
+                    raise UncheckableFileError(f"{path.name} is not a transitional Word document")
+                lines.extend(_part_lines(root, metadata=False))
+            else:
+                lines.extend(_part_lines(root, metadata=not name.startswith("word/")))
     return lines
 
 
 def read_text(path: Path) -> str:
-    """Return the text of `path`: UTF-16 with a byte order mark, UTF-8, or Windows-1252.
+    """Return the text of `path`: UTF-32 or UTF-16 with a byte order mark, UTF-8, or Windows-1252.
 
-    Raises `UncheckableFileError` for a file holding NUL bytes or a zip (not text), and
-    `UnicodeDecodeError` for bytes that are none of the three.
+    Raises `UncheckableFileError` for a file holding NUL bytes (or decoding to text with
+    them), or a zip, PDF or other known binary kind (not text), and `UnicodeDecodeError` for
+    bytes that are none of the four.
     """
     data = path.read_bytes()
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return data.decode("utf-16")
-    if bytes(1) in data or data.startswith(_ZIP_START):
+    if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        text = data.decode("utf-32")
+    elif data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16")
+    elif bytes(1) in data or data.startswith(_BINARY_MAGIC):
         raise UncheckableFileError(f"{path.name} is not text")
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return data.decode("cp1252")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252")
+    if "\x00" in text:
+        raise UncheckableFileError(f"{path.name} is not text")
+    return text
 
 
-def replace_brackets(text: str, annotations: list[str] | None = None) -> str:
+# The longest bracket text with no space that `replace_brackets(any_chord=True)` drops.
+_MAX_CHORD_LENGTH = 16
+
+
+def replace_brackets(
+    text: str, annotations: list[str] | None = None, *, any_chord: bool = False
+) -> str:
     """Return `text` with each `[...]` of a ChordPro line replaced by the words it stands for.
 
     A chord (`[G]`) stands for nothing. Any other bracket keeps its text, with a leading `*`
     (an annotation such as `[*cresc.]`) removed. When `annotations` is given, the text of an
     annotation is appended to it and replaced by a space, so the caller can treat it apart.
+    With `any_chord` set (reading song text for matching, where a chord the check does not
+    recognize must not split a lyric), a short bracket without a space or a leading `*` is a
+    chord too.
     """
+
+    def is_chord(inside: str) -> bool:
+        if is_chord_name(inside):
+            return True
+        return (
+            any_chord
+            and len(inside) <= _MAX_CHORD_LENGTH
+            and not any(char.isspace() for char in inside)
+        )
 
     def replace(match: re.Match[str]) -> str:
         inside = match.group(1)
@@ -333,7 +491,7 @@ def replace_brackets(text: str, annotations: list[str] | None = None) -> str:
                 return f" {inside[1:]} "
             annotations.append(inside[1:])
             return " "
-        return "" if is_chord_name(inside) else f" {inside} "
+        return "" if is_chord(inside) else f" {inside} "
 
     return BRACKET.sub(replace, text)
 
@@ -345,22 +503,26 @@ def _cho_line(line: str) -> str:
         return stripped[1:]
     directive = CHO_DIRECTIVE.fullmatch(stripped)
     if directive is not None:
-        return replace_brackets(directive.group(2) or "")
-    return replace_brackets(line)
+        return replace_brackets(directive.group(2) or "", any_chord=True)
+    return replace_brackets(line, any_chord=True)
 
 
 def read_lines(path: Path) -> list[str]:
     """Return the text lines of `path`, a `.docx` or any text file.
 
     A `.cho` file keeps the value of each `{name: value}` line, the text of each `#` comment
-    and the words of each lyric line, with its inline chords (`[G]`) removed; the text of an
-    annotation (`[*cresc.]`) or of any other bracket is kept. Raises one of `READ_ERRORS` for
-    a file that cannot be read.
+    and the words of each lyric line, with its inline chords removed (a short bracket with no
+    space and no leading `*` counts as a chord, so a chord name this check does not know
+    cannot split a lyric); the text of an annotation (`[*cresc.]`) or of a longer bracket is
+    kept. An XML kind (`.svg`, `.aup`, `.wlmp`) is read with its tags as line breaks. Raises
+    one of `READ_ERRORS` for a file that cannot be read.
     """
     suffix = path.suffix.lower()
     if suffix == ".docx":
         return docx_paragraphs(path)
     lines = read_text(path).splitlines()
+    if suffix in _MARKUP_KINDS:
+        return [piece for line in lines for piece in _MARKUP_TAG.split(line)]
     if suffix == ".cho":
         return [_cho_line(line) for line in lines]
     return lines
@@ -371,12 +533,48 @@ def _is_skipped(name: str, skip_names: Sequence[str]) -> bool:
     return any(fnmatchcase(name.lower(), pattern.lower()) for pattern in skip_names)
 
 
-def _files_under(folder: Path, errors: list[OSError]) -> Iterator[Path]:
-    """Yield every file under `folder` in name order; add each unlistable folder to `errors`."""
+def _files_under(
+    folder: Path, errors: list[OSError], links: list[Path], skip_names: Sequence[str] = ()
+) -> Iterator[Path]:
+    """Yield every file under `folder` in name order.
+
+    Each folder that cannot be listed adds its error to `errors`, and each symbolic link to a
+    folder (which `os.walk` lists but does not enter) adds its path to `links`, unless its name
+    matches a pattern in `skip_names`.
+    """
     for parent, folders, files in os.walk(folder, onerror=errors.append):
         folders.sort()
+        links.extend(
+            Path(parent) / name
+            for name in folders
+            if (Path(parent) / name).is_symlink() and not _is_skipped(name, skip_names)
+        )
         for name in sorted(files):
             yield Path(parent) / name
+
+
+def word_windows(lines: Iterable[str]) -> set[int]:
+    """Return a hash of each run of `WINDOW_WORDS` consecutive words of the song `lines`.
+
+    The lines are read as one stream of normalized words, across line breaks, without the
+    chord-only and road map header lines.
+    """
+    words: list[str] = []
+    for line in lines:
+        if not (is_chord_line(line) or is_road_map_line(line)):
+            words.extend(normalize_line(line).split())
+    return {_window_hash(words[start : start + WINDOW_WORDS]) for start in _window_starts(words)}
+
+
+def _window_starts(words: Sequence[str]) -> range:
+    """Return the start positions of the `WINDOW_WORDS`-word runs of `words`."""
+    return range(len(words) - WINDOW_WORDS + 1)
+
+
+def _window_hash(words: Sequence[str]) -> int:
+    """Return a 64-bit hash of a run of words (small, so a whole library fits in memory)."""
+    digest = hashlib.blake2b(" ".join(words).encode(), digest_size=8).digest()
+    return int.from_bytes(digest)
 
 
 def collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) -> SongLines:
@@ -384,52 +582,55 @@ def collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) 
 
     Files whose name matches a pattern in `skip_names` (`Lorem Ipsum Sample*`) and Word's
     `~$` lock files are not read. A song file that cannot be read (a damaged `.docx`, a file
-    another program has locked) and a folder that cannot be listed are counted, not fatal;
-    a file of any kind other than the song kinds and `IGNORED_KINDS` (an `UNREADABLE_KINDS`
-    suffix, or one listed nowhere) is counted by suffix; a folder that holds no song file is
-    named. `main` decides what each means.
+    another program has locked) is counted, not fatal; a folder that cannot be listed or a
+    symbolic link to a folder is named; a file of any kind other than the song kinds,
+    `TEXT_KINDS` and `IGNORED_KINDS` (an `UNREADABLE_KINDS` suffix, or one listed nowhere) is
+    counted by suffix; a folder that holds no song file is named. `main` decides what each
+    means.
     """
     known: set[str] = set()
+    windows: set[int] = set()
     unreadable = 0
     unsupported: dict[str, int] = {}
     empty_folders: list[Path] = []
+    bad_folders: list[Path] = []
     for folder in folders:
         errors: list[OSError] = []
+        links: list[Path] = []
         song_files = 0
-        for path in _files_under(folder, errors):
+        for path in _files_under(folder, errors, links, skip_names):
             suffix = path.suffix.lower()
             if path.name.startswith("~$") or _is_skipped(path.name, skip_names):
                 continue
             if suffix in IGNORED_KINDS:
                 continue
-            if suffix not in SOURCE_SUFFIXES:
+            if suffix not in SOURCE_SUFFIXES and suffix not in TEXT_KINDS:
                 kind = suffix or "(no extension)"
                 unsupported[kind] = unsupported.get(kind, 0) + 1
                 continue
-            song_files += 1
+            song_files += suffix in SOURCE_SUFFIXES
             try:
                 lines = read_lines(path)
             except READ_ERRORS:
                 unreadable += 1
                 continue
-            for line in lines:
-                key = line_key(line)
-                if key is not None:
-                    known.add(key)
-        unreadable += len(errors)
+            windows |= word_windows(lines)
+            known.update(key for key in map(line_key, lines) if key is not None)
+        bad_folders.extend(Path(str(error.filename or folder)) for error in errors)
+        bad_folders.extend(links)
         if song_files == 0:
             empty_folders.append(folder)
-    return SongLines(known, unreadable, unsupported, empty_folders)
+    return SongLines(known, windows, unreadable, unsupported, empty_folders, bad_folders)
 
 
-def index_song_lines(known: Iterable[str]) -> SongIndex:
-    """Return `known` indexed by each line's first `MIN_WORDS` words, for `find_matches`."""
-    index: SongIndex = {}
+def index_song_lines(known: Iterable[str], windows: Iterable[int] = ()) -> SongIndex:
+    """Return the song lines `known` and the `windows` hashes indexed for `find_matches`."""
+    starts: dict[tuple[str, ...], list[tuple[str, ...]]] = {}
     for key in known:
         words = tuple(key.split())
         if len(words) >= MIN_WORDS:
-            index.setdefault(words[:MIN_WORDS], []).append(words)
-    return index
+            starts.setdefault(words[:MIN_WORDS], []).append(words)
+    return SongIndex(starts, frozenset(windows))
 
 
 def find_matches(lines: Iterable[str], index: SongIndex) -> list[int]:
@@ -437,7 +638,8 @@ def find_matches(lines: Iterable[str], index: SongIndex) -> list[int]:
 
     The lines are read as one stream of normalized words, so a song line is found inside a
     longer line (`x = "..."`, `1. ...`) and when it is wrapped over several lines; every
-    line it touches is returned.
+    line it touches is returned. So is every line a run of `WINDOW_WORDS` words of a song
+    file touches.
     """
     tokens: list[str] = []
     owner: list[int] = []
@@ -447,9 +649,13 @@ def find_matches(lines: Iterable[str], index: SongIndex) -> list[int]:
         owner.extend([number] * len(line_words))
     hits: set[int] = set()
     for start in range(len(tokens) - MIN_WORDS + 1):
-        for words in index.get(tuple(tokens[start : start + MIN_WORDS]), ()):
+        for words in index.starts.get(tuple(tokens[start : start + MIN_WORDS]), ()):
             if tuple(tokens[start : start + len(words)]) == words:
                 hits.update(owner[start : start + len(words)])
+    if index.windows:
+        for start in _window_starts(tokens):
+            if _window_hash(tokens[start : start + WINDOW_WORDS]) in index.windows:
+                hits.update(owner[start : start + WINDOW_WORDS])
     return sorted(hits)
 
 
@@ -491,9 +697,18 @@ def _setup_problems(found: SongLines, paths_file: Path) -> list[str]:
         f"The folder {folder} listed in {paths_file} holds no .docx, .txt, .md or .cho file."
         for folder in found.empty_folders
     ]
+    problems.extend(
+        f"The folder {folder} could not be listed or is a symbolic link to a folder, so the "
+        f"songs in it are not protected. Fix it, or skip it by name with a `!` line in "
+        f"{paths_file} (a symbolic link only)."
+        for folder in found.bad_folders
+    )
     if found.unsupported:
         counts = sorted(found.unsupported.items())
-        kinds = ", ".join(f"{count} {suffix}" for suffix, count in counts)
+        kinds = ", ".join(
+            f"{count} {suffix}" + ("" if suffix in UNREADABLE_KINDS else " (a kind not known here)")
+            for suffix, count in counts
+        )
         problems.append(
             f"The song folders hold files this check cannot read ({kinds}), so their songs are "
             f"not protected. To accept that, add a skip line for each kind to {paths_file} "
@@ -501,7 +716,7 @@ def _setup_problems(found: SongLines, paths_file: Path) -> list[str]:
         )
     if found.unreadable > MAX_UNREADABLE:
         problems.append(
-            f"{found.unreadable} song files or folders could not be read (more than "
+            f"{found.unreadable} song files could not be read (more than "
             f"{MAX_UNREADABLE}); close them in Word or repair them."
         )
     if not found.known and not problems:
@@ -559,12 +774,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     if found.unreadable:
         print(
-            f"no-song-words: {found.unreadable} song file(s) or folder(s) could not be read "
-            "and were skipped.",
+            f"no-song-words: {found.unreadable} song file(s) could not be read and were skipped.",
             file=sys.stderr,
         )
 
-    index = index_song_lines(found.known)
+    index = index_song_lines(found.known, found.windows)
     failed = False
     for path in args.files:
         if not path.is_file():

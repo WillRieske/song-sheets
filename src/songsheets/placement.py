@@ -130,9 +130,7 @@ class LineSpec:
             raise ValueError(f"space_lyric must be positive, got {self.space_lyric}")
         if self.lead_in is not None and self.lead_in <= 0:
             raise ValueError(f"lead_in must be positive, got {self.lead_in}")
-        for number, width in enumerate(self.trailing_run, start=1):
-            if width <= 0:
-                raise ValueError(f"trailing_run item {number} must be positive, got {width}")
+        _require_positive_items("trailing_run", self.trailing_run)
         for number, chord in enumerate(self.chords, start=1):
             if chord.word is not None and not 0 <= chord.word < len(self.word_starts):
                 raise ValueError(
@@ -224,9 +222,7 @@ def layout_chord_only(chord_widths: tuple[int, ...], widths: Widths) -> tuple[Ga
         ValueError: a width in ``chord_widths`` is not positive.
 
     """
-    for number, width in enumerate(chord_widths, start=1):
-        if width <= 0:
-            raise ValueError(f"chord_widths item {number} must be positive, got {width}")
+    _require_positive_items("chord_widths", chord_widths)
     return tuple(
         Gap(0 if index == 0 else TIGHT_CHORD_GAP_SPACES, None) for index in range(len(chord_widths))
     )
@@ -319,9 +315,12 @@ def _lead_in_indent(spec: LineSpec, widths: Widths) -> int:
     lead-in chord.
 
     Raises:
-        ValueError: no indent works. The gap wanted grows by ``space_lyric`` per indent space, so
-            its remainder modulo ``widths.space`` repeats within ``widths.space`` steps; the
-            search covers that cycle past the point where the minimum gap no longer binds.
+        ValueError: no indent works. The gap wanted grows by ``space_lyric`` per indent space.
+            Once it is at least the minimum gap plus the widest fine space, neither the minimum
+            nor the fine-space clamp in ``fill_gap`` binds, so what ``fill_gap`` picks depends
+            only on the wanted gap modulo ``widths.space``. That remainder repeats within
+            ``widths.space`` indents, so the search covers every indent up to that point and
+            then one full period.
 
     """
     if spec.lead_in is None:
@@ -330,8 +329,11 @@ def _lead_in_indent(spec: LineSpec, widths: Widths) -> int:
     if not spec.chords or spec.chords[0].word != 0:
         return indent
     first = spec.chords[0]
-    clear_of_minimum = (spec.lead_in + MIN_CHORD_GAP_SPACES * widths.space) // spec.space_lyric + 1
-    for indent in range(MIN_LEAD_IN_INDENT_SPACES, clear_of_minimum + widths.space):
+    widest_fine = max((fine for _, fine in widths.fine), default=0)
+    unclamped = MIN_CHORD_GAP_SPACES * widths.space + widest_fine
+    # The offset is not negative, so it only moves the wanted gap further past the clamps.
+    unclamped_from = (spec.lead_in + unclamped) // spec.space_lyric + 1
+    for indent in range(MIN_LEAD_IN_INDENT_SPACES, unclamped_from + widths.space):
         syllable = first.offset + indent * spec.space_lyric
         gap = fill_gap(syllable - spec.lead_in, widths, min_spaces=MIN_CHORD_GAP_SPACES)
         if abs(spec.lead_in + gap.width(widths) - syllable) <= ALLOWANCE:
@@ -340,6 +342,13 @@ def _lead_in_indent(spec: LineSpec, widths: Widths) -> int:
         f"no lyric indent lets chord 1 sit within {ALLOWANCE} of its syllable after the"
         " lead-in chord"
     )
+
+
+def _require_positive_items(field: str, values: tuple[int, ...]) -> None:
+    """Raise ValueError naming ``field`` and the first item (from 1) that is not positive."""
+    for number, value in enumerate(values, start=1):
+        if value <= 0:
+            raise ValueError(f"{field} item {number} must be positive, got {value}")
 
 
 def _syllable_char(spec: LineSpec, chord: ChordSpot) -> int:

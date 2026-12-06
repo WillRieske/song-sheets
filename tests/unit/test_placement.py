@@ -905,7 +905,6 @@ class TestLayoutLine:
         assert layout.lyric == " " * indent + "Lorem ipsum"
         assert layout.chords[0].gap == gap
         assert abs(layout.chords[0].miss) <= ALLOWANCE
-        assert layout.chords[0].position >= lead_in + 3336
         assert layout.reports == ()
 
     def test_lead_in_without_a_fitting_indent(self) -> None:

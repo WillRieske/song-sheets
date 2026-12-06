@@ -1,0 +1,830 @@
+"""Unit tests for :mod:`songsheets.chords`."""
+
+from __future__ import annotations
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from songsheets.chords import (
+    KEYS,
+    LETTERS,
+    NO_CHORD,
+    QUALITIES,
+    Chord,
+    ChordError,
+    check_key,
+    format_chord,
+    parse_letters,
+    parse_numbers,
+    to_letters,
+    to_numbers,
+    transpose,
+)
+
+FLAT_SIGN = chr(0x266D)
+SHARP_SIGN = chr(0x266F)
+DEGREE_SIGN = chr(0xB0)
+NOTE_NAMES = tuple(letter + accidental for letter in LETTERS for accidental in ("", "#", "b"))
+NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
+NEW_QUALITIES = ("5", "add2", "add4", "add11", "madd9", "m13", "maj13", "7b9", "7#9", "9sus4")
+
+
+def _pitch(note: str) -> int:
+    """Return the semitones above C of a letter note such as ``C#``, worked out independently."""
+    return (NATURAL[note[0]] + {"": 0, "#": 1, "b": -1}[note[1:]]) % 12
+
+
+def _spellable(note: str, key: str) -> bool:
+    """Whether ``note`` is at most one sharp or flat from its letter's scale note in ``key``."""
+    step = (LETTERS.index(note[0]) - LETTERS.index(key[0])) % 7
+    return (_pitch(note) - _pitch(key) - MAJOR_STEPS[step]) % 12 in (0, 1, 11)
+
+
+SPELLABLE_PAIRS = [(key, note) for key in KEYS for note in NOTE_NAMES if _spellable(note, key)]
+
+
+@st.composite
+def _letter_chords_in_a_key(draw: st.DrawFn) -> tuple[Chord, str]:
+    """Draw a key and a letter chord whose root and bass that key can number."""
+    key = draw(st.sampled_from(KEYS))
+    notes = [note for note in NOTE_NAMES if _spellable(note, key)]
+    root = draw(st.sampled_from(notes))
+    quality = draw(st.sampled_from(QUALITIES))
+    bass = draw(st.none() | st.sampled_from(notes))
+    return Chord(root, quality, bass), key
+
+
+class TestChord:
+    """Tests for :class:`songsheets.chords.Chord`."""
+
+    @pytest.mark.parametrize(
+        ("root", "quality", "bass"),
+        [
+            ("H", "", None),
+            ("", "", None),
+            ("C", "xyz", None),
+            ("C", "", "3"),
+            ("6", "", "E"),
+            ("8", "", None),
+            ("N.C.", "m", None),
+            ("N.C.", "", "C"),
+        ],
+    )
+    def test_rejects_parts_no_chord_name_gives(
+        self, root: str, quality: str, bass: str | None
+    ) -> None:
+        """When a part is not a root, quality or matching bass, Chord should raise ChordError.
+
+        Function under test: :class:`songsheets.chords.Chord`
+        """
+        # Arrange
+        # (the parts to build the chord from come from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            Chord(root, quality, bass)
+
+        # Assert
+        assert str(caught.value)
+
+    @pytest.mark.parametrize(
+        ("chord", "expected"),
+        [(Chord("A", "7", "C#"), False), (Chord("b7", "add9"), True), (NO_CHORD, False)],
+    )
+    def test_tells_numbers_from_letters(self, chord: Chord, expected: bool) -> None:
+        """When asked, Chord.is_numbers should say whether the chord is written in numbers.
+
+        Function under test: :meth:`songsheets.chords.Chord.is_numbers`
+        """
+        # Arrange
+        # (the chord comes from the parametrize table)
+
+        # Act
+        result = chord.is_numbers
+
+        # Assert
+        assert result is expected
+
+    @pytest.mark.parametrize(
+        ("chord", "expected"),
+        [(NO_CHORD, True), (Chord("A", "7", "C#"), False), (Chord("6", "m"), False)],
+    )
+    def test_tells_no_chord_from_a_chord(self, chord: Chord, expected: bool) -> None:
+        """When asked, Chord.is_no_chord should say whether the chord is N.C.
+
+        Function under test: :meth:`songsheets.chords.Chord.is_no_chord`
+        """
+        # Arrange
+        # (the chord comes from the parametrize table)
+
+        # Act
+        result = chord.is_no_chord
+
+        # Assert
+        assert result is expected
+
+
+class TestParseLetters:
+    """Tests for :func:`songsheets.chords.parse_letters`."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("C", Chord("C")),
+            ("A7/C#", Chord("A", "7", "C#")),
+            ("Bbmaj7", Chord("Bb", "maj7")),
+            ("F#m7", Chord("F#", "m7")),
+            ("B" + FLAT_SIGN, Chord("Bb")),
+            ("Dsus4", Chord("D", "sus4")),
+            ("Dsus", Chord("D", "sus")),
+            ("Asus", Chord("A", "sus")),
+            ("C7/E", Chord("C", "7", "E")),
+            ("Em7b5", Chord("E", "m7b5")),
+            ("Bm7b5", Chord("B", "m7b5")),
+            ("Cadd9", Chord("C", "add9")),
+            ("Cmaj9", Chord("C", "maj9")),
+            ("A2", Chord("A", "2")),
+            ("Bbsus2", Chord("Bb", "sus2")),
+            ("E7sus4", Chord("E", "7sus4")),
+            ("Cdim", Chord("C", "dim")),
+            ("Caug", Chord("C", "aug")),
+            ("Fm6", Chord("F", "m6")),
+            ("Am2", Chord("A", "m2")),
+            ("C13", Chord("C", "13")),
+            ("Cb", Chord("Cb")),
+            ("E#", Chord("E#")),
+            ("F" + SHARP_SIGN + "m7", Chord("F#", "m7")),
+            ("A/C" + SHARP_SIGN, Chord("A", "", "C#")),
+            ("Cmadd9", Chord("C", "madd9")),
+            ("Cadd2", Chord("C", "add2")),
+            ("Cadd4", Chord("C", "add4")),
+            ("Cadd11", Chord("C", "add11")),
+            ("Cm13", Chord("C", "m13")),
+            ("Cmaj13", Chord("C", "maj13")),
+            ("C7b9", Chord("C", "7b9")),
+            ("C7#9", Chord("C", "7#9")),
+            ("C9sus4", Chord("C", "9sus4")),
+            ("C5", Chord("C", "5")),
+        ],
+    )
+    def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
+        """When given a supported letter chord, parse_letters should split it into its parts.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        result = parse_letters(name)
+
+        # Assert
+        assert result == expected
+
+    def test_reads_no_chord(self) -> None:
+        """When given N.C., parse_letters should return the no-chord value.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        name = "N.C."
+
+        # Act
+        result = parse_letters(name)
+
+        # Assert
+        assert result == NO_CHORD
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("C" + DEGREE_SIGN, "Cdim"),
+            ("C" + DEGREE_SIGN + "7", "Cdim7"),
+            ("Co", "Cdim"),
+            ("Co7", "Cdim7"),
+            ("C+", "Caug"),
+        ],
+    )
+    def test_normalizes_other_ways_of_writing_a_quality(self, name: str, expected: str) -> None:
+        """When given a degree sign, o or +, parse_letters should store dim, dim7 or aug.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        result = format_chord(parse_letters(name))
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize("name", ["CM", "C#M"])
+    def test_rejects_a_capital_m_alone(self, name: str) -> None:
+        """When the quality is a capital M alone, parse_letters should reject the chord.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_letters(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
+        assert "capital M" in str(caught.value)
+
+    @pytest.mark.parametrize(("name", "hint"), [("CM7", "write maj7"), ("C#M9", "write maj9")])
+    def test_hints_maj_for_a_capital_m_before_a_number(self, name: str, hint: str) -> None:
+        """When the quality is a capital M and a number, parse_letters should say to write maj.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_letters(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
+        assert hint in str(caught.value)
+
+    @pytest.mark.parametrize("name", ["H", "", "A/", "Cxyz", "CM7", "A/H", "6m", "C/E/G"])
+    def test_rejects_a_name_that_is_not_a_letter_chord(self, name: str) -> None:
+        """When the name is not a supported letter chord, parse_letters should name it.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_letters(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
+
+
+class TestParseNumbers:
+    """Tests for :func:`songsheets.chords.parse_numbers`."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("1", Chord("1")),
+            ("6m7", Chord("6", "m7")),
+            ("1/3", Chord("1", "", "3")),
+            ("2/#4", Chord("2", "", "#4")),
+            ("b7add9", Chord("b7", "add9")),
+            (FLAT_SIGN + "7add9", Chord("b7", "add9")),
+            ("5/" + FLAT_SIGN + "7", Chord("5", "", "b7")),
+            ("#4m7b5", Chord("#4", "m7b5")),
+            ("5sus4", Chord("5", "sus4")),
+            ("111", Chord("1", "11")),
+            ("1" + DEGREE_SIGN, Chord("1", "dim")),
+            (SHARP_SIGN + "4m7b5", Chord("#4", "m7b5")),
+            ("15", Chord("1", "5")),
+            ("b77b9", Chord("b7", "7b9")),
+        ],
+    )
+    def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
+        """When given a supported numbers chord, parse_numbers should split it into its parts.
+
+        Function under test: :func:`songsheets.chords.parse_numbers`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        result = parse_numbers(name)
+
+        # Assert
+        assert result == expected
+
+    def test_reads_no_chord(self) -> None:
+        """When given N.C., parse_numbers should return the no-chord value.
+
+        Function under test: :func:`songsheets.chords.parse_numbers`
+        """
+        # Arrange
+        name = "N.C."
+
+        # Act
+        result = parse_numbers(name)
+
+        # Assert
+        assert result == NO_CHORD
+
+    @pytest.mark.parametrize("name", ["8", "0", "6M", "C", "1/8", "#", "x1"])
+    def test_rejects_a_name_that_is_not_a_numbers_chord(self, name: str) -> None:
+        """When the name is not a supported numbers chord, parse_numbers should name it.
+
+        Function under test: :func:`songsheets.chords.parse_numbers`
+        """
+        # Arrange
+        # (the name comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_numbers(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
+
+
+class TestFormatChord:
+    """Tests for :func:`songsheets.chords.format_chord`."""
+
+    @pytest.mark.parametrize(
+        ("chord", "expected"),
+        [
+            (Chord("A", "7", "C#"), "A7/C#"),
+            (Chord("6", "m7"), "6m7"),
+            (Chord("b7", "add9"), "b7add9"),
+            (Chord("2", "", "#4"), "2/#4"),
+            (NO_CHORD, "N.C."),
+        ],
+    )
+    def test_writes_the_plain_name(self, chord: Chord, expected: str) -> None:
+        """When given a chord, format_chord should write its one-line ChordPro name.
+
+        Function under test: :func:`songsheets.chords.format_chord`
+        """
+        # Arrange
+        # (the chord comes from the parametrize table)
+
+        # Act
+        result = format_chord(chord)
+
+        # Assert
+        assert result == expected
+
+    @given(_letter_chords_in_a_key())
+    def test_reads_back_as_the_same_chord(self, chord_and_key: tuple[Chord, str]) -> None:
+        """When a written chord is read again, format_chord should have kept every part.
+
+        Function under test: :func:`songsheets.chords.format_chord`
+        """
+        # Arrange
+        chord, key = chord_and_key
+        numbers = to_numbers(chord, key)
+
+        # Act
+        letters_name = format_chord(chord)
+        numbers_name = format_chord(numbers)
+
+        # Assert
+        assert parse_letters(letters_name) == chord
+        assert parse_numbers(numbers_name) == numbers
+
+
+class TestCheckKey:
+    """Tests for :func:`songsheets.chords.check_key`."""
+
+    @pytest.mark.parametrize("key", KEYS)
+    def test_accepts_every_major_key(self, key: str) -> None:
+        """When given one of the 12 major keys, check_key should return it unchanged.
+
+        Function under test: :func:`songsheets.chords.check_key`
+        """
+        # Arrange
+        # (the key comes from the parametrize table)
+
+        # Act
+        result = check_key(key)
+
+        # Assert
+        assert result == key
+
+    @pytest.mark.parametrize(
+        ("key", "major"),
+        [
+            ("Bm", "D"),
+            ("F#m", "A"),
+            ("Bbm", "Db"),
+            ("Em", "G"),
+            ("D#m", "F#"),
+            ("Ebm", "Gb"),
+            ("A#m", "Db"),
+            ("Abm", "B"),
+        ],
+    )
+    def test_rejects_a_minor_key_naming_its_relative_major(self, key: str, major: str) -> None:
+        """When given a minor key, check_key should name the relative major to write instead.
+
+        Function under test: :func:`songsheets.chords.check_key`
+        """
+        # Arrange
+        # (the key comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            check_key(key)
+
+        # Assert
+        assert repr(key) in str(caught.value)
+        assert f"relative major {major} instead" in str(caught.value)
+
+    @pytest.mark.parametrize(
+        ("key", "spelled"),
+        [("C#", "Db"), ("D#", "Eb"), ("G#", "Ab"), ("A#", "Bb"), ("Cb", "B"), ("E#", "F")],
+    )
+    def test_rejects_a_major_key_spelled_another_way_naming_the_spelling(
+        self, key: str, spelled: str
+    ) -> None:
+        """When given a key whose pitch is in KEYS under another spelling, check_key says which.
+
+        Function under test: :func:`songsheets.chords.check_key`
+        """
+        # Arrange
+        # (the key comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            check_key(key)
+
+        # Assert
+        assert repr(key) in str(caught.value)
+        assert f"is spelled {spelled} here" in str(caught.value)
+
+    @pytest.mark.parametrize("key", ["H", "", "c", "Hm", "D/F#"])
+    def test_rejects_a_name_that_is_not_a_key(self, key: str) -> None:
+        """When given a name that is not an accepted key, check_key should name it.
+
+        Function under test: :func:`songsheets.chords.check_key`
+        """
+        # Arrange
+        # (the key comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            check_key(key)
+
+        # Assert
+        assert repr(key) in str(caught.value)
+        assert "not a major key" in str(caught.value)
+
+
+class TestToNumbers:
+    """Tests for :func:`songsheets.chords.to_numbers`."""
+
+    @pytest.mark.parametrize(
+        ("name", "key", "expected"),
+        [
+            ("C#m", "E", Chord("6", "m")),
+            ("A/C#", "D", Chord("5", "", "7")),
+            ("A#", "D", Chord("#5")),
+            ("Bb", "D", Chord("b6")),
+            ("A7/C#", "C", Chord("6", "7", "#1")),
+            ("Bm", "D", Chord("6", "m")),
+            ("Em7b5", "C", Chord("3", "m7b5")),
+            ("Bdim", "C", Chord("7", "dim")),
+            ("Caug", "C", Chord("1", "aug")),
+            ("F6", "C", Chord("4", "6")),
+            ("Dsus", "F", Chord("6", "sus")),
+            ("Am7", "F", Chord("3", "m7")),
+            ("C9", "C", Chord("1", "9")),
+            ("C11", "C", Chord("1", "11")),
+            ("C13", "C", Chord("1", "13")),
+            ("Cmaj9", "C", Chord("1", "maj9")),
+            ("C#", "C", Chord("#1")),
+            ("Db", "C", Chord("b2")),
+            ("F", "D", Chord("b3")),
+            ("Cb", "Gb", Chord("4")),
+            ("E#", "F#", Chord("7")),
+            ("Gm7", "Bb", Chord("6", "m7")),
+            ("Ab/C", "Eb", Chord("4", "", "6")),
+        ],
+    )
+    def test_numbers_from_the_written_spelling(self, name: str, key: str, expected: Chord) -> None:
+        """When given a letter chord and key, to_numbers should keep the written spelling.
+
+        Function under test: :func:`songsheets.chords.to_numbers`
+        """
+        # Arrange
+        chord = parse_letters(name)
+
+        # Act
+        result = to_numbers(chord, key)
+
+        # Assert
+        assert result == expected
+
+    def test_keeps_no_chord(self) -> None:
+        """When given N.C., to_numbers should return it unchanged.
+
+        Function under test: :func:`songsheets.chords.to_numbers`
+        """
+        # Arrange
+        key = "G"
+
+        # Act
+        result = to_numbers(NO_CHORD, key)
+
+        # Assert
+        assert result == NO_CHORD
+
+    @pytest.mark.parametrize("key", KEYS)
+    @pytest.mark.parametrize("pitch", range(12))
+    def test_numbers_every_pitch_in_some_spelling(self, key: str, pitch: int) -> None:
+        """When a pitch is spelled every way, to_numbers should accept at least one spelling.
+
+        Function under test: :func:`songsheets.chords.to_numbers`
+        """
+        # Arrange
+        spellings = [note for note in NOTE_NAMES if _pitch(note) == pitch]
+        numbered = []
+
+        # Act
+        for note in spellings:
+            try:
+                numbered.append(to_numbers(Chord(note), key))
+            except ChordError:
+                continue
+
+        # Assert
+        assert numbered
+
+    @pytest.mark.parametrize(("name", "key"), [("D#", "Gb"), ("Fb", "D"), ("B#", "Gb")])
+    def test_rejects_a_note_that_needs_a_double_accidental(self, name: str, key: str) -> None:
+        """When a note is two half steps from its scale note, to_numbers should name it.
+
+        Function under test: :func:`songsheets.chords.to_numbers`
+        """
+        # Arrange
+        chord = parse_letters(name)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            to_numbers(chord, key)
+
+        # Assert
+        assert f"{name} in {key}" in str(caught.value)
+
+    def test_rejects_a_numbers_chord(self) -> None:
+        """When the chord is already in numbers, to_numbers should raise ChordError.
+
+        Function under test: :func:`songsheets.chords.to_numbers`
+        """
+        # Arrange
+        chord = Chord("6", "m")
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            to_numbers(chord, "C")
+
+        # Assert
+        assert "already in numbers" in str(caught.value)
+
+    @pytest.mark.parametrize(("key", "message"), [("Bm", "relative major D"), ("H", "'H'")])
+    def test_rejects_a_key_that_is_not_accepted(self, key: str, message: str) -> None:
+        """When the key is minor or not a key, to_numbers should raise ChordError.
+
+        Function under test: :func:`songsheets.chords.to_numbers`
+        """
+        # Arrange
+        chord = parse_letters("Bm")
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            to_numbers(chord, key)
+
+        # Assert
+        assert message in str(caught.value)
+
+
+class TestToLetters:
+    """Tests for :func:`songsheets.chords.to_letters`."""
+
+    @pytest.mark.parametrize(
+        ("name", "key", "expected"),
+        [
+            ("1/3", "A", "A/C#"),
+            ("2/#4", "G", "A/C#"),
+            ("67", "A", "F#7"),
+            ("b7add9", "C", "Bbadd9"),
+            ("2m7", "G", "Am7"),
+            ("5", "Bb", "F"),
+            ("5", "Eb", "Bb"),
+            ("#4", "G", "C#"),
+            ("b7", "C", "Bb"),
+            ("67/#1", "C", "A7/C#"),
+            ("3m7b5", "C", "Em7b5"),
+            ("7dim", "C", "Bdim"),
+            ("1aug", "C", "Caug"),
+            ("46", "C", "F6"),
+            ("19", "C", "C9"),
+            ("111", "C", "C11"),
+            ("113", "C", "C13"),
+            ("1maj9", "C", "Cmaj9"),
+            ("4", "Gb", "Cb"),
+            ("7", "F#", "E#"),
+            ("b2", "F#", "G"),
+            ("6m", "D", "Bm"),
+        ],
+    )
+    def test_writes_letters_in_the_key(self, name: str, key: str, expected: str) -> None:
+        """When given a numbers chord and key, to_letters should write the letter chord.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = parse_numbers(name)
+
+        # Act
+        result = format_chord(to_letters(chord, key))
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize("key", KEYS)
+    def test_never_transposes_digits_in_the_quality(self, key: str) -> None:
+        """When a quality holds digits, to_letters should leave them alone (the 7 stays a 7).
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        second_note = LETTERS[(LETTERS.index(key[0]) + 1) % 7]
+        chord = parse_numbers("2m7")
+
+        # Act
+        name = format_chord(to_letters(chord, key))
+
+        # Assert
+        assert name.startswith(second_note)
+        assert name.endswith("m7")
+
+    def test_keeps_no_chord(self) -> None:
+        """When given N.C., to_letters should return it unchanged.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        key = "G"
+
+        # Act
+        result = to_letters(NO_CHORD, key)
+
+        # Assert
+        assert result == NO_CHORD
+
+    @pytest.mark.parametrize(("name", "key"), [("#7", "F#"), ("b4", "Gb")])
+    def test_rejects_a_degree_that_needs_a_double_accidental(self, name: str, key: str) -> None:
+        """When a degree would need a double sharp or flat, to_letters should name it.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = parse_numbers(name)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            to_letters(chord, key)
+
+        # Assert
+        assert f"{name} in {key}" in str(caught.value)
+
+    def test_rejects_a_letter_chord(self) -> None:
+        """When the chord is already in letters, to_letters should raise ChordError.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = Chord("A", "m")
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            to_letters(chord, "C")
+
+        # Assert
+        assert "already in letters" in str(caught.value)
+
+    def test_rejects_a_key_that_is_not_a_key(self) -> None:
+        """When the key is not a key, to_letters should raise ChordError naming it.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = Chord("5")
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            to_letters(chord, "H")
+
+        # Assert
+        assert "'H'" in str(caught.value)
+
+    @pytest.mark.parametrize(("key", "note"), SPELLABLE_PAIRS)
+    def test_gives_back_every_spellable_note_in_every_key(self, key: str, note: str) -> None:
+        """When a spellable note is numbered and written back in its key, it should be unchanged.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = Chord(note, "m7", note)
+
+        # Act
+        result = to_letters(to_numbers(chord, key), key)
+
+        # Assert
+        assert result == chord
+
+    @pytest.mark.parametrize("quality", NEW_QUALITIES)
+    def test_gives_back_each_added_quality(self, quality: str) -> None:
+        """When a chord with an added quality is numbered and written back, it is unchanged.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = Chord("Bb", quality, "D")
+
+        # Act
+        result = to_letters(to_numbers(chord, "Eb"), "Eb")
+
+        # Assert
+        assert result == chord
+
+    @given(_letter_chords_in_a_key())
+    def test_gives_back_the_letter_chord_numbered_in_the_same_key(
+        self, chord_and_key: tuple[Chord, str]
+    ) -> None:
+        """When a letter chord is numbered and written back in its key, it should be unchanged.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord, key = chord_and_key
+
+        # Act
+        result = to_letters(to_numbers(chord, key), key)
+
+        # Assert
+        assert result == chord
+
+
+class TestTranspose:
+    """Tests for :func:`songsheets.chords.transpose`."""
+
+    @pytest.mark.parametrize(
+        ("name", "from_key", "to_key", "expected"),
+        [
+            ("A7/C#", "C", "D", "B7/D#"),
+            ("C#", "C", "A", "A#"),
+            ("Db", "C", "D", "Eb"),
+            ("Ab", "C", "Bb", "Gb"),
+            ("F#m7", "D", "Eb", "Gm7"),
+            ("Bm", "D", "F#", "D#m"),
+            ("Bm", "D", "Gb", "Ebm"),
+            ("N.C.", "C", "G", "N.C."),
+        ],
+    )
+    def test_moves_the_chord_through_its_numbers(
+        self, name: str, from_key: str, to_key: str, expected: str
+    ) -> None:
+        """When given two keys, transpose should keep the degree and accidental direction.
+
+        Function under test: :func:`songsheets.chords.transpose`
+        """
+        # Arrange
+        chord = parse_letters(name)
+
+        # Act
+        result = format_chord(transpose(chord, from_key, to_key))
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("chord", "from_key", "to_key", "message"),
+        [
+            (Chord("C"), "H", "G", "'H'"),
+            (Chord("C"), "C", "H", "'H'"),
+            (Chord("C"), "Bm", "G", "relative major D"),
+            (Chord("C"), "C", "F#m", "relative major A"),
+            (Chord("6"), "C", "G", "already in numbers"),
+            (Chord("B#"), "C", "F#", "#7 in F#"),
+        ],
+    )
+    def test_rejects_a_key_a_numbers_chord_or_a_double_accidental(
+        self, chord: Chord, from_key: str, to_key: str, message: str
+    ) -> None:
+        """When a key or chord cannot be converted, transpose should raise ChordError naming it.
+
+        Function under test: :func:`songsheets.chords.transpose`
+        """
+        # Arrange
+        # (the chord and keys come from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            transpose(chord, from_key, to_key)
+
+        # Assert
+        assert message in str(caught.value)

@@ -319,7 +319,7 @@ class TestTextWidth:
         assert message.isascii()
         assert "U+1D12B" in message
 
-    @pytest.mark.parametrize("size", [0, -12, math.nan, math.inf, -math.inf])
+    @pytest.mark.parametrize("size", [0, -12, math.nan, math.inf, -math.inf, 1e306])
     def test_size_must_be_positive_and_finite(self, size: float) -> None:
         """When the size is zero, negative or not finite, text_width should raise ValueError.
 
@@ -520,6 +520,35 @@ class TestTextWidth:
                 "does not end at U+FFFF",
                 id="32767-empty-segments-do-not-hang",
             ),
+            pytest.param(
+                _tiny_font(units_per_em=1000, lengths={"head": 10}, segments=_mapped(0x61, 1)),
+                "'head' table is too short",
+                id="head-too-short",
+            ),
+            pytest.param(
+                _tiny_font(lengths={"hhea": 20}, segments=_mapped(0x61, 1)),
+                "'hhea' table is too short",
+                id="hhea-too-short",
+            ),
+            pytest.param(
+                _tiny_font(lengths={"cmap": 2}, segments=_mapped(0x61, 1)),
+                "'cmap' table is too short",
+                id="cmap-too-short",
+            ),
+            pytest.param(
+                _tiny_font(
+                    tables=["cmap", "head", "hhea", "hmtx"],
+                    segments=_mapped(0x61, 1),
+                    segment_bytes=20,
+                ),
+                "segments do not fit in the 'cmap' table",
+                id="segment-arrays-run-past-cmap-into-other-tables",
+            ),
+            pytest.param(
+                _tiny_font(segments=[]),
+                "segments do not fit in the 'cmap' table",
+                id="no-segments",
+            ),
         ],
     )
     def test_damaged_font_is_a_clear_error_and_never_hangs(
@@ -666,6 +695,28 @@ class TestTextWidth:
         width = text_width("a", 1)
         with pytest.raises(UnknownCharacterError):
             text_width("b", 1)
+
+        # Assert
+        assert width == 800
+
+    def test_a_glyph_array_entry_is_shifted_by_the_segment_delta(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a segment has a range offset and a delta, text_width should add the delta.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: the array entry 1 plus the delta 1 is glyph 2, not glyph 1.
+        font = _tiny_font(
+            units_per_em=1000,
+            advances=(0, 300, 800),
+            segments=[(0x61, 0x61, 1, 4), TERMINAL],
+            glyph_array=(1,),
+        )
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        width = text_width("a", 1)
 
         # Assert
         assert width == 800

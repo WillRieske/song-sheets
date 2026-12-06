@@ -97,15 +97,22 @@ def _load_font(path: Path) -> dict[int, int]:
         ) from error
     if data[:4] not in (b"\x00\x01\x00\x00", b"true"):
         raise FontFileError(f"{path} is not a TrueType font file")
+    # Every list index in the parser is guarded first (a metric count of 0, a segment count of
+    # 0 and a glyph past the last metric are handled), so a short read is always a
+    # struct.error; an IndexError would be a bug here, not a damaged file.
     try:
         return _parse_widths(data, path)
-    except (struct.error, IndexError) as error:
+    except struct.error as error:
         raise _damaged(path, str(error)) from error
 
 
 def _damaged(path: Path, why: str) -> FontFileError:
     """Return the error for a font file that is cut short or damaged, saying why."""
     return FontFileError(f"{path} is cut short or damaged: {why}")
+
+
+_MINIMUM_TABLE_LENGTH = {"head": 54, "hhea": 36, "hmtx": 0, "cmap": 4}
+"""The tables the parser needs, each with the least length it can read from."""
 
 
 def _read_directory(data: bytes, path: Path) -> dict[str, tuple[int, int]]:
@@ -120,12 +127,14 @@ def _read_directory(data: bytes, path: Path) -> dict[str, tuple[int, int]]:
     for index in range(table_count):
         tag, _checksum, offset, length = struct.unpack_from(">4sIII", data, 12 + 16 * index)
         tables[tag.decode("latin-1")] = (offset, length)
-    for needed in ("head", "hhea", "hmtx", "cmap"):
+    for needed, minimum in _MINIMUM_TABLE_LENGTH.items():
         if needed not in tables:
             raise FontFileError(f"{path} has no '{needed}' table; it is not a TrueType font")
         offset, length = tables[needed]
         if offset + length > len(data):
             raise _damaged(path, f"its '{needed}' table lies outside the file")
+        if length < minimum:
+            raise _damaged(path, f"its '{needed}' table is too short")
     return tables
 
 
@@ -244,6 +253,8 @@ def text_width(
 
     """
     if not (math.isfinite(size_pt) and size_pt > 0):
+        raise ValueError(f"size must be positive and finite, got {size_pt}")
+    if not math.isfinite(size_pt * 1000):
         raise ValueError(f"size must be positive and finite, got {size_pt}")
     size_millipoints = round(size_pt * 1000)
     if size_millipoints < 1:

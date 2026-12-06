@@ -17,6 +17,10 @@ jobs:
     runs-on: windows-latest
     # A hung LibreOffice or choco install must not hold a runner for the default six hours.
     timeout-minutes: 30
+    env:
+      # Every `uv run` fails on a uv.lock that does not match pyproject.toml, instead of
+      # re-resolving and rewriting it, so CI tests the committed resolution.
+      UV_LOCKED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
@@ -41,7 +45,9 @@ jobs:
       - name: The external programs are present (a missing one is a failure, not a skip)
         shell: powershell
         run: |
-          & "C:\Program Files\LibreOffice\program\soffice.exe" --version
+          # soffice.com, the console launcher: soffice.exe is a GUI-subsystem program that
+          # PowerShell starts without waiting, prints nothing and leaves $LASTEXITCODE unset.
+          & "C:\Program Files\LibreOffice\program\soffice.com" --version
           if ($LASTEXITCODE -ne 0) { throw "soffice not found" }
           $gs = Get-Command gswin64c -ErrorAction Stop
           & $gs.Source --version
@@ -50,7 +56,7 @@ jobs:
           foreach ($font in "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf", "seguisym.ttf") {
             if (-not (Test-Path "$env:SystemRoot\Fonts\$font")) { throw "$font is missing" }
           }
-      - run: uv sync --frozen
+      - run: uv sync --locked
       - name: Lint
         run: uv run ruff check .
       - name: Format check

@@ -29,34 +29,80 @@ def fresh_font_cache() -> Iterator[None]:
     metrics._load_font.cache_clear()
 
 
+Segment = tuple[int, int, int, int]
+"""A format 4 segment: first code, last code, glyph delta, glyph range offset."""
+
+TERMINAL: Segment = (0xFFFF, 0xFFFF, 2, 0)
+"""The segment that ends every format 4 map. Its delta would give U+FFFF glyph 1."""
+
+
+def _mapped(code: int, glyph: int) -> list[Segment]:
+    """Return segments that map ``code`` to ``glyph`` (by delta), then the terminal one."""
+    return [(code, code, glyph - code, 0), TERMINAL]
+
+
 def _tiny_font(
     *,
     tables: list[str] | None = None,
     subtable_format: int = 4,
     subtable_offset: int = 12,
+    units_per_em: int = 2048,
+    advances: tuple[int, ...] = (569,),
+    metric_count: int | None = None,
+    segments: list[Segment] | None = None,
+    glyph_array: tuple[int, ...] = (),
+    segment_bytes: int | None = None,
+    padding: bytes = b"",
+    lengths: dict[str, int] | None = None,
 ) -> bytes:
     """Build a minimal TrueType byte string with just enough structure for the parser.
 
-    ``tables`` names the tables to include (default all four needed); the character map has one
-    Windows Unicode record pointing at ``subtable_offset`` of the given ``subtable_format``.
+    ``tables`` names the tables to include (default all four needed). ``advances`` are the
+    advance widths of the ``hmtx`` table, of which ``metric_count`` (default all) are declared.
+    The character map has one Windows Unicode record pointing at ``subtable_offset``. With
+    ``segments`` the subtable is a real format 4 map (``glyph_array`` follows its offsets, and
+    ``segment_bytes`` overrides the declared segment count times two); without, it is a stub
+    of the given ``subtable_format``. ``padding`` is added to the end of the ``cmap`` table
+    and ``lengths`` overrides the directory length of named tables.
     """
     names = tables if tables is not None else ["head", "hhea", "hmtx", "cmap"]
+    if segments is None:
+        subtable = struct.pack(">H", subtable_format) + bytes(20)
+    else:
+        count = len(segments)
+        subtable = struct.pack(">HHHH", subtable_format, 0, 0, segment_bytes or 2 * count)
+        subtable += bytes(6)
+        subtable += struct.pack(f">{count}H", *(segment[1] for segment in segments)) + bytes(2)
+        subtable += struct.pack(f">{count}H", *(segment[0] for segment in segments))
+        subtable += struct.pack(f">{count}h", *(segment[2] for segment in segments))
+        subtable += struct.pack(f">{count}H", *(segment[3] for segment in segments))
+        subtable += struct.pack(f">{len(glyph_array)}H", *glyph_array)
+    declared = len(advances) if metric_count is None else metric_count
     bodies = {
-        "head": bytes(18) + struct.pack(">H", 2048) + bytes(34),
-        "hhea": bytes(34) + struct.pack(">H", 1),
-        "hmtx": struct.pack(">Hh", 569, 0),
-        "cmap": struct.pack(">HHHHI", 0, 1, 3, 1, subtable_offset)
-        + struct.pack(">H", subtable_format)
-        + bytes(20),
+        "head": bytes(18) + struct.pack(">H", units_per_em) + bytes(34),
+        "hhea": bytes(34) + struct.pack(">H", declared),
+        "hmtx": b"".join(struct.pack(">Hh", advance, 0) for advance in advances),
+        "cmap": struct.pack(">HHHHI", 0, 1, 3, 1, subtable_offset) + subtable + padding,
     }
     directory = b""
     body = b""
     start = 12 + 16 * len(names)
     for name in names:
-        directory += struct.pack(">4sIII", name.encode("ascii"), 0, start + len(body), 0)
+        length = (lengths or {}).get(name, len(bodies[name]))
+        directory += struct.pack(">4sIII", name.encode("ascii"), 0, start + len(body), length)
         body += bodies[name]
     header = b"\x00\x01\x00\x00" + struct.pack(">HHHH", len(names), 0, 0, 0)
     return header + directory + body
+
+
+def _install_fonts(folder: Path, monkeypatch: pytest.MonkeyPatch, **fonts: bytes) -> None:
+    """Write each ``name=bytes`` pair as ``<name>.ttf`` in ``folder`` and read fonts from it.
+
+    Names are Arial's ``arial``, ``arialbd``, ``ariali``, ``arialbi`` and Segoe's ``seguisym``.
+    """
+    for name, content in fonts.items():
+        (folder / f"{name}.ttf").write_bytes(content)
+    monkeypatch.setenv(metrics.FONT_DIR_ENV, str(folder))
 
 
 class TestTextWidth:
@@ -289,6 +335,22 @@ class TestTextWidth:
         # Assert
         assert str(size) in str(raised.value)
 
+    @pytest.mark.parametrize("size", [0.0004, 0.0005])
+    def test_size_under_one_millipoint_is_an_error(self, size: float) -> None:
+        """When the size rounds to zero millipoints, text_width should raise ValueError.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        text = "abc"
+
+        # Act
+        with pytest.raises(ValueError, match="at least one millipoint") as raised:
+            text_width(text, size)
+
+        # Assert
+        assert str(size) in str(raised.value)
+
     def test_missing_font_file_is_a_clear_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -393,6 +455,327 @@ class TestTextWidth:
         # Assert
         assert "lies outside the file" in str(raised.value)
 
+    @pytest.mark.parametrize(
+        ("font", "reason"),
+        [
+            pytest.param(
+                _tiny_font(units_per_em=0, segments=_mapped(0x61, 1)),
+                "units per em is 0",
+                id="units-per-em-0",
+            ),
+            pytest.param(
+                _tiny_font(advances=(), segments=_mapped(0x61, 1)),
+                "no horizontal metrics",
+                id="no-metrics",
+            ),
+            pytest.param(
+                _tiny_font(metric_count=65535, segments=_mapped(0x61, 1)),
+                "do not fit in the 'hmtx' table",
+                id="more-metrics-than-the-table-holds",
+            ),
+            pytest.param(
+                _tiny_font(segments=_mapped(0x61, 1), lengths={"cmap": 1_000_000}),
+                "'cmap' table lies outside the file",
+                id="table-longer-than-the-file",
+            ),
+            pytest.param(
+                _tiny_font(segments=[(0x62, 0x61, 0, 0), TERMINAL]),
+                "not in ascending order",
+                id="segment-ends-before-it-starts",
+            ),
+            pytest.param(
+                _tiny_font(segments=[(0x61, 0x62, 0, 0), (0x61, 0x61, 0, 0), TERMINAL]),
+                "not in ascending order",
+                id="segments-overlap",
+            ),
+            pytest.param(
+                _tiny_font(segments=[(0x70, 0x71, 0, 0), (0x61, 0x62, 0, 0), TERMINAL]),
+                "not in ascending order",
+                id="segments-descend",
+            ),
+            pytest.param(
+                _tiny_font(segments=[(0x61, 0x61, 0, 0)]),
+                "does not end at U+FFFF",
+                id="no-terminal-segment",
+            ),
+            pytest.param(
+                _tiny_font(segments=_mapped(0x61, 1), segment_bytes=3),
+                "do not fit in the 'cmap' table",
+                id="odd-segment-bytes",
+            ),
+            pytest.param(
+                _tiny_font(segments=[(0x61, 0x61, 0, 500), TERMINAL]),
+                "reads past the 'cmap' table",
+                id="glyph-array-offset-past-the-table",
+            ),
+            pytest.param(
+                _tiny_font(
+                    segments=_mapped(0x61, 1), segment_bytes=0xFFFE, padding=b"\xff" * 400_000
+                ),
+                "not in ascending order",
+                id="32767-segments-of-garbage-do-not-hang",
+            ),
+            pytest.param(
+                _tiny_font(segments=_mapped(0x61, 1), segment_bytes=0xFFFE, padding=bytes(400_000)),
+                "does not end at U+FFFF",
+                id="32767-empty-segments-do-not-hang",
+            ),
+        ],
+    )
+    def test_damaged_font_is_a_clear_error_and_never_hangs(
+        self, font: bytes, reason: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a font file is damaged inside, text_width should raise FontFileError at once.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        with pytest.raises(FontFileError, match=r"arial\.ttf") as raised:
+            text_width("a", 12)
+
+        # Assert
+        assert reason in str(raised.value)
+
+    @pytest.mark.parametrize(
+        ("units_per_em", "advance", "size", "expected"),
+        [
+            (1000, 500, 12, 6000),
+            (1024, 512, 10, 5000),
+            (2000, 5, 1, 3),
+            (2000, 1, 1, 1),
+            (2000, 7, 1, 4),
+        ],
+    )
+    def test_advance_is_rounded_to_per_mille_half_up(
+        self,
+        units_per_em: int,
+        advance: int,
+        size: float,
+        expected: int,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When a font does not use 2048 units per em, text_width should round per mille half up.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: 2000 units per em makes 1 unit half a per mille, so 5 units is 2.5 (to 3),
+        # 1 unit is 0.5 (to 1) and 7 units is 3.5 (to 4); banker's rounding would give 2, 0, 4.
+        font = _tiny_font(
+            units_per_em=units_per_em, advances=(0, advance), segments=_mapped(0x61, 1)
+        )
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        width = text_width("a", size)
+
+        # Assert
+        assert width == expected
+
+    def test_superscript_tie_is_rounded_half_up(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a superscript width is exactly half a millipoint, text_width should round up.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: 1 per mille at 10 pt is 10 millipoints; 65% of that is 6.5, which becomes 7.
+        font = _tiny_font(units_per_em=1000, advances=(0, 1), segments=_mapped(0x61, 1))
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        width = text_width("a", 10, superscript=True)
+
+        # Assert
+        assert width == 7
+
+    def test_a_glyph_past_the_last_metric_uses_the_last_advance(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a glyph has no metric of its own, text_width should use the last advance.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: two metrics (glyphs 0 and 1) but the character maps to glyph 9.
+        font = _tiny_font(units_per_em=1000, advances=(0, 700), segments=_mapped(0x61, 9))
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        width = text_width("a", 1)
+
+        # Assert
+        assert width == 700
+
+    def test_a_character_mapped_to_glyph_0_has_no_width(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a character maps to the missing glyph, text_width should treat it as unknown.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        font = _tiny_font(units_per_em=1000, advances=(900, 700), segments=_mapped(0x61, 0))
+        _install_fonts(tmp_path, monkeypatch, arial=font, seguisym=font)
+
+        # Act
+        with pytest.raises(UnknownCharacterError) as raised:
+            text_width("a", 12)
+
+        # Assert
+        assert raised.value.char == "a"
+
+    def test_the_terminal_segment_is_not_a_character(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When U+FFFF is measured, text_width should not read it from the end mark.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: the terminal segment's delta would map U+FFFF to glyph 1 if it were read.
+        font = _tiny_font(units_per_em=1000, advances=(0, 700), segments=_mapped(0x61, 1))
+        _install_fonts(tmp_path, monkeypatch, arial=font, seguisym=font)
+
+        # Act
+        with pytest.raises(UnknownCharacterError) as raised:
+            text_width(chr(0xFFFF), 12)
+
+        # Assert
+        assert raised.value.char == chr(0xFFFF)
+
+    def test_a_segment_with_a_range_offset_reads_the_glyph_array(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a segment has a range offset, text_width should read each glyph from the array.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: with two segments the array starts 4 bytes after the first offset; its
+        # entries 2 and 0 map a to glyph 2 and b to the missing glyph.
+        font = _tiny_font(
+            units_per_em=1000,
+            advances=(0, 300, 800),
+            segments=[(0x61, 0x62, 0, 4), TERMINAL],
+            glyph_array=(2, 0),
+        )
+        _install_fonts(tmp_path, monkeypatch, arial=font, seguisym=font)
+
+        # Act
+        width = text_width("a", 1)
+        with pytest.raises(UnknownCharacterError):
+            text_width("b", 1)
+
+        # Assert
+        assert width == 800
+
+    def test_a_character_above_ffff_is_unknown_even_in_segoe_ui_symbol(self) -> None:
+        """When a character above U+FFFF is measured, text_width should raise and say why.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: U+1D12B is in Segoe UI Symbol, but only the Basic Multilingual Plane is read.
+        double_flat = chr(0x1D12B)
+
+        # Act
+        with pytest.raises(UnknownCharacterError) as raised:
+            text_width(double_flat, 12)
+
+        # Assert
+        assert raised.value.char == double_flat
+        assert "only characters up to U+FFFF are read" in str(raised.value)
+
+    @pytest.mark.parametrize("char", [chr(0x378), "\t", chr(0x1D12B)])
+    def test_unknown_character_message_does_not_blame_the_plane(self, char: str) -> None:
+        """When a character is unknown, UnknownCharacterError should name both fonts and U+FFFF.
+
+        Function under test: :class:`songsheets.metrics.UnknownCharacterError`
+        """
+        # Arrange
+        error = UnknownCharacterError(char)
+
+        # Act
+        message = str(error)
+
+        # Assert
+        assert "not in Arial or Segoe UI Symbol" in message
+        assert "up to U+FFFF" in message
+        assert "Basic Multilingual Plane" not in message
+
+    def test_segoe_ui_symbol_missing_is_a_clear_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Arial lacks a character and seguisym.ttf is absent, text_width should say so.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        font = _tiny_font(units_per_em=1000, advances=(0, 700), segments=_mapped(0x61, 1))
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        with pytest.raises(FontFileError, match=r"seguisym\.ttf") as raised:
+            text_width("b", 12)
+
+        # Assert
+        assert metrics.FONT_DIR_ENV in str(raised.value)
+
+    def test_segoe_ui_symbol_is_not_read_when_arial_has_every_character(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Arial has every character, text_width should not need seguisym.ttf.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        font = _tiny_font(units_per_em=1000, advances=(0, 700), segments=_mapped(0x61, 1))
+        _install_fonts(tmp_path, monkeypatch, arial=font)
+
+        # Act
+        width = text_width("aa", 1)
+
+        # Assert
+        assert width == 1400
+
+    def test_superscript_applies_to_a_segoe_ui_symbol_character(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a superscript character comes from Segoe UI Symbol, text_width should scale it.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: the symbol font gives the flat sign 1 per mille: 10 millipoints at 10 pt.
+        arial = _tiny_font(units_per_em=1000, advances=(0, 700), segments=_mapped(0x61, 1))
+        symbols = _tiny_font(units_per_em=1000, advances=(0, 1), segments=_mapped(0x266D, 1))
+        _install_fonts(tmp_path, monkeypatch, arial=arial, seguisym=symbols)
+
+        # Act
+        width = text_width(chr(0x266D), 10, superscript=True)
+
+        # Assert
+        assert width == 7
+
+    @pytest.mark.parametrize("face", [Face.BOLD, Face.ITALIC, Face.BOLD_ITALIC])
+    def test_symbols_come_from_regular_segoe_in_every_face(
+        self, face: Face, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a bold or italic face lacks a character, text_width should use Segoe UI Symbol.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: only the named face and seguisym.ttf exist; there is no Segoe bold or italic.
+        arial = _tiny_font(units_per_em=1000, advances=(0, 700), segments=_mapped(0x61, 1))
+        symbols = _tiny_font(units_per_em=1000, advances=(0, 450), segments=_mapped(0x266D, 1))
+        _install_fonts(tmp_path, monkeypatch, seguisym=symbols)
+        (tmp_path / face.value).write_bytes(arial)
+
+        # Act
+        width = text_width(chr(0x266D), 1, face)
+
+        # Assert
+        assert width == 450
+
     def test_fonts_are_loaded_once(self, fresh_font_cache: None) -> None:
         """When the same face is measured twice, text_width should read its file once.
 
@@ -407,6 +790,58 @@ class TestTextWidth:
 
         # Assert
         assert metrics._load_font.cache_info().misses == 1
+
+
+class TestFontDir:
+    """Tests of the font folder choice."""
+
+    def test_the_override_wins(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When SONGSHEETS_FONT_DIR is set, _font_dir should return it.
+
+        Function under test: :func:`songsheets.metrics._font_dir`
+        """
+        # Arrange
+        monkeypatch.setenv(metrics.FONT_DIR_ENV, str(tmp_path))
+
+        # Act
+        folder = metrics._font_dir()
+
+        # Assert
+        assert folder == tmp_path
+
+    def test_default_is_fonts_under_the_system_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Windows is not on C:, _font_dir should use the Fonts folder under SYSTEMROOT.
+
+        Function under test: :func:`songsheets.metrics._font_dir`
+        """
+        # Arrange
+        monkeypatch.delenv(metrics.FONT_DIR_ENV, raising=False)
+        monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "Win"))
+
+        # Act
+        folder = metrics._font_dir()
+
+        # Assert
+        assert folder == tmp_path / "Win" / "Fonts"
+
+    def test_default_without_a_system_root_is_c_windows(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When SYSTEMROOT is not set, _font_dir should fall back to C:/Windows/Fonts.
+
+        Function under test: :func:`songsheets.metrics._font_dir`
+        """
+        # Arrange
+        monkeypatch.delenv(metrics.FONT_DIR_ENV, raising=False)
+        monkeypatch.delenv("SYSTEMROOT", raising=False)
+
+        # Act
+        folder = metrics._font_dir()
+
+        # Assert
+        assert folder == Path("C:/Windows/Fonts")
 
 
 class TestSpaceWidth:

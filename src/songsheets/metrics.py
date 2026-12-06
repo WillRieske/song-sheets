@@ -20,8 +20,6 @@ from songsheets.profile import SUPERSCRIPT_WIDTH_PERCENT
 FONT_DIR_ENV = "SONGSHEETS_FONT_DIR"
 """Environment variable that overrides the folder the font files are read from."""
 
-DEFAULT_FONT_DIR = Path("C:/Windows/Fonts")
-"""Where Windows keeps its fonts."""
 
 SYMBOL_FONT_FILE = "seguisym.ttf"
 """Segoe UI Symbol: measures any character Arial lacks, such as the flat sign U+266D."""
@@ -41,7 +39,7 @@ class FontFileError(OSError):
 
 
 class UnknownCharacterError(ValueError):
-    """A character has no width: it is not in the Basic Multilingual Plane of either font.
+    """A character has no width: neither Arial nor Segoe UI Symbol has it.
 
     Only code points up to U+FFFF are read (the fonts' format 4 character maps), so a character
     above U+FFFF is reported here even if Segoe UI Symbol has it. The caller adds where it was
@@ -56,15 +54,21 @@ class UnknownCharacterError(ValueError):
     def __str__(self) -> str:
         """Name the character by code point, in plain ASCII, so any console can print it."""
         return (
-            f"no width for {self.char!a} (U+{ord(self.char):04X}): not in the Basic "
-            f"Multilingual Plane of Arial or Segoe UI Symbol"
+            f"no width for {self.char!a} (U+{ord(self.char):04X}): not in Arial or Segoe UI "
+            f"Symbol (only characters up to U+FFFF are read)"
         )
 
 
 def _font_dir() -> Path:
-    """Return the folder to read fonts from: the environment override, else Windows' own."""
+    """Return the folder to read fonts from: the environment override, else Windows' own.
+
+    Windows' own is ``Fonts`` under ``%SYSTEMROOT%``, so a Windows installed on another drive
+    works; ``C:/Windows`` is used only when ``SYSTEMROOT`` is not set.
+    """
     override = os.environ.get(FONT_DIR_ENV)
-    return Path(override) if override else DEFAULT_FONT_DIR
+    if override:
+        return Path(override)
+    return Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "Fonts"
 
 
 def _permille(advance: int, units_per_em: int) -> int:
@@ -96,46 +100,97 @@ def _load_font(path: Path) -> dict[int, int]:
     try:
         return _parse_widths(data, path)
     except (struct.error, IndexError) as error:
-        raise FontFileError(f"{path} is cut short or damaged: {error}") from error
+        raise _damaged(path, str(error)) from error
 
 
-def _parse_widths(data: bytes, path: Path) -> dict[int, int]:
-    """Return code point -> per-mille advance from the bytes of a TrueType file."""
+def _damaged(path: Path, why: str) -> FontFileError:
+    """Return the error for a font file that is cut short or damaged, saying why."""
+    return FontFileError(f"{path} is cut short or damaged: {why}")
+
+
+def _read_directory(data: bytes, path: Path) -> dict[str, tuple[int, int]]:
+    """Return table tag -> (offset, length) for the four tables the parser needs.
+
+    Raises:
+        FontFileError: a needed table is missing or lies outside the file.
+
+    """
     (table_count,) = struct.unpack_from(">H", data, 4)
-    tables: dict[str, int] = {}
+    tables: dict[str, tuple[int, int]] = {}
     for index in range(table_count):
-        tag, _checksum, offset, _length = struct.unpack_from(">4sIII", data, 12 + 16 * index)
-        tables[tag.decode("latin-1")] = offset
+        tag, _checksum, offset, length = struct.unpack_from(">4sIII", data, 12 + 16 * index)
+        tables[tag.decode("latin-1")] = (offset, length)
     for needed in ("head", "hhea", "hmtx", "cmap"):
         if needed not in tables:
             raise FontFileError(f"{path} has no '{needed}' table; it is not a TrueType font")
-    (units_per_em,) = struct.unpack_from(">H", data, tables["head"] + 18)
-    (metric_count,) = struct.unpack_from(">H", data, tables["hhea"] + 34)
-    hmtx = tables["hmtx"]
-    advances = [
-        struct.unpack_from(">H", data, hmtx + 4 * index)[0] for index in range(metric_count)
-    ]
-    cmap = tables["cmap"]
+        offset, length = tables[needed]
+        if offset + length > len(data):
+            raise _damaged(path, f"its '{needed}' table lies outside the file")
+    return tables
+
+
+def _read_advances(data: bytes, path: Path, tables: dict[str, tuple[int, int]]) -> list[int]:
+    """Return the advance width of each horizontal metric, in font units.
+
+    Raises:
+        FontFileError: there is no metric, or the metrics do not fit in the ``hmtx`` table.
+
+    """
+    (metric_count,) = struct.unpack_from(">H", data, tables["hhea"][0] + 34)
+    hmtx, hmtx_length = tables["hmtx"]
+    if metric_count == 0:
+        raise _damaged(path, "it has no horizontal metrics")
+    if 4 * metric_count > hmtx_length:
+        raise _damaged(path, "its horizontal metrics do not fit in the 'hmtx' table")
+    pairs = struct.unpack_from(f">{2 * metric_count}H", data, hmtx)
+    return list(pairs[::2])
+
+
+def _read_glyph_map(
+    data: bytes, path: Path, tables: dict[str, tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """Return ``(code point, glyph index)`` for each character the Windows Unicode map covers.
+
+    Reads the format 4 subtable. The U+FFFF end mark and glyph 0 (the missing glyph) are left
+    out. The segments must ascend without overlap and end at U+FFFF, and every read must stay
+    inside the ``cmap`` table, so the work is bounded by 65,535 code points however damaged
+    the file is.
+
+    Raises:
+        FontFileError: there is no such map, or it is out of order or outside its table.
+
+    """
+    cmap, cmap_length = tables["cmap"]
+    cmap_end = cmap + cmap_length
     (subtable_count,) = struct.unpack_from(">H", data, cmap + 2)
     subtable = -1
     for index in range(subtable_count):
         platform, encoding, offset = struct.unpack_from(">HHI", data, cmap + 4 + 8 * index)
         if (platform, encoding) == (3, 1):
             subtable = cmap + offset
-    if subtable >= 0 and subtable + 6 > len(data):
-        raise FontFileError(f"{path} is damaged: its character map lies outside the file")
+    if subtable >= 0 and subtable + 6 > min(len(data), cmap_end):
+        raise _damaged(path, "its character map lies outside the file")
     if subtable < 0 or struct.unpack_from(">H", data, subtable)[0] != 4:
         raise FontFileError(f"{path} has no Windows Unicode format 4 character map")
     (segment_bytes,) = struct.unpack_from(">H", data, subtable + 6)
     segments = segment_bytes // 2
+    range_base = subtable + 16 + 3 * segment_bytes
+    if segment_bytes % 2 or segments == 0 or range_base + segment_bytes > cmap_end:
+        raise _damaged(path, "its character map segments do not fit in the 'cmap' table")
     ends = struct.unpack_from(f">{segments}H", data, subtable + 14)
     starts = struct.unpack_from(f">{segments}H", data, subtable + 16 + segment_bytes)
     deltas = struct.unpack_from(f">{segments}h", data, subtable + 16 + 2 * segment_bytes)
-    range_base = subtable + 16 + 3 * segment_bytes
     range_offsets = struct.unpack_from(f">{segments}H", data, range_base)
-    widths: dict[int, int] = {}
+    if ends[-1] != 0xFFFF:
+        raise _damaged(path, "its last character map segment does not end at U+FFFF")
+    glyphs: list[tuple[int, int]] = []
+    previous_end = -1
     for index in range(segments):
-        for code in range(starts[index], ends[index] + 1):
+        start, end = starts[index], ends[index]
+        if end < start or start <= previous_end:
+            raise _damaged(path, "its character map segments are not in ascending order")
+        previous_end = end
+        for code in range(start, end + 1):
             if code == 0xFFFF:
                 continue
             if range_offsets[index] == 0:
@@ -144,11 +199,27 @@ def _parse_widths(data: bytes, path: Path) -> dict[int, int]:
                 position = (
                     range_base + 2 * index + range_offsets[index] + 2 * (code - starts[index])
                 )
+                if position + 2 > cmap_end:
+                    raise _damaged(path, "its character map reads past the 'cmap' table")
                 (raw,) = struct.unpack_from(">H", data, position)
                 glyph = (raw + deltas[index]) & 0xFFFF if raw else 0
             if glyph:
-                widths[code] = _permille(advances[min(glyph, metric_count - 1)], units_per_em)
-    return widths
+                glyphs.append((code, glyph))
+    return glyphs
+
+
+def _parse_widths(data: bytes, path: Path) -> dict[int, int]:
+    """Return code point -> per-mille advance from the bytes of a TrueType file."""
+    tables = _read_directory(data, path)
+    (units_per_em,) = struct.unpack_from(">H", data, tables["head"][0] + 18)
+    if units_per_em == 0:
+        raise _damaged(path, "its units per em is 0")
+    advances = _read_advances(data, path, tables)
+    last_metric = len(advances) - 1
+    return {
+        code: _permille(advances[min(glyph, last_metric)], units_per_em)
+        for code, glyph in _read_glyph_map(data, path, tables)
+    }
 
 
 def _scaled(permille: int, size_millipoints: int, percent: int) -> int:
@@ -167,7 +238,7 @@ def text_width(
     (``SUPERSCRIPT_WIDTH_PERCENT``).
 
     Raises:
-        ValueError: ``size_pt`` is not positive and finite.
+        ValueError: ``size_pt`` is not positive and finite, or is under one millipoint.
         UnknownCharacterError: a character is in neither font.
         FontFileError: a font file is missing or unreadable.
 
@@ -175,14 +246,19 @@ def text_width(
     if not (math.isfinite(size_pt) and size_pt > 0):
         raise ValueError(f"size must be positive and finite, got {size_pt}")
     size_millipoints = round(size_pt * 1000)
+    if size_millipoints < 1:
+        raise ValueError(f"size must be at least one millipoint (0.001 pt), got {size_pt}")
     percent = SUPERSCRIPT_WIDTH_PERCENT if superscript else 100
     font_dir = _font_dir()
     primary = _load_font(font_dir / face.value)
+    symbols: dict[int, int] | None = None
     total = 0
     for char in text:
         permille = primary.get(ord(char))
         if permille is None:
-            permille = _load_font(font_dir / SYMBOL_FONT_FILE).get(ord(char))
+            if symbols is None:
+                symbols = _load_font(font_dir / SYMBOL_FONT_FILE)
+            permille = symbols.get(ord(char))
         if permille is None:
             raise UnknownCharacterError(char)
         total += _scaled(permille, size_millipoints, percent)

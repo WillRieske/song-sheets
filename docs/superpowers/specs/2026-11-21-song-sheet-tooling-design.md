@@ -1942,8 +1942,8 @@ Notes on these:
 
 This design disagreed with, or added to, the rules document in the places below. D15 makes the
 rules document final, so each needed an edit there. The first nine rows were made on
-2026-12-05. The rows after them come from the review and decisions of 2026-12-06 and are
-marked **not yet made**: the rules document has not been edited for them. The road map
+2026-12-05. The rows after them come from the review and decisions of 2026-12-06 and were
+made that day. The road map
 initials were taken from a survey of the catalog's charts on 2026-12-05 (section 4.1).
 
 | Rules document | Now says | Needs to say | Decision |
@@ -1957,14 +1957,14 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 3A item 9 | Close up a spacer or the space between paragraphs when a song is a line or two too long | Also: start a section's text on its heading's line, and remove the small blank lines at the edges of a song's chart | none |
 | 3.1 item 5 | A repeat marker for the chorus: `(Chorus)`, `(Chorus x2)`, `(x2)` | The same for any section sung again: `(Verse 1)`, `(Bridge x2)` | none |
 | 2.9 (new), 2.3 chord line item 5, 2.3 lyric line item 2 | (nothing) | Packed lines in chord sheets: spread words, chords one space apart, two short phrases per line, spaced hyphens inside a crowded word; never in lyrics sheets | user rule and D24, made 2026-12-05 |
-| 2.3 label list | Eleven labels, `Tag` included | `Reading` added, for a reading inside a song: no chords, regular type, printed in place on the congregation sheet (section 4.1) | 2026-12-06, 7; **not yet made** |
-| 2.3 label list | No `Refrain` | `Refrain` added: a chorus, lesser used, bold on lyrics sheets, road map letter `C` | 2026-12-06, 14; **not yet made** |
-| 2.3 label list | (nothing on spelling) | Labels are spelled as listed (`Verse 1`, `Pre-Chorus`, `Ending`); a chart with another spelling is corrected when it is imported | 2026-12-06, 13; **not yet made** |
-| 2.4, and 6 (the chord line and lyric line check) | Every chord line has a lyric line under it, except a chord-only line in an intro | A chord-only line may also sit directly under a lyric line, for chords that ran past the column after the last word | 2026-12-06, 5; **not yet made** |
-| 2.9, 2.3 chord line item 5 | After a spread, chords one space apart | One space, or one space plus one fine space when whole spaces cannot land the chord within 0.8 pt; a spread is used only where one space alone would still be past the syllable | 2026-12-06, 1; **not yet made** |
-| 2.9 item 4 | Spaced hyphens inside a crowded word | Only if the line has room; where the chord is wider than its syllable, extra spaces are added around the one hyphen; with no room, one space and the chord sits past its syllable | 2026-12-06, 2; **not yet made** |
-| 2.9, 3A item 10 | (no order given for a line that needs a spread and a cut) | Lay the line out first, then cut at a natural place, then lay out each half; a line that fits as typed is tightened, not spread and cut | 2026-12-06, 3; **not yet made** |
-| 3A item 10 (large print) | The regular layout enlarged, with wide lines cut and padding removed | Laid out again from the song at 14 pt; a line may be spaced differently from the regular chart; the 0.8 pt allowance is the same | 2026-12-06, 4; **not yet made** |
-| 3.2 | The chorus after the first verse, not repeated | Every section once, in the order each is first sung in the road map; with no road map, the order written | 2026-12-06, 10; **not yet made** |
-| 3A items 4 and 7 (combined lyrics file) | Reading headings and other items print in both combined files | In the combined lyrics file a reading prints under its reference with no section heading, and a section with no reading is left out; a heading (`Responsive Reading`) prints only when asked for | 2026-12-06, 20; **not yet made** |
-| 2.2 item 1 | `I`, `E`, `O` name sections | `I`, `E` and `O` may stand for a passage written only as a note; they then make no slide | 2026-12-06, 8; **not yet made** |
+| 2.3 label list | Eleven labels, `Tag` included | `Reading` added, for a reading inside a song: no chords, regular type, printed in place on the congregation sheet (section 4.1) | 2026-12-06, 7; made 2026-12-06 |
+| 2.3 label list | No `Refrain` | `Refrain` added: a chorus, lesser used, bold on lyrics sheets, road map letter `C` | 2026-12-06, 14; made 2026-12-06 |
+| 2.3 label list | (nothing on spelling) | Labels are spelled as listed (`Verse 1`, `Pre-Chorus`, `Ending`); a chart with another spelling is corrected when it is imported | 2026-12-06, 13; made 2026-12-06 |
+| 2.4, and 6 (the chord line and lyric line check) | Every chord line has a lyric line under it, except a chord-only line in an intro | A chord-only line may also sit directly under a lyric line, for chords that ran past the column after the last word | 2026-12-06, 5; made 2026-12-06 |
+| 2.9, 2.3 chord line item 5 | After a spread, chords one space apart | One space, or one space plus one fine space when whole spaces cannot land the chord within 0.8 pt; a spread is used only where one space alone would still be past the syllable | 2026-12-06, 1; made 2026-12-06 |
+| 2.9 item 4 | Spaced hyphens inside a crowded word | Only if the line has room; where the chord is wider than its syllable, extra spaces are added around the one hyphen; with no room, one space and the chord sits past its syllable | 2026-12-06, 2; made 2026-12-06 |
+| 2.9, 3A item 10 | (no order given for a line that needs a spread and a cut) | Lay the line out first, then cut at a natural place, then lay out each half; a line that fits as typed is tightened, not spread and cut | 2026-12-06, 3; made 2026-12-06 |
+| 3A item 10 (large print) | The regular layout enlarged, with wide lines cut and padding removed | Laid out again from the song at 14 pt; a line may be spaced differently from the regular chart; the 0.8 pt allowance is the same | 2026-12-06, 4; made 2026-12-06 |
+| 3.2 | The chorus after the first verse, not repeated | Every section once, in the order each is first sung in the road map; with no road map, the order written | 2026-12-06, 10; made 2026-12-06 |
+| 3A items 4 and 7 (combined lyrics file) | Reading headings and other items print in both combined files | In the combined lyrics file a reading prints under its reference with no section heading, and a section with no reading is left out; a heading (`Responsive Reading`) prints only when asked for | 2026-12-06, 20; made 2026-12-06 |
+| 2.2 item 1 | `I`, `E`, `O` name sections | `I`, `E` and `O` may stand for a passage written only as a note; they then make no slide | 2026-12-06, 8; made 2026-12-06 |

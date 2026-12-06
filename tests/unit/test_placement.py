@@ -113,10 +113,6 @@ class TestWidths:
         # Assert
         assert str(caught.value) == message
 
-
-class TestWidthsKinds:
-    """Tests of the kinds of value :class:`songsheets.placement.Widths` accepts."""
-
     @pytest.mark.parametrize(
         ("space", "fine", "hyphen", "message"),
         [

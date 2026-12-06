@@ -226,12 +226,23 @@ separate slide-order line to keep in step. Each token of the road map names a se
 | Token | Section |
 |---|---|
 | `V1`, `V2` | `Verse 1`, `Verse 2` |
-| `C` | the chorus (`C2`: `Chorus 2`) |
+| `V` | the verse, in a song whose one verse is labelled `Verse` with no number |
+| `C` | the chorus (`C1`, `C2`: `Chorus 1`, `Chorus 2`) |
+| `P` | the pre-chorus, labelled `Pre-Chorus` or `Prechorus` (`P1`, `P2`: `Pre-Chorus 1`, `Pre-Chorus 2`) |
 | `B` | the bridge |
 | `E` | `Ending` |
+| `O` | `Outro` |
 | `I` | an intro or instrumental: no words, so no slide |
 
-The table lives in `profile` and matches the rules document (2.2). Walking the road map:
+A token repeated means that many times: `CC` twice, `BBB` three times, `BBBB` four; the
+marker is `(Bridge x3)`, or the words with `(x3)` under them the first time.
+
+The table lives in `profile` and matches the rules document (2.2). It was filled in from a
+survey of the catalog on 2026-12-05: 231 of 431 chart files have a road map line, and these
+tokens cover every one of them except a single `R` in one chart, which matches no label in
+that chart and so stops that song's lyrics sheet until its road map is corrected. No chart
+uses a token for `Tag`, `Turn` or `Interlude`, though two charts have a `Turn` label; the
+label lookup below covers those. Walking the road map:
 
 - The first time a section comes up, its words are printed in blocks of four lines (rules
   3.1). A remainder of one or two lines joins the block before it, so no slide has fewer
@@ -512,7 +523,7 @@ folders, sorted here by their best source:
 | A plain keyed chart that changes key (`- D,E`) | not counted apart | The reference key is the first key (D). Import writes `{key: E}` before the first section in the new key and drops the `modulate to E` cue, which the build adds back. |
 | Charts, but none of them plain | not yet counted | No import. The report lists the charts by name, for a person to pick one and run `sheets import <file>`. |
 | A lyrics sheet only | 26 | Imports the words with no chords, from the slide lyrics sheet (`PPT lyrics` or `- lyrics`) if there is one, else the congregation sheet. Other lyrics files are listed (45 folders hold two, 6 hold three). |
-| Old `.doc` files only | 8 | Converts a copy to `.docx` with LibreOffice in a temporary folder, then imports that. File types are matched in any case (`.DOC`). |
+| Old `.doc` files only | 8 | Converts a copy to `.docx` with LibreOffice in a temporary folder, then imports that. File types are matched in any case (`.DOC`). Tested on 2026-12-05 on copies of all 19 `.doc` files in the catalog: every one converted; each is already in the house shape (Arial, one paragraph with line breaks, two columns) with no tabs, tables, lists or symbol-font characters; and the text and page count rendered from the `.doc` and from its `.docx` were identical in all 19. Both renderings were LibreOffice's, so this shows the conversion step loses nothing, not that LibreOffice reads a `.doc` exactly as Word does. |
 | PDF or text only | 25 | Imports a text file of chords over words if there is one; otherwise no source, and listed. |
 | Nothing usable (shortcuts, notes) | 19 | No source; listed. |
 | Already has a `.cho` | 1 of the 108 above (In Christ Alone, words only, 2021) | Left alone, and listed; decision D21. |
@@ -1288,6 +1299,9 @@ All at 12 pt.
 | `X - Copy.cho` beside `X.cho` | `build X` uses `X.cho`; the catalog report lists the other file |
 | Table of road map tokens in `profile` vs the rules document (2.2) | identical, read by the test from both |
 | Road map tokens `C2`, `E`, `V3` on a source holding `Chorus 2`, `Ending`, `Verse 3` | each matched through the table; nothing reported as guessed |
+| Road map tokens `V`, `P`, `P2`, `C1`, `O` on a source holding `Verse`, `Prechorus`, `Pre-Chorus 2`, `Chorus 1`, `Outro` | each matched through the table; nothing reported as guessed |
+| Road map `V1-C-BBB-C` and `V1-BBBB` | the bridge's words, then `(x3)` under them; and `(x4)` the first time it is sung four times; a later `BBB` prints `(Bridge x3)` |
+| Road map token `R` on a source with only `Verse 1` and `Chorus` | the lyrics sheet stops and names the token; charts still build |
 | Road map token `Int` on a source with an `Interlude` section that has words | matched because the label starts with it, and reported; its words are printed |
 | A `.doc` chart (fixture made from the Lorem Ipsum sample) | a `.docx` copy is made in a temporary folder and imported; the `.doc` and its folder are unchanged; with LibreOffice missing, the folder is reported and skipped |
 | Anything a command prints about what it read (rule 7.1) | no more than the first two words of any line of the fixture |
@@ -1451,8 +1465,8 @@ Notes on these:
 ## 13. Changes the rules document needs
 
 This design disagreed with, or added to, the rules document in the places below. D15 makes the
-rules document final, so each needed an edit there. All were made on 2026-12-05 except the
-road map initials, which wait for the catalog dry run to show which ones the catalog uses.
+rules document final, so each needed an edit there. All were made on 2026-12-05. The road map
+initials were taken from a survey of the catalog's charts the same day (section 4.1).
 
 | Rules document | Now says | Needs to say | Decision |
 |---|---|---|---|
@@ -1460,7 +1474,7 @@ road map initials, which wait for the catalog dry run to show which ones the cat
 | 2.3 item 5 | A chord after the last word goes two spaces after the chord before it | Except in a run typed one space apart | D28 (done) |
 | 2.3 label list | Ten labels | `Tag` added | none |
 | 6, items 1 and 4 | One paragraph; no column or page breaks | For single sheets only; key-change charts and combined files excepted | D5 |
-| 2.2 item 1 | Initials `V`, `C`, `B`, `I`, `E`; a doubled letter means twice | Add the initials the catalog really uses (from the dry run), and say the road map also sets the slide order | none |
+| 2.2 item 1 | Initials `V`, `C`, `B`, `I`, `E`; a doubled letter means twice | `V` alone, `C1`/`C2`, `P`/`P1`, `O`, and letters repeated three or four times added; the road map also sets the slide order | none |
 | 3A items 4 and 7 | Reading headings (`CTW:`, `Benediction:`) and other items (`Prayer`, `Sermon`) are separate kinds | One kind, the service section: a bold heading that may carry a note (presenter, sermon text) and a reading | none |
 | 3A item 9 | Close up a spacer or the space between paragraphs when a song is a line or two too long | Also: start a section's text on its heading's line, and remove the small blank lines at the edges of a song's chart | none |
 | 3.1 item 5 | A repeat marker for the chorus: `(Chorus)`, `(Chorus x2)`, `(x2)` | The same for any section sung again: `(Verse 1)`, `(Bridge x2)` | none |

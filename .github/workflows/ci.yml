@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
   pull_request:
 
+# The default token is read-only for every job; none of them writes to the repository.
+permissions:
+  contents: read
+
 jobs:
   test:
     # Windows only, as designed (spec section 10): font widths come from C:\Windows\Fonts,
@@ -25,8 +29,13 @@ jobs:
       - name: Install LibreOffice and Ghostscript
         shell: powershell
         run: |
-          choco install libreoffice-fresh ghostscript --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw "choco install failed ($LASTEXITCODE)" }
+          # Pinned to the versions the development machine runs (LibreOffice 7.5.4.2,
+          # Ghostscript 10.07.1), so local and CI render the same. Bump them together with
+          # that machine, in one commit.
+          choco install libreoffice-fresh --version 7.5.4 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install libreoffice-fresh failed ($LASTEXITCODE)" }
+          choco install ghostscript --version 10.7.1 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install ghostscript failed ($LASTEXITCODE)" }
           # LibreOffice does not put itself on PATH.
           "C:\Program Files\LibreOffice\program" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: The external programs are present (a missing one is a failure, not a skip)
@@ -36,6 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "soffice not found" }
           $gs = Get-Command gswin64c -ErrorAction Stop
           & $gs.Source --version
+          if ($LASTEXITCODE -ne 0) { throw "gswin64c failed" }
           # The five fonts metrics reads (Task 4).
           foreach ($font in "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf", "seguisym.ttf") {
             if (-not (Test-Path "C:\Windows\Fonts\$font")) { throw "$font is missing" }
@@ -49,24 +59,22 @@ jobs:
         run: uv run lint-imports
       - name: Type check
         run: uv run mypy
+      - name: Fitness functions ran and none was skipped
+        # Mirrors the commit gate's second test line (.claude/gate.json). The fail-closed hooks
+        # in tests/fitness/ turn a skip into a failure, so a green step means every fitness
+        # function executed. It has no -m "not local": `local` tests never live in tests/fitness/
+        # (a fitness test enforces that).
+        run: uv run pytest tests/fitness/ -n auto --no-testmon -q
       - name: Tests
         # --no-testmon: CI answers "did it pass?", never "what changed?". `local` tests read
-        # the user's own files, which CI does not have.
-        run: uv run pytest -n auto --no-testmon -m "not local"
-      - name: Fitness functions ran and none was skipped
-        # The step above already ran these tests; this one mirrors the commit gate's second
-        # test line (.claude/gate.json), so the guarantee has its own line in the log.
-        # tests/fitness/conftest.py turns a skip into a failure, so a green step means every
-        # fitness function executed. It has no -m "not local": `local` tests live in
-        # tests/unit/, never in tests/fitness/.
-        run: uv run pytest tests/fitness/ -n auto --no-testmon -q
+        # the user's own files, which CI does not have. tests/fitness/ ran in the step above.
+        run: uv run pytest tests --ignore=tests/fitness -n auto --no-testmon -m "not local"
 
   secrets:
     # Full-history gitleaks scan on every run. It fails closed: gitleaks exits 0 with no
     # findings on a folder that is not a repo, so exit 0 counts only with the guards below.
     runs-on: ubuntu-latest
-    permissions:
-      contents: read                       # read-only token; the job writes nothing
+    timeout-minutes: 15
     env:
       GITLEAKS_VERSION: "8.30.1"           # bump both values together, in one commit
       GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
@@ -109,6 +117,7 @@ jobs:
     # Release tags only: the tag must name the version pyproject.toml holds, so the two can't drift.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Tag matches the pyproject.toml version

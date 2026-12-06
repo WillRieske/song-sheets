@@ -31,3 +31,4 @@ __pycache__/
 
 # Claude Code's settings for this one checkout (they may hold local paths and permissions)
 /.claude/settings.local.json
+/.claude/worktrees/

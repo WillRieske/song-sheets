@@ -4201,7 +4201,7 @@ Facts worked out from the rules document, which the tests below pin:
   - Instances `CHART`, `CHART_LARGE_PRINT`, `SLIDE_LYRICS`, `CONGREGATION_LYRICS`, `PACKET`,
     `PACKET_LARGE_PRINT`
 
-- [ ] **Step 1: Write the ordinary unit tests**
+- [x] **Step 1: Write the ordinary unit tests**
 
 Create `tests/unit/test_profile.py`:
 
@@ -4473,7 +4473,7 @@ class TestConstants:
         assert sorted(profile.ROADMAP_TOKENS) == ["B", "C", "E", "I", "O", "P", "R", "V"]
 ```
 
-- [ ] **Step 2: Write the rules document test**
+- [x] **Step 2: Write the rules document test**
 
 It reads the rules document from the path in the environment variable `SONGSHEETS_RULES_DOC`
 and fails (never skips) with a clear message when the variable is unset or the file is missing.
@@ -4859,7 +4859,7 @@ class TestLabelsAndRoadMap:
         assert ours == listed
 ```
 
-- [ ] **Step 3: Run the tests and see them fail**
+- [x] **Step 3: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile.py tests/unit/test_profile_rules_document.py -q`
 
@@ -4869,7 +4869,7 @@ changed selects no tests, which is not a failure.)
 Expected: both files fail at collection with
 `ImportError: cannot import name 'profile' from 'songsheets'`.
 
-- [ ] **Step 4: Write `profile`**
+- [x] **Step 4: Write `profile`**
 
 Create `src/songsheets/profile.py`:
 
@@ -5141,13 +5141,13 @@ PACKET_LARGE_PRINT = SheetProfile(
 """A large print packet (rules document 3A item 10): packet page, large print sizes."""
 ```
 
-- [ ] **Step 5: Run the ordinary tests and see them pass**
+- [x] **Step 5: Run the ordinary tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile.py -q`
 
 Expected: 25 passed.
 
-- [ ] **Step 6: Run the rules document test, first with the variable unset, then against the real file**
+- [x] **Step 6: Run the rules document test, first with the variable unset, then against the real file**
 
 Run the unset check first, in PowerShell (a failed test is always selected again by testmon,
 so this order shows the failure reliably):
@@ -5169,7 +5169,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profil
 
 Expected: 51 passed.
 
-- [ ] **Step 7: Take `profile` off `NOT_YET_WRITTEN`**
+- [x] **Step 7: Take `profile` off `NOT_YET_WRITTEN`**
 
 `src/songsheets/profile.py` now exists, so the fitness test of Task 1 fails until its name is
 removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
@@ -5187,7 +5187,7 @@ Run: `uv run ruff format tests/fitness/import_rules.py` and then
 
 Expected: PASS, with `profile`'s imports now checked.
 
-- [ ] **Step 8: Add the rules-document test to the commit gate**
+- [x] **Step 8: Add the rules-document test to the commit gate**
 
 Every commit from here on checks `profile` against the rules document, so the two cannot
 drift apart unnoticed. In `.claude/gate.json`, add a third line to the `"test"` list (the
@@ -5215,23 +5215,25 @@ report NEEDS_CONTEXT, asking for the command above to be run and the Claude app 
 not take the line back out of the gate and do not set the variable only inside the commit
 command.
 
-- [ ] **Step 9: Run the lint and type gates**
+- [x] **Step 9: Run the lint and type gates**
 
 Run: `uv run ruff format src tests; uv run ruff check src tests; uv run mypy src tests`
 
 Expected: ruff reports `All checks passed!` and mypy `Success: no issues found`.
 
-- [ ] **Step 10: Stage the files**
+- [x] **Step 10: Stage the files**
 
 ```bash
 git add src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py tests/fitness/import_rules.py .claude/gate.json
 ```
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git commit -m "feat(profile): add sheet profiles and placement constants checked against the rules document"
 ```
+
+> **As built (`fc5a251`):** diverged — the rules-document test helpers fail with clear messages (short table rows), the road-map test counts only list-position mentions and fails on a repeated initial with a different meaning, and `_pt` accepts a bare leading number because the document's size tables write some sizes without `pt`; test layout tidied to Arrange/Act/Assert; reason: review findings, no ruling needed.
 
 ### Task 4: Character widths from the font files (`metrics`)
 
@@ -14605,6 +14607,7 @@ passed (1,319 on 2026-12-06).
 |---|---|---|
 | 1 | `b9064f5` | the fitness suite has 57 tests, not 51 (review fixes moved the not-yet-written assertion into its own test); reason: Minor review fix b9064f5, no ruling needed. |
 | 2 | `476c0cf` | the sample cue names the Chorus, not Verse 1, as the section whose last line it cites (the original wording equals a line in the user's song files); unlisted song-file kinds fail closed (counted by suffix, `IGNORED_KINDS` for images, audio and video), `.md` is read as text, shared regexes live once in the script, `main` fails on a non-file argument; reason: review findings, the user's rulings 2026-12-06 (also approved `!` lines for unreadable kinds and the rules document in `.songwords-paths`). |
+| 3 | `fc5a251` | the rules-document test helpers fail with clear messages (short table rows), the road-map test counts only list-position mentions and fails on a repeated initial with a different meaning, and `_pt` accepts a bare leading number because the document's size tables write some sizes without `pt`; test layout tidied to Arrange/Act/Assert; reason: review findings, no ruling needed. |
 
 ## Resume State
 

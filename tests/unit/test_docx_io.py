@@ -6,6 +6,7 @@ import shutil
 import zipfile
 from dataclasses import replace
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 from hypothesis import given
@@ -1612,6 +1613,84 @@ class TestToBytes:
         assert len(infos) == 7
         assert {info.date_time for info in infos} == {(1980, 1, 1, 0, 0, 0)}
         assert {info.compress_type for info in infos} == {zipfile.ZIP_DEFLATED}
+
+    @pytest.mark.parametrize("with_footer", [False, True], ids=["no footer", "footer"])
+    def test_when_a_document_is_written_to_bytes_should_give_a_valid_word_package(
+        self, with_footer: bool
+    ) -> None:
+        """When a document is written, to_bytes should give a package Word's rules accept.
+
+        This reads the parts this module's own reader never opens: every part is XML, the
+        content types and relationship types are the exact strings Word expects, every target
+        exists in the zip, and the footer reference in the section matches a relationship.
+        The expected strings are written out here, not taken from the module.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        word = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+        rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        footer = Footer(center=(Run(text="Lorem", size=6.0),), page_number_size=12.0)
+        document = make_document(single(make_line("Lorem")), footer=footer if with_footer else None)
+        expected_overrides = {
+            "/word/document.xml": f"{word}.document.main+xml",
+            "/word/styles.xml": f"{word}.styles+xml",
+            "/word/settings.xml": f"{word}.settings+xml",
+        }
+        expected_rels = {
+            "rId1": (f"{rel}/styles", "styles.xml"),
+            "rId2": (f"{rel}/settings", "settings.xml"),
+        }
+        if with_footer:
+            expected_overrides["/word/footer1.xml"] = f"{word}.footer+xml"
+            expected_rels["rId3"] = (f"{rel}/footer", "footer1.xml")
+        ns = {
+            "ct": "http://schemas.openxmlformats.org/package/2006/content-types",
+            "pr": "http://schemas.openxmlformats.org/package/2006/relationships",
+            "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        }
+
+        # Act
+        with zipfile.ZipFile(io.BytesIO(to_bytes(document))) as archive:
+            names = set(archive.namelist())
+            roots = {name: ET.fromstring(archive.read(name)) for name in names}
+
+        # Assert
+        content_types = roots["[Content_Types].xml"]
+        defaults = {
+            e.get("Extension"): e.get("ContentType")
+            for e in content_types.findall("ct:Default", ns)
+        }
+        overrides = {
+            e.get("PartName"): e.get("ContentType")
+            for e in content_types.findall("ct:Override", ns)
+        }
+        assert defaults == {
+            "rels": "application/vnd.openxmlformats-package.relationships+xml",
+            "xml": "application/xml",
+        }
+        assert overrides == expected_overrides
+        assert {str(part).lstrip("/") for part in overrides} <= names
+        root_rels = [
+            (e.get("Id"), e.get("Type"), e.get("Target"))
+            for e in roots["_rels/.rels"].findall("pr:Relationship", ns)
+        ]
+        assert root_rels == [("rId1", f"{rel}/officeDocument", "word/document.xml")]
+        rels = {
+            e.get("Id"): (e.get("Type"), e.get("Target"))
+            for e in roots["word/_rels/document.xml.rels"].findall("pr:Relationship", ns)
+        }
+        assert rels == expected_rels
+        assert {f"word/{target}" for _, target in rels.values()} <= names
+        references = roots["word/document.xml"].findall(".//w:sectPr/w:footerReference", ns)
+        reference_ids = [r.get(f"{{{rel}}}id") for r in references]
+        assert reference_ids == (["rId3"] if with_footer else [])
+        assert names == {f"word/{target}" for _, target in rels.values()} | {
+            "[Content_Types].xml",
+            "_rels/.rels",
+            "word/document.xml",
+            "word/_rels/document.xml.rels",
+        }
 
     def test_when_a_footer_has_no_text_and_no_page_number_to_bytes_should_read_back_as_none(
         self,

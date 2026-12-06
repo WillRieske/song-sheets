@@ -4,6 +4,7 @@
   "typecheck": [["uv", "run", "mypy"]],
   "test": [
     ["uv", "run", "pytest", "--testmon-forceselect", "-q", "-m", "not local"],
-    ["uv", "run", "pytest", "tests/fitness/", "--no-testmon", "-n", "auto", "-q"]
+    ["uv", "run", "pytest", "tests/fitness/", "--no-testmon", "-n", "auto", "-q"],
+    ["uv", "run", "pytest", "tests/unit/test_profile_rules_document.py", "--no-testmon", "-q"]
   ]
 }

@@ -44,7 +44,7 @@ NEVER_IMPORTS: dict[str, frozenset[str]] = {"placement": frozenset({"metrics"})}
 # a module cannot go unchecked by being listed, and cannot be missing by accident. The task
 # that creates a module deletes its name from this set in the same commit.
 NOT_YET_WRITTEN: frozenset[str] = frozenset(
-    {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}
+    {"metrics", "chords", "chordpro", "placement", "docx_io"}
 )
 
 _DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})

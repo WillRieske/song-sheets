@@ -1,0 +1,374 @@
+"""Tests that songsheets.profile equals the house rules document, read from the file itself."""
+
+from __future__ import annotations
+
+import functools
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from songsheets import profile
+from songsheets.profile import (
+    CHART,
+    CHART_LARGE_PRINT,
+    CONGREGATION_LYRICS,
+    PACKET,
+    SLIDE_LYRICS,
+    SheetProfile,
+)
+
+pytestmark = pytest.mark.local
+
+RULES_DOC_ENV = "SONGSHEETS_RULES_DOC"
+HEADING = re.compile(r"^#{2,3} (\d+A?(?:\.\d+)?)\.?\s")
+NUMBER_WORDS = {"one": 1, "two": 2, "three": 3}
+
+
+@functools.cache
+def _rules_text() -> str:
+    """Return the rules document's text, failing with a clear message when it is not there."""
+    value = os.environ.get(RULES_DOC_ENV)
+    if not value:
+        pytest.fail(
+            f"{RULES_DOC_ENV} is not set. Set it to the path of "
+            "'Song Sheet Formatting Rules.md' (in Songs/__About, Other/Template)."
+        )
+    path = Path(value)
+    if not path.is_file():
+        pytest.fail(f"{RULES_DOC_ENV} points at {path}, which is not a file.")
+    return path.read_text(encoding="utf-8")
+
+
+def _section(number: str) -> list[str]:
+    """Return the lines under the heading numbered ``number`` (for example ``2.6``).
+
+    Fails the test when the heading is not in the document, so a renumbered rules document
+    is reported instead of read as empty.
+    """
+    lines: list[str] = []
+    inside = False
+    for line in _rules_text().splitlines():
+        match = HEADING.match(line)
+        if match:
+            inside = match.group(1) == number
+            continue
+        if inside:
+            lines.append(line)
+    if not lines:
+        pytest.fail(f"the rules document has no section {number}")
+    return lines
+
+
+def _flat(number: str) -> str:
+    """Return the section's text on one line, with every run of whitespace made one space."""
+    return re.sub(r"\s+", " ", "\n".join(_section(number)))
+
+
+def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
+    """Return one cell of the first table row in a section whose name cell starts ``row_name``.
+
+    The section's table lines are searched in order after the first two (the header row and
+    the ``|---|`` separator). Bold and code marks are removed from every cell.
+    """
+    table_lines = [line for line in _section(number) if line.startswith("|")]
+    for line in table_lines[2:]:
+        cells = [
+            cell.strip().replace("`", "").replace("**", "") for cell in line.strip("|\n").split("|")
+        ]
+        if cells[name_column].startswith(row_name):
+            return cells[column]
+    pytest.fail(f"section {number} has no row starting with {row_name!r}")
+
+
+def _pt(cell: str) -> float:
+    """Return the first size in points written in a cell, such as 16 from ``bold 16 pt``."""
+    match = re.search(r"(\d+(?:\.\d+)?)(?: pt)?", cell)
+    if not match:
+        pytest.fail(f"no size in cell {cell!r}")
+    return float(match.group(1))
+
+
+def _between(text: str, first: str, last: str) -> str:
+    """Return the part of ``text`` from ``first`` up to ``last``, failing when either is gone."""
+    start = text.find(first)
+    if start < 0:
+        pytest.fail(f"the rules document no longer says {first!r}")
+    end = text.find(last, start)
+    if end < 0:
+        pytest.fail(f"the rules document no longer says {last!r} after {first!r}")
+    return text[start:end]
+
+
+def _number_word(text: str, pattern: str) -> int:
+    """Return the number a word such as ``two`` stands for in ``pattern``'s match in ``text``."""
+    match = re.search(pattern, text)
+    if not match:
+        pytest.fail(f"the rules document no longer matches {pattern!r}")
+    if match.group(1) not in NUMBER_WORDS:
+        pytest.fail(f"{match.group(1)!r} is not a number word this test knows")
+    return NUMBER_WORDS[match.group(1)]
+
+
+def _numbers(cell: str, pattern: str) -> list[int]:
+    """Return the integers captured by ``pattern`` in a cell, failing the test when it is absent."""
+    match = re.search(pattern, cell)
+    if not match:
+        pytest.fail(f"cell {cell!r} does not match {pattern!r}")
+    return [int(group) for group in match.groups()]
+
+
+class TestSizeTables:
+    """The size tables of the rules document against the profiles."""
+
+    @pytest.mark.parametrize(
+        ("section", "sheet", "row", "text_field", "break_field"),
+        [
+            ("2.1", CHART, "Song title", "title_pt", "title_break_pt"),
+            ("2.1", CHART, "Authors", "authors_pt", "authors_break_pt"),
+            ("2.1", CHART, "Spacer", None, "spacer_pt"),
+            ("2.1", CHART, "CCLI line", "ccli_pt", "ccli_pt"),
+            ("3.1", SLIDE_LYRICS, "Song title", "title_pt", "title_break_pt"),
+            ("3.1", SLIDE_LYRICS, "Authors", "authors_pt", "authors_break_pt"),
+            ("3.1", SLIDE_LYRICS, "Spacer", None, "spacer_pt"),
+            ("3.1", SLIDE_LYRICS, "Verse or bridge slide", "body_pt", "body_pt"),
+            ("3.1", SLIDE_LYRICS, "Repeat marker", "repeat_marker_pt", "repeat_marker_break_pt"),
+            ("3.1", SLIDE_LYRICS, "CCLI line", "ccli_pt", "ccli_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Song title", "title_pt", "title_break_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Authors", "authors_pt", "authors_break_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Spacer", None, "spacer_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Verse lines", "body_pt", "body_pt"),
+            ("3.2", CONGREGATION_LYRICS, "CCLI line", "ccli_pt", "ccli_pt"),
+        ],
+    )
+    def test_line_order_tables(
+        self,
+        section: str,
+        sheet: SheetProfile,
+        row: str,
+        text_field: str | None,
+        break_field: str,
+    ) -> None:
+        """When rules document 2.1, 3.1 or 3.2 is read, the profile should hold each size in it.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        text_size = _pt(_cell(section, row, 2, 1)) if text_field else None
+        break_size = _pt(_cell(section, row, 3, 1))
+
+        # Act
+        found_text = getattr(sheet, text_field) if text_field else None
+        found_break = getattr(sheet, break_field)
+
+        # Assert
+        assert (found_text, found_break) == (text_size, break_size)
+
+    @pytest.mark.parametrize(
+        ("row", "field"),
+        [
+            ("Title", "title_pt"),
+            ("Authors", "authors_pt"),
+            ("Road map, labels, chords, lyrics", "body_pt"),
+            ("sus / maj / add", "small_word_pt"),
+            ("Cue", "cue_pt"),
+            ("Spacer line break", "spacer_pt"),
+            ("CCLI line", "ccli_pt"),
+        ],
+    )
+    def test_large_print_table(self, row: str, field: str) -> None:
+        """When rules document 2.6 is read, CHART and CHART_LARGE_PRINT should match its columns.
+
+        Function under test: :data:`songsheets.profile.CHART_LARGE_PRINT`
+        """
+        # Arrange
+        regular = _pt(_cell("2.6", row, 1, 0))
+        large = _pt(_cell("2.6", row, 2, 0))
+
+        # Act
+        found = (getattr(CHART, field), getattr(CHART_LARGE_PRINT, field))
+
+        # Assert
+        assert found == (regular, large)
+
+    @pytest.mark.parametrize(
+        ("element", "sheet", "field"),
+        [
+            ("Title, chord chart", CHART, "title_pt"),
+            ("Title, either lyrics sheet", SLIDE_LYRICS, "title_pt"),
+            ("Title, either lyrics sheet", CONGREGATION_LYRICS, "title_pt"),
+            ("Authors", CHART, "authors_pt"),
+            ("Road map", CHART, "body_pt"),
+            ("Tempo", CHART, "body_pt"),
+            ("Section label", CHART, "body_pt"),
+            ("Chord", CHART, "body_pt"),
+            ("sus / maj / add", CHART, "small_word_pt"),
+            ("Lyric, chord chart", CHART, "body_pt"),
+            ("Lyric, lyrics sheet verse", SLIDE_LYRICS, "body_pt"),
+            ("Lyric, lyrics sheet chorus", SLIDE_LYRICS, "body_pt"),
+            ("Repeat marker, slide lyrics sheet", SLIDE_LYRICS, "repeat_marker_pt"),
+            ("Blank-slide note, slide lyrics sheet", SLIDE_LYRICS, "blank_slide_note_pt"),
+            ("Cue", CHART, "cue_pt"),
+            ("Spacer line break", CHART, "spacer_pt"),
+            ("CCLI line", CHART, "ccli_pt"),
+            ("CCLI license number, combined file footer", PACKET, "footer_license_pt"),
+            ("Page number, combined file footer", PACKET, "footer_page_number_pt"),
+        ],
+    )
+    def test_quick_reference_table(self, element: str, sheet: SheetProfile, field: str) -> None:
+        """When rules document section 4 is read, each profile should hold the size it lists.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        listed = _pt(_cell("4", element, 3, 0))
+
+        # Act
+        found = getattr(sheet, field)
+
+        # Assert
+        assert found == listed
+
+
+class TestPageValues:
+    """The page setup of the rules document against the profiles."""
+
+    @pytest.mark.parametrize("sheet", [CHART, CHART_LARGE_PRINT, SLIDE_LYRICS, CONGREGATION_LYRICS])
+    def test_chart_page_table(self, sheet: SheetProfile) -> None:
+        """When rules document 1.1 is read, the chart and lyrics profiles should hold its page.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        paper = _numbers(_cell("1.1", "Paper", 1, 0), r"\((\d+) x (\d+)\)")
+        columns_cell = _cell("1.1", "Columns", 1, 0)
+        columns = int(columns_cell.split(",")[0])
+        (gap,) = _numbers(columns_cell, r"\((\d+)\)")
+        (top,) = _numbers(_cell("1.1", "Top", 1, 0), r"\((\d+)\)")
+        (bottom,) = _numbers(_cell("1.1", "Bottom", 1, 0), r"\((\d+)\)")
+        (sides,) = _numbers(_cell("1.1", "Left and right", 1, 0), r"\((\d+)\)")
+
+        # Act
+        found = (
+            (sheet.page_width, sheet.page_height),
+            (sheet.margin_top, sheet.margin_bottom),
+            (sheet.margin_left, sheet.margin_right),
+            sheet.columns,
+            sheet.column_gap,
+        )
+
+        # Assert
+        assert found == (tuple(paper), (top, bottom), (sides, sides), columns, gap)
+
+    def test_packet_page_item(self) -> None:
+        """When rules document 3A item 1 is read, the PACKET profile should hold its margins.
+
+        Function under test: :data:`songsheets.profile.PACKET`
+        """
+        # Arrange
+        text = _flat("3A")
+        margins = re.search(
+            r"margins top ([\d.]+) in, left ([\d.]+) in, right ([\d.]+) in, bottom ([\d.]+) in",
+            text,
+        )
+        gap = re.search(r"two columns with a ([\d.]+) in gap", text)
+        assert margins is not None
+        assert gap is not None
+        top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
+
+        # Act
+        found = (
+            (PACKET.margin_top, PACKET.margin_left, PACKET.margin_right, PACKET.margin_bottom),
+            PACKET.column_gap,
+            PACKET.columns,
+        )
+
+        # Assert
+        assert found == ((top, left, right, bottom), round(float(gap.group(1)) * 1440), 2)
+
+
+class TestPlacementConstants:
+    """The placement constants of the rules document against profile."""
+
+    def test_allowance(self) -> None:
+        """When rules document 2.3 item 4a is read, ALLOWANCE should be its 0.8 pt in millipoints.
+
+        Function under test: :data:`songsheets.profile.ALLOWANCE`
+        """
+        # Arrange
+        found = re.search(r"quarter of a space, ([\d.]+) pt", _flat("2.3"))
+        assert found is not None
+
+        # Act
+        ours = profile.ALLOWANCE
+
+        # Assert
+        assert ours == round(float(found.group(1)) * 1000)
+
+    def test_chord_gap_in_spaces(self) -> None:
+        """When rules document 2.3 item 5 is read, the two gap constants should be its numbers.
+
+        Function under test: :data:`songsheets.profile.MIN_CHORD_GAP_SPACES`
+        """
+        # Arrange
+        text = _flat("2.3")
+        normal = _number_word(text, r"normally at least (\w+) spaces apart")
+        tight = _number_word(text, r"never closer than (\w+) whole space")
+
+        # Act
+        ours = (profile.MIN_CHORD_GAP_SPACES, profile.TIGHT_CHORD_GAP_SPACES)
+
+        # Assert
+        assert ours == (normal, tight)
+
+    def test_fine_space_sizes(self) -> None:
+        """When rules document 2.3 item 4a is read, FINE_SPACE_SIZES_PT should be its sizes.
+
+        Function under test: :data:`songsheets.profile.FINE_SPACE_SIZES_PT`
+        """
+        # Arrange
+        found = re.search(r"bold space at ([\d, or]+) pt", _flat("2.3"))
+        assert found is not None
+
+        # Act
+        ours = profile.FINE_SPACE_SIZES_PT
+
+        # Assert
+        assert ours == tuple(float(n) for n in re.findall(r"\d+", found.group(1)))
+
+
+class TestLabelsAndRoadMap:
+    """The label list and road map initials of the rules document against profile."""
+
+    def test_labels(self) -> None:
+        """When rules document 2.3 item 1 is read, LABELS should be its list in its order.
+
+        Function under test: :data:`songsheets.profile.LABELS`
+        """
+        # Arrange
+        text = _between(_flat("2.3"), "The label, bold 12 pt:", "Capitalize the first letter")
+        listed = tuple(re.findall(r"`([^`]+)`", text))
+
+        # Act
+        ours = profile.LABELS
+
+        # Assert
+        assert ours == listed
+
+    def test_road_map_tokens(self) -> None:
+        """When rules document 2.2 item 1 is read, ROADMAP_TOKENS should map its initials.
+
+        Function under test: :data:`songsheets.profile.ROADMAP_TOKENS`
+        """
+        # Arrange
+        text = _between(_flat("2.2"), "Initials:", "A repeated letter")
+        listed: dict[str, str] = {}
+        for initial, word in re.findall(r"`([A-Z])` ((?:a )?[A-Za-z-]+)", text):
+            listed.setdefault(initial, word.removeprefix("a "))  # the first mention defines it
+
+        # Act
+        ours = {initial: kind.lower() for initial, kind in profile.ROADMAP_TOKENS.items()}
+
+        # Assert
+        assert ours == listed

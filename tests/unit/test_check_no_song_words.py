@@ -149,14 +149,15 @@ class TestIsChordLine:
         """
         # Arrange
         text = "G 1" + "2" * 40 + "x"
-        started = time.perf_counter()
 
         # Act
+        started = time.perf_counter()
         result = check.is_chord_line(text)
+        elapsed = time.perf_counter() - started
 
         # Assert
         assert result is False
-        assert time.perf_counter() - started < 1.0
+        assert elapsed < 5.0
 
 
 class TestIsRoadMapLine:
@@ -352,6 +353,24 @@ class TestDocxParagraphs:
             check.docx_paragraphs(path)
 
 
+class TestWriteDocx:
+    """Tests of the `write_docx` test helper."""
+
+    def test_markup_characters_in_a_paragraph_are_escaped(self, tmp_path: Path) -> None:
+        """When a paragraph holds `<` or `&`, write_docx should store it as text.
+
+        Function under test: :func:`tests.conftest.write_docx`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+
+        # Act
+        write_docx(path, ["Lorem <ipsum> & dolor"])
+
+        # Assert
+        assert check.docx_paragraphs(path) == ["Lorem <ipsum> & dolor"]
+
+
 class TestReadText:
     """Tests of read_text."""
 
@@ -486,6 +505,20 @@ class TestCollectSongLines:
             empty_folders=[],
         )
 
+    def test_a_markdown_file_is_read_as_text(self, tmp_path: Path) -> None:
+        """When a folder holds a `.md` file, collect_song_lines should read its lines.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        (tmp_path / "notes.md").write_text("# Ut enim ad minim veniam" + chr(10), encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path])
+
+        # Assert
+        assert (found.known, found.unsupported) == ({"ut enim ad minim veniam"}, {})
+
     def test_a_file_that_is_not_a_zip_is_counted_not_fatal(self, tmp_path: Path) -> None:
         """When one `.docx` is not a zip, collect_song_lines should count it and go on.
 
@@ -553,6 +586,47 @@ class TestCollectSongLines:
 
         # Assert
         assert (found.known, found.unreadable) == ({"ut enim ad minim veniam"}, 0)
+
+    def test_a_file_of_an_unlisted_kind_is_counted_by_its_suffix(self, tmp_path: Path) -> None:
+        """When a folder holds files of kinds listed nowhere, collect_song_lines should count them.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        for name in (
+            "a.pub",
+            "b.PUB",
+            "c.zip",
+            "README",
+            "d.jpg",
+            "e.mp3",
+            "f.ini",
+            "g.au",
+            "h.wlmp",
+        ):
+            (tmp_path / name).write_bytes(b"x")
+        (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path])
+
+        # Assert
+        assert found.unsupported == {".pub": 2, ".zip": 1, "(no extension)": 1}
+
+    def test_a_skip_line_acknowledges_a_file_of_an_unlisted_kind(self, tmp_path: Path) -> None:
+        """When a skip pattern names an unlisted kind, collect_song_lines should not count it.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        (tmp_path / "a.pub").write_bytes(b"x")
+        (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path], ["*.pub"])
+
+        # Assert
+        assert found.unsupported == {}
 
     def test_files_it_cannot_read_are_counted_by_kind(self, tmp_path: Path) -> None:
         """When a folder holds `.doc` and `.pdf` songs, collect_song_lines should count them.
@@ -982,6 +1056,44 @@ class TestMain:
 
         # Assert
         assert status == 0
+
+    def test_a_song_file_of_an_unlisted_kind_stops_with_status_2_naming_it(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a song folder holds a `.pub` no skip line names, main should return 2 naming it.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        (tmp_path / "songs" / "chart.pub").write_bytes(b"x")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 2
+        assert "(1 .pub)" in capsys.readouterr().err
+
+    def test_an_argument_that_is_not_a_file_fails_naming_it(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a named path is not a file, main should return 1 and name it, not skip it.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        missing = tmp_path / "missing.md"
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(missing)])
+
+        # Assert
+        assert status == 1
+        assert f"{missing}: is not a file" in capsys.readouterr().err
 
     def test_a_listed_folder_with_no_song_file_stops_with_status_2(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

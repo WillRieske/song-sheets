@@ -39,6 +39,11 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 __all__ = [
+    "APOSTROPHE_TABLE",
+    "BAR_OR_REPEAT",
+    "BRACKET",
+    "CHO_DIRECTIVE",
+    "IGNORED_KINDS",
     "MAX_UNREADABLE",
     "MIN_WORDS",
     "PATHS_FILE_NAME",
@@ -63,6 +68,7 @@ __all__ = [
     "read_lines",
     "read_paths_file",
     "read_text",
+    "replace_brackets",
 ]
 
 MIN_WORDS = 4
@@ -74,12 +80,24 @@ PATHS_FILE_NAME = ".songwords-paths"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # The song files read from the user's folders.
-SOURCE_SUFFIXES = frozenset({".docx", ".txt", ".cho"})
+SOURCE_SUFFIXES = frozenset({".docx", ".txt", ".cho", ".md"})
 # Song files this check cannot read. Each one is a song it cannot protect, so `main` stops
 # (exit 2) until a `!` line in .songwords-paths skips it by name (`!*.doc`): the gap is then
 # the user's decision, not an accident. Reading them (converting `.doc` with LibreOffice and
 # reading PDF text with Ghostscript) is left to a later plan.
 UNREADABLE_KINDS = frozenset({".doc", ".pdf", ".rtf", ".odt", ".pptx"})
+# File kinds in a song folder that are known not to be songs: pictures, sound and video, and
+# the files the operating system or Windows adds. Any other suffix, or none, is a file this
+# check cannot vouch for, so it is counted like an UNREADABLE_KINDS file until a `!` line
+# skips it by name.
+IGNORED_KINDS = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg", ".ico",
+        ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".mid", ".midi", ".mp4", ".mov",
+        ".au", ".aup", ".osp", ".wlmp",
+        ".lnk", ".db", ".ini", ".tmp", ".url",
+    }
+)  # fmt: skip
 # The road map initials of the spec's road map table (verse, chorus, prechorus, bridge,
 # ending, outro, intro, reading). Task 3 defines the same initials in
 # songsheets.profile.ROADMAP_TOKENS; this script cannot import the package, so it holds a
@@ -123,7 +141,7 @@ _ZIP_START = b"PK" + bytes((3, 4))
 _APOSTROPHES = "".join(
     chr(code) for code in (0x2019, 0x2018, 0x201B, 0x02BC, 0x02BB, 0x02B9, 0x2032, 0xFF07, 0xB4)
 )
-_APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(_APOSTROPHES + "`", "'"))
+APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(_APOSTROPHES + "`", "'"))
 # A backslash escape as Python, JSON or TOML write it: a backslash, then `u` and four hex
 # digits, `U` and eight, or one of `n`, `r`, `t` (a line break or tab, read as a space).
 _ESCAPE = re.compile(r"[\\](?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|[nrt])")
@@ -135,14 +153,15 @@ _CHORD_NAME = re.compile(
     r"(?:/(?:[A-G][#b]?|[#b]?[1-7]))?"  # bass note
     r"|N\.?C\.?"  # no chord
 )
-_BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
+BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
 # One initial, or the same initial repeated (`CC` is the chorus twice), then an optional number.
 _ROAD_MAP_TOKEN = "(?:" + "|".join(f"{letter}+" for letter in ROAD_MAP_INITIALS) + r")\d*"
 _ROAD_MAP_START = re.compile(rf"\s*{_ROAD_MAP_TOKEN}(?:\s*-\s*{_ROAD_MAP_TOKEN})+(?=\s|$)")
 # What may follow the road map on a header line: tempo, key, capo and time signature.
 _HEADER_WORD = re.compile(r"\d+(?:/\d+)?|bpm|key|capo|time|tempo", re.IGNORECASE)
-_CHO_DIRECTIVE = re.compile(r"\{\s*[\w-]+\s*(?::\s*([^{}]*?))?\s*\}")
-_BRACKET = re.compile(r"\[([^\]]*)\]")
+# `{name: value}`: group 1 is the name, group 2 the value (None for `{name}`).
+CHO_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
+BRACKET = re.compile(r"\[([^\]]*)\]")
 
 # For each first MIN_WORDS words, the known lines (as word tuples) that start with them.
 type SongIndex = dict[tuple[str, ...], list[tuple[str, ...]]]
@@ -183,7 +202,7 @@ def normalize_line(text: str) -> str:
     (straight, curly, a grave accent), a composed or decomposed accent, an invisible format
     character, or an escape (a backslash escape, `&rsquo;`) normalize to the same string.
     """
-    text = _unescape(text).translate(_APOSTROPHE_TABLE)
+    text = _unescape(text).translate(APOSTROPHE_TABLE)
     if not text.isascii():
         text = unicodedata.normalize("NFKC", text)
         text = "".join(char for char in text if unicodedata.category(char) not in ("Cf", "Mn"))
@@ -204,7 +223,7 @@ def is_chord_line(text: str) -> bool:
     """
     tokens = text.split()
     return bool(tokens) and all(
-        is_chord_name(token) or _BAR_OR_REPEAT.fullmatch(token) for token in tokens
+        is_chord_name(token) or BAR_OR_REPEAT.fullmatch(token) for token in tokens
     )
 
 
@@ -297,10 +316,24 @@ def read_text(path: Path) -> str:
         return data.decode("cp1252")
 
 
-def _bracket_text(match: re.Match[str]) -> str:
-    """Return the text a `[...]` in a ChordPro line stands for: nothing for a chord."""
-    inside = match.group(1)
-    return "" if is_chord_name(inside) else f" {inside.removeprefix('*')} "
+def replace_brackets(text: str, annotations: list[str] | None = None) -> str:
+    """Return `text` with each `[...]` of a ChordPro line replaced by the words it stands for.
+
+    A chord (`[G]`) stands for nothing. Any other bracket keeps its text, with a leading `*`
+    (an annotation such as `[*cresc.]`) removed. When `annotations` is given, the text of an
+    annotation is appended to it and replaced by a space, so the caller can treat it apart.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        inside = match.group(1)
+        if inside.startswith("*"):
+            if annotations is None:
+                return f" {inside[1:]} "
+            annotations.append(inside[1:])
+            return " "
+        return "" if is_chord_name(inside) else f" {inside} "
+
+    return BRACKET.sub(replace, text)
 
 
 def _cho_line(line: str) -> str:
@@ -308,10 +341,10 @@ def _cho_line(line: str) -> str:
     stripped = line.strip()
     if stripped.startswith("#"):
         return stripped[1:]
-    directive = _CHO_DIRECTIVE.fullmatch(stripped)
+    directive = CHO_DIRECTIVE.fullmatch(stripped)
     if directive is not None:
-        return _BRACKET.sub(_bracket_text, directive.group(1) or "")
-    return _BRACKET.sub(_bracket_text, line)
+        return replace_brackets(directive.group(2) or "")
+    return replace_brackets(line)
 
 
 def read_lines(path: Path) -> list[str]:
@@ -350,8 +383,9 @@ def collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) 
     Files whose name matches a pattern in `skip_names` (`Lorem Ipsum Sample*`) and Word's
     `~$` lock files are not read. A song file that cannot be read (a damaged `.docx`, a file
     another program has locked) and a folder that cannot be listed are counted, not fatal;
-    files of an `UNREADABLE_KINDS` suffix are counted by suffix; a folder that holds no song
-    file is named. `main` decides what each means.
+    a file of any kind other than the song kinds and `IGNORED_KINDS` (an `UNREADABLE_KINDS`
+    suffix, or one listed nowhere) is counted by suffix; a folder that holds no song file is
+    named. `main` decides what each means.
     """
     known: set[str] = set()
     unreadable = 0
@@ -364,10 +398,11 @@ def collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) 
             suffix = path.suffix.lower()
             if path.name.startswith("~$") or _is_skipped(path.name, skip_names):
                 continue
-            if suffix in UNREADABLE_KINDS:
-                unsupported[suffix] = unsupported.get(suffix, 0) + 1
+            if suffix in IGNORED_KINDS:
                 continue
             if suffix not in SOURCE_SUFFIXES:
+                kind = suffix or "(no extension)"
+                unsupported[kind] = unsupported.get(kind, 0) + 1
                 continue
             song_files += 1
             try:
@@ -451,7 +486,7 @@ def read_paths_file(paths_file: Path) -> PathsConfig:
 def _setup_problems(found: SongLines, paths_file: Path) -> list[str]:
     """Return a message for each reason the song lines `found` cannot be trusted."""
     problems = [
-        f"The folder {folder} listed in {paths_file} holds no .docx, .txt or .cho file."
+        f"The folder {folder} listed in {paths_file} holds no .docx, .txt, .md or .cho file."
         for folder in found.empty_folders
     ]
     if found.unsupported:
@@ -531,6 +566,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     failed = False
     for path in args.files:
         if not path.is_file():
+            print(f"{path}: is not a file, so it was not checked", file=sys.stderr)
+            failed = True
             continue
         try:
             lines = read_lines(path)

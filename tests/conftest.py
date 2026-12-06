@@ -6,6 +6,7 @@ import os
 import zipfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import pytest
 
@@ -51,7 +52,7 @@ def write_docx(
     `parts` maps further zip member names to their text; a `word/document.xml` there
     replaces the one built from `paragraphs`.
     """
-    body = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in paragraphs)
+    body = "".join(f"<w:p><w:r><w:t>{escape(text)}</w:t></w:r></w:p>" for text in paragraphs)
     members = {"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
     members.update(parts or {})
     with zipfile.ZipFile(path, "w") as archive:

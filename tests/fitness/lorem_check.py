@@ -17,7 +17,15 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from check_no_song_words import ROAD_MAP_INITIALS, docx_paragraphs, is_chord_line, is_chord_name
+from check_no_song_words import (
+    APOSTROPHE_TABLE,
+    BAR_OR_REPEAT,
+    CHO_DIRECTIVE,
+    ROAD_MAP_INITIALS,
+    docx_paragraphs,
+    is_chord_line,
+    replace_brackets,
+)
 
 __all__ = [
     "EXEMPT_WORDS",
@@ -87,11 +95,7 @@ EXEMPT_WORDS = frozenset(
 _STRUCTURE_LETTERS = frozenset(ROAD_MAP_INITIALS + "ABCDEFG")
 # Directives whose value is a chord definition, not text.
 _UNCHECKED_DIRECTIVES = frozenset({"define", "chord"})
-_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
-_BRACKET = re.compile(r"\[([^\]]*)\]")
-_BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
-_APOSTROPHE_TABLE = str.maketrans(dict.fromkeys((chr(0x2019), chr(0x2018), chr(0xB4), "`"), "'"))
 
 
 def load_lorem_words(path: Path = LOREM_WORDS_FILE) -> frozenset[str]:
@@ -114,23 +118,6 @@ def fixture_files(root: Path = FIXTURES) -> list[Path]:
     )
 
 
-def _split_brackets(text: str) -> tuple[str, list[str]]:
-    """Return `text` with its chord brackets removed, and the texts of its annotations.
-
-    A bracket that is neither a chord nor an annotation (`[*cresc.]`) keeps its text.
-    """
-    annotations: list[str] = []
-
-    def replace(match: re.Match[str]) -> str:
-        inside = match.group(1)
-        if inside.startswith("*"):
-            annotations.append(inside[1:])
-            return " "
-        return "" if is_chord_name(inside) else f" {inside} "
-
-    return _BRACKET.sub(replace, text), annotations
-
-
 def _cho_texts(path: Path) -> Iterator[tuple[int, str, bool]]:
     """Yield `(line number, text, is structure)` for each text of a ChordPro file."""
     for number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
@@ -140,18 +127,20 @@ def _cho_texts(path: Path) -> Iterator[tuple[int, str, bool]]:
         if line.startswith("#"):
             yield number, line[1:], True
             continue
-        directive = _DIRECTIVE.fullmatch(line)
+        directive = CHO_DIRECTIVE.fullmatch(line)
         if directive is not None:
             name, value = directive.group(1), directive.group(2)
             if value and name.lower() not in _UNCHECKED_DIRECTIVES:
-                text, annotations = _split_brackets(value)
+                annotations: list[str] = []
+                text = replace_brackets(value, annotations)
                 yield number, " ".join([text, *annotations]), True
             continue
         if line.startswith("{"):
             # Not one well-formed directive (two on a line, say): every word in it is checked.
             yield number, line, True
             continue
-        lyric, annotations = _split_brackets(line)
+        annotations = []
+        lyric = replace_brackets(line, annotations)
         yield number, lyric, False
         for annotation in annotations:
             yield number, annotation, True
@@ -190,8 +179,8 @@ def foreign_words(path: Path, lorem: frozenset[str]) -> list[tuple[int, str]]:
         raise ValueError(f"{path.name}: only .cho and .docx fixtures are checked")
     found: list[tuple[int, str]] = []
     for number, text, structure in texts:
-        kept = " ".join(token for token in text.split() if not _BAR_OR_REPEAT.fullmatch(token))
-        for word in _WORD.findall(kept.translate(_APOSTROPHE_TABLE)):
+        kept = " ".join(token for token in text.split() if not BAR_OR_REPEAT.fullmatch(token))
+        for word in _WORD.findall(kept.translate(APOSTROPHE_TABLE)):
             if not _is_allowed(word, lorem, structure):
                 found.append((number, word))
     return found

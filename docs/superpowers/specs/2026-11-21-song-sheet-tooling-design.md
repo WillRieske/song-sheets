@@ -1291,7 +1291,7 @@ mistakes made on 2026-12-05.
 | Lorem source with ccli `0000000` and copyright `0000 Lorem Ipsum Publishing`, built as a single chart | the last line is exactly `CCLI Song # 0000000 © 0000 Lorem Ipsum Publishing CCLI License # <profile number>` |
 | `build` with no CCLI details; with no road map; with no tempo | `[CCLI details needed]`; `[road map needed]`; no tempo on the line; each named in the output |
 | Sections of 1, 3, 4, 5, 6, 7, 8 and 9 lines on the slide lyrics sheet; a section with no lines | blocks of 1; 3; 4; 5; 6; 4 and 3; 4 and 4; 4 and 5; no block and no marker |
-| Second chord wanted 6.0 pt after the previous chord ends; and wanted 2.0 pt after | both get 2 whole spaces; the first is pushed 0.67 pt and not reported; the second is pushed 4.67 pt and reported |
+| Second chord, inside the same word, wanted 6.0 pt after the previous chord ends; and wanted 2.0 pt after | both get 2 whole spaces; the first is pushed 0.67 pt and not reported; the second is pushed 4.67 pt and reported |
 | Wide line with commas at 36% and 50% of its width | cut after the one at 50% |
 | `build --arrangement blues --key G`; `build --key G --skip Bridge,Chorus#2` | `- G (blues).docx`; `- G (no bridge, no chorus 2).docx` |
 | `catalog --dry-run` with no `--report` | the report is printed; no file is written anywhere |

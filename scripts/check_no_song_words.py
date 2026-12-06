@@ -81,10 +81,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # The song files read from the user's folders.
 SOURCE_SUFFIXES = frozenset({".docx", ".txt", ".cho", ".md"})
-# Song files this check cannot read. Each one is a song it cannot protect, so `main` stops
-# (exit 2) until a `!` line in .songwords-paths skips it by name (`!*.doc`): the gap is then
-# the user's decision, not an accident. Reading them (converting `.doc` with LibreOffice and
-# reading PDF text with Ghostscript) is left to a later plan.
+# Documentation only: the song kinds known to be unreadable here. No logic uses this set; any
+# kind outside SOURCE_SUFFIXES and IGNORED_KINDS is counted the same way. Each one is a song
+# this check cannot protect, so `main` stops (exit 2) until a `!` line in .songwords-paths
+# skips it by name (`!*.doc`): the gap is then the user's decision, not an accident. Reading
+# them (converting `.doc` with LibreOffice and reading PDF text with Ghostscript) is left to
+# a later plan.
 UNREADABLE_KINDS = frozenset({".doc", ".pdf", ".rtf", ".odt", ".pptx"})
 # File kinds in a song folder that are known not to be songs: pictures, sound and video, and
 # the files the operating system or Windows adds. Any other suffix, or none, is a file this
@@ -179,7 +181,7 @@ class SongLines(NamedTuple):
 
     known: set[str]  # the normalized song lines
     unreadable: int  # song files (or folders) that could not be read
-    unsupported: dict[str, int]  # files of an UNREADABLE_KINDS suffix not skipped, by suffix
+    unsupported: dict[str, int]  # files of any unlisted kind not skipped, by suffix
     empty_folders: list[Path]  # listed folders that hold no song file at all
 
 

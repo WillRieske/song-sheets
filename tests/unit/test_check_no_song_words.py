@@ -143,7 +143,7 @@ class TestIsChordLine:
         assert result is False
 
     def test_a_long_number_is_decided_quickly(self) -> None:
-        """When a token is a long run of digits, is_chord_line should answer within a second.
+        """When a token is a long run of digits, is_chord_line should answer within seconds.
 
         Function under test: :func:`check_no_song_words.is_chord_line`
         """

@@ -388,3 +388,115 @@ def read(text: str) -> Song:
     for number, raw in enumerate(lines, start=1):
         parser.feed(number, raw)
     return parser.finish()
+
+
+_WRITE_WORDS = {
+    SectionKind.VERSE: "verse",
+    SectionKind.CHORUS: "chorus",
+    SectionKind.BRIDGE: "bridge",
+    SectionKind.READING: "verse",
+}
+_BARE_LABELS = {SectionKind.CHORUS: "Chorus", SectionKind.BRIDGE: "Bridge"}
+
+
+def _directive_text(name: str, value: str) -> str:
+    """Return ``{name: value}``, or ``{name}`` when the value is empty."""
+    return f"{{{name}}}" if value == "" else f"{{{name}: {value}}}"
+
+
+def _mark_text(mark: ChordMark) -> str:
+    """Return a chord or annotation as written in brackets."""
+    return f"[*{mark.text}]" if mark.annotation else f"[{mark.text}]"
+
+
+def _lyric_text(line: Line) -> str:
+    """Return a lyric line as written (chords are not written yet)."""
+    return line.lyric
+
+
+def _line_text(line: Line) -> str:
+    """Return one line as written."""
+    if line.kind is LineKind.DIRECTIVE:
+        return line.text
+    if line.kind is LineKind.COMMENT:
+        return _directive_text(line.style, line.text)
+    if line.kind is LineKind.CHORDS_ONLY:
+        return " ".join("|" if token == "|" else f"[{token}]" for token in line.tokens)
+    return _lyric_text(line)
+
+
+def _check_section(section: Section) -> None:
+    """Raise ``ChordProError`` unless ``read`` would give this section back unchanged."""
+    label = section.label
+    if not label or label != label.strip() or any(char in label for char in "{}\r\n"):
+        raise ChordProError(f"section label {label!r} must be plain text on one line")
+    if _kind_of(_WRITE_WORDS[section.kind], label) is not section.kind:
+        raise ChordProError(f"section label {label!r} would be read as another kind of section")
+    if section.kind is not SectionKind.READING:
+        return
+    for line in section.lines:
+        chord_only = line.kind is LineKind.CHORDS_ONLY and any(
+            token != "|" and not token.startswith("*") for token in line.tokens
+        )
+        if chord_only or line.lead_in is not None or any(not m.annotation for m in line.chords):
+            raise ChordProError(f"a Reading section carries no chords ({label!r})")
+
+
+def _section_lines(song: Song, section: Section) -> list[str]:
+    """Return the lines of one section: its key change, start, lines and end."""
+    _check_section(section)
+    lines: list[str] = []
+    if section.key is not None:
+        if song.key is None:
+            raise ChordProError("a section key needs the song's own key")
+        lines.append(_directive_text("key", section.key))
+    word = _WRITE_WORDS[section.kind]
+    label = "" if _BARE_LABELS.get(section.kind) == section.label else section.label
+    lines.append(_directive_text(f"start_of_{word}", label))
+    lines.extend(_line_text(line) for line in section.lines)
+    lines.append(_directive_text(f"end_of_{word}", ""))
+    return lines
+
+
+def write(song: Song) -> str:
+    """Write a ``Song`` as ChordPro text, always in the long directive forms.
+
+    The header comes first in a fixed order, then the body in order with one blank line before
+    each item. The text uses ``\n`` line endings. Raises ``ChordProError`` for a song that
+    ``read`` would refuse or change: a section key with no song key, a negative ``Extra``
+    position, a section label that is not plain text or would be read as another kind of section,
+    a chord in a ``READING`` section, and a lyric line that is empty, holds a bracket, starts with
+    ``{`` or ``#``, ends in a space, or starts with a space under a chord.
+
+    ``write`` is for songs the toolkit builds. Given a song read from a file a person has edited,
+    it writes the house form: ``#`` lines and blank lines inside a section are lost, the header is
+    put in its fixed order, the short directive names, ``label="..."`` and chord-line spacing are
+    rewritten to the long forms, and an unknown directive moves to its place in the body.
+    """
+    pairs = (
+        ("title", song.title),
+        ("composer", song.composer),
+        ("copyright", song.copyright),
+        ("meta", None if song.ccli is None else f"ccli {song.ccli}".rstrip()),
+        ("key", song.key),
+        ("tempo", song.tempo),
+        ("time", song.time),
+        ("x_roadmap", song.roadmap),
+        ("x_arrangement", song.arrangement),
+    )
+    out = [_directive_text(name, value) for name, value in pairs if value is not None]
+    extras: dict[int, list[str]] = {}
+    for extra in song.extras:
+        if extra.position < 0:
+            raise ChordProError(f"the directive {extra.text!r} has a negative position")
+        extras.setdefault(min(extra.position, len(song.body)), []).append(extra.text)
+    out.extend(extras.get(0, []))
+    for index in range(len(song.body) + 1):
+        if index > 0:
+            for text in extras.get(index, []):
+                out.extend(["", text] if out else [text])
+        if index < len(song.body):
+            item = song.body[index]
+            block = _section_lines(song, item) if isinstance(item, Section) else [_line_text(item)]
+            out.extend(["", *block] if out else block)
+    return "\n".join(out) + "\n" if out else ""

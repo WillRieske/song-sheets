@@ -14,6 +14,7 @@ from songsheets.chordpro import (
     SectionKind,
     Song,
     read,
+    write,
 )
 
 
@@ -635,3 +636,313 @@ class TestReadLines:
 
         # Assert
         assert (with_bom_and_crlf, with_cr) == (read(plain), read(plain))
+
+
+class TestWrite:
+    """Tests for writing the header, the body and the unknown directives."""
+
+    def test_header_in_fixed_order(self) -> None:
+        """When a song has header fields, write should put them first in the house order.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(
+            title="Lorem Ipsum Dolor Sit",
+            composer="Consectetur Adipiscing, Tempor Incididunt",
+            copyright="0000 Lorem Ipsum Publishing",
+            ccli="0000000",
+            key="G",
+            tempo="60",
+            time="4/4",
+            roadmap="I-V1-C-V1-C",
+            arrangement="blues",
+        )
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho(
+            "{title: Lorem Ipsum Dolor Sit}",
+            "{composer: Consectetur Adipiscing, Tempor Incididunt}",
+            "{copyright: 0000 Lorem Ipsum Publishing}",
+            "{meta: ccli 0000000}",
+            "{key: G}",
+            "{tempo: 60}",
+            "{time: 4/4}",
+            "{x_roadmap: I-V1-C-V1-C}",
+            "{x_arrangement: blues}",
+        )
+
+    def test_empty_song_is_empty_text(self) -> None:
+        """When a song has nothing in it, write should give empty text.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song()
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == ""
+
+    def test_sections_comments_and_extras_in_body_order(self) -> None:
+        """When the body has comments and sections, write should keep their order and spacing.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(
+            title="Lorem",
+            key="G",
+            body=(
+                Line(kind=LineKind.COMMENT, text="intro: last line of Chorus"),
+                Section(
+                    kind=SectionKind.VERSE,
+                    label="Verse 1",
+                    lines=(
+                        Line(kind=LineKind.COMMENT, text="lorem solum"),
+                        Line(kind=LineKind.LYRIC, lyric="Lorem ipsum dolor"),
+                    ),
+                ),
+                Section(kind=SectionKind.CHORUS, label="Chorus", lines=()),
+                Section(kind=SectionKind.CHORUS, label="Refrain", lines=(), key="A"),
+                Section(kind=SectionKind.BRIDGE, label="Bridge 2", lines=()),
+                Section(kind=SectionKind.READING, label="Reading", lines=()),
+                Line(kind=LineKind.COMMENT, text="lorem", style="comment"),
+            ),
+            extras=(
+                Extra(text="{capo: 2}", position=0),
+                Extra(text="{x_other: 1}", position=2),
+                Extra(text="{album: Ipsum}", position=7),
+            ),
+        )
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho(
+            "{title: Lorem}",
+            "{key: G}",
+            "{capo: 2}",
+            "",
+            "{comment_italic: intro: last line of Chorus}",
+            "",
+            "{start_of_verse: Verse 1}",
+            "{comment_italic: lorem solum}",
+            "Lorem ipsum dolor",
+            "{end_of_verse}",
+            "",
+            "{x_other: 1}",
+            "",
+            "{start_of_chorus}",
+            "{end_of_chorus}",
+            "",
+            "{key: A}",
+            "{start_of_chorus: Refrain}",
+            "{end_of_chorus}",
+            "",
+            "{start_of_bridge: Bridge 2}",
+            "{end_of_bridge}",
+            "",
+            "{start_of_verse: Reading}",
+            "{end_of_verse}",
+            "",
+            "{comment: lorem}",
+            "",
+            "{album: Ipsum}",
+        )
+
+    def test_section_key_without_song_key_is_an_error(self) -> None:
+        """When a section has a key but the song has none, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(Section(kind=SectionKind.VERSE, label="Verse 1", lines=(), key="A"),))
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            write(song)
+
+        # Assert
+        assert re.search("song's own key", str(caught.value))
+
+    def test_chord_only_line(self) -> None:
+        """When a line is chord-only, write should put one space between chords and bars.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.CHORDS_ONLY, tokens=("A", "E", "|", "F", "*cresc."))
+        song = Song(body=(line,))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "[A] [E] | [F] [*cresc.]\n"
+
+    def test_unknown_directive_line_is_written_as_it_was(self) -> None:
+        """When a section holds a directive line, write should give its text back unchanged.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        lines = (Line(kind=LineKind.DIRECTIVE, text="{ textfont : Arial }"),)
+        song = Song(body=(Section(kind=SectionKind.VERSE, label="Verse 1", lines=lines),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho("{start_of_verse: Verse 1}", "{ textfont : Arial }", "{end_of_verse}")
+
+    def test_empty_ccli_number_is_written_without_a_trailing_space(self) -> None:
+        """When the CCLI number is empty, write should give ``{meta: ccli}`` with no space.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(ccli="")
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == "{meta: ccli}\n"
+
+    def test_extra_past_the_end_is_written_last(self) -> None:
+        """When a directive's position is past the body, write should put it after the last item.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        body = (Line(kind=LineKind.COMMENT, text="lorem"),)
+        song = Song(title="Lorem", body=body, extras=(Extra(text="{capo: 2}", position=99),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho("{title: Lorem}", "", "{comment_italic: lorem}", "", "{capo: 2}")
+
+    def test_negative_directive_position_is_an_error(self) -> None:
+        """When a directive's position is negative, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(extras=(Extra(text="{capo: 2}", position=-1),))
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            write(song)
+
+        # Assert
+        assert re.search("negative position", str(caught.value))
+
+    def test_reading_may_hold_bars_and_annotations(self) -> None:
+        """When a reading holds only a bar and an annotation, write should accept it.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.CHORDS_ONLY, tokens=("|", "*cresc."))
+        song = Song(body=(Section(kind=SectionKind.READING, label="Reading", lines=(line,)),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho("{start_of_verse: Reading}", "| [*cresc.]", "{end_of_verse}")
+        assert read(text) == song
+
+    @pytest.mark.parametrize(
+        ("section", "message"),
+        [
+            pytest.param(
+                Section(
+                    SectionKind.READING,
+                    "Reading",
+                    (Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(0, "G"),)),),
+                ),
+                "carries no chords",
+                id="chord in a reading",
+            ),
+            pytest.param(
+                Section(
+                    SectionKind.READING,
+                    "Reading",
+                    (Line(kind=LineKind.LYRIC, lyric="Lorem", lead_in=ChordMark(0, "G")),),
+                ),
+                "carries no chords",
+                id="lead-in in a reading",
+            ),
+            pytest.param(
+                Section(
+                    SectionKind.READING,
+                    "Reading",
+                    (Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "|")),),
+                ),
+                "carries no chords",
+                id="chord-only line in a reading",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Reading", ()),
+                "another kind of section",
+                id="verse labeled Reading",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Reading 2", ()),
+                "another kind of section",
+                id="verse labeled Reading 2",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "refrain", ()),
+                "another kind of section",
+                id="verse labeled refrain",
+            ),
+            pytest.param(
+                Section(SectionKind.READING, "Lorem", ()),
+                "another kind of section",
+                id="reading with another label",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "", ()), "plain text on one line", id="empty label"
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, " Verse 1", ()),
+                "plain text on one line",
+                id="label with a leading space",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Verse 1}", ()),
+                "plain text on one line",
+                id="label with a brace",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Verse\n1", ()),
+                "plain text on one line",
+                id="label with a line break",
+            ),
+        ],
+    )
+    def test_inconsistent_section_is_an_error(self, section: Section, message: str) -> None:
+        """When a section would read back changed or refused, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(section,))
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            write(song)
+
+        # Assert
+        assert re.search(message, str(caught.value))

@@ -4,9 +4,12 @@ import io
 import random
 import shutil
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from songsheets import docx_io
 from songsheets.docx_io import (
@@ -15,9 +18,11 @@ from songsheets.docx_io import (
     Footer,
     Line,
     PageSetup,
+    Paragraph,
     Run,
     from_bytes,
     read_docx,
+    to_bytes,
 )
 from songsheets.profile import CHART
 
@@ -126,6 +131,31 @@ def read_or_error(data: bytes) -> Document | DocxError:
         return from_bytes(data, "Lorem Changed.docx")
     except DocxError as error:
         return error
+
+
+def make_line(text: str = "", size: float = 12.0, break_size: float = 12.0) -> Line:
+    """Make a line holding one run of ``text`` (no run if empty) and a break of ``break_size``."""
+    runs = (Run(text=text, size=size),) if text else ()
+    return Line(runs=runs, break_size=break_size)
+
+
+def single(*lines: Line) -> Paragraph:
+    """Make one paragraph of the given lines."""
+    return Paragraph(lines=tuple(lines))
+
+
+def make_document(*paragraphs: Paragraph, footer: Footer | None = None) -> Document:
+    """Make a document of the given paragraphs on the house page."""
+    return Document(paragraphs=paragraphs, page=PageSetup(), footer=footer)
+
+
+def rewrite_part(data: bytes, part: str, text: str) -> bytes:
+    """Copy a .docx held in ``data``, replacing the text of one part."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        for item in source.namelist():
+            target.writestr(item, text if item == part else source.read(item))
+    return out.getvalue()
 
 
 def texts(lines: tuple[Line, ...]) -> list[list[str]]:
@@ -1047,3 +1077,485 @@ class TestFromBytes:
 
         # Assert
         assert str(caught.value).startswith(expected_start)
+
+    def test_when_the_footer_is_named_by_an_absolute_target_from_bytes_should_find_it(self) -> None:
+        """When the footer relationship has an absolute target, from_bytes should find the footer.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        footer = Footer(center=(Run(text="Lorem", size=6.0),), page_number_size=12.0)
+        data = to_bytes(make_document(single(make_line("Lorem")), footer=footer))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            rels = archive.read("word/_rels/document.xml.rels").decode("utf-8")
+        data = rewrite_part(
+            data,
+            "word/_rels/document.xml.rels",
+            rels.replace('"footer1.xml"', '"/word/footer1.xml"'),
+        )
+
+        # Act
+        result = from_bytes(data)
+
+        # Assert
+        assert result.footer == footer
+
+    def test_when_the_footer_part_is_empty_from_bytes_should_give_no_footer(self) -> None:
+        """When the footer part holds no paragraph, from_bytes should give no footer.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        footer = Footer(center=(Run(text="Lorem", size=6.0),), page_number_size=12.0)
+        data = to_bytes(make_document(single(make_line("Lorem")), footer=footer))
+        data = rewrite_part(data, "word/footer1.xml", f"<w:ftr {NAMESPACE}/>")
+
+        # Act
+        result = from_bytes(data)
+
+        # Assert
+        assert result.footer is None
+
+
+class TestToBytes:
+    """Tests for writing a document as .docx bytes."""
+
+    @pytest.mark.parametrize("sample", ["numbers", "keyed", "lyrics", "congregation"])
+    def test_when_a_lorem_sample_is_written_and_read_again_to_bytes_should_keep_it_equal(
+        self, sample: str
+    ) -> None:
+        """When a Lorem sample is written and read again, to_bytes should keep it equal.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        original = read_docx(FIXTURES / f"lorem-sample-{sample}.docx")
+
+        # Act
+        again = from_bytes(to_bytes(original))
+
+        # Assert
+        assert again == original
+
+    def test_when_the_bytes_are_saved_to_a_file_to_bytes_should_give_a_file_read_docx_reads(
+        self, tmp_path: Path
+    ) -> None:
+        """When the bytes are saved to a file, to_bytes should give a file read_docx reads.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        original = read_docx(FIXTURES / "lorem-sample-numbers.docx")
+        path = tmp_path / "Lorem Round Trip.docx"
+
+        # Act
+        path.write_bytes(to_bytes(original))
+        result = read_docx(path)
+
+        # Assert
+        assert result == original
+
+    def test_when_a_run_is_bold_italic_superscript_symbol_to_bytes_should_keep_all(self) -> None:
+        """When a run is bold, italic, superscript and Segoe UI Symbol, to_bytes should keep all.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        flat = Run(
+            text=FLAT,
+            size=11.5,
+            bold=True,
+            italic=True,
+            superscript=True,
+            font="Segoe UI Symbol",
+        )
+        line = Line(runs=(Run(text="G", size=12.0), flat), break_size=7.5, break_bold=True)
+        document = make_document(single(line))
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again == document
+
+    def test_when_text_holds_xml_characters_and_edge_spaces_to_bytes_should_keep_them(self) -> None:
+        """When text holds XML characters and edge spaces, to_bytes should keep them exactly.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        pieces = [
+            '  G   & <C> "q" \'s  ',
+            "      ",
+            FLAT + chr(0x2019) + chr(0x00A9) + " x ",
+            "]]>",
+        ]
+        line = Line(runs=tuple(Run(text=t, size=12.0) for t in pieces), break_size=12.0)
+        document = make_document(single(line))
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again == document
+
+    def test_when_a_font_name_holds_a_quote_to_bytes_should_keep_it(self) -> None:
+        """When a font name holds a quote, to_bytes should write it so it reads back unchanged.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        quoted = Run(text="G", size=12.0, font='Lorem "Ipsum" & Co')
+        document = make_document(single(Line(runs=(quoted,), break_size=12.0)))
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again == document
+
+    def test_when_a_paragraph_starts_with_a_column_break_to_bytes_should_keep_the_break(
+        self,
+    ) -> None:
+        """When paragraphs start with column breaks, to_bytes should keep the breaks.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        first = single(make_line("Lorem"), make_line())
+        second = replace(first, column_break_before=True)
+        document = make_document(first, second, second)
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert [p.column_break_before for p in again.paragraphs] == [False, True, True]
+        assert again == document
+
+    @pytest.mark.parametrize(
+        ("spacing_after", "line_spacing", "expected"),
+        [
+            (0, 240, (0, 240)),
+            (160, 259, (160, 259)),
+            (120, None, (120, 240)),
+            (None, 276, (0, 276)),
+        ],
+    )
+    def test_when_a_paragraph_sets_spacing_to_bytes_should_keep_it(
+        self, spacing_after: int | None, line_spacing: int | None, expected: tuple[int, int]
+    ) -> None:
+        """When a paragraph sets its spacing, to_bytes should keep it (None means 0 and 240).
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        paragraph = Paragraph(
+            lines=(make_line("Lorem"),), spacing_after=spacing_after, line_spacing=line_spacing
+        )
+
+        # Act
+        again = from_bytes(to_bytes(make_document(paragraph)))
+
+        # Assert
+        assert (again.paragraphs[0].spacing_after, again.paragraphs[0].line_spacing) == expected
+
+    @pytest.mark.parametrize(
+        "footer",
+        [
+            Footer(center=(Run(text="CCLI License # 00000", size=6.0),), page_number_size=12.0),
+            Footer(
+                center=(
+                    Run(text="CCLI License # 00000", size=6.0),
+                    Run(text=" & Co", size=6.0, bold=True),
+                ),
+                page_number_size=None,
+            ),
+            Footer(center=(), page_number_size=12.0),
+        ],
+    )
+    def test_when_the_document_has_a_packet_footer_to_bytes_should_keep_page_and_footer(
+        self, footer: Footer
+    ) -> None:
+        """When the document has a packet footer and page setup, to_bytes should keep both.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        page = PageSetup(margin_top=432, margin_bottom=720, margin_left=288, margin_right=288)
+        document = Document(
+            paragraphs=(single(make_line("Lorem")),), page=page, footer=footer, default_size=12.0
+        )
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again.page == page
+        assert again.footer == footer
+        assert again == document
+
+    def test_when_the_document_has_no_footer_to_bytes_should_write_no_footer_part(self) -> None:
+        """When the document has no footer, to_bytes should write no footer part.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = make_document(single(make_line("Lorem")))
+
+        # Act
+        data = to_bytes(document)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+
+        # Assert
+        assert "word/footer1.xml" not in names
+        assert from_bytes(data).footer is None
+
+    def test_when_the_default_size_is_12_to_bytes_should_write_it_to_styles(self) -> None:
+        """When the default size is 12, to_bytes should write it so the file reads back as 12.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = Document(
+            paragraphs=(single(make_line("Lorem")),), page=PageSetup(), default_size=12.0
+        )
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again.default_size == 12.0
+
+    def test_when_the_same_document_is_written_twice_to_bytes_should_give_the_same_bytes(
+        self,
+    ) -> None:
+        """When the same document is written twice, to_bytes should give the same bytes.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = read_docx(FIXTURES / "lorem-sample-keyed.docx")
+
+        # Act
+        first, second = to_bytes(document), to_bytes(document)
+
+        # Assert
+        assert first == second
+
+    def test_when_the_document_has_left_behind_counts_to_bytes_should_not_write_them(self) -> None:
+        """When the document has left-behind counts, to_bytes should not write them.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = Document(
+            paragraphs=(single(make_line("Lorem")),),
+            page=PageSetup(),
+            left_behind={"pictures": 2, "tabs": 1},
+        )
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again.left_behind == {}
+        assert again == document
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Lorem\nIpsum",
+            "Lorem\tIpsum",
+            "Lorem\fIpsum",
+            chr(0),
+            chr(0xD800),
+            chr(0xFFFE),
+            chr(0xFFFF),
+        ],
+    )
+    def test_when_run_text_holds_a_character_xml_cannot_hold_to_bytes_should_raise(
+        self, text: str
+    ) -> None:
+        """When run text holds a character XML cannot hold, to_bytes should raise a DocxError.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = make_document(single(Line(runs=(Run(text=text, size=12.0),), break_size=12.0)))
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "run text" in str(caught.value)
+        assert "cannot hold" in str(caught.value)
+
+    @pytest.mark.parametrize("font", ["Lorem\nIpsum", chr(0xD800), chr(0xFFFF)])
+    def test_when_a_font_name_holds_a_character_xml_cannot_hold_to_bytes_should_raise(
+        self, font: str
+    ) -> None:
+        """When a font name holds a character XML cannot hold, to_bytes should raise a DocxError.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        styled = Run(text="Lorem", size=12.0, font=font)
+        document = make_document(single(Line(runs=(styled,), break_size=12.0)))
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "font name" in str(caught.value)
+        assert "cannot hold" in str(caught.value)
+
+    def test_when_a_font_name_is_empty_to_bytes_should_raise(self) -> None:
+        """When a font name is empty, to_bytes should raise a DocxError naming the font.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        styled = Run(text="Lorem", size=12.0, font="")
+        document = make_document(single(Line(runs=(styled,), break_size=12.0)))
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "font name is empty" in str(caught.value)
+
+    @pytest.mark.parametrize("size", [10.3, 0.0, -1.0, 0.2, float("nan"), float("inf")])
+    def test_when_a_size_is_not_a_whole_half_point_to_bytes_should_raise(self, size: float) -> None:
+        """When a size is not a positive whole number of half-points, to_bytes should raise.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        line = Line(runs=(Run(text="Lorem", size=size),), break_size=12.0)
+        document = make_document(single(line))
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "half-points" in str(caught.value)
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            pytest.param(make_document(single(Line(runs=(), break_size=10.3))), id="break size"),
+            pytest.param(
+                make_document(
+                    single(make_line("Lorem")),
+                    footer=Footer(center=(), page_number_size=10.3),
+                ),
+                id="page number size",
+            ),
+            pytest.param(
+                Document(
+                    paragraphs=(single(make_line("Lorem")),), page=PageSetup(), default_size=10.3
+                ),
+                id="default size",
+            ),
+        ],
+    )
+    def test_when_another_size_is_not_a_whole_half_point_to_bytes_should_raise(
+        self, document: Document
+    ) -> None:
+        """When a break, page number or default size is not a whole half-point, to_bytes raises.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange (the parametrized ``document`` is the arrange)
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "half-points" in str(caught.value)
+
+    def test_when_a_paragraph_sets_no_spacing_to_bytes_should_write_no_gap_and_single_lines(
+        self,
+    ) -> None:
+        """When a paragraph sets no spacing, to_bytes should write 0 pt after and single spacing.
+
+        Only a paragraph built in code can hold `None`; a read always gives numbers.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        paragraph = Paragraph(lines=(make_line("Lorem"),), spacing_after=None, line_spacing=None)
+
+        # Act
+        data = to_bytes(make_document(paragraph))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            styles = archive.read("word/styles.xml").decode("utf-8")
+            body = archive.read("word/document.xml").decode("utf-8")
+
+        # Assert
+        assert '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>' in styles
+        assert "<w:spacing" not in body
+
+    def test_when_a_paragraph_has_no_lines_to_bytes_should_raise(self) -> None:
+        """When a paragraph has no lines, to_bytes should raise a DocxError.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = make_document(Paragraph(lines=()))
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            to_bytes(document)
+
+        # Assert
+        assert "at least one line" in str(caught.value)
+
+    @given(
+        text=st.text(
+            alphabet=st.characters(
+                min_codepoint=0x20,
+                exclude_categories=["Cs"],
+                exclude_characters=chr(0xFFFE) + chr(0xFFFF),
+            ),
+            min_size=1,
+        )
+    )
+    def test_when_run_text_is_any_text_to_bytes_should_read_back_the_same_text(
+        self, text: str
+    ) -> None:
+        """When run text holds only characters XML can hold, to_bytes should keep it.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange (the drawn ``text`` is the arrange)
+        line = Line(runs=(Run(text=text, size=12.0),), break_size=12.0)
+        document = make_document(single(line))
+
+        # Act
+        again = from_bytes(to_bytes(document))
+
+        # Assert
+        assert again == document
+
+    def test_when_a_run_has_no_text_to_bytes_should_write_nothing_for_it(self) -> None:
+        """When a run has no text, to_bytes should write nothing for it.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        runs = (Run(text="", size=12.0), Run(text="Lorem", size=12.0))
+        document = make_document(single(Line(runs=runs, break_size=12.0)))
+
+        # Act
+        result = from_bytes(to_bytes(document)).paragraphs[0].lines[0].runs
+
+        # Assert
+        assert result == (Run(text="Lorem", size=12.0),)

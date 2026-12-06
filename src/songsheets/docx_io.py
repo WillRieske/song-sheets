@@ -7,6 +7,7 @@ footer) and counts what it cannot carry. It imports nothing else from the packag
 """
 
 import io
+import math
 import posixpath
 import zipfile
 import zlib
@@ -15,6 +16,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -641,3 +643,223 @@ def read_docx(path: Path) -> Document:
     except OSError as error:
         raise DocxError(f"{path}: cannot be read ({error})") from error
     return from_bytes(data, str(path))
+
+
+# ---------- writing ----------
+
+_NAMESPACES = (
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+)
+_XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+_ZIP_DATE = (1980, 1, 1, 0, 0, 0)  # a fixed date, so the same document gives the same bytes
+_HOUSE_FONT = "Arial"
+_NS_PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_NS_OFFICE_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+
+_CONTENT_TYPES_HEAD = (
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" '
+    'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="xml" ContentType="application/xml"/>'
+    f'<Override PartName="/word/document.xml" ContentType="{_WORD_TYPE}.document.main+xml"/>'
+    f'<Override PartName="/word/styles.xml" ContentType="{_WORD_TYPE}.styles+xml"/>'
+    f'<Override PartName="/word/settings.xml" ContentType="{_WORD_TYPE}.settings+xml"/>'
+)
+_CONTENT_TYPES_FOOTER = (
+    f'<Override PartName="/word/footer1.xml" ContentType="{_WORD_TYPE}.footer+xml"/>'
+)
+_ROOT_RELS = (
+    f'<Relationships xmlns="{_NS_PACKAGE_RELS}">'
+    f'<Relationship Id="rId1" Type="{_NS_OFFICE_RELS}/officeDocument" Target="word/document.xml"/>'
+    "</Relationships>"
+)
+_SETTINGS = (
+    f"<w:settings {_NAMESPACES}><w:compat>"
+    '<w:compatSetting w:name="compatibilityMode" '
+    'w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'
+    "</w:compat></w:settings>"
+)
+
+
+def _half_points(size: float) -> int:
+    """Convert points to Word's half-points, refusing a size that is not a whole half-point."""
+    if not math.isfinite(size) or size < 0.5 or abs(round(size * 2) - size * 2) > 1e-9:
+        raise DocxError(f"size {size} pt is not a positive number of half-points")
+    return round(size * 2)
+
+
+def _xml_cannot_hold(character: str) -> bool:
+    """Whether XML 1.0 forbids a character: a control character, a surrogate, U+FFFE or U+FFFF."""
+    code = ord(character)
+    return code < 0x20 or 0xD800 <= code <= 0xDFFF or code in (0xFFFE, 0xFFFF)
+
+
+def _check_xml_text(value: str, what: str) -> None:
+    """Raise a ``DocxError`` if ``value`` holds a character that XML cannot hold."""
+    if any(_xml_cannot_hold(character) for character in value):
+        raise DocxError(
+            f"{what} {value!r} holds a character that XML cannot hold "
+            "(a control character, a surrogate, U+FFFE or U+FFFF)"
+        )
+
+
+def _rpr(
+    size: float, *, bold: bool, italic: bool, superscript: bool = False, font: str = _HOUSE_FONT
+) -> str:
+    """Write run properties in the order Word expects them."""
+    _check_xml_text(font, "font name")
+    if not font:
+        raise DocxError("a font name is empty")
+    name = escape(font, {'"': "&quot;"})
+    parts = [f'<w:rFonts w:ascii="{name}" w:hAnsi="{name}" w:cs="{name}"/>']
+    if bold:
+        parts.append("<w:b/>")
+    if italic:
+        parts.append("<w:i/>")
+    parts.append(f'<w:sz w:val="{_half_points(size)}"/>')
+    if superscript:
+        parts.append('<w:vertAlign w:val="superscript"/>')
+    return f"<w:rPr>{''.join(parts)}</w:rPr>"
+
+
+def _run_xml(run: Run) -> str:
+    """Write one run; its text keeps every space and is escaped."""
+    _check_xml_text(run.text, "run text")
+    if not run.text:
+        return ""
+    rpr = _rpr(
+        run.size, bold=run.bold, italic=run.italic, superscript=run.superscript, font=run.font
+    )
+    return f'<w:r>{rpr}<w:t xml:space="preserve">{escape(run.text)}</w:t></w:r>'
+
+
+def _paragraph_xml(paragraph: Paragraph) -> str:
+    """Write one paragraph: a column break if asked, each line's runs then its break."""
+    if not paragraph.lines:
+        raise DocxError("a paragraph needs at least one line")
+    attributes = ""
+    if paragraph.spacing_after is not None:
+        attributes += f' w:after="{paragraph.spacing_after}"'
+    if paragraph.line_spacing is not None:
+        attributes += f' w:line="{paragraph.line_spacing}" w:lineRule="auto"'
+    spacing = f"<w:spacing{attributes}/>" if attributes else ""
+    *breaking, last = paragraph.lines
+    mark = _rpr(last.break_size, bold=last.break_bold, italic=last.break_italic)
+    body = '<w:r><w:br w:type="column"/></w:r>' if paragraph.column_break_before else ""
+    for line in breaking:
+        body += "".join(_run_xml(run) for run in line.runs)
+        line_break = _rpr(line.break_size, bold=line.break_bold, italic=line.break_italic)
+        body += f"<w:r>{line_break}<w:br/></w:r>"
+    body += "".join(_run_xml(run) for run in last.runs)
+    return f"<w:p><w:pPr>{spacing}{mark}</w:pPr>{body}</w:p>"
+
+
+def _section_xml(page: PageSetup, *, footer: bool) -> str:
+    """Write the section properties: page size, margins, columns and the footer reference."""
+    reference = '<w:footerReference w:type="default" r:id="rId3"/>' if footer else ""
+    return (
+        f"<w:sectPr>{reference}"
+        f'<w:pgSz w:w="{page.page_width}" w:h="{page.page_height}"/>'
+        f'<w:pgMar w:top="{page.margin_top}" w:right="{page.margin_right}" '
+        f'w:bottom="{page.margin_bottom}" w:left="{page.margin_left}" '
+        f'w:header="{page.header_distance}" w:footer="{page.footer_distance}" w:gutter="0"/>'
+        f'<w:cols w:num="{page.columns}" w:space="{page.column_gap}"/>'
+        "</w:sectPr>"
+    )
+
+
+def _footer_xml(footer: Footer, page: PageSetup) -> str:
+    """Write the footer: a center tab, the centered text, a right tab, then a PAGE field."""
+    width = page.page_width - page.margin_left - page.margin_right
+    tabs = (
+        f'<w:tabs><w:tab w:val="center" w:pos="{width // 2}"/>'
+        f'<w:tab w:val="right" w:pos="{width}"/></w:tabs>'
+    )
+    mark_size = footer.page_number_size or (footer.center[0].size if footer.center else 12.0)
+    body = "<w:r><w:tab/></w:r>" + "".join(_run_xml(run) for run in footer.center)
+    if footer.page_number_size is not None:
+        rpr = _rpr(footer.page_number_size, bold=False, italic=False)
+        body += "<w:r><w:tab/></w:r>"
+        body += f'<w:r>{rpr}<w:fldChar w:fldCharType="begin"/></w:r>'
+        body += f'<w:r>{rpr}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+        body += f'<w:r>{rpr}<w:fldChar w:fldCharType="separate"/></w:r>'
+        body += f"<w:r>{rpr}<w:t>1</w:t></w:r>"
+        body += f'<w:r>{rpr}<w:fldChar w:fldCharType="end"/></w:r>'
+    mark = _rpr(mark_size, bold=False, italic=False)
+    spacing = '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>'
+    return (
+        f"{_XML_HEADER}<w:ftr {_NAMESPACES}>"
+        f"<w:p><w:pPr>{tabs}{spacing}{mark}</w:pPr>{body}</w:p></w:ftr>"
+    )
+
+
+def _styles_xml(default_size: float) -> str:
+    """Write the one style part: the default size, and Normal with no spacing."""
+    half = _half_points(default_size)
+    return (
+        f"{_XML_HEADER}<w:styles {_NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr>"
+        f'<w:rFonts w:ascii="{_HOUSE_FONT}" w:hAnsi="{_HOUSE_FONT}" w:cs="{_HOUSE_FONT}"/>'
+        f'<w:sz w:val="{half}"/><w:szCs w:val="{half}"/></w:rPr></w:rPrDefault>'
+        '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'
+        "</w:pPrDefault></w:docDefaults>"
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'
+        "<w:qFormat/></w:style></w:styles>"
+    )
+
+
+def _document_rels(*, footer: bool) -> str:
+    """Write the relationships from document.xml to its styles, settings and footer."""
+    rels = (
+        f'<Relationship Id="rId1" Type="{_NS_OFFICE_RELS}/styles" Target="styles.xml"/>'
+        f'<Relationship Id="rId2" Type="{_NS_OFFICE_RELS}/settings" Target="settings.xml"/>'
+    )
+    if footer:
+        rels += f'<Relationship Id="rId3" Type="{_NS_OFFICE_RELS}/footer" Target="footer1.xml"/>'
+    return f'{_XML_HEADER}<Relationships xmlns="{_NS_PACKAGE_RELS}">{rels}</Relationships>'
+
+
+def to_bytes(document: Document) -> bytes:
+    """Write a complete minimal .docx that LibreOffice opens (Word has not been tried).
+
+    The same document always gives the same bytes on one machine and one zlib build, so
+    compare documents (``from_bytes(to_bytes(document))``) across machines. ``left_behind`` is
+    not written. A paragraph whose ``spacing_after`` or ``line_spacing`` is ``None`` (only
+    possible for one built in code) is written with 0 pt after and single spacing. Nothing
+    here writes to a path; the caller saves the bytes.
+
+    Raises ``DocxError`` for run text or a font name holding a character XML cannot hold, an
+    empty font name, a size (run, break, page number or default) that is not a positive,
+    finite, whole number of half-points, and a paragraph with no lines. Not checked: the
+    page setup, spacing and column values (written as given, so a negative or absurd number
+    gives a file Word may refuse), how large a size is, the size of a run with empty text
+    (it is skipped whole), and that the fields have their declared types.
+    """
+    has_footer = document.footer is not None
+    body = "".join(_paragraph_xml(paragraph) for paragraph in document.paragraphs)
+    body += _section_xml(document.page, footer=has_footer)
+    parts = [
+        (
+            "[Content_Types].xml",
+            f"{_XML_HEADER}{_CONTENT_TYPES_HEAD}"
+            f"{_CONTENT_TYPES_FOOTER if has_footer else ''}</Types>",
+        ),
+        ("_rels/.rels", f"{_XML_HEADER}{_ROOT_RELS}"),
+        (
+            "word/document.xml",
+            f"{_XML_HEADER}<w:document {_NAMESPACES}><w:body>{body}</w:body></w:document>",
+        ),
+        ("word/_rels/document.xml.rels", _document_rels(footer=has_footer)),
+        ("word/styles.xml", _styles_xml(document.default_size)),
+        ("word/settings.xml", f"{_XML_HEADER}{_SETTINGS}"),
+    ]
+    if document.footer is not None:
+        parts.append(("word/footer1.xml", _footer_xml(document.footer, document.page)))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, text in parts:
+            info = zipfile.ZipInfo(name, date_time=_ZIP_DATE)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, text.encode("utf-8"))
+    return buffer.getvalue()

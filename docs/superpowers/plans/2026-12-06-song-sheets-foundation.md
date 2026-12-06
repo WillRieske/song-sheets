@@ -189,7 +189,7 @@ in `tests/fitness/`), and every later task adds its own tests under `tests/unit/
     full without testmon. Task 3 adds a third test line that runs the `local`
     rules-document test.
 
-- [ ] **Step 1: Write the project files**
+- [x] **Step 1: Write the project files**
 
 Create `pyproject.toml`. It pins `ruff` to the version `.pre-commit-config.yaml` pins, sets
 mypy to strict over `src` and `tests`, turns testmon on by default for the developer's local
@@ -368,7 +368,7 @@ folders into each new worktree):
 .songwords-paths
 ```
 
-- [ ] **Step 2: Create the environment and lock file**
+- [x] **Step 2: Create the environment and lock file**
 
 Run by hand: the first cold sync downloads Python 3.12 and every dev dependency, which can
 outlast a commit gate's time limit.
@@ -388,7 +388,7 @@ uv run lint-imports
 Expected: `ruff 0.17.6`, and `Contracts: 1 kept, 0 broken.` (the contract passes because every
 module in it is optional and none exists yet).
 
-- [ ] **Step 3: Write the gate and CI files**
+- [x] **Step 3: Write the gate and CI files**
 
 Create `.pre-commit-config.yaml`. The ruff `rev` equals the `ruff==` pin in `pyproject.toml`
 and the version in `uv.lock`; move the three together. `default_stages: [pre-commit]` keeps
@@ -663,7 +663,7 @@ jobs:
           fi
 ```
 
-- [ ] **Step 4: Write the failing test for the fail-closed hooks**
+- [x] **Step 4: Write the failing test for the fail-closed hooks**
 
 Create `tests/fitness/test_fail_closed.py`. Its first class tests the function that rewrites a
 report; its second copies the real conftest files into a throwaway tree and runs a child pytest
@@ -826,7 +826,7 @@ class TestTheHooksAreWired:
         assert "do not skip it" in result.stdout
 ```
 
-- [ ] **Step 5: Run the test and see it fail**
+- [x] **Step 5: Run the test and see it fail**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fail_closed.py --no-testmon -q
@@ -835,7 +835,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fai
 Expected: collection error `ModuleNotFoundError: No module named 'tests.fitness.fail_closed'`
 and `1 error`.
 
-- [ ] **Step 6: Write the fail-closed hooks**
+- [x] **Step 6: Write the fail-closed hooks**
 
 Create `tests/fitness/fail_closed.py`:
 
@@ -995,7 +995,7 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 ```
 
-- [ ] **Step 7: Run the test and see it pass**
+- [x] **Step 7: Run the test and see it pass**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fail_closed.py --no-testmon -q
@@ -1003,7 +1003,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fai
 
 Expected: `6 passed`.
 
-- [ ] **Step 8: Write the failing test for the import rules**
+- [x] **Step 8: Write the failing test for the import rules**
 
 Create `tests/fitness/test_pure_imports.py`. `TestViolations` tests the rule on source strings
 (every allowed and forbidden direction between neighboring layers, and `placement` never
@@ -1206,7 +1206,7 @@ class TestModuleSources:
         assert SRC.is_dir()
 ```
 
-- [ ] **Step 9: Run the test and see it fail**
+- [x] **Step 9: Run the test and see it fail**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py --no-testmon -q
@@ -1215,7 +1215,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 Expected: collection error `ModuleNotFoundError: No module named 'tests.fitness.import_rules'`
 and `1 error`.
 
-- [ ] **Step 10: Write the import rules**
+- [x] **Step 10: Write the import rules**
 
 Create `tests/fitness/import_rules.py`:
 
@@ -1341,7 +1341,7 @@ def violations(source: str, package_parts: tuple[str, ...], owner: str) -> list[
     return found
 ```
 
-- [ ] **Step 11: Run the tests and see them pass**
+- [x] **Step 11: Run the tests and see them pass**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness --no-testmon -q
@@ -1349,7 +1349,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness --no-tes
 
 Expected: `51 passed`.
 
-- [ ] **Step 12: Run every gate command by hand**
+- [x] **Step 12: Run every gate command by hand**
 
 The two test commands are the gate's two test lines, limited to `tests/fitness`, which is
 every test this task has.
@@ -1376,7 +1376,7 @@ testmon is on: an immediate re-run with nothing changed selects no tests, which 
 failure; a second run of command 5 prints `no tests ran`. If `ruff format --check` lists a
 file, run `uv run ruff format .` and re-run the checks.
 
-- [ ] **Step 13: Install the hooks and run them over the staged files**
+- [x] **Step 13: Install the hooks and run them over the staged files**
 
 ```powershell
 uv run pre-commit install
@@ -1392,7 +1392,7 @@ That first run also prints the LibreOffice and Ghostscript versions choco instal
 step "The external programs are present"); pin them then, with `--version <x>` on each
 package in the `choco install` line, in a `ci:` commit of their own, so local and CI agree.
 
-- [ ] **Step 14: Commit**
+- [x] **Step 14: Commit**
 
 Step 13 staged every file of this task.
 
@@ -1402,6 +1402,8 @@ git commit -m "chore: set up the Python project, gates and CI"
 
 Check afterward with `git log --oneline -1` that the commit landed (the gate output scrolls
 past a failure).
+
+> **As built (`b9064f5`):** diverged — the fitness suite has 57 tests, not 51 (review fixes moved the not-yet-written assertion into its own test); reason: Minor review fix b9064f5, no ruling needed.
 
 ### Task 2: The two song-word checks
 
@@ -4167,6 +4169,7 @@ Facts worked out from the rules document, which the tests below pin:
   place.
 
 **Files:**
+
 - Create: `src/songsheets/profile.py`
 - Test: `tests/unit/test_profile.py` (ordinary unit tests)
 - Test: `tests/unit/test_profile_rules_document.py` (marked `local`; reads the rules document)
@@ -4174,6 +4177,7 @@ Facts worked out from the rules document, which the tests below pin:
 - Modify: `.claude/gate.json` (add the rules-document test to the commit gate)
 
 **Interfaces:**
+
 - Consumes: nothing (standard library only). The pytest marker `local` is registered in
   `pyproject.toml` by the project scaffold task, which also wrote `.claude/gate.json` with
   two lines under `"test"`.
@@ -5262,11 +5266,13 @@ Arial Bold a `W` is 944 per mille, the same as regular, so the "bold is measured
 file" test uses `b` (556 regular, 611 bold) instead.
 
 **Files:**
+
 - Create: `src/songsheets/metrics.py`
 - Test: `tests/unit/test_metrics.py`
 - Modify: `tests/fitness/import_rules.py` (take `metrics` off `NOT_YET_WRITTEN`)
 
 **Interfaces:**
+
 - Consumes: `songsheets.profile.SUPERSCRIPT_WIDTH_PERCENT` (Task 3). Environment variable
   `SONGSHEETS_FONT_DIR` (optional; default `C:\Windows\Fonts`), files `arial.ttf`,
   `arialbd.ttf`, `ariali.ttf`, `arialbi.ttf`, `seguisym.ttf`.
@@ -5799,11 +5805,13 @@ git commit -m "feat(metrics): measure text widths from the Arial and Segoe UI Sy
 ### Task 5: Chord names, keys and letters-to-numbers conversion
 
 **Files:**
+
 - Create: `src/songsheets/chords.py`
 - Test: `tests/unit/test_chords.py` (create)
 - Modify: `tests/fitness/import_rules.py`
 
 **Interfaces:**
+
 - Consumes: nothing from the package; standard library `re` and `dataclasses` only.
 - Produces:
   - `class ChordError(ValueError)`: every rejection; the message names the chord or key (`'CM'`, `'Bm'`, `D# in Gb`).
@@ -6835,10 +6843,12 @@ Then check it landed: `git log -1 --oneline`.
 ### Task 6: Chord typesetting
 
 **Files:**
+
 - Modify: `src/songsheets/chords.py`
 - Test: `tests/unit/test_chords.py` (modify)
 
 **Interfaces:**
+
 - Consumes (Task 5): `Chord`, `NO_CHORD`, `to_numbers`, `to_letters`, `parse_letters`, `parse_numbers`, `format_chord`, and the module's private `_SHIFT` and `_FLAT_SIGN`.
 - Produces:
   - `class PieceStyle(enum.Enum)`: `NORMAL`, `SUPERSCRIPT`, `SMALL`.
@@ -8370,7 +8380,7 @@ Expected: 17 failed, 51 passed. The failures are the lyric lines and the reading
 
 - [ ] **Step 14: Read chords, annotations, lead-ins and chord-only lines**
 
-In `src/songsheets/chordpro.py`, replace the `_content_line` stub (from `def _content_line` down to, but not including, `_DIRECTIVE_WORDS = `) with the block below. It adds the bracket splitter and the real `_content_line`.
+In `src/songsheets/chordpro.py`, replace the `_content_line` stub (from `def _content_line` down to, but not including, the line that starts `_DIRECTIVE_WORDS`) with the block below. It adds the bracket splitter and the real `_content_line`.
 
 ```python
 _TOKEN = re.compile(r"\[[^\]]*\]|\|")
@@ -9844,11 +9854,13 @@ the tests: a space is 3336; a bold fine space at s pt is 278 x s (2 pt 556, 4 pt
 hyphen 12446; fine spaces keep their own sizes.
 
 **Files:**
+
 - Create: `src/songsheets/placement.py`
 - Test: `tests/unit/test_placement.py` (create)
 - Modify: `tests/fitness/import_rules.py` (take `placement` off `NOT_YET_WRITTEN`)
 
 **Interfaces:**
+
 - Consumes: `songsheets.profile.ALLOWANCE: int` (800).
 - Produces:
   - `@dataclass(frozen=True) class Widths: space: int; fine: tuple[tuple[float, int], ...]; hyphen: int`
@@ -10163,10 +10175,12 @@ after the one before it ends, every chord is within 800, nothing is reported, an
 lyric with its spreads and spaced hyphens taken out is the lyric as given.
 
 **Files:**
+
 - Modify: `src/songsheets/placement.py` (replace the whole file)
 - Test: `tests/unit/test_placement.py` (modify)
 
 **Interfaces:**
+
 - Consumes: Task 9's `Widths`, `Gap`, `fill_gap`; `songsheets.profile.ALLOWANCE: int`,
   `MIN_CHORD_GAP_SPACES: int` (2), `TIGHT_CHORD_GAP_SPACES: int` (1), `SPACED_HYPHEN: str`
   (`" - "`).
@@ -10976,10 +10990,12 @@ print laid out again at 14 pt with the same functions).
   already pass on Task 10's code).
 
 **Files:**
+
 - Modify: `src/songsheets/placement.py` (replace the whole file)
 - Test: `tests/unit/test_placement.py` (modify)
 
 **Interfaces:**
+
 - Consumes: Tasks 9 and 10; `songsheets.profile.ALLOWANCE`, `MIN_CHORD_GAP_SPACES`,
   `TIGHT_CHORD_GAP_SPACES`, `SPACED_HYPHEN`, and `MIN_LEAD_IN_INDENT_SPACES: int` (2, added by
   Task 3).
@@ -11594,6 +11610,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 ### Task 12: The document model and `read_docx`
 
 **Files:**
+
 - Create: `src/songsheets/docx_io.py`
 - Create: `tests/unit/test_docx_io.py`
 - Create: `tests/fixtures/lorem-sample-numbers.docx`, `tests/fixtures/lorem-sample-keyed.docx`, `tests/fixtures/lorem-sample-lyrics.docx`, `tests/fixtures/lorem-sample-congregation.docx` (copies of the four Lorem Ipsum sample files, with the author's name removed from each copy)
@@ -11601,6 +11618,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 - Test: `tests/unit/test_docx_io.py`
 
 **Interfaces:**
+
 - Consumes: nothing from the package. `docx_io` imports only the standard library (`io`, `posixpath`, `zipfile`, `zlib`, `collections`, `collections.abc`, `dataclasses`, `pathlib`, `xml.etree.ElementTree`). Only the tests import `songsheets.profile` (the page test below), which Task 3 wrote.
 - Produces (all in `songsheets.docx_io`):
   - `class DocxError(ValueError)`
@@ -13330,11 +13348,13 @@ git commit -m "feat(docx_io): read .docx files into paragraphs, lines and format
 ### Task 13: `to_bytes`, round trips, `split_paragraph` and `normalize_blank_lines`
 
 **Files:**
+
 - Modify: `src/songsheets/docx_io.py`
 - Modify: `tests/unit/test_docx_io.py`
 - Test: `tests/unit/test_docx_io.py`
 
 **Interfaces:**
+
 - Consumes (from Task 12, same module): `Document`, `Paragraph`, `Line`, `Run`, `PageSetup`, `Footer`, `DocxError`, `read_docx`, `from_bytes`; the four fixtures in `tests/fixtures/`.
 - Produces (in `songsheets.docx_io`):
   - `def to_bytes(document: Document) -> bytes`: a complete minimal `.docx` (content types, relationships, `document.xml`, `styles.xml`, `settings.xml`, and `footer1.xml` when `document.footer` is set). The same document always gives the same bytes (fixed zip dates). It raises `DocxError` for run text holding a character XML cannot hold (a control character such as `\n`, `\t` or `\f` and the rest below U+0020, a surrogate, U+FFFE or U+FFFF), for a size that is not a positive, finite, whole number of half-points, and for a paragraph with no lines. **Nothing in this module writes to a path**: the file-safety layer of a later plan does every write; the tests write `to_bytes` output under `tmp_path` themselves.
@@ -14574,6 +14594,14 @@ passed (1,319 on 2026-12-06).
   not settled: `Cmin`, `Cmin7`, `C-`, `CMaj7`, `C(add9)`, `NC`, `C6/9`, `Cmaj7#11`, `C7#5`,
   `Caug7`, `C+7`, `Cmmaj7`, `Csus4add9`, `Cmaj11`, `C7sus2`, `Cm7sus4`. The catalog dry run
   (build-order step 4) shows which of these the charts really use.
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `b9064f5` | the fitness suite has 57 tests, not 51 (review fixes moved the not-yet-written assertion into its own test); reason: Minor review fix b9064f5, no ruling needed. |
 
 ## Resume State
 

@@ -408,16 +408,20 @@ class _Parser:
             self.fields[field] = value
 
 
+_BOM = chr(0xFEFF)
+
+
 def read(text: str) -> Song:
     """Read ChordPro text into a ``Song``.
 
-    A leading byte order mark and Windows line endings are tolerated. Raises ``ChordProError``,
-    naming the line, for text that is not a song source.
+    Windows line endings are tolerated, and so are byte order marks (U+FEFF) at the start of any
+    line, which are dropped (an editor that saves twice, or two files pasted together, leave
+    them). Raises ``ChordProError``, naming the line, for text that is not a song source.
     """
     parser = _Parser()
-    lines = text.removeprefix(chr(0xFEFF)).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     for number, raw in enumerate(lines, start=1):
-        parser.feed(number, raw)
+        parser.feed(number, raw.lstrip(_BOM))
     return parser.finish()
 
 
@@ -517,6 +521,8 @@ def _lyric_text(line: Line) -> str:
         raise ChordProError(f"the lyric {line.lyric!r} starts with a space under a chord")
     if line.lead_in is not None:
         _check_mark(line.lead_in, lead_in=True)
+        if line.lead_in.index != 0:
+            raise ChordProError(f"the lead-in {line.lead_in.text!r} must have index 0")
     parts = [f"{_mark_text(line.lead_in)} "] if line.lead_in is not None else []
     position = 0
     for mark in line.chords:
@@ -534,11 +540,33 @@ def _lyric_text(line: Line) -> str:
         raise ChordProError(f"the lyric {line.lyric!r} ends in a space")
     if text.lstrip().startswith(("{", "#")):
         raise ChordProError(f"the lyric {line.lyric!r} would be read as a directive or a comment")
+    if text.startswith(_BOM):
+        raise ChordProError(f"the lyric {line.lyric!r} starts with a byte order mark")
     return text
+
+
+_UNUSED_FIELDS = {
+    LineKind.LYRIC: ("tokens", "text", "style"),
+    LineKind.CHORDS_ONLY: ("lyric", "chords", "lead_in", "text", "style"),
+    LineKind.COMMENT: ("lyric", "chords", "lead_in", "tokens"),
+    LineKind.DIRECTIVE: ("lyric", "chords", "lead_in", "tokens", "style"),
+}
+_LINE_DEFAULTS = Line(kind=LineKind.LYRIC)
+
+
+def _check_unused_fields(line: Line) -> None:
+    """Raise ``ChordProError`` when a field the line's kind does not use is set.
+
+    ``read`` never sets those fields, so the text would lose them.
+    """
+    for name in _UNUSED_FIELDS[line.kind]:
+        if getattr(line, name) != getattr(_LINE_DEFAULTS, name):
+            raise ChordProError(f"a {line.kind.value} line does not use its {name} field")
 
 
 def _line_text(line: Line, *, in_section: bool) -> str:
     """Return one line as written."""
+    _check_unused_fields(line)
     if line.kind is LineKind.DIRECTIVE:
         _one_line("the directive", line.text)
         if not in_section:
@@ -546,6 +574,8 @@ def _line_text(line: Line, *, in_section: bool) -> str:
         _check_unknown_directive("the directive", line.text)
         return line.text
     if line.kind is LineKind.COMMENT:
+        if line.style not in ("comment", "comment_italic"):
+            raise ChordProError(f"the comment style {line.style!r} is not a comment directive")
         _check_value("the comment", line.style, line.text)
         return _directive_text(line.style, line.text)
     if line.kind is LineKind.CHORDS_ONLY:
@@ -614,8 +644,11 @@ def write(song: Song) -> str:
     - a mark whose text is empty (a chord), holds a bracket or a line break, or is a chord whose
       text starts with ``*``; an annotation used as a lead-in; marks out of index order; a chord
       in a ``READING`` section; a chord-only line with no tokens;
-    - a lyric line that is empty, holds a bracket, starts with ``{`` or ``#``, ends in a space, or
-      starts with a space under a chord.
+    - a lyric line that is empty, holds a bracket, starts with ``{``, ``#`` or a byte order mark,
+      ends in a space, or starts with a space under a chord;
+    - a lead-in whose index is not 0; a comment style other than ``comment`` or
+      ``comment_italic``; a field the line's kind does not use (``read`` never sets them), such as
+      ``tokens`` on a lyric line or ``lyric`` on a chord-only line.
 
     Not checked, so the caller keeps them in order: an ``Extra`` whose position is past the end of
     the body is moved to the end, and the extras come back ordered by position.

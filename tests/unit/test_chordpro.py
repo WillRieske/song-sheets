@@ -1805,6 +1805,50 @@ class TestReadWriteTextProperty:
         assert read(written) == song
 
 
+class TestReadByteOrderMarks:
+    """Tests for byte order marks (U+FEFF) at the start of a line."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(chr(0xFEFF) * 2 + "Lorem\n", "Lorem", id="two at the start of the text"),
+            pytest.param("{title: Lorem}\n" + chr(0xFEFF) + "Ipsum\n", "Ipsum", id="later line"),
+            pytest.param("\n" + chr(0xFEFF) + chr(0xFEFF) + "Ipsum\n", "Ipsum", id="after a blank"),
+            pytest.param(
+                "\r" + chr(0xFEFF) + "Ipsum\r", "Ipsum", id="after a lone carriage return"
+            ),
+        ],
+    )
+    def test_marks_at_the_start_of_a_line_are_dropped(self, text: str, expected: str) -> None:
+        """When a line starts with byte order marks, read should drop them from the lyric.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        # (the text comes from the parametrize table)
+
+        # Act
+        song = read(text)
+
+        # Assert
+        lyrics = [item.lyric for item in song.body if isinstance(item, Line)]
+        assert lyrics == [expected]
+
+    def test_mark_before_a_directive_is_dropped(self) -> None:
+        """When a directive line starts with a byte order mark, read should still read it.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = "\n" + chr(0xFEFF) + "{title: Lorem}\n"
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert (song.title, song.body) == ("Lorem", ())
+
+
 class TestWriteLineBreaks:
     """Tests for the line-break checks on header values, directives, comments and tokens."""
 
@@ -1926,6 +1970,163 @@ class TestWriteUnreadableSongs:
             pytest.param(Song(extras=(Extra("{title: Lorem}", 0),)), id="known extra"),
             pytest.param(Song(extras=(Extra("{capo: 2} x", 0),)), id="extra with trailing text"),
             pytest.param(Song(extras=(Extra("capo", 0),)), id="extra that is not a directive"),
+            pytest.param(Song(extras=(Extra("{meta: ccli 1}", 0),)), id="ccli extra"),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (Line(LineKind.DIRECTIVE, text="{meta: ccli 1}"),),
+                        ),
+                    )
+                ),
+                id="ccli directive line in a section",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.LYRIC, lyric="Lorem", lead_in=ChordMark(5, "C")),)),
+                id="lead-in with an index",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="Lorem", style="title"),)),  # type: ignore[arg-type]
+                id="comment style that is another directive",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="Lorem", style="start_of_chorus"),)),  # type: ignore[arg-type]
+                id="comment style that is a section start",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.LYRIC, lyric="Lorem", tokens=("G",)),)),
+                id="lyric line with tokens",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.LYRIC, lyric="Lorem", text="Ipsum"),)),
+                id="lyric line with text",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.LYRIC, lyric="Lorem", style="comment"),)),
+                id="lyric line with a style",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=("G",), lyric="Lorem"),)),
+                id="chord-only line with a lyric",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Line(kind=LineKind.CHORDS_ONLY, tokens=("G",), chords=(ChordMark(0, "C"),)),
+                    )
+                ),
+                id="chord-only line with chords",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Line(kind=LineKind.CHORDS_ONLY, tokens=("G",), lead_in=ChordMark(0, "C")),
+                    )
+                ),
+                id="chord-only line with a lead-in",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=("G",), text="Lorem"),)),
+                id="chord-only line with text",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=("G",), style="comment"),)),
+                id="chord-only line with a style",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="Lorem", lyric="Ipsum"),)),
+                id="comment with a lyric",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="Lorem", tokens=("G",)),)),
+                id="comment with tokens",
+            ),
+            pytest.param(
+                Song(
+                    body=(Line(kind=LineKind.COMMENT, text="Lorem", chords=(ChordMark(0, "C"),)),)
+                ),
+                id="comment with chords",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="Lorem", lead_in=ChordMark(0, "C")),)),
+                id="comment with a lead-in",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (Line(LineKind.DIRECTIVE, text="{new_page}", style="comment"),),
+                        ),
+                    )
+                ),
+                id="directive line with a style",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (Line(LineKind.DIRECTIVE, text="{new_page}", lyric="Lorem"),),
+                        ),
+                    )
+                ),
+                id="directive line with a lyric",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (Line(LineKind.DIRECTIVE, text="{new_page}", tokens=("G",)),),
+                        ),
+                    )
+                ),
+                id="directive line with tokens",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (
+                                Line(
+                                    LineKind.DIRECTIVE,
+                                    text="{new_page}",
+                                    chords=(ChordMark(0, "C"),),
+                                ),
+                            ),
+                        ),
+                    )
+                ),
+                id="directive line with chords",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (
+                                Line(
+                                    LineKind.DIRECTIVE, text="{new_page}", lead_in=ChordMark(0, "C")
+                                ),
+                            ),
+                        ),
+                    )
+                ),
+                id="directive line with a lead-in",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.LYRIC, lyric=chr(0xFEFF) + "Lorem"),)),
+                id="lyric starting with a byte order mark",
+            ),
         ],
     )
     def test_song_that_would_read_back_differently_is_an_error(self, song: Song) -> None:

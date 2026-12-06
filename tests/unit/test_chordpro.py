@@ -181,6 +181,7 @@ class TestRead:
             (_cho("{key: G}", "", "{tempo: 60}", "{tempo: 70}"), "line 4"),
             ("{capo: 2} # lorem", "line 1: text after the closing brace"),
             ("{title: Lorem}{key: G}", "line 1: text after the closing brace"),
+            (_cho("{title: Lorem}", "{meta: ccli}"), "line 2: .*ccli.* has no number"),
         ],
     )
     def test_bad_header_names_the_line(self, text: str, message: str) -> None:

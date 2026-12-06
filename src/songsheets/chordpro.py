@@ -14,7 +14,7 @@ written back in the house form: see ``write``.
 import enum
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 
 class ChordProError(ValueError):
@@ -282,19 +282,8 @@ class _Parser:
         if self.pending_key is not None:
             key, number = self.pending_key
             raise ChordProError(f"line {number}: {{key: {key}}} is not followed by a section")
-        return Song(
-            title=self.fields.get("title"),
-            composer=self.fields.get("composer"),
-            copyright=self.fields.get("copyright"),
-            ccli=self.fields.get("ccli"),
-            key=self.fields.get("key"),
-            tempo=self.fields.get("tempo"),
-            time=self.fields.get("time"),
-            roadmap=self.fields.get("roadmap"),
-            arrangement=self.fields.get("arrangement"),
-            body=tuple(self.body),
-            extras=tuple(self.extras),
-        )
+        fields: dict[str, Any] = self.fields  # the keys are Song field names, each value a str
+        return Song(**fields, body=tuple(self.body), extras=tuple(self.extras))
 
     def _add_line(self, line: Line) -> None:
         """Put a line in the open section, or in the body when none is open."""
@@ -373,7 +362,9 @@ class _Parser:
         if name == "meta":
             parts = value.split(None, 1)
             if parts and parts[0].lower() == "ccli":
-                field, value = "ccli", (parts[1] if len(parts) > 1 else "")
+                if len(parts) < 2:
+                    raise ChordProError(f"line {number}: {{meta: ccli}} has no number")
+                field, value = "ccli", parts[1]
         if field is None and self.open is not None:
             self.open.lines.append(Line(kind=LineKind.DIRECTIVE, text=stripped))
         elif self.open is not None:

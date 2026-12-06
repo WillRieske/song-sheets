@@ -186,6 +186,16 @@ class TestRead:
             (_cho("{key: G}", "", "{tempo: 60}", "{tempo: 70}"), "line 4"),
             ("{capo: 2} # lorem", "line 1: text after the closing brace"),
             ("{title: Lorem}{key: G}", "line 1: text after the closing brace"),
+            ("{title: A} # note {x}", "line 1: text after the closing brace"),
+            ("{title: A}x{key: G}", "line 1: text after the closing brace"),
+            ("{title: A} [x]", "line 1: text after the closing brace"),
+            (_cho("{start_of_verse: A}x{y}", "{end_of_verse}"), "line 1: text after the closing"),
+            ("{title-x}", "line 1: directive name must be followed by"),
+            ("{}", "line 1: directive name must be followed by"),
+            (
+                _cho("{start_of_verse-x}", "{end_of_verse}"),
+                "line 1: directive name must be followed by",
+            ),
             (_cho("{title: Lorem}", "{meta: ccli}"), "line 2: .*ccli.* has no number"),
         ],
     )
@@ -499,13 +509,32 @@ class TestReadLines:
             lead_in=ChordMark(0, "A7/C#"),
         )
 
-    def test_two_chords_with_no_space_between_have_no_lead_in(self) -> None:
-        """When two chords touch at the start of a line, read should split off no lead-in.
+    @pytest.mark.parametrize(
+        "written",
+        ["[A][B] Lorem", "[*cresc.][C] Lorem", "[C][*cresc.] Lorem", "[C][D]  Lorem"],
+    )
+    def test_two_marks_at_the_start_before_a_space_are_an_error(self, written: str) -> None:
+        """When a chord and another mark share the start before a space, read should name the line.
 
         Function under test: :func:`songsheets.chordpro.read`
         """
         # Arrange
-        written = "[A][B] Lorem"
+        # (the written line comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            _only_line(written)
+
+        # Assert
+        assert re.search("line 2: .*lead-in", str(caught.value))
+
+    def test_two_chords_with_no_space_between_have_no_lead_in(self) -> None:
+        """When two chords touch the first word, read should split off no lead-in.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[A][B]Lorem"
 
         # Act
         line = _only_line(written)
@@ -806,8 +835,8 @@ class TestWrite:
         # Assert
         assert text == _cho("{start_of_verse: Verse 1}", "{ textfont : Arial }", "{end_of_verse}")
 
-    def test_empty_ccli_number_is_written_without_a_trailing_space(self) -> None:
-        """When the CCLI number is empty, write should give ``{meta: ccli}`` with no space.
+    def test_empty_ccli_number_is_an_error(self) -> None:
+        """When the CCLI number is empty, write should raise an error (read refuses it).
 
         Function under test: :func:`songsheets.chordpro.write`
         """
@@ -815,10 +844,11 @@ class TestWrite:
         song = Song(ccli="")
 
         # Act
-        text = write(song)
+        with pytest.raises(ChordProError) as caught:
+            write(song)
 
         # Assert
-        assert text == "{meta: ccli}\n"
+        assert re.search("ccli value .* is empty", str(caught.value))
 
     def test_extra_past_the_end_is_written_last(self) -> None:
         """When a directive's position is past the body, write should put it after the last item.
@@ -1030,8 +1060,8 @@ class TestWriteLyricLines:
         # Assert
         assert re.search("outside the lyric", str(caught.value))
 
-    def test_chords_are_written_in_index_order(self) -> None:
-        """When the chords are given out of order, write should still write them in index order.
+    def test_chords_out_of_index_order_are_an_error(self) -> None:
+        """When the chords are given out of index order, write should raise an error.
 
         Function under test: :func:`songsheets.chordpro.write`
         """
@@ -1044,10 +1074,11 @@ class TestWriteLyricLines:
         song = Song(body=(line,))
 
         # Act
-        text = write(song)
+        with pytest.raises(ChordProError) as caught:
+            write(song)
 
         # Assert
-        assert text == "[G]Lorem ipsum dolor [C]sit amet\n"
+        assert re.search("out of order", str(caught.value))
 
     def test_brace_after_a_chord_is_allowed(self) -> None:
         """When a lyric starts with a brace but a chord comes first, write should accept it.
@@ -1176,6 +1207,33 @@ class TestWriteLyricLines:
         assert re.search(message, str(caught.value))
 
 
+class TestReadDirectiveBraces:
+    """Tests for a closing brace inside square brackets in a directive value."""
+
+    @pytest.mark.parametrize(
+        ("text", "value"),
+        [
+            ("{comment: A [*} last time] B}", "A [*} last time] B"),
+            ("{comment: [*} last time]}", "[*} last time]"),
+            ("{comment: see [2}", "see [2"),
+            ("{comment: A [x] }", "A [x]"),
+        ],
+    )
+    def test_brace_inside_brackets_stays_in_the_value(self, text: str, value: str) -> None:
+        """When a comment holds a brace inside brackets, read should keep it in the comment.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        # (the text and the value come from the parametrize table)
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert song.body == (Line(kind=LineKind.COMMENT, text=value, style="comment"),)
+
+
 class TestReadFile:
     """Tests for reading a source from a file."""
 
@@ -1230,6 +1288,26 @@ class TestReadFile:
 
         # Assert
         assert re.search(r"Lorem\.cho: not UTF-8 text", str(caught.value))
+
+
+class TestReadFileErrors:
+    """Tests for the file name in an error from reading a file."""
+
+    def test_error_from_read_names_the_file_and_the_line(self, tmp_path: Path) -> None:
+        """When a file's text is not a song source, read_file should name the file and the line.
+
+        Function under test: :func:`songsheets.chordpro.read_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem.cho"
+        path.write_text(_cho("{title: Lorem}", "[G Lorem"), encoding="utf-8")
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read_file(path)
+
+        # Assert
+        assert re.fullmatch(r"Lorem\.cho: line 2: .*", str(caught.value))
 
 
 _FIXTURE = Path(__file__).parent.parent / "fixtures" / "lorem_ipsum_sample.cho"
@@ -1531,6 +1609,11 @@ _SECTIONS = (
     (SectionKind.VERSE, "Readings"),
 )
 _PHRASES = st.lists(st.sampled_from(_WORDS), min_size=1, max_size=6).map(" ".join)
+# Header values and comments may hold braces inside brackets; they never have padding spaces.
+_AWKWARD_VALUES = st.sampled_from(
+    ["Lorem [*} last time] ipsum", "Lorem {ipsum", "Lorem # ipsum", "a [b] c", "label x", "Lorem:"]
+)
+_VALUES = st.one_of(_PHRASES, _AWKWARD_VALUES)
 
 
 @st.composite
@@ -1564,7 +1647,7 @@ _DIRECTIVES = st.builds(Line, st.just(LineKind.DIRECTIVE), text=st.sampled_from(
 _COMMENTS = st.builds(
     Line,
     st.just(LineKind.COMMENT),
-    text=_PHRASES,
+    text=_VALUES,
     style=st.sampled_from(["comment", "comment_italic"]),
 )
 
@@ -1596,7 +1679,7 @@ def _songs(draw: st.DrawFn) -> Song:
         st.lists(st.tuples(st.sampled_from(_EXTRAS), st.integers(0, len(body))), max_size=3)
     )
     extras = tuple(Extra(text, position) for text, position in sorted(placed, key=lambda e: e[1]))
-    optional = st.none() | _PHRASES
+    optional = st.none() | _VALUES
     return Song(
         title=draw(optional),
         composer=draw(optional),
@@ -1686,6 +1769,42 @@ class TestRoundTripAwkwardLines:
         assert read(text) == song
 
 
+_TEXT_PIECES = [
+    "[", "]", "{", "}", "*", "|", "#", "\t", chr(0xA0), " ", " ", "\r", "\n", "\n", "Lorem",
+    "[C]", "[*x]", "{title: ", "{comment: ", "{key: G}", "{x_other: 1}", "{meta: ccli ",
+    "{start_of_verse: ", "{start_of_verse}", "{end_of_verse}", "{start_of_chorus: Refrain}",
+    "{end_of_chorus}", "label=", "{c: ", "{eov}",
+]  # fmt: skip
+_TEXTS = st.lists(st.sampled_from(_TEXT_PIECES), max_size=14).map("".join)
+
+
+class TestReadWriteTextProperty:
+    """Property tests that start from text, so read sees input a person might type."""
+
+    @settings(max_examples=400)
+    @given(text=_TEXTS)
+    def test_read_then_write_then_read_gives_the_same_song(self, text: str) -> None:
+        """When read accepts any text and write accepts the song, read should give it back.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        # (the text is the @given parameter, drawn from awkward pieces)
+
+        # Act
+        try:
+            song = read(text)
+        except ChordProError:
+            return
+        try:
+            written = write(song)
+        except ChordProError:
+            return
+
+        # Assert
+        assert read(written) == song
+
+
 class TestWriteLineBreaks:
     """Tests for the line-break checks on header values, directives, comments and tokens."""
 
@@ -1740,3 +1859,100 @@ class TestWriteLineBreaks:
 
         # Assert
         assert re.search("holds a line break", str(caught.value))
+
+
+class TestWriteUnreadableSongs:
+    """Tests for songs that read would change or refuse: write should raise an error."""
+
+    @pytest.mark.parametrize(
+        "song",
+        [
+            pytest.param(Song(title=" Lorem"), id="title with leading space"),
+            pytest.param(Song(title="Lorem "), id="title with trailing space"),
+            pytest.param(Song(title="Lorem} {ipsum"), id="title with brace pair"),
+            pytest.param(Song(composer="Lorem}"), id="composer with brace"),
+            pytest.param(Song(ccli=" 1"), id="ccli with leading space"),
+            pytest.param(Song(key="G", body=(Section(SectionKind.VERSE, "a}", ()),)), id="brace"),
+            pytest.param(Song(body=(Section(SectionKind.VERSE, "label=x", ()),)), id="label="),
+            pytest.param(
+                Song(key="G", body=(Section(SectionKind.VERSE, "Verse", (), key=" A"),)),
+                id="padded section key",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text="Lorem} {ipsum"),)), id="comment"
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.COMMENT, text=" Lorem"),)), id="padded comment"
+            ),
+            pytest.param(
+                Song(
+                    body=(Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(0, "a]b"),)),)
+                ),
+                id="chord with bracket",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(0, ""),)),)),
+                id="empty chord",
+            ),
+            pytest.param(
+                Song(
+                    body=(Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(0, "*x"),)),)
+                ),
+                id="chord with star",
+            ),
+            pytest.param(
+                Song(
+                    body=(
+                        Line(
+                            kind=LineKind.LYRIC,
+                            lyric="Lorem",
+                            lead_in=ChordMark(0, "x", annotation=True),
+                        ),
+                    )
+                ),
+                id="annotation lead-in",
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "")),)), id="empty token"
+            ),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=("a]",)),)), id="token bracket"
+            ),
+            pytest.param(Song(body=(Line(kind=LineKind.CHORDS_ONLY, tokens=()),)), id="no tokens"),
+            pytest.param(
+                Song(body=(Line(kind=LineKind.DIRECTIVE, text="{new_page}"),)),
+                id="directive line outside a section",
+            ),
+            pytest.param(Song(extras=(Extra("{title: Lorem}", 0),)), id="known extra"),
+            pytest.param(Song(extras=(Extra("{capo: 2} x", 0),)), id="extra with trailing text"),
+            pytest.param(Song(extras=(Extra("capo", 0),)), id="extra that is not a directive"),
+        ],
+    )
+    def test_song_that_would_read_back_differently_is_an_error(self, song: Song) -> None:
+        """When a song would read back changed or be refused, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        # (the song comes from the parametrize table)
+
+        # Act
+        with pytest.raises(ChordProError):
+            write(song)
+
+        # Assert
+        # (the error is the whole check)
+
+    def test_brace_inside_brackets_in_a_comment_is_written(self) -> None:
+        """When a comment holds a brace inside brackets, write should accept it and read it back.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(Line(kind=LineKind.COMMENT, text="Lorem [*} last time]"),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert read(text) == song

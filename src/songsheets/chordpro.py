@@ -6,9 +6,10 @@ are ``start_of_verse`` / ``start_of_chorus`` / ``start_of_bridge`` blocks. Chord
 strings here; this module imports nothing else from the package.
 
 ``write`` then ``read`` gives the same ``Song`` back for a consistent song (``write`` raises
-``ChordProError`` for one that ``read`` would change or refuse), and ``read`` then ``write`` gives
-the same text back for any text that ``write`` produced. A file a person has edited by hand is
-written back in the house form: see ``write``.
+``ChordProError`` for one that ``read`` would change or refuse; the few cases it leaves to the
+caller are listed in its docstring), and ``read`` then ``write`` gives the same text back for any
+text that ``write`` produced. A file a person has edited by hand is written back in the house
+form: see ``write``.
 """
 
 import enum
@@ -120,7 +121,7 @@ class Song:
     extras: tuple[Extra, ...] = ()
 
 
-_DIRECTIVE = re.compile(r"\{\s*([A-Za-z_][A-Za-z_0-9]*)\s*:?\s*(.*?)\s*\}", re.DOTALL)
+_DIRECTIVE_HEAD = re.compile(r"\{\s*([A-Za-z_][A-Za-z_0-9]*)(?:\s*:\s*|\s+|(?=\}))")
 _ALIASES = {
     "t": "title",
     "c": "comment",
@@ -144,14 +145,37 @@ _FIELDS = {
 }
 
 
-def _match_directive(number: int, stripped: str) -> re.Match[str]:
-    """Match one ``{...}`` line, or raise an error naming the line."""
-    match = _DIRECTIVE.fullmatch(stripped)
-    if match is not None and not re.search(r"\}\s*\{", match.group(2)):
-        return match
-    if match is None and "}" not in stripped:
+def _closing_brace(stripped: str, start: int) -> int:
+    """Return the position of the brace that closes a directive, or -1 when there is none.
+
+    A ``}`` inside ``[...]`` belongs to the value (``{comment: [*} last time]}``). When a ``[`` is
+    never closed, the first ``}`` closes the directive.
+    """
+    in_bracket = False
+    for position in range(start, len(stripped)):
+        char = stripped[position]
+        if char == "[":
+            in_bracket = True
+        elif char == "]":
+            in_bracket = False
+        elif char == "}" and not in_bracket:
+            return position
+    return stripped.find("}", start)
+
+
+def _match_directive(number: int, stripped: str) -> tuple[str, str]:
+    """Read one ``{name: value}`` line as (name, value), or raise an error naming the line."""
+    head = _DIRECTIVE_HEAD.match(stripped)
+    if head is None:
+        if "}" not in stripped:
+            raise ChordProError(f"line {number}: directive has no closing brace")
+        raise ChordProError(f"line {number}: directive name must be followed by ':' or a space")
+    close = _closing_brace(stripped, head.end())
+    if close == -1:
         raise ChordProError(f"line {number}: directive has no closing brace")
-    raise ChordProError(f"line {number}: text after the closing brace")
+    if stripped[close + 1 :] != "":
+        raise ChordProError(f"line {number}: text after the closing brace")
+    return head.group(1), stripped[head.end() : close].strip()
 
 
 _TOKEN = re.compile(r"\[[^\]]*\]|\|")
@@ -185,7 +209,9 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
     """Turn one line of words and chords into a ``Line``.
 
     A line of only chords, annotations and bars is a chord-only line. A chord at the very start
-    followed by a space and words is a lead-in chord. A chord in a ``Reading`` section is an error.
+    followed by a space and words is a lead-in chord; other marks may follow it, but none may share
+    its position (``[C][D] Lorem`` is an error, because no ``Line`` could hold it and ``write``
+    would refuse it). A chord in a ``Reading`` section is an error.
     """
     lyric, marks = _split_marks(number, raw)
     if reading and any(not mark.annotation for mark in marks):
@@ -207,6 +233,11 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
         lead_in = first
         lyric = lyric[1:]
         marks = tuple(ChordMark(mark.index - 1, mark.text, mark.annotation) for mark in marks[1:])
+    elif lyric.startswith(" ") and any(mark.index == 0 and not mark.annotation for mark in marks):
+        raise ChordProError(
+            f"line {number}: a chord at the start of the line followed by a space must be the "
+            "only mark before the words (a lead-in chord)"
+        )
     return Line(kind=LineKind.LYRIC, lyric=lyric, chords=marks, lead_in=lead_in)
 
 
@@ -295,10 +326,9 @@ class _Parser:
 
     def _directive(self, number: int, stripped: str) -> None:
         """Read one ``{...}`` line."""
-        match = _match_directive(number, stripped)
-        name = match.group(1).lower()
+        name, value = _match_directive(number, stripped)
+        name = name.lower()
         name = _ALIASES.get(name, name)
-        value = match.group(2)
         word = name.removeprefix("start_of_").removeprefix("end_of_")
         if name.startswith("start_of_") and word in _DIRECTIVE_WORDS:
             self._start(number, word, value)
@@ -411,6 +441,61 @@ def _one_line(what: str, value: str) -> None:
         raise ChordProError(f"{what} {value!r} holds a line break")
 
 
+def _check_value(what: str, name: str, value: str) -> None:
+    """Raise ``ChordProError`` unless ``{name: value}`` reads back as the same name and value.
+
+    That rules out a line break, leading or trailing spaces (``read`` trims them) and a ``}``
+    outside square brackets (it would close the directive early).
+    """
+    _one_line(what, value)
+    try:
+        found = _match_directive(1, _directive_text(name, value))
+    except ChordProError:
+        found = None
+    if found != (name, value):
+        raise ChordProError(
+            f"{what} {value!r} would not read back unchanged: it has leading or trailing "
+            "spaces, or a closing brace outside square brackets"
+        )
+
+
+def _is_known_directive(name: str, value: str) -> bool:
+    """Return whether ``read`` gives a directive a meaning, so it is not an unknown one."""
+    name = _ALIASES.get(name.lower(), name.lower())
+    word = name.removeprefix("start_of_").removeprefix("end_of_")
+    if name.startswith(("start_of_", "end_of_")) and word in _DIRECTIVE_WORDS:
+        return True
+    parts = value.split(None, 1)
+    is_ccli = name == "meta" and bool(parts) and parts[0].lower() == "ccli"
+    return name in _FIELDS or name in ("comment", "comment_italic", "key") or is_ccli
+
+
+def _check_unknown_directive(what: str, text: str) -> None:
+    """Raise ``ChordProError`` unless ``text`` reads back as an unknown directive, as written."""
+    _one_line(what, text)
+    try:
+        name, value = _match_directive(1, text)
+    except ChordProError as error:
+        raise ChordProError(f"{what} {text!r} is not a readable directive") from error
+    if text != text.strip() or _is_known_directive(name, value):
+        raise ChordProError(f"{what} {text!r} would not read back as an unknown directive")
+
+
+def _check_mark_text(what: str, text: str, *, annotation: bool) -> None:
+    """Raise ``ChordProError`` unless a mark with this text reads back as the same mark."""
+    if any(char in text for char in "[]\r\n"):
+        raise ChordProError(f"{what} {text!r} holds a bracket or a line break")
+    if not annotation and (text == "" or text.startswith("*")):
+        raise ChordProError(f"{what} {text!r} would be read as an annotation or as no chord")
+
+
+def _check_mark(mark: ChordMark, *, lead_in: bool = False) -> None:
+    """Raise ``ChordProError`` unless ``read`` would give this mark back unchanged."""
+    if lead_in and mark.annotation:
+        raise ChordProError(f"the lead-in {mark.text!r} is an annotation, but a lead-in is a chord")
+    _check_mark_text("the mark", mark.text, annotation=mark.annotation)
+
+
 def _mark_text(mark: ChordMark) -> str:
     """Return a chord or annotation as written in brackets."""
     return f"[*{mark.text}]" if mark.annotation else f"[{mark.text}]"
@@ -419,7 +504,9 @@ def _mark_text(mark: ChordMark) -> str:
 def _lyric_text(line: Line) -> str:
     """Return a lyric line as written: the lead-in chord, then the words with chords inside.
 
-    Raises ``ChordProError`` for a line that ``read`` would read back differently.
+    Raises ``ChordProError`` for a line that ``read`` would read back differently, such as marks
+    out of index order, a mark whose text holds a bracket or is empty, or a chord whose text starts
+    with a star.
     """
     if line.lyric.strip(" |") == "":
         raise ChordProError("a lyric line has no words")
@@ -428,11 +515,16 @@ def _lyric_text(line: Line) -> str:
     chord_at_start = any(mark.index == 0 and not mark.annotation for mark in line.chords)
     if line.lead_in is None and line.lyric.startswith(" ") and chord_at_start:
         raise ChordProError(f"the lyric {line.lyric!r} starts with a space under a chord")
+    if line.lead_in is not None:
+        _check_mark(line.lead_in, lead_in=True)
     parts = [f"{_mark_text(line.lead_in)} "] if line.lead_in is not None else []
     position = 0
-    for mark in sorted(line.chords, key=lambda found: found.index):
+    for mark in line.chords:
+        _check_mark(mark)
         if not 0 <= mark.index <= len(line.lyric):
             raise ChordProError(f"chord {mark.text!r} is outside the lyric {line.lyric!r}")
+        if mark.index < position:
+            raise ChordProError(f"chord {mark.text!r} is out of order in the lyric {line.lyric!r}")
         parts.append(line.lyric[position : mark.index])
         parts.append(_mark_text(mark))
         position = mark.index
@@ -445,17 +537,26 @@ def _lyric_text(line: Line) -> str:
     return text
 
 
-def _line_text(line: Line) -> str:
+def _line_text(line: Line, *, in_section: bool) -> str:
     """Return one line as written."""
     if line.kind is LineKind.DIRECTIVE:
         _one_line("the directive", line.text)
+        if not in_section:
+            raise ChordProError(f"the directive line {line.text!r} is outside a section")
+        _check_unknown_directive("the directive", line.text)
         return line.text
     if line.kind is LineKind.COMMENT:
-        _one_line("the comment", line.text)
+        _check_value("the comment", line.style, line.text)
         return _directive_text(line.style, line.text)
     if line.kind is LineKind.CHORDS_ONLY:
+        if not line.tokens:
+            raise ChordProError("a chord-only line has no tokens")
         for token in line.tokens:
             _one_line("the chord-only token", token)
+            if token != "|":
+                _check_mark_text(
+                    "the chord-only token", token.removeprefix("*"), annotation=token[:1] == "*"
+                )
         return " ".join("|" if token == "|" else f"[{token}]" for token in line.tokens)
     return _lyric_text(line)
 
@@ -465,6 +566,8 @@ def _check_section(section: Section) -> None:
     label = section.label
     if not label or label != label.strip() or any(char in label for char in "{}\r\n"):
         raise ChordProError(f"section label {label!r} must be plain text on one line")
+    if _LABEL.fullmatch(label) is not None:
+        raise ChordProError(f"section label {label!r} would be read as a label= setting")
     if _kind_of(_WRITE_WORDS[section.kind], label) is not section.kind:
         raise ChordProError(f"section label {label!r} would be read as another kind of section")
     if section.kind is not SectionKind.READING:
@@ -484,12 +587,12 @@ def _section_lines(song: Song, section: Section) -> list[str]:
     if section.key is not None:
         if song.key is None:
             raise ChordProError("a section key needs the song's own key")
-        _one_line("the section key", section.key)
+        _check_value("the section key", "key", section.key)
         lines.append(_directive_text("key", section.key))
     word = _WRITE_WORDS[section.kind]
     label = "" if _BARE_LABELS.get(section.kind) == section.label else section.label
     lines.append(_directive_text(f"start_of_{word}", label))
-    lines.extend(_line_text(line) for line in section.lines)
+    lines.extend(_line_text(line, in_section=True) for line in section.lines)
     lines.append(_directive_text(f"end_of_{word}", ""))
     return lines
 
@@ -500,11 +603,22 @@ def write(song: Song) -> str:
     The header comes first in a fixed order, then the body in order with one blank line before
     each item. The text uses LF line endings, so the file writer must open the file in text mode
     with the newline argument set to LF. Raises ``ChordProError`` for a song that ``read`` would
-    refuse or change: a line break in a header value, a section key, an unknown directive, a
-    comment or a chord-only token; a section key with no song key; a negative ``Extra`` position;
-    a section label that is not plain text or would be read as another kind of section; a chord in
-    a ``READING`` section; and a lyric line that is empty, holds a bracket, starts with ``{`` or
-    ``#``, ends in a space, or starts with a space under a chord.
+    refuse or change:
+
+    - a header value, section key, comment or section label with a line break, leading or
+      trailing spaces, or a ``}`` outside square brackets; an empty ``ccli``; a label that looks
+      like ``label=...``, or that would be read as another kind of section; a section key with no
+      song key;
+    - an unknown directive that is not a readable ``{...}`` or that ``read`` knows, or a directive
+      line outside a section; a negative ``Extra`` position;
+    - a mark whose text is empty (a chord), holds a bracket or a line break, or is a chord whose
+      text starts with ``*``; an annotation used as a lead-in; marks out of index order; a chord
+      in a ``READING`` section; a chord-only line with no tokens;
+    - a lyric line that is empty, holds a bracket, starts with ``{`` or ``#``, ends in a space, or
+      starts with a space under a chord.
+
+    Not checked, so the caller keeps them in order: an ``Extra`` whose position is past the end of
+    the body is moved to the end, and the extras come back ordered by position.
 
     ``write`` is for songs the toolkit builds. Given a song read from a file a person has edited,
     it writes the house form: ``#`` lines and blank lines inside a section are lost, the header is
@@ -524,13 +638,15 @@ def write(song: Song) -> str:
     )
     for name, value in pairs:
         if value is not None:
-            _one_line(f"the {name} value", value)
+            _check_value(f"the {name} value", name, value)
+    if song.ccli is not None and (song.ccli == "" or song.ccli != song.ccli.strip()):
+        raise ChordProError(f"the ccli value {song.ccli!r} is empty or has padding spaces")
     out = [_directive_text(name, value) for name, value in pairs if value is not None]
     extras: dict[int, list[str]] = {}
     for extra in song.extras:
         if extra.position < 0:
             raise ChordProError(f"the directive {extra.text!r} has a negative position")
-        _one_line("the directive", extra.text)
+        _check_unknown_directive("the directive", extra.text)
         extras.setdefault(min(extra.position, len(song.body)), []).append(extra.text)
     out.extend(extras.get(0, []))
     for index in range(len(song.body) + 1):
@@ -539,7 +655,11 @@ def write(song: Song) -> str:
                 out.extend(["", text] if out else [text])
         if index < len(song.body):
             item = song.body[index]
-            block = _section_lines(song, item) if isinstance(item, Section) else [_line_text(item)]
+            block = (
+                _section_lines(song, item)
+                if isinstance(item, Section)
+                else [_line_text(item, in_section=False)]
+            )
             out.extend(["", *block] if out else block)
     return "\n".join(out) + "\n" if out else ""
 
@@ -547,11 +667,15 @@ def write(song: Song) -> str:
 def read_file(path: Path) -> Song:
     """Read a ChordPro file: UTF-8, with or without a byte order mark, any line endings.
 
-    Raises ``ChordProError`` for text that is not UTF-8 or not a song source. A file that cannot
+    Raises ``ChordProError``, starting with the file name, for text that is not UTF-8 or not a
+    song source (``Lorem.cho: line 12: ...``). A file that cannot
     be opened or read raises the ``OSError`` from the file system unchanged.
     """
     try:
         text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:
         raise ChordProError(f"{path.name}: not UTF-8 text") from error
-    return read(text)
+    try:
+        return read(text)
+    except ChordProError as error:
+        raise ChordProError(f"{path.name}: {error}") from error

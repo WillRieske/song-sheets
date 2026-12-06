@@ -158,7 +158,6 @@ carries no config file.
 {key: G}
 {tempo: 60}
 {x_roadmap: I-V1-C-V2-C}
-{x_slides: Verse 1 / Chorus / Verse 2 / (Chorus)}
 
 {comment_italic: intro: last line of Verse 1}
 
@@ -180,7 +179,7 @@ How each part of the house format is written:
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
 | CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`. Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of 652 files) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
-| Road map | `{x_roadmap}` (no standard directive exists) |
+| Road map | `{x_roadmap}` (no standard directive exists). It also sets the order of the slide lyrics sheet (below) |
 | Tempo, time | `{tempo}`, `{time}` |
 | Capo | Not in the source: a capo belongs to a Sunday, so it is the `capo N` option of the service description (section 4.4). A `{capo}` already in a file is kept for other apps and changes no build |
 | Chorus | `{start_of_chorus}` ... `{end_of_chorus}`; bold on lyrics sheets. Labels of the chorus family (`Chorus 1`, `Chorus 2`, `Chorus*`) keep their label: `{start_of_chorus: Chorus 2}` |
@@ -196,7 +195,7 @@ How each part of the house format is written:
 | Chord-only line | a line of chords and bars only: `[A] [E] | [D]` |
 | Key change | `{key: A}` before the section that changes; the build adds the `modulate to A` cue. The ChordPro program accepts a second `{key}` in strict mode and numbers each section from its own key (probe P7) |
 | Congregation lyrics sheet (rules 3.2) | nothing extra: every section once, in the order written, choruses bold |
-| Order of slides on the lyrics sheet | `{x_slides}`: a section name prints its words, a name in parentheses prints a repeat marker; without it, each section prints once in order |
+| Order of slides on the lyrics sheet | Worked out from the road map; nothing extra is written (below) |
 | Arrangement | `{x_arrangement: blues}` in the arrangement's own file |
 | Things a Word chart holds that ChordPro cannot (pictures, comments, highlights, colored or underlined text, links) | Not carried over. Import counts each kind it left behind and reports the counts; the Word file stays as the only copy |
 | Repeat brace (`}` plus `last time x3`) | an annotation at the end of the block's last line: `[*} last time x3]` |
@@ -218,6 +217,37 @@ computed from it. Three rules keep that consistent with the house numbers charts
   from our `chords` module, never from the program's `--transcode` or `--transpose` (probe P4).
 - A diminished chord is written `dim` (`Cdim`). The program rejects the degree sign (`C°`)
   as an unknown chord (probe P3).
+
+**Slide order comes from the road map.** The source holds each section once; the road map
+says what is sung in what order, so the slide lyrics sheet is built from it and there is no
+separate slide-order line to keep in step. Each token of the road map names a section:
+
+| Token | Section |
+|---|---|
+| `V1`, `V2` | `Verse 1`, `Verse 2` |
+| `C` | the chorus (`C2`: `Chorus 2`) |
+| `B` | the bridge |
+| `E` | `Ending` |
+| `I` | an intro or instrumental: no words, so no slide |
+
+The table lives in `profile` and matches the rules document (2.2). Walking the road map:
+
+- The first time a section comes up, its words are printed (in blocks of four lines, rules
+  3.1).
+- When it comes up again, a repeat marker is printed instead: `(Chorus)`.
+- A doubled token means twice: `CC` is `(Chorus x2)`, or, where it is the first time the
+  chorus is sung, the chorus's words with `(x2)` under them.
+- A section with no words makes no slide and no marker, whatever its token: an Intro, an
+  Interlude or an Instrumental.
+- A section written out twice because the key changes (`Chorus`, then `Chorus` again in A)
+  is one section here: its words are printed once.
+- `--skip Bridge` removes the bridge's tokens first.
+
+A token that is not in the table, or that names a section the source does not have, stops
+the lyrics sheet with a message naming the token; it is never guessed, because a wrong
+guess puts the wrong words on a slide. The catalog dry run lists every road map token it
+finds, so the table can be completed (pre-chorus, tag, outro) before it is relied on. A
+source with no road map prints each section that has words once, in the order written.
 
 **Syllable hyphens.** Old charts spread a word to fit its chords: `Is - ra - el`. The song
 source holds the plain word with chords inside it, `Is[Em]ra[F#m]el`, and the build decides
@@ -280,7 +310,7 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 | Command | What it does |
 |---|---|
 | `sheets import <file> [--words <lyrics.docx>] [--as <file name>]` | Make a song source (`.cho`) from a house chart, a loose Word chart, a lyrics sheet, or a chords-over-words text file. With `--words`, the words come from that sheet and the chords from the file (the Emmanuel case). Prints anything it guessed and a count of anything it left behind (section 4.1). Where the folder already has a source (words only, say), import refuses unless `--as` names a second `.cho` to write, for a person to merge by hand; that file is not a source or an arrangement until it is renamed or marked. |
-| `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` in the folder that holds `{x_arrangement: blues}`; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once in singing order, choruses bold, no slide-sized blocks and no repeat markers, so it ignores `{x_slides}`. `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. In a folder with no source it says "no song source; import one first". |
+| `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` in the folder that holds `{x_arrangement: blues}`; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once in singing order, choruses bold, no slide-sized blocks and no repeat markers, so it ignores the road map's order and repeats. `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. In a folder with no source it says "no song source; import one first". |
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, and write a report. |
 | `sheets service <service.txt>` | Build the combined chords file, the large print file, the combined lyrics file and the shortcuts. |
 | `sheets check <file.docx> [--against <other.docx>] [--pages]` | Report rule breaks; with `--against`, report how far each chord moved; with `--pages`, also write page images for a look. |
@@ -304,7 +334,7 @@ catalog report lists each one so a person can decide what to do with it (decisio
 
 Sections are named by their label, exactly as written in the song source. Where a label
 occurs more than once (a chart that changes key writes the chorus out again in the new
-key), the later ones are named with a count, `Chorus#2`, in `--skip` and `{x_slides}`. A
+key), the later ones are named with a count, `Chorus#2`, in `--skip`. A
 bare `Chorus` means the first one. `--skip Chorus` therefore drops only the first;
 `--skip Chorus,Chorus#2` drops both (decision D27). A name that matches no section is an
 error that names the option or directive and lists the song's section names; it is never
@@ -340,7 +370,7 @@ tool: their text is taken from the file the user wrote them in.
 date: 2026-11-22
 readings-from: 2026-11-21 Lyrics.docx
 
-reading "CTW" Psalm 97:1a, 6, 9 CSB
+item CTW | reading Psalm 97:1a, 6, 9 CSB
 song He Is Exalted | key D
 reading Psalm 97:10, 12 CSB
 song Dolor Sit Amet | key D,E
@@ -351,14 +381,35 @@ item Prayer
 song Nothing But The Blood | key C | chart: alt. 2
 item Communion / Offering / Sermon
 song No Condemnation | key E
-reading "Benediction" Romans 5:8, 11 NIV
+item Benediction | reading Romans 5:8, 11 NIV
 
 lyrics-file: skip last 3 songs
 ```
 
-The grammar. Each line is a kind (`date:`, `readings-from:`, `reading`, `song`, `item`,
-`lyrics-file:`, `benediction-text:`), then its value. A `song` line is the song folder's
-name, then options separated by ` | `:
+The grammar. Each line is a kind (`date:`, `readings-from:`, `song`, `item`, `reading`,
+`lyrics-file:`), then its value, then options separated by ` | `.
+
+**Service sections (`item`).** Prayer, Communion, Sermon, CTW (call to worship) and
+Benediction are all service sections. An `item` line is the section's heading, printed
+bold, and it can carry:
+
+| Option | Meaning |
+|---|---|
+| `note: <text>` | Supplemental text after the heading in regular type: the presenter's name, the sermon's text or title. `item Sermon \| note: Lorem Ipsum, Romans 8`. |
+| `reading <reference> <translation>` | A Scripture reading that goes with the section. Printed as the rules document's reading heading (3A item 4): `Benediction:` then the reference, then the translation. |
+| `paragraphs 4-6 @3f9a` | Where the reading's text is in the `readings-from` file (decision D18), with a short hash of that text. |
+| `text: <text>` | The reading's text given directly, for a reading that is not in the notes file (the 2026-12-06 benediction was given in chat). This is the one place Scripture text sits in a service description, which is a user file in the service folder and never in the repository. |
+
+A bare `reading` line is a reading with no section of its own; it prints under the heading
+`Reading:` and takes the same `paragraphs` and `text:` options.
+
+`paragraphs 4-6 @3f9a` says which paragraphs of the `readings-from` file hold the text, and
+carries a short hash of that text as it was when the line was written. `service` checks the
+hash before using the paragraphs. If the notes file was edited so the numbers now point at
+different text, it stops and names the reading; it never pulls in the neighboring
+paragraphs. The hash is of the text; no text is stored.
+
+**Songs (`song`).** The song folder's name, then:
 
 | Option | Meaning |
 |---|---|
@@ -369,15 +420,8 @@ name, then options separated by ` | `:
 | `chart: <variant>` | Do not build this song. Paste the existing chart in its folder whose name carries that variant note (`- C alt. 2.docx`), with its license number moved to the footer. |
 | `hymnal 140`, `skip Bridge` | Below. |
 
-A `reading` line is an optional label in quotes, the reference, the translation, and with
-decision D18 option A, ` | paragraphs 4-6 @3f9a`: which paragraphs of the `readings-from`
-file hold its text, and a short hash of that text as it was when the line was written.
-`service` checks the hash before using the paragraphs. If the notes file was edited so the
-numbers now point at different text, it stops and names the reading; it never pulls in the
-neighboring paragraphs. The hash is of the text; no text is stored. `lyrics-file:` takes `none`, or `skip last N songs` for songs the
-congregation sings from memory. `benediction-text:` holds a reading given in chat; it is
-the one place Scripture text sits in a service description, which is a user file in the
-service folder and never in the repository.
+`lyrics-file:` takes `none`, or `skip last N songs` for songs the congregation sings from
+memory.
 
 Song lines also take, as the 2026-12-06 service needed:
 
@@ -388,10 +432,19 @@ Song lines also take, as the 2026-12-06 service needed:
   cue `capo 3 (Bb)` on the road map line. `key Bb | capo 3` gives a G chart.
 - `skip Bridge`: drops sections, as `build --skip` does.
 
+**Closing up when space is tight.** By default a section's heading is on its own line and
+its reading text starts on the next. When a column is a line or two too long, `fit` may
+close up, in this order, before it moves a song to another column:
+
+1. Start a section's reading text or note on the same line as its heading, removing the
+   line between them.
+2. Remove the small blank lines at the edges of a song's chart: the spacer after its header
+   lines and the spacer before its CCLI line.
+
+It reports each line it closed up. It never removes a line inside a song's sections.
+
 How the tool finds each reading's text inside the user's notes file is not solved. The
-prototype used patterns written for that one file. See decision D18. The 2026-12-06 service
-used a third way: its one reading (the benediction) was given in chat, so it went into the
-service description itself as a `benediction-text:` line.
+prototype used patterns written for that one file. See decision D18.
 
 ### 4.5 Catalog conversion
 
@@ -455,7 +508,7 @@ Three skills in `~/.claude/skills/`, each a checklist that ends in a verificatio
 |---|---|---|
 | `song-chart` | "make a chart", "version in E", "modulates to A", "reformat this chart", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file); build; if `build` says an existing file differs, show the user the difference before going on; run `check --against` the chart it came from; report largest chord shift, anything guessed, and files written. |
 | `service-files` | "build Sunday's files", "large print version" | Write or update the service description; import any song that has no source yet; build; look at every page; fix column fitting; report page count and where each song starts. |
-| `chart-format` | "does this follow the format", "update the rules" | Run `check`; explain each break against the rules document; for a rule change, edit the rules document and the profile together. |
+| `chart-format` | "make this chart follow the format", "fix this chart's format", "update the rules" | Makes a chart compliant; it writes. Run `check` on the chart; import it if the folder has no song source; build the chart again in the house format beside the old one (never over it); run `check` on the new chart and `check --against` the old one; report each break that was fixed and any chord that moved. An agent can stop after the first `check` to only report whether a chart complies. For a rule change, edit the rules document and the profile together. |
 
 Each skill states the standing rules from this session: never overwrite, never type song words
 or Scripture, say what was and was not verified, use plain names for files.
@@ -688,11 +741,14 @@ B can be added when a real line cuts badly.
 
 In a combined file the song always runs straight down, as was done on 2026-11-21.
 
-### D13. How many skills?
+### D13. How many skills? (decided 2026-12-05: A)
+
+`chart-format` is used to make a chart comply with the format, so it writes a corrected
+chart; checking without fixing is a lesser use, mostly for agents (section 4.6).
 
 | Option | Leads to |
 |---|---|
-| **A. Three: charts, service files, format (recommended)** | Each stays short and triggers on distinct requests. |
+| **A. Three: charts, service files, format (chosen)** | Each stays short and triggers on distinct requests. |
 | B. One skill for everything | One thing to maintain; longer, and loaded even for small requests. |
 | C. Commands only, no skills | Least to write. Claude re-derives the checking steps each session. |
 
@@ -839,7 +895,7 @@ what OnlyOffice does to a hidden property on save, which was never tested.
 | Option | Leads to |
 |---|---|
 | **A. A count on the later ones: `Chorus#2`; a bare name is the first; a name that matches nothing is an error (recommended)** | Every section can be named exactly. `--skip Chorus` on a key-change chart drops only the first chorus, which may surprise. The count is by position, so it shifts if an earlier chorus is added or removed; `build` prints what it dropped. Labels repeat in only 15 of 652 existing files. |
-| B. A bare name means every section with that label | `--skip Chorus` drops them all, which is what "no chorus" usually means. An `{x_slides}` entry cannot pick one of two. |
+| B. A bare name means every section with that label | `--skip Chorus` drops them all, which is what "no chorus" usually means. No way to drop one of two. |
 | C. Labels must be unique in a source; the importer renames a repeat to `Chorus (A)` | Nothing new to learn in the commands. The printed label changes from what the rules document says. |
 
 ### D28. Chords in a run after the last word: one space apart, or two (decided 2026-12-05: A)
@@ -1043,7 +1099,13 @@ All at 12 pt.
 | Old chart with `Is - ra - el` | song source holds `Is[..]ra[..]el` with no hyphens; each chord on the same syllable |
 | Chords-over-words text in short fragments, with `--words` from a lyrics sheet of longer lines (the Emmanuel shape) | each chord on the letter it was typed over; a chord typed past a fragment's end lands on the next fragment's first letter, or after the last word if the fragment ends the line |
 | Chords-over-words text whose words do not match the lyrics sheet | rejected, naming the first line that differs |
-| Lyrics sheet imported with no chords | sections in order, choruses as `{start_of_chorus}` (bold lines), repeat markers as `{x_slides}` |
+| Lyrics sheet imported with no chords (blocks: verse, bold chorus, verse, `(Chorus x2)`) | each plain block becomes its own verse-kind section, numbered in order, and is reported as a guess; the bold block is `{start_of_chorus}`; the order and repeats become `{x_roadmap: V1-C-V2-CC}` |
+| Road map `I-V1-C-V2-CC-B-C`, built as a slide lyrics sheet | Verse 1's words, the chorus's words, Verse 2's words, `(Chorus x2)`, the bridge's words, `(Chorus)`; nothing for the intro |
+| Road map `V1-CC-V2-C`: the chorus is doubled the first time it is sung | the chorus's words, then `(x2)` under them; later `(Chorus)` |
+| Road map naming a section with no words (`I`, or a token for an Interlude or Instrumental section) | no slide and no marker for it |
+| Road map with a token that is not in `profile`'s table, or that names a section the source does not have | `build --lyrics` stops and names the token; no lyrics sheet is written; charts still build |
+| A source with no road map | each section that has words, once, in the order written; reported |
+| A key-change source with `Chorus` written twice (G, then A) and road map `V1-C-V2-C` | the chorus's words once, then `(Chorus)`; the second writing adds no slide |
 | Numbers chart imported where the folder has no keyed chart (decision D20) | reference key C |
 | A folder with `<Song> - #.docx`, `<Song> - # (large print).docx` saved later, and `<Song> (blues) - #.docx` | one song source, imported from the plain `- #` chart; the other two are listed in the report as variants; no arrangement file is written |
 | A folder whose only charts are variants (`- G (large print).docx`, `- D capo 3.docx`) | no import; the report lists both names |
@@ -1078,7 +1140,10 @@ mistakes made on 2026-12-05.
 | One real song imported from its numbers chart and built in two keys | every uncrowded chord within 0.8 pt of its position in the numbers chart; crowded ones listed |
 | 2026-11-22 service, regular size | 3 pages; each song starts in the column it does in the hand-edited `11-22-26 chords.docx`: page 1 left He Is Exalted, right Dolor Sit Amet; page 2 left Hosanna then Great Is Thy Faithfulness; page 3 left Nothing But The Blood, right No Condemnation |
 | 2026-11-22 service, large print | 4 pages; column starts as in the file built on 2026-11-21 (Dolor Sit Amet p.1 right; Hosanna p.2 left; Great Is Thy Faithfulness p.2 right, its Verse 3 p.3 left; Nothing But The Blood p.3 right, its Verse 4 p.4 left; No Condemnation's verse p.4 right) |
-| 2026-11-22 combined lyrics file | 1 page; three songs, four readings, benediction; no chord symbols |
+| 2026-11-22 combined lyrics file | 1 page; three songs, the call to worship and benediction sections with their readings, two readings between songs; no chord symbols |
+| `item Sermon \| note: Lorem Ipsum` and `item Benediction \| reading <ref> NIV \| text: lorem ipsum` (fixture text) | the heading bold, the note after it in regular type; the reading printed as a reading heading with the given text under it |
+| A combined file one line too long for its column, with a section heading and its reading text on separate lines | `fit` starts the reading text on the heading's line and reports it; no song moves column |
+| The same, still too long after that | the spacer after a song's header lines and the one before its CCLI line are removed, and reported; no line inside a section is removed |
 | 2026-12-06 service, regular size, from its service description | 3 pages; page 1 left Emmanuel, right O Come O Come Emmanuel; page 2 left To God Be The Glory, right Jesus Paid It All with no bridge and `capo 3 (Bb)`; page 3 Thousand Tongues verses 1-2 left, verse 3 right; each title followed by its hymnal number |
 | `build --skip Bridge` | writes `- G (no bridge).docx`; the road map loses the bridge's letters; the source is unchanged |
 | Combined chords file (regular and large print) and combined lyrics file | no song's CCLI line contains `CCLI License #`; every page's footer is one line with `CCLI License # <number from profile>` centered in 6 pt and the page number right-aligned in 12 pt. A single chart built from the same source keeps the license number on its CCLI line |
@@ -1100,7 +1165,7 @@ mistakes made on 2026-12-05.
 | `build --skip Chorus` and `--skip Chorus,Chorus#2` on that source (decision D27) | the first drops only the G chorus; the second drops both |
 | `build --arrangement blues` | built from the `.cho` in the folder that holds `{x_arrangement: blues}`, whatever its file name; without the flag, from `<folder name>.cho`; with no such file, an error listing the arrangements found |
 | Song folders `Lorem` and `Lorem (Ipsum)` in the fixture tree | `build Lorem` uses only `Lorem/Lorem.cho`; `Lorem (Ipsum)` is its own song, never an arrangement of `Lorem` |
-| `--skip Tag` on a source with no `Tag` section; `{x_slides}` naming `Verse 9` | an error naming the option or directive and listing the song's sections; nothing is written |
+| `--skip Tag` on a source with no `Tag` section | an error naming the option and listing the song's sections; nothing is written |
 | A service `reading` line with `paragraphs 2-3` and its hash, after a paragraph is added above them in the notes file | `service` stops and names the reading; nothing is written. With the notes file unchanged, the two paragraphs are used |
 | A service line with `note: capo 2` | the words are printed, the key is unchanged, and `service` warns that `capo 2` is the option that changes the chart |
 | A `.~lock.<name>#` file left beside a chart | `build` of that name refuses, names the lock file and its date, and says how to clear a leftover one; the lock file is not deleted |
@@ -1137,9 +1202,9 @@ Notes on these:
 
 ## 13. Changes the rules document needs
 
-This design disagrees with the rules document in four places. D15 makes the rules document
+This design disagrees with, or adds to, the rules document in seven places. D15 makes the rules document
 final, so each needs an edit there, approved with the decision it belongs to. The 2.3
-item 5 edit was made on 2026-12-05 with decision D28; the other three have not been made.
+item 5 edit was made on 2026-12-05 with decision D28; the others have not been made.
 
 | Rules document | Now says | Needs to say | Decision |
 |---|---|---|---|
@@ -1147,3 +1212,6 @@ item 5 edit was made on 2026-12-05 with decision D28; the other three have not b
 | 2.3 item 5 | A chord after the last word goes two spaces after the chord before it | Except in a run typed one space apart | D28 (done) |
 | 2.3 label list | Ten labels | Add `Tag`, or leave it out and let `check` report it | none |
 | 6, items 1 and 4 | One paragraph; no column or page breaks | For single sheets only; key-change charts and combined files excepted | D5 |
+| 2.2 item 1 | Initials `V`, `C`, `B`, `I`, `E`; a doubled letter means twice | Add the initials the catalog really uses (from the dry run), and say the road map also sets the slide order | none |
+| 3A items 4 and 7 | Reading headings (`CTW:`, `Benediction:`) and other items (`Prayer`, `Sermon`) are separate kinds | One kind, the service section: a bold heading that may carry a note (presenter, sermon text) and a reading | none |
+| 3A item 9 | Close up a spacer or the space between paragraphs when a song is a line or two too long | Also: start a section's text on its heading's line, and remove the small blank lines at the edges of a song's chart | none |

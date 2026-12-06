@@ -1,7 +1,8 @@
-# Install both hook types once per clone: uv run pre-commit install
-default_install_hook_types: [pre-commit, commit-msg]
+# Install all three hook types once per clone: uv run pre-commit install
+# (pre-push is there for no-song-words: see its entry below.)
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 # A hook runs at the pre-commit stage only, unless it names its stages (as gitlint does,
-# to check the commit message).
+# to check the commit message, and no-song-words does, to check a push as well).
 default_stages: [pre-commit]
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -46,12 +47,26 @@ repos:
       # folders (listed in the untracked .songwords-paths file; see
       # scripts/check_no_song_words.py). It never prints the words, only file and line
       # number. `verbose` shows its notes (song files it could not read) when it passes too.
+      # It also runs at pre-push, on the files changed in the pushed commits: a clean merge,
+      # a fast-forward pull, a rebase or a cherry-pick runs no pre-commit stage, so without
+      # the push stage their words would leave the machine unchecked. (It reads the working
+      # tree's copy of each changed file, and skips a file the push deleted.)
       - id: no-song-words
         name: no song words in tracked files
         entry: uv run python scripts/check_no_song_words.py
         language: system
-        stages: [pre-commit, commit-msg]
+        stages: [pre-commit, commit-msg, pre-push]
         verbose: true
+      # The `local` tests (the user's own files; CI excludes them) otherwise run only through
+      # .claude/gate.json, which only Claude Code's commit gate reads. This runs them for a
+      # commit from a terminal or editor too. Pytest exits 5 when it collects none, which
+      # fails the hook: if every `local` test lost its marker, the commit stops.
+      - id: local-tests
+        name: local tests (pytest -m local)
+        entry: uv run pytest -m local --no-testmon -q -p no:cacheprovider
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: gitleaks
         name: gitleaks (staged changes)
         entry: gitleaks git --pre-commit --staged --redact --no-banner

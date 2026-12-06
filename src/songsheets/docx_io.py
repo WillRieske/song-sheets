@@ -13,7 +13,7 @@ import zipfile
 import zlib
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
@@ -863,3 +863,26 @@ def to_bytes(document: Document) -> bytes:
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, text.encode("utf-8"))
     return buffer.getvalue()
+
+
+# ---------- editing ----------
+
+
+def split_paragraph(paragraph: Paragraph, line_index: int) -> tuple[Paragraph, Paragraph]:
+    """Divide a paragraph before ``line_index`` so a column break can start the second part.
+
+    The second paragraph begins with a column break; both keep the original spacing, and the
+    first keeps the original's own column break, if it had one. The line before the division
+    keeps its break's format, which becomes the first paragraph's mark.
+
+    Raises ``ValueError`` unless ``1 <= line_index < len(paragraph.lines)``. Not checked: that
+    ``line_index`` is an ``int`` (a float fails in the slice with ``TypeError``) or that the
+    lines themselves are valid; ``to_bytes`` checks those when the parts are written.
+    """
+    if not 0 < line_index < len(paragraph.lines):
+        raise ValueError(
+            f"cannot divide a paragraph of {len(paragraph.lines)} lines before line {line_index}"
+        )
+    first = replace(paragraph, lines=paragraph.lines[:line_index])
+    second = replace(paragraph, lines=paragraph.lines[line_index:], column_break_before=True)
+    return first, second

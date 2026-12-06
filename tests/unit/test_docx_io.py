@@ -22,6 +22,7 @@ from songsheets.docx_io import (
     Run,
     from_bytes,
     read_docx,
+    split_paragraph,
     to_bytes,
 )
 from songsheets.profile import CHART
@@ -1559,3 +1560,99 @@ class TestToBytes:
 
         # Assert
         assert result == (Run(text="Lorem", size=12.0),)
+
+
+class TestSplitParagraph:
+    """Tests for dividing a paragraph at a line."""
+
+    def test_when_a_paragraph_is_divided_split_paragraph_should_start_the_second_with_a_break(
+        self,
+    ) -> None:
+        """When a paragraph is divided, split_paragraph should start the second with a break.
+
+        Function under test: :func:`songsheets.docx_io.split_paragraph`
+        """
+        # Arrange
+        lines = (make_line("Lorem"), make_line("Ipsum"), make_line("Dolor"), make_line())
+        paragraph = Paragraph(lines=lines, spacing_after=0, line_spacing=240)
+
+        # Act
+        first, second = split_paragraph(paragraph, 2)
+
+        # Assert
+        assert first == Paragraph(
+            lines=lines[:2], column_break_before=False, spacing_after=0, line_spacing=240
+        )
+        assert second == Paragraph(
+            lines=lines[2:], column_break_before=True, spacing_after=0, line_spacing=240
+        )
+
+    def test_when_the_paragraph_already_starts_a_column_split_paragraph_should_keep_that(
+        self,
+    ) -> None:
+        """When the paragraph already starts a column, split_paragraph should keep its break.
+
+        Function under test: :func:`songsheets.docx_io.split_paragraph`
+        """
+        # Arrange
+        paragraph = Paragraph(
+            lines=(make_line("Lorem"), make_line("Ipsum")), column_break_before=True
+        )
+
+        # Act
+        first, second = split_paragraph(paragraph, 1)
+
+        # Assert
+        assert (first.column_break_before, second.column_break_before) == (True, True)
+
+    def test_when_the_division_is_before_the_last_line_split_paragraph_should_divide_it(
+        self,
+    ) -> None:
+        """When the division is before the last line, split_paragraph should divide it there.
+
+        Function under test: :func:`songsheets.docx_io.split_paragraph`
+        """
+        # Arrange
+        paragraph = single(make_line("Lorem"), make_line("Ipsum"), make_line())
+
+        # Act
+        first, second = split_paragraph(paragraph, 2)
+
+        # Assert
+        assert (len(first.lines), len(second.lines)) == (2, 1)
+
+    @pytest.mark.parametrize("line_index", [-1, 0, 3, 9])
+    def test_when_the_line_is_outside_the_paragraph_split_paragraph_should_raise(
+        self, line_index: int
+    ) -> None:
+        """When the line is the first, past the last or outside, split_paragraph should raise.
+
+        Function under test: :func:`songsheets.docx_io.split_paragraph`
+        """
+        # Arrange
+        paragraph = single(make_line("Lorem"), make_line("Ipsum"), make_line())
+
+        # Act
+        with pytest.raises(ValueError, match="cannot divide") as caught:
+            split_paragraph(paragraph, line_index)
+
+        # Assert
+        assert f"3 lines before line {line_index}" in str(caught.value)
+
+    def test_when_the_parts_are_written_and_read_split_paragraph_should_give_a_leading_break(
+        self,
+    ) -> None:
+        """When the divided parts are written and read, the second should start with a break.
+
+        Function under test: :func:`songsheets.docx_io.split_paragraph`
+        """
+        # Arrange
+        paragraph = single(make_line("Lorem"), make_line("Ipsum"), make_line())
+        first, second = split_paragraph(paragraph, 1)
+
+        # Act
+        again = from_bytes(to_bytes(make_document(first, second)))
+
+        # Assert
+        assert [p.column_break_before for p in again.paragraphs] == [False, True]
+        assert again.paragraphs == (first, second)

@@ -13,6 +13,8 @@ from songsheets.chords import (
     QUALITIES,
     Chord,
     ChordError,
+    Piece,
+    PieceStyle,
     check_key,
     format_chord,
     parse_letters,
@@ -20,6 +22,7 @@ from songsheets.chords import (
     to_letters,
     to_numbers,
     transpose,
+    typeset,
 )
 
 FLAT_SIGN = chr(0x266D)
@@ -828,3 +831,259 @@ class TestTranspose:
 
         # Assert
         assert message in str(caught.value)
+
+
+NORMAL = PieceStyle.NORMAL
+SUPERSCRIPT = PieceStyle.SUPERSCRIPT
+SMALL = PieceStyle.SMALL
+FLAT_PIECE = Piece(FLAT_SIGN, SUPERSCRIPT, symbol_font=True)
+
+
+class TestTypeset:
+    """Tests for :func:`songsheets.chords.typeset`."""
+
+    @pytest.mark.parametrize(
+        ("chord", "expected"),
+        [
+            # Major chord
+            (Chord("1"), (Piece("1", NORMAL),)),
+            (Chord("G"), (Piece("G", NORMAL),)),
+            # Minor chord
+            (Chord("6", "m"), (Piece("6m", NORMAL),)),
+            (Chord("E", "m"), (Piece("Em", NORMAL),)),
+            # Slash chord (bass note)
+            (Chord("1", "", "3"), (Piece("1/3", NORMAL),)),
+            (Chord("5", "", "7"), (Piece("5/7", NORMAL),)),
+            (Chord("G", "", "B"), (Piece("G/B", NORMAL),)),
+            (Chord("D", "", "F#"), (Piece("D/F", NORMAL), Piece("#", SUPERSCRIPT))),
+            # Extension number
+            (Chord("2", "m7"), (Piece("2m", NORMAL), Piece("7", SUPERSCRIPT))),
+            (Chord("A", "m7"), (Piece("Am", NORMAL), Piece("7", SUPERSCRIPT))),
+            # sus, maj, add with no number
+            (Chord("5", "sus"), (Piece("5", NORMAL), Piece("sus", SMALL))),
+            (Chord("D", "sus"), (Piece("D", NORMAL), Piece("sus", SMALL))),
+            (Chord("4", "maj"), (Piece("4", NORMAL), Piece("maj", SMALL))),
+            (Chord("A", "add"), (Piece("A", NORMAL), Piece("add", SMALL))),
+            # sus4, add9, maj7 and the like
+            (
+                Chord("5", "sus4"),
+                (Piece("5", NORMAL), Piece("sus", SMALL), Piece("4", SUPERSCRIPT)),
+            ),
+            (
+                Chord("4", "add9"),
+                (Piece("4", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
+            ),
+            (
+                Chord("4", "maj7"),
+                (Piece("4", NORMAL), Piece("maj", SMALL), Piece("7", SUPERSCRIPT)),
+            ),
+            (
+                Chord("D", "sus4"),
+                (Piece("D", NORMAL), Piece("sus", SMALL), Piece("4", SUPERSCRIPT)),
+            ),
+            (
+                Chord("A", "add9"),
+                (Piece("A", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
+            ),
+            (
+                Chord("F", "maj7"),
+                (Piece("F", NORMAL), Piece("maj", SMALL), Piece("7", SUPERSCRIPT)),
+            ),
+            # A bare added number
+            (Chord("6", "m2"), (Piece("6m", NORMAL), Piece("2", SUPERSCRIPT))),
+            (Chord("A", "m2"), (Piece("Am", NORMAL), Piece("2", SUPERSCRIPT))),
+            # Sharp or flat
+            (Chord("F#"), (Piece("F", NORMAL), Piece("#", SUPERSCRIPT))),
+            (Chord("Bb"), (Piece("B", NORMAL), Piece("b", SUPERSCRIPT))),
+            # Raised or lowered scale number
+            (
+                Chord("2", "", "#4"),
+                (Piece("2/", NORMAL), Piece("#", SUPERSCRIPT), Piece("4", NORMAL)),
+            ),
+            (Chord("b7"), (FLAT_PIECE, Piece("7", NORMAL))),
+        ],
+    )
+    def test_follows_the_rules_table(self, chord: Chord, expected: tuple[Piece, ...]) -> None:
+        """When given a chord from the rules' 2.4 table, typeset should style it as the table.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        # (the chord and expected pieces come from the parametrize table)
+
+        # Act
+        result = typeset(chord)
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("name", "key", "expected"),
+        [
+            (
+                "A7/C#",
+                "C",
+                (
+                    Piece("6", NORMAL),
+                    Piece("7", SUPERSCRIPT),
+                    Piece("/", NORMAL),
+                    Piece("#", SUPERSCRIPT),
+                    Piece("1", NORMAL),
+                ),
+            ),
+            # dim and aug are not in the rules' 2.4 table: small words is a guess to confirm
+            ("Bdim", "C", (Piece("7", NORMAL), Piece("dim", SMALL))),
+            ("Caug", "C", (Piece("1", NORMAL), Piece("aug", SMALL))),
+            ("F6", "C", (Piece("4", NORMAL), Piece("6", SUPERSCRIPT))),
+            (
+                "Em7b5",
+                "C",
+                (
+                    Piece("3m", NORMAL),
+                    Piece("7", SUPERSCRIPT),
+                    FLAT_PIECE,
+                    Piece("5", SUPERSCRIPT),
+                ),
+            ),
+            ("Dsus", "F", (Piece("6", NORMAL), Piece("sus", SMALL))),
+            ("Am7", "F", (Piece("3m", NORMAL), Piece("7", SUPERSCRIPT))),
+            ("C9", "C", (Piece("1", NORMAL), Piece("9", SUPERSCRIPT))),
+            ("C11", "C", (Piece("1", NORMAL), Piece("11", SUPERSCRIPT))),
+            ("C13", "C", (Piece("1", NORMAL), Piece("13", SUPERSCRIPT))),
+            (
+                "Cmaj9",
+                "C",
+                (Piece("1", NORMAL), Piece("maj", SMALL), Piece("9", SUPERSCRIPT)),
+            ),
+        ],
+    )
+    def test_typesets_letters_read_as_numbers(
+        self, name: str, key: str, expected: tuple[Piece, ...]
+    ) -> None:
+        """When a letter chord is read in a key, typeset should style its numbers chord.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        letters = parse_letters(name)
+
+        # Act
+        result = typeset(to_numbers(letters, key))
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("name", "key", "expected"),
+        [
+            ("1/3", "A", (Piece("A/C", NORMAL), Piece("#", SUPERSCRIPT))),
+            ("2/#4", "G", (Piece("A/C", NORMAL), Piece("#", SUPERSCRIPT))),
+            ("67", "A", (Piece("F", NORMAL), Piece("#7", SUPERSCRIPT))),
+            (
+                "b7add9",
+                "C",
+                (
+                    Piece("B", NORMAL),
+                    Piece("b", SUPERSCRIPT),
+                    Piece("add", SMALL),
+                    Piece("9", SUPERSCRIPT),
+                ),
+            ),
+            ("2m7", "G", (Piece("Am", NORMAL), Piece("7", SUPERSCRIPT))),
+            ("5", "Bb", (Piece("F", NORMAL),)),
+            ("5", "Eb", (Piece("B", NORMAL), Piece("b", SUPERSCRIPT))),
+        ],
+    )
+    def test_typesets_numbers_written_in_letters(
+        self, name: str, key: str, expected: tuple[Piece, ...]
+    ) -> None:
+        """When a numbers chord is written in a key, typeset should style its letter chord.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        numbers = parse_numbers(name)
+
+        # Act
+        result = typeset(to_letters(numbers, key))
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("chord", "expected"),
+        [
+            (NO_CHORD, (Piece("N.C.", NORMAL),)),
+            (Chord("E", "m7b5"), (Piece("Em", NORMAL), Piece("7b5", SUPERSCRIPT))),
+            # dim7: the dim styling is a guess to confirm (see above)
+            (
+                Chord("C", "dim7"),
+                (Piece("C", NORMAL), Piece("dim", SMALL), Piece("7", SUPERSCRIPT)),
+            ),
+            (
+                Chord("E", "7sus4"),
+                (
+                    Piece("E", NORMAL),
+                    Piece("7", SUPERSCRIPT),
+                    Piece("sus", SMALL),
+                    Piece("4", SUPERSCRIPT),
+                ),
+            ),
+            (Chord("C", "7#9"), (Piece("C", NORMAL), Piece("7#9", SUPERSCRIPT))),
+            (
+                Chord("1", "7b9"),
+                (Piece("1", NORMAL), Piece("7", SUPERSCRIPT), FLAT_PIECE, Piece("9", SUPERSCRIPT)),
+            ),
+            (
+                Chord("A", "madd9"),
+                (Piece("Am", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
+            ),
+            (Chord("C", "5"), (Piece("C", NORMAL), Piece("5", SUPERSCRIPT))),
+            (
+                Chord("b7", "", "b6"),
+                (FLAT_PIECE, Piece("7/", NORMAL), FLAT_PIECE, Piece("6", NORMAL)),
+            ),
+            (
+                Chord("Bb", "", "Ab"),
+                (
+                    Piece("B", NORMAL),
+                    Piece("b", SUPERSCRIPT),
+                    Piece("/A", NORMAL),
+                    Piece("b", SUPERSCRIPT),
+                ),
+            ),
+        ],
+    )
+    def test_styles_qualities_the_table_leaves_out(
+        self, chord: Chord, expected: tuple[Piece, ...]
+    ) -> None:
+        """When given no chord, m7b5, dim7, 7sus4 or two flats, typeset should style each run.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        # (the chord and expected pieces come from the parametrize table)
+
+        # Act
+        result = typeset(chord)
+
+        # Assert
+        assert result == expected
+
+    @given(_letter_chords_in_a_key())
+    def test_keeps_every_character_of_the_name(self, chord_and_key: tuple[Chord, str]) -> None:
+        """When the runs are put back together, typeset should have kept the chord's name.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord, key = chord_and_key
+        numbers = to_numbers(chord, key)
+
+        # Act
+        letter_text = "".join(piece.text for piece in typeset(chord))
+        numbers_text = "".join(piece.text for piece in typeset(numbers))
+
+        # Assert
+        assert letter_text == format_chord(chord)
+        assert numbers_text.replace(FLAT_SIGN, "b") == format_chord(numbers)

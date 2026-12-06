@@ -9,6 +9,7 @@ Only major keys are keys here; a song in a minor mode names its relative major.
 
 from __future__ import annotations
 
+import enum
 import re
 from dataclasses import dataclass
 
@@ -295,3 +296,92 @@ def _note(degree: str, key: str) -> str:
     if offset not in _ACCIDENTAL:
         raise ChordError(f"{degree} in {key} would need a double sharp or flat")
     return letter + _ACCIDENTAL[offset]
+
+
+class PieceStyle(enum.Enum):
+    """How one piece of a typeset chord is printed (rules document, section 2.4)."""
+
+    NORMAL = "normal"
+    """On the line at the chord size."""
+    SUPERSCRIPT = "superscript"
+    """Word's superscript setting at the chord size."""
+    SMALL = "small"
+    """On the line at the small word size (``sus``, ``maj``, ``add``, ``dim``, ``aug``)."""
+
+
+@dataclass(frozen=True)
+class Piece:
+    """A run of a typeset chord that shares one style.
+
+    Attributes:
+        text: The characters of the run.
+        style: How the run is printed.
+        symbol_font: Whether the run is the flat sign, drawn from the symbol font.
+
+    """
+
+    text: str
+    style: PieceStyle
+    symbol_font: bool = False
+
+
+_QUALITY_TOKEN = re.compile(r"sus|maj|add|dim|aug|m|[#b]|\d+")
+_SMALL_WORDS = frozenset({"sus", "maj", "add", "dim", "aug"})
+
+
+def typeset(chord: Chord) -> tuple[Piece, ...]:
+    """Split ``chord`` into the styled runs the house format prints.
+
+    Extension numbers are superscript; ``sus``, ``maj``, ``add``, ``dim`` and ``aug`` are small
+    words on the line, with any number after them superscript; a sharp or flat is superscript,
+    before the number in a numbers chord. A numbers chord's flat is the flat sign in the symbol
+    font, a letter chord's flat a lowercase ``b``. ``m``, the slash and the bass's letter or
+    number are on the line. Neighboring runs of one style are joined.
+    """
+    if chord.is_no_chord:
+        return (Piece(chord.root, PieceStyle.NORMAL),)
+    numbers = chord.is_numbers
+    pieces = _note_pieces(chord.root, numbers)
+    for token in _QUALITY_TOKEN.findall(chord.quality):
+        if token in _SMALL_WORDS:
+            pieces.append(Piece(token, PieceStyle.SMALL))
+        elif token == "m":
+            pieces.append(Piece(token, PieceStyle.NORMAL))
+        elif token in _SHIFT:
+            pieces.append(_sign(token, numbers))
+        else:
+            pieces.append(Piece(token, PieceStyle.SUPERSCRIPT))
+    if chord.bass is not None:
+        pieces.append(Piece("/", PieceStyle.NORMAL))
+        pieces.extend(_note_pieces(chord.bass, numbers))
+    return _join(pieces)
+
+
+def _note_pieces(note: str, numbers: bool) -> list[Piece]:
+    """Return the runs of a root or bass: the accidental before a number, after a letter."""
+    if numbers:
+        accidental, base = note[:-1], note[-1]
+        before = [_sign(accidental, numbers)] if accidental else []
+        return [*before, Piece(base, PieceStyle.NORMAL)]
+    accidental = note[1:]
+    after = [_sign(accidental, numbers)] if accidental else []
+    return [Piece(note[0], PieceStyle.NORMAL), *after]
+
+
+def _sign(accidental: str, numbers: bool) -> Piece:
+    """Return the superscript run for ``#`` or ``b``; a numbers flat is the flat sign."""
+    if accidental == "b" and numbers:
+        return Piece(_FLAT_SIGN, PieceStyle.SUPERSCRIPT, symbol_font=True)
+    return Piece(accidental, PieceStyle.SUPERSCRIPT)
+
+
+def _join(pieces: list[Piece]) -> tuple[Piece, ...]:
+    """Join neighboring runs that have the same style and font."""
+    joined: list[Piece] = []
+    for piece in pieces:
+        last = joined[-1] if joined else None
+        if last is not None and (last.style, last.symbol_font) == (piece.style, piece.symbol_font):
+            joined[-1] = Piece(last.text + piece.text, piece.style, piece.symbol_font)
+        else:
+            joined.append(piece)
+    return tuple(joined)

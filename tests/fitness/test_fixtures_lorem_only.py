@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import word_part, write_docx
+from tests.docx_helpers import word_part, write_docx
 from tests.fitness.lorem_check import (
     FIXTURES,
     LOREM_WORDS_FILE,

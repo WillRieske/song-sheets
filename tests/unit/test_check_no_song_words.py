@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import check_no_song_words as check
-from tests.conftest import word_part, write_docx
+from tests.docx_helpers import word_part, write_docx
 
 LOREM_LINE = "Lorem ipsum dolor sit amet"
 RIGHT_QUOTE = chr(0x2019)  # a curly apostrophe

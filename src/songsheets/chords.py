@@ -306,7 +306,7 @@ class PieceStyle(enum.Enum):
     SUPERSCRIPT = "superscript"
     """Word's superscript setting at the chord size."""
     SMALL = "small"
-    """On the line at the small word size (``sus``, ``maj``, ``add``, ``dim``, ``aug``)."""
+    """On the line at the small word size (``dim`` and ``aug`` by analogy; see ``typeset``)."""
 
 
 @dataclass(frozen=True)
@@ -337,6 +337,9 @@ def typeset(chord: Chord) -> tuple[Piece, ...]:
     before the number in a numbers chord. A numbers chord's flat is the flat sign in the symbol
     font, a letter chord's flat a lowercase ``b``. ``m``, the slash and the bass's letter or
     number are on the line. Neighboring runs of one style are joined.
+
+    Open point: ``dim`` and ``aug`` are styled as small words by analogy with ``sus``, ``maj`` and
+    ``add``; the rules (2.4) do not list them, so this is to be confirmed against a house chart.
     """
     if chord.is_no_chord:
         return (Piece(chord.root, PieceStyle.NORMAL),)

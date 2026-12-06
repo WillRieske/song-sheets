@@ -2,12 +2,16 @@
 # files, so the whole folder stays out of version control (spec section 7.1, decision D17).
 /prototype/
 
-# Song and service documents never belong in this repository.
+# Song and service documents never belong in this repository...
 *.docx
 *.pdf
 *.lnk
+# ...except Lorem Ipsum fixtures, which tests/fitness/test_fixtures_lorem_only.py checks.
+!/tests/fixtures/**/*.docx
 
-# The list of the user's own song and service folders that the song-word check reads.
+# Local scratch: example files the user dropped in, and the list of the user's own song
+# folders that scripts/check_no_song_words.py reads (it holds paths on this machine).
+/examples/
 /.songwords-paths
 
 # Python
@@ -17,7 +21,13 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
+.coverage*
+.import_linter_cache/
 .testmondata*
 
 # Local review notes
 /reviews/
+
+# Claude Code's settings for this one checkout (they may hold local paths and permissions)
+/.claude/settings.local.json

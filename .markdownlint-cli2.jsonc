@@ -1,0 +1,42 @@
+{
+  "config": {
+    "default": true,
+
+    // MD013 line-length: specs and plans wrap prose at ~90 and contain long tables,
+    // URLs, and code, so they are not reflowed.
+    "MD013": false,
+
+    // MD024 no-duplicate-headings: plans repeat "## Resume State" and similar shapes.
+    "MD024": { "siblings_only": true },
+
+    // MD025 single-title: plans may carry section banners under the title.
+    "MD025": false,
+
+    // MD033 inline HTML: <details>, <br>, <sub> appear in docs.
+    "MD033": false,
+
+    // MD041 first-line-heading: some fragments don't start with H1.
+    "MD041": false,
+
+    // MD029 ordered-list numbering: allow both "1. 1. 1." and "1. 2. 3.".
+    "MD029": { "style": "one_or_ordered" },
+
+    // MD060 table pipe padding: the docs use "| padded |" with "|---|---|" delimiter rows.
+    "MD060": { "style": "leading_and_trailing" }
+  },
+  "ignores": [
+    ".venv/**",
+    "**/site-packages/**",
+    ".superpowers/**",
+
+    // Untracked scratch: the session prototypes and local review notes.
+    "prototype/**",
+    "reviews/**",
+
+    // Archived planning artifacts, filed by /organize-docs: historical records, not
+    // living docs. Active plans and specs are still linted.
+    "docs/superpowers/plans/Implemented/**",
+    "docs/superpowers/specs/Done/**",
+    "docs/superpowers/specs/Plan written/**"
+  ]
+}

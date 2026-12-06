@@ -1,0 +1,9 @@
+{
+  "format_check": [["uv", "run", "ruff", "format", "--check", "."]],
+  "lint": [["uv", "run", "ruff", "check", "."], ["uv", "run", "lint-imports"]],
+  "typecheck": [["uv", "run", "mypy"]],
+  "test": [
+    ["uv", "run", "pytest", "--testmon-forceselect", "-q", "-m", "not local"],
+    ["uv", "run", "pytest", "tests/fitness/", "--no-testmon", "-n", "auto", "-q"]
+  ]
+}

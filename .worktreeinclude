@@ -1,0 +1,7 @@
+# Copied into every worktree Claude Code creates (gitignored files only).
+# The testmon cache: without it, a new worktree's first commit-gate run is the
+# whole suite (see ~/.claude/development-methodology.md, "Testmon in worktrees").
+.testmondata*
+# The list of the user's own song folders (Task 2): without it the no-song-words hook
+# stops every commit in a new worktree.
+.songwords-paths

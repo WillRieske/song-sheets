@@ -1,0 +1,86 @@
+[project]
+name = "song-sheets"
+version = "0.1.0"
+description = "Turns a worship leader's Word chord charts into ChordPro song files and builds Word sheets back"
+requires-python = ">=3.12"
+# No runtime dependencies: every module in this plan uses the standard library only.
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-xdist>=3.8",  # 3.8 is where --loadscope-reorder defaults to True
+    "pytest-testmon>=2.2.0",
+    "hypothesis>=6.119",
+    "import-linter>=2.1",
+    "ruff==0.17.6",  # pre-commit pins the same version (.pre-commit-config.yaml)
+    "mypy>=1.13",
+    "pre-commit>=4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/songsheets"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+# docs/ holds specs and plans with illustrative code fences, not code to lint.
+extend-exclude = ["docs", "prototype"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "RUF", "D2", "D4"]
+ignore = ["D401", "D203", "D213"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+# Tests of scripts/ import them as top-level modules (they put scripts/ on sys.path at
+# run time, which mypy cannot see).
+mypy_path = ["scripts"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+# pytest fixtures and hypothesis's @given are untyped at the library boundary; requiring
+# a typed decorator would mean annotating third-party callables rather than our own code.
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# A test class pytest refuses to collect is otherwise a warning line in a green run: a
+# check that silently stopped running.
+filterwarnings = ["error::pytest.PytestCollectionWarning"]
+# The repository root lets tests import `tests.fitness...` helpers; scripts/ lets them import
+# the scripts as top-level modules (`import check_no_song_words`).
+pythonpath = [".", "scripts"]
+# --testmon is a developer-invoked shortcut: bare `pytest` runs only the tests testmon
+# believes the diff affects. Any run whose result is trusted as a safety net (the commit
+# gate's fitness line, CI, "did the suite pass?") MUST pass `--no-testmon`; the fitness
+# tests read source files as text, which testmon cannot track, so they always run in full.
+addopts = "-ra --strict-markers --dist loadgroup --testmon"
+markers = [
+    "local: reads the user's own files on this machine; fails, never skips, when they are missing; not run in CI",
+]
+
+# The layer contracts of spec section 10, highest layer first. A name in parentheses is optional:
+# import-linter checks it once the module exists and skips it before then. That is safe because
+# tests/fitness/test_pure_imports.py fails when a module is missing without being listed as not
+# yet written, and also asserts the same direction and the standard-library-only rule from the
+# module sources; keep the two in step.
+[tool.importlinter]
+root_package = "songsheets"
+
+[[tool.importlinter.contracts]]
+name = "The pure modules form layers and never import upward"
+type = "layers"
+layers = [
+    "(songsheets.chordpro) | (songsheets.placement) | (songsheets.docx_io)",
+    "(songsheets.chords)",
+    "(songsheets.metrics)",
+    "(songsheets.profile)",
+]

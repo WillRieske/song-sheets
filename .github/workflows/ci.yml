@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    # Windows only, as designed (spec section 10): font widths come from C:\Windows\Fonts,
+    # and the rendering tests need LibreOffice and Ghostscript.
+    runs-on: windows-latest
+    # A hung LibreOffice or choco install must not hold a runner for the default six hours.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          # Pinned to the uv that wrote uv.lock, so CI resolves the lock file the same way.
+          version: "0.12.2"
+          # Pinned. Unpinned, CI runs whatever Python the runner image ships that week.
+          python-version: "3.12"
+      - name: Install LibreOffice and Ghostscript
+        shell: powershell
+        run: |
+          choco install libreoffice-fresh ghostscript --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install failed ($LASTEXITCODE)" }
+          # LibreOffice does not put itself on PATH.
+          "C:\Program Files\LibreOffice\program" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: The external programs are present (a missing one is a failure, not a skip)
+        shell: powershell
+        run: |
+          & "C:\Program Files\LibreOffice\program\soffice.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "soffice not found" }
+          $gs = Get-Command gswin64c -ErrorAction Stop
+          & $gs.Source --version
+          # The five fonts metrics reads (Task 4).
+          foreach ($font in "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf", "seguisym.ttf") {
+            if (-not (Test-Path "C:\Windows\Fonts\$font")) { throw "$font is missing" }
+          }
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Layer contracts
+        run: uv run lint-imports
+      - name: Type check
+        run: uv run mypy
+      - name: Tests
+        # --no-testmon: CI answers "did it pass?", never "what changed?". `local` tests read
+        # the user's own files, which CI does not have.
+        run: uv run pytest -n auto --no-testmon -m "not local"
+      - name: Fitness functions ran and none was skipped
+        # The step above already ran these tests; this one mirrors the commit gate's second
+        # test line (.claude/gate.json), so the guarantee has its own line in the log.
+        # tests/fitness/conftest.py turns a skip into a failure, so a green step means every
+        # fitness function executed. It has no -m "not local": `local` tests live in
+        # tests/unit/, never in tests/fitness/.
+        run: uv run pytest tests/fitness/ -n auto --no-testmon -q
+
+  secrets:
+    # Full-history gitleaks scan on every run. It fails closed: gitleaks exits 0 with no
+    # findings on a folder that is not a repo, so exit 0 counts only with the guards below.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read                       # read-only token; the job writes nothing
+    env:
+      GITLEAKS_VERSION: "8.30.1"           # bump both values together, in one commit
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+      NO_COLOR: "1"                        # gitleaks colours its log even when redirected
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                    # full history, every ref the clone has
+      - name: Install pinned gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+          installed=$(./gitleaks version)
+          if [ "$installed" != "${GITLEAKS_VERSION}" ] && [ "$installed" != "v${GITLEAKS_VERSION}" ]; then
+            echo "gitleaks reports ${installed}, pinned ${GITLEAKS_VERSION}." >&2
+            exit 1
+          fi
+      - name: Scan full history
+        run: |
+          git rev-parse --is-inside-work-tree > /dev/null
+          test "$(git rev-list --all --count)" -gt 0
+          ./gitleaks git --redact --no-banner --exit-code 1 . 2> gitleaks.log \
+            || { cat gitleaks.log >&2; exit 1; }
+          cat gitleaks.log >&2
+          # Strip colour codes first: in "\e[31mERR\e[0m" no \b falls before ERR.
+          plain=$(sed 's/\x1b\[[0-9;]*m//g' gitleaks.log)
+          if grep -Eq '(^|[[:space:]])(ERR|FTL)([[:space:]]|$)' <<< "$plain"; then
+            echo "gitleaks logged an error; the scan is not trusted." >&2
+            exit 1
+          fi
+          if ! grep -Eq '(^|[[:space:]])[1-9][0-9]* commits scanned' <<< "$plain"; then
+            echo "gitleaks reported no commits scanned; the scan is not trusted." >&2
+            exit 1
+          fi
+
+  version-tag:
+    # Release tags only: the tag must name the version pyproject.toml holds, so the two can't drift.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the pyproject.toml version
+        run: |
+          manifest=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "v${manifest}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match pyproject.toml version ${manifest}." >&2
+            exit 1
+          fi

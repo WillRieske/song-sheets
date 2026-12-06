@@ -1,0 +1,18 @@
+[general]
+# Agent commits explain what/why at length — keep body rules loose.
+# body-max-line-length: agents write via -m flags / heredocs where
+# hard-wrapping is fragile; git log wraps on display anyway.
+ignore = body-min-length,body-is-missing,body-max-line-length
+contrib = contrib-title-conventional-commits
+
+[title-max-length]
+# Conventional-commit prefix + scope eats ~15 chars before the subject.
+# 72 is the git convention for human typing; 100 keeps subjects readable
+# while giving agents room for a descriptive title.
+line-length = 100
+
+[title-min-length]
+min-length = 12
+
+[contrib-title-conventional-commits]
+types = fix,feat,docs,refactor,test,chore,build,ci,perf,revert

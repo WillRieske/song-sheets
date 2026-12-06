@@ -13386,7 +13386,7 @@ git commit -m "feat(docx_io): read .docx files into paragraphs, lines and format
 - **Paragraph spacing is resolved on read, so a rewrite keeps it.** `read_docx` gives each paragraph the spacing really in force (Task 12 model notes), `to_bytes` writes it as explicit values, and the four samples read back equal after a round trip. Only a `Paragraph` built in code can hold `None`; `to_bytes` writes it as 0 pt after and single spacing (the test `test_when_a_paragraph_sets_no_spacing_to_bytes_should_write_no_gap_and_single_lines` pins that). One limit remains: spacing is resolved through paragraph styles only, so spacing a file sets in a table style or a numbering level is not seen (tables and numbering are counted or ignored anyway).
 - Other limits of the writer: the line breaks and the paragraph mark are always written in Arial, and a run whose font is only a theme font is read with the document's default font. Identical output bytes are promised on one machine and one zlib build only, so later plans compare documents (`from_bytes(to_bytes(document))`), not bytes, across machines. This task adds `math` and `xml.sax.saxutils` to the standard-library imports.
 
-- [ ] **Step 1: Write the failing tests for `to_bytes` and the round trips**
+- [x] **Step 1: Write the failing tests for `to_bytes` and the round trips**
 
 In `tests/unit/test_docx_io.py`, replace the whole import block at the top of the file (from `import contextlib` through the `from songsheets.profile import CHART` line) with:
 
@@ -13849,7 +13849,7 @@ class TestFromBytes:
         assert document.footer is None
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -13857,7 +13857,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: a collection error, `ImportError: cannot import name 'to_bytes' from 'songsheets.docx_io'`, and no tests run.
 
-- [ ] **Step 3: Write `to_bytes`**
+- [x] **Step 3: Write `to_bytes`**
 
 In `src/songsheets/docx_io.py`, add `import math` after `import io`, and `from xml.sax.saxutils import escape` after `from xml.etree import ElementTree as ET`, so the import block reads:
 
@@ -14081,7 +14081,7 @@ def to_bytes(document: Document) -> bytes:
     return buffer.getvalue()
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -14089,7 +14089,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: `123 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure. The round-trip tests read each of the four Lorem samples, write them with `to_bytes`, read the bytes again, and compare the two `Document` values for equality.
 
-- [ ] **Step 5: Run the static checks**
+- [x] **Step 5: Run the static checks**
 
 ```bash
 uv run ruff format --check src tests
@@ -14105,7 +14105,7 @@ uv run mypy src tests
 
 Expected: formatted, `All checks passed!`, `Success: no issues found`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
@@ -14115,7 +14115,7 @@ git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
 git commit -m "feat(docx_io): write a document as a minimal .docx with to_bytes"
 ```
 
-- [ ] **Step 7: Write the failing tests for `split_paragraph`**
+- [x] **Step 7: Write the failing tests for `split_paragraph`**
 
 In `tests/unit/test_docx_io.py`, replace the import block (the lines from `import contextlib` through the `from songsheets.profile import CHART` line) with:
 
@@ -14243,7 +14243,7 @@ class TestSplitParagraph:
         assert again.paragraphs == (first, second)
 ```
 
-- [ ] **Step 8: Run the tests and see them fail**
+- [x] **Step 8: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -14251,7 +14251,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: a collection error, `ImportError: cannot import name 'split_paragraph' from 'songsheets.docx_io'`.
 
-- [ ] **Step 9: Write `split_paragraph`**
+- [x] **Step 9: Write `split_paragraph`**
 
 In `src/songsheets/docx_io.py`, change the line `from dataclasses import dataclass, field` to:
 
@@ -14280,7 +14280,7 @@ def split_paragraph(paragraph: Paragraph, line_index: int) -> tuple[Paragraph, P
     return first, second
 ```
 
-- [ ] **Step 10: Run the tests and see them pass**
+- [x] **Step 10: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -14288,7 +14288,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: `131 passed`.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
@@ -14298,7 +14298,7 @@ git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
 git commit -m "feat(docx_io): divide a paragraph at a line for a column break"
 ```
 
-- [ ] **Step 12: Write the failing tests for `normalize_blank_lines`**
+- [x] **Step 12: Write the failing tests for `normalize_blank_lines`**
 
 In `tests/unit/test_docx_io.py`, replace the import block (from `import contextlib` through the `from songsheets.profile import CHART` line) with:
 
@@ -14441,7 +14441,7 @@ class TestNormalizeBlankLines:
         )
 ```
 
-- [ ] **Step 13: Run the tests and see them fail**
+- [x] **Step 13: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -14449,7 +14449,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_i
 
 Expected: a collection error, `ImportError: cannot import name 'normalize_blank_lines' from 'songsheets.docx_io'`.
 
-- [ ] **Step 14: Write `normalize_blank_lines`**
+- [x] **Step 14: Write `normalize_blank_lines`**
 
 Append to the end of `src/songsheets/docx_io.py`:
 
@@ -14481,7 +14481,7 @@ def normalize_blank_lines(paragraph: Paragraph) -> Paragraph:
     return replace(paragraph, lines=(*kept, *mark))
 ```
 
-- [ ] **Step 15: Run the tests and the static checks**
+- [x] **Step 15: Run the tests and the static checks**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
@@ -14503,7 +14503,7 @@ uv run mypy src tests
 
 Expected: formatted, `All checks passed!`, `Success: no issues found`.
 
-- [ ] **Step 16: Commit**
+- [x] **Step 16: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
@@ -14513,7 +14513,7 @@ git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
 git commit -m "feat(docx_io): remove padding blank lines from a paragraph"
 ```
 
-- [ ] **Step 17: Open `to_bytes` output in LibreOffice (one-time check, nothing to commit)**
+- [x] **Step 17: Open `to_bytes` output in LibreOffice (one-time check, nothing to commit)**
 
 The round trip proves our reader accepts our writer; this step proves a real word processor accepts it. The script writes three documents to a temporary folder, converts each to PDF with LibreOffice in its own temporary profile, kills the whole process tree if it runs past 2 minutes, and counts the PDF pages. It writes nothing into the repository. The `short` chart has 10 lines, so three of them fit in one column; with column breaks they take column one, column two and page two.
 
@@ -14569,6 +14569,8 @@ column-breaks pages 2 expected 2
 If a count differs, or the script prints a LibreOffice error, the file is not valid: fix `to_bytes` and rerun. When it ends, no `soffice.exe` should be left running (`tasklist | grep -i soffice` prints nothing).
 
 ---
+
+> **As built (`8bad15a`):** diverged — tests use strict Arrange/Act/Assert; `to_bytes` also rejects an empty or XML-illegal font name; `_is_blank` strips spaces only (as the brief says, not the plan listing's `strip()`); `Footer(center=(), page_number_size=None)` is written but reads back as no footer (pinned by a test and documented); namespace URIs are defined once; zip dates are pinned by a test; reason: review findings, no ruling needed.
 
 ## After the last task
 
@@ -14635,6 +14637,7 @@ passed (1,319 on 2026-12-06).
 | 10 | `34ebced` | `LineSpec` validates its inputs (non-positive `space_lyric`, chord `word` out of range, `break_at` outside the lyric) with message-asserting tests; the miss report says "short of" for a negative miss; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
 | 11 | `970e3f5` | the lead-in indent search is bounded (the plan's `while True` could loop forever) and raises a clear `ValueError` when no indent fits; non-positive `lead_in`, `trailing_run` and `chord_widths` items are rejected via one shared helper; `layout_chord_only` documents that it ignores `widths`; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
 | 12 | `be36771` | the four fixture copies were edited so the song-word hook accepts them (six chord lines in the keyed one now end in `Am`, one in the numbers one ends in `3m`, and both road-map lines read `V1-B-V2-C-V3-CC` with `64 bpm`; the user's originals are untouched, so later tasks must not expect the original values); every unpacked XML part is capped at `MAX_PART_BYTES` (64 MiB); error tests assert only the file-name prefix and the module's own wording; a footer test was added; reason: review findings, no ruling needed. |
+| 13 | `8bad15a` | tests use strict Arrange/Act/Assert; `to_bytes` also rejects an empty or XML-illegal font name; `_is_blank` strips spaces only (as the brief says, not the plan listing's `strip()`); `Footer(center=(), page_number_size=None)` is written but reads back as no footer (pinned by a test and documented); namespace URIs are defined once; zip dates are pinned by a test; reason: review findings, no ruling needed. |
 
 ## Resume State
 

@@ -1481,7 +1481,7 @@ something, rather than passing quietly.
   on the user's say-so, to accept that songs of a kind the hook cannot read (`!*.doc`) go
   unprotected.
 
-- [ ] **Step 1: Write the failing tests for the hook's comparison**
+- [x] **Step 1: Write the failing tests for the hook's comparison**
 
 Replace `tests/conftest.py` with the following. It keeps Task 1's two setup items and adds
 `word_part` and `write_docx`, the small `.docx` writer both test files of this task use:
@@ -2637,7 +2637,7 @@ class TestMain:
         assert "is not a text file" in capsys.readouterr().err
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check_no_song_words.py --no-testmon -q
@@ -2646,7 +2646,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check_
 Expected: collection error `ModuleNotFoundError: No module named 'check_no_song_words'` and
 `1 error`.
 
-- [ ] **Step 3: Write the check**
+- [x] **Step 3: Write the check**
 
 Create `scripts/check_no_song_words.py`:
 
@@ -3201,7 +3201,7 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check_no_song_words.py --no-testmon -q
@@ -3211,7 +3211,7 @@ Expected: `108 passed`. This task's test commands pass `--no-testmon`, so every 
 every test. (Without that flag, testmon is on: an immediate re-run with nothing changed selects
 no tests, which is not a failure.)
 
-- [ ] **Step 5: Let mypy and the hook cover `scripts`**
+- [x] **Step 5: Let mypy and the hook cover `scripts`**
 
 In `pyproject.toml`, under `[tool.mypy]`, change the line `files = ["src", "tests"]` to:
 
@@ -3247,7 +3247,7 @@ uv run mypy
 Expected: `12 files already formatted`, `All checks passed!`, `Success: no issues found in 12
 source files` (Task 1's ten files, the script and its test file).
 
-- [ ] **Step 6: Write the failing test for the Lorem Ipsum fixtures**
+- [x] **Step 6: Write the failing test for the Lorem Ipsum fixtures**
 
 Create `tests/fitness/test_fixtures_lorem_only.py`. `TestForeignWords` covers the spec rows: a
 `.cho` lyric word that is not on the list is reported with its name, and structural words
@@ -3578,7 +3578,7 @@ class TestRepositoryFixtures:
         assert digest == LOREM_WORDS_SHA256
 ```
 
-- [ ] **Step 7: Run the test and see it fail**
+- [x] **Step 7: Run the test and see it fail**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
@@ -3587,7 +3587,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fix
 Expected: collection error `ModuleNotFoundError: No module named 'tests.fitness.lorem_check'`
 and `1 error`.
 
-- [ ] **Step 8: Write the fixtures and the checker**
+- [x] **Step 8: Write the fixtures and the checker**
 
 Create `tests/fixtures/lorem_words.txt`, with LF line endings (its SHA-256 is pinned in the
 test file). It is the standard Lorem Ipsum vocabulary (the public domain Latin passages every
@@ -3838,7 +3838,7 @@ Create `tests/fixtures/lorem_check_sample.cho`:
 {tempo: 60}
 {x_roadmap: I-V1-C-V1-C}
 
-{comment_italic: intro: last line of Verse 1}
+{comment_italic: intro: last line of Chorus}
 
 {start_of_verse: Verse 1}
 {comment_italic: lorem solum}
@@ -3898,7 +3898,7 @@ LOREM_WORDS_FILE = FIXTURES / "lorem_words.txt"
 UNCHECKED_KINDS: dict[str, str] = {}
 
 # Structural words, lower case: section labels (`Verse 1`, `Pre-Chorus`), the cues of the rules
-# document (`modulate to`, `capo`, `intro: last line of Verse 1`), the labels of the header
+# document (`modulate to`, `capo`, `intro: last line of Chorus`), the labels of the header
 # line (`bpm`, `Key`), the fixed wording of the CCLI line, and `music` / `publishing`, the
 # two owner words of the spec's fixture copyright (`0000 Lorem Ipsum Publishing`). A word is
 # added here only when the toolkit itself writes or reads it, never because a fixture happens
@@ -4057,7 +4057,7 @@ def foreign_words(path: Path, lorem: frozenset[str]) -> list[tuple[int, str]]:
     return found
 ```
 
-- [ ] **Step 9: Run the tests and see them pass**
+- [x] **Step 9: Run the tests and see them pass**
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
@@ -4065,7 +4065,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fix
 
 Expected: `22 passed`.
 
-- [ ] **Step 10: Run every gate command by hand**
+- [x] **Step 10: Run every gate command by hand**
 
 ```powershell
 uv run ruff format --check .
@@ -4080,7 +4080,7 @@ Expected: `14 files already formatted`, `All checks passed!`, `Contracts: 1 kept
 `Success: no issues found in 14 source files`, then `181 passed` (108 + 73), then `73 passed`
 (Task 1's 51 and this task's 22).
 
-- [ ] **Step 11: Check the untracked list of song folders and run the hook**
+- [x] **Step 11: Check the untracked list of song folders and run the hook**
 
 `.songwords-paths` already sits in the repository root, written on 2026-12-06 with the
 folders the user approved: the Songs folder and the folders of service documents. Check that
@@ -4128,7 +4128,7 @@ What a failure means:
 The hook reads every song file under the listed folders each time it runs, so a commit takes a
 few seconds longer. If that becomes slow, measure it before adding a cache.
 
-- [ ] **Step 12: Commit**
+- [x] **Step 12: Commit**
 
 Step 11 staged this task's files (`.songwords-paths` stays untracked).
 
@@ -4139,6 +4139,8 @@ git commit -m "feat: check that no song words reach the repository"
 Check afterward with `git log --oneline -1` that the commit landed.
 
 ---
+
+> **As built (`476c0cf`):** diverged — the sample cue names the Chorus, not Verse 1, as the section whose last line it cites (the original wording equals a line in the user's song files); unlisted song-file kinds fail closed (counted by suffix, `IGNORED_KINDS` for images, audio and video), `.md` is read as text, shared regexes live once in the script, `main` fails on a non-file argument; reason: review findings, the user's rulings 2026-12-06 (also approved `!` lines for unreadable kinds and the rules document in `.songwords-paths`).
 
 ### Task 3: Sizes and placement constants (`profile`)
 
@@ -6453,7 +6455,7 @@ class TestTranspose:
         ("name", "from_key", "to_key", "expected"),
         [
             ("A7/C#", "C", "D", "B7/D#"),
-            ("C#", "C", "G", "G#"),
+            ("C#", "C", "A", "A#"),
             ("Db", "C", "D", "Eb"),
             ("Ab", "C", "Bb", "Gb"),
             ("F#m7", "D", "Eb", "Gm7"),
@@ -7858,7 +7860,7 @@ class TestReadSections:
         """
         # Arrange
         text = _cho(
-            "{comment_italic: intro: last line of Verse 1}",
+            "{comment_italic: intro: last line of Chorus}",
             "{start_of_verse: Verse 1}",
             "{end_of_verse}",
             "{c: lorem solum}",
@@ -8275,8 +8277,8 @@ class TestReadLines:
     @pytest.mark.parametrize(
         ("written", "tokens"),
         [
-            ("[A] [E] | [D]", ("A", "E", "|", "D")),
-            ("[A][E]|[D]", ("A", "E", "|", "D")),
+            ("[A] [E] | [F]", ("A", "E", "|", "F")),
+            ("[A][E]|[F]", ("A", "E", "|", "F")),
             ("| [G] [*cresc.] |", ("|", "G", "*cresc.", "|")),
             ("[G]", ("G",)),
         ],
@@ -8488,7 +8490,7 @@ git commit -m "feat(chordpro): read chords, annotations, lead-in chords and chor
     - a lyric line whose lyric is empty or only spaces and bars, holds `[` or a line break, would start a directive or a comment (`{` or `#` first), ends in a space, starts with a space under a chord (`read` would take it as a lead-in), or has a chord whose index is outside its lyric.
   - `def read_file(path: Path) -> Song`: UTF-8, tolerates a byte order mark and Windows line endings; raises `ChordProError` (`<name>: not UTF-8 text`) for any other encoding. There is no `write_file` yet; file safety comes in a later plan.
 - Guarantees: `write(read(text)) == text` for any text that `write` produced, and `read(write(song)) == song` for any song that `write` accepts, provided its marks are sorted by index with `lead_in` at index 0, and its header values, comment text, directive text and chord-only tokens are text on one line without braces or brackets (`write` does not check these).
-- **What `write` changes in a file a person has edited.** `write` is for songs the toolkit builds. Given `read` of a hand-edited file it writes the house form: blank lines inside a section are dropped and one is put before each section; every `#` line is dropped, wherever it sits (whether to keep them as a `Line` kind is a decision for the owner before `meta` is built); header directives go to the fixed order (a `{tempo}` typed after a section moves to the top), `{ccli: 5}` and `{meta: CCLI 5}` become `{meta: ccli 5}`; short names (`{t:}`, `{c:}`, `{soc}`, `{eoc}`) and `label="Verse 1"` become the long spaced forms, and a bare `{start_of_verse}` becomes `{start_of_verse: Verse}`; an unknown directive typed above the title moves below the header; trailing spaces go, chord-only lines are respaced (`[A]  [E]|[D]` becomes `[A] [E] | [D]`), a missing final newline is added and CRLF becomes LF. So a later `sheets meta` must edit the lines it changes and keep the rest of the file as it is; it must not be built as `write(read(file))`.
+- **What `write` changes in a file a person has edited.** `write` is for songs the toolkit builds. Given `read` of a hand-edited file it writes the house form: blank lines inside a section are dropped and one is put before each section; every `#` line is dropped, wherever it sits (whether to keep them as a `Line` kind is a decision for the owner before `meta` is built); header directives go to the fixed order (a `{tempo}` typed after a section moves to the top), `{ccli: 5}` and `{meta: CCLI 5}` become `{meta: ccli 5}`; short names (`{t:}`, `{c:}`, `{soc}`, `{eoc}`) and `label="Verse 1"` become the long spaced forms, and a bare `{start_of_verse}` becomes `{start_of_verse: Verse}`; an unknown directive typed above the title moves below the header; trailing spaces go, chord-only lines are respaced (`[A]  [E]|[F]` becomes `[A] [E] | [F]`), a missing final newline is added and CRLF becomes LF. So a later `sheets meta` must edit the lines it changes and keep the rest of the file as it is; it must not be built as `write(read(file))`.
 - Tests: `TestWrite` (Step 1) and `TestWriteLyricLines` (Step 6) test `write`; `TestReadFile` (Step 11) tests `read_file`; `TestSampleFile`, `TestRoundTrip` and `TestRoundTripProperty` (Steps 16 and 21) group the tests that check `read` and `write` together. Each test names its function under test in its docstring.
 
 - [ ] **Step 1: Write the failing tests for the header, body order, unknown directives and chord-only lines**
@@ -8575,7 +8577,7 @@ class TestWrite:
             title="Lorem",
             key="G",
             body=(
-                Line(kind=LineKind.COMMENT, text="intro: last line of Verse 1"),
+                Line(kind=LineKind.COMMENT, text="intro: last line of Chorus"),
                 Section(
                     kind=SectionKind.VERSE,
                     label="Verse 1",
@@ -8606,7 +8608,7 @@ class TestWrite:
             "{key: G}",
             "{capo: 2}",
             "",
-            "{comment_italic: intro: last line of Verse 1}",
+            "{comment_italic: intro: last line of Chorus}",
             "",
             "{start_of_verse: Verse 1}",
             "{comment_italic: lorem solum}",
@@ -8651,14 +8653,14 @@ class TestWrite:
         Function under test: :func:`songsheets.chordpro.write`
         """
         # Arrange
-        line = Line(kind=LineKind.CHORDS_ONLY, tokens=("A", "E", "|", "D", "*cresc."))
+        line = Line(kind=LineKind.CHORDS_ONLY, tokens=("A", "E", "|", "F", "*cresc."))
         song = Song(body=(line,))
 
         # Act
         text = write(song)
 
         # Assert
-        assert text == "[A] [E] | [D] [*cresc.]\n"
+        assert text == "[A] [E] | [F] [*cresc.]\n"
 
     def test_unknown_directive_line_is_written_as_it_was(self) -> None:
         """When a section holds a directive line, write should give its text back unchanged.
@@ -9335,7 +9337,7 @@ class TestSampleFile:
         assert len(verse.lines) == 9
         assert verse.lines[2].lead_in == ChordMark(0, "A7/C#")
         assert verse.lines[3].chords[-1] == ChordMark(33, "cresc.", annotation=True)
-        assert sections[1].lines[1] == Line(kind=LineKind.CHORDS_ONLY, tokens=("A", "E", "|", "D"))
+        assert sections[1].lines[1] == Line(kind=LineKind.CHORDS_ONLY, tokens=("A", "E", "|", "F"))
 
     def test_sample_file_is_what_write_produces(self) -> None:
         """When the sample source is read and written, write should give the file's text back.
@@ -9389,7 +9391,7 @@ Ut labore et dolore magna aliqua
 
 {start_of_chorus}
 [C]Dolor [D]sit amet [Em]lorem
-[A] [E] | [D]
+[A] [E] | [F]
 {end_of_chorus}
 
 {start_of_bridge}
@@ -9506,7 +9508,7 @@ _ROWS = {
     "unknown directive in a verse": _titled(
         "{start_of_verse: Verse 1}", "[G]Lorem", "{new_page}", "{textfont: Arial}", "{end_of_verse}"
     ),
-    "chord-only line": _titled("{start_of_verse: Verse 1}", "[A] [E] | [D]", "{end_of_verse}"),
+    "chord-only line": _titled("{start_of_verse: Verse 1}", "[A] [E] | [F]", "{end_of_verse}"),
     "lead-in chord": _titled(
         "{start_of_verse: Verse 1}", "[A7/C#] Lorem [D]ipsum", "{end_of_verse}"
     ),
@@ -9622,8 +9624,8 @@ class TestRoundTrip:
                 id="one blank line between sections",
             ),
             pytest.param(
-                _cho("{start_of_verse: Verse 1}", "[A]  [E]|[D]", "{end_of_verse}"),
-                _cho("{start_of_verse: Verse 1}", "[A] [E] | [D]", "{end_of_verse}"),
+                _cho("{start_of_verse: Verse 1}", "[A]  [E]|[F]", "{end_of_verse}"),
+                _cho("{start_of_verse: Verse 1}", "[A] [E] | [F]", "{end_of_verse}"),
                 id="chord-only line spacing",
             ),
             pytest.param(
@@ -10973,7 +10975,7 @@ print laid out again at 14 pt with the same functions).
   (74508); after one ending at 67172, past the unspread last letter but not the spread one, it
   is placed by rule 2: 11512 wanted, `Gap(3, 6)` = 11676 (position 78848).
 - **Trailing run:** `trailing_run` holds the widths of the chords and bar lines that follow the
-  line's last chord one space apart (`[A] [E] | [D]`: `A` is the last `ChordSpot`, the run is
+  line's last chord one space apart (`[A] [E] | [F]`: `A` is the last `ChordSpot`, the run is
   `E`, `|`, `D`). Each gets `Gap(1, None)`, and the chord line's width includes them. A run with
   no chord to head it is refused with `ValueError`.
 - **After a chord past the last letter:** a chord after the last word (`word=None`) follows the
@@ -14602,6 +14604,7 @@ passed (1,319 on 2026-12-06).
 | Task | SHA | Divergence |
 |---|---|---|
 | 1 | `b9064f5` | the fitness suite has 57 tests, not 51 (review fixes moved the not-yet-written assertion into its own test); reason: Minor review fix b9064f5, no ruling needed. |
+| 2 | `476c0cf` | the sample cue names the Chorus, not Verse 1, as the section whose last line it cites (the original wording equals a line in the user's song files); unlisted song-file kinds fail closed (counted by suffix, `IGNORED_KINDS` for images, audio and video), `.md` is read as text, shared regexes live once in the script, `main` fails on a non-file argument; reason: review findings, the user's rulings 2026-12-06 (also approved `!` lines for unreadable kinds and the rules document in `.songwords-paths`). |
 
 ## Resume State
 

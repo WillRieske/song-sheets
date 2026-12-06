@@ -114,6 +114,65 @@ class TestWidths:
         assert str(caught.value) == message
 
 
+class TestWidthsKinds:
+    """Tests of the kinds of value :class:`songsheets.placement.Widths` accepts."""
+
+    @pytest.mark.parametrize(
+        ("space", "fine", "hyphen", "message"),
+        [
+            pytest.param(
+                3336,
+                ((float("nan"), 1668),),
+                10668,
+                "fine size nan must be positive, got nan",
+                id="nan size",
+            ),
+            pytest.param(
+                3336.5,
+                _FINE,
+                10668,
+                "space must be a whole number of millipoints, got 3336.5",
+                id="float space",
+            ),
+            pytest.param(
+                3336,
+                _FINE,
+                10668.0,
+                "hyphen must be a whole number of millipoints, got 10668.0",
+                id="float hyphen",
+            ),
+            pytest.param(
+                3336,
+                ((4, 1112.5),),
+                10668,
+                "fine width at 4 pt must be a whole number of millipoints, got 1112.5",
+                id="float fine width",
+            ),
+            pytest.param(
+                True,
+                _FINE,
+                10668,
+                "space must be a whole number of millipoints, got True",
+                id="bool space",
+            ),
+        ],
+    )
+    def test_rejects_bad_kinds(self, space: Any, fine: Any, hyphen: Any, message: str) -> None:
+        """When a width is not a whole number or a fine size is NaN, Widths should refuse it.
+
+        Function under test: :class:`songsheets.placement.Widths`
+        """
+        # Arrange
+        # (the parameters are the Arrange)
+
+        # Act
+        with pytest.raises(ValueError) as caught:
+            Widths(space=space, fine=fine, hyphen=hyphen)
+
+        # Assert
+        assert str(caught.value) == message
+
+
 class TestFillGap:
     """Tests of :func:`songsheets.placement.fill_gap`."""
 
@@ -465,18 +524,95 @@ class TestLineSpec:
         assert str(caught.value) == message
 
     def test_accepts_chord_after_the_words(self) -> None:
-        """When a chord has no word and a break at the lyric's end, LineSpec should accept it.
+        """When a chord has no word and no break, LineSpec should accept it.
 
         Function under test: :class:`songsheets.placement.LineSpec`
         """
         # Arrange
-        chords = (ChordSpot(width=9336, offset=68676, word=None, break_at=11),)
+        chords = (ChordSpot(width=9336, offset=68676, word=None),)
 
         # Act
         spec = _two_words(chords)
 
         # Assert
         assert spec.chords == chords
+
+    def test_rejects_break_on_a_chord_after_the_words(self) -> None:
+        """When a chord past the words carries break_at, LineSpec should refuse it.
+
+        Spec section 5 rule 3 step 3 puts a break only inside a word, so a chord with no word
+        has no syllable break to give.
+
+        Function under test: :class:`songsheets.placement.LineSpec`
+        """
+        # Arrange
+        chords = (
+            ChordSpot(width=9336, offset=0, word=0),
+            ChordSpot(width=9336, offset=12000, word=None, break_at=2),
+            ChordSpot(width=9336, offset=18000, word=0, break_at=3),
+        )
+
+        # Act
+        with pytest.raises(ValueError) as caught:
+            _two_words(chords)
+
+        # Assert
+        assert str(caught.value) == "chord 2 has no word, so it cannot carry break_at 2"
+
+    @pytest.mark.parametrize(
+        ("lyric", "word_starts", "expected"),
+        [
+            pytest.param("lorem ipsum", (0,), (0, 6), id="word left out"),
+            pytest.param("lorem ipsum", (0, 3), (0, 6), id="start inside a word"),
+            pytest.param("lorem ipsum", (0, 5), (0, 6), id="start on the space"),
+            pytest.param("lorem ipsum dolor", (0, 6), (0, 6, 12), id="last word left out"),
+            pytest.param("lorem ipsum", (6,), (0, 6), id="first word left out"),
+        ],
+    )
+    def test_rejects_starts_that_miss_a_word(
+        self, lyric: str, word_starts: tuple[int, ...], expected: tuple[int, ...]
+    ) -> None:
+        """When word_starts are not the starts of the lyric's words, LineSpec should refuse.
+
+        Function under test: :class:`songsheets.placement.LineSpec`
+        """
+        # Arrange
+        # (the parameters are the Arrange)
+
+        # Act
+        with pytest.raises(ValueError) as caught:
+            _two_words((), lyric=lyric, word_starts=word_starts)
+
+        # Assert
+        assert str(caught.value) == (
+            f"word_starts must be the start of each word of the lyric, {expected},"
+            f" got {word_starts}"
+        )
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            pytest.param("space_lyric", 3336.5, id="float space"),
+            pytest.param("lyric_width", 65340.0, id="float lyric width"),
+            pytest.param("column", 78000.5, id="float column"),
+            pytest.param("lead_in", 31673.5, id="float lead-in"),
+            pytest.param("trailing_run", (8004, 8004.5), id="float run item"),
+        ],
+    )
+    def test_rejects_non_integer_widths(self, field: str, value: object) -> None:
+        """When a width is not a whole number of millipoints, LineSpec should refuse it.
+
+        Function under test: :class:`songsheets.placement.LineSpec`
+        """
+        # Arrange
+        chords = (ChordSpot(width=9336, offset=0, word=0),)
+
+        # Act
+        with pytest.raises(ValueError) as caught:
+            _two_words(chords, **{field: value})
+
+        # Assert
+        assert "must be a whole number of millipoints" in str(caught.value)
 
 
 class TestChordSpot:
@@ -492,6 +628,35 @@ class TestChordSpot:
     )
     def test_rejects_bad_input(self, width: int, offset: int, message: str) -> None:
         """When a chord's width is not positive or its offset is negative, ChordSpot should refuse.
+
+        Function under test: :class:`songsheets.placement.ChordSpot`
+        """
+        # Arrange
+        # (the parameters are the Arrange)
+
+        # Act
+        with pytest.raises(ValueError) as caught:
+            ChordSpot(width=width, offset=offset, word=0)
+
+        # Assert
+        assert str(caught.value) == message
+
+    @pytest.mark.parametrize(
+        ("width", "offset", "message"),
+        [
+            pytest.param(
+                1.5, 0, "width must be a whole number of millipoints, got 1.5", id="float width"
+            ),
+            pytest.param(
+                9336,
+                0.25,
+                "offset must be a whole number of millipoints, got 0.25",
+                id="float offset",
+            ),
+        ],
+    )
+    def test_rejects_non_integer_input(self, width: Any, offset: Any, message: str) -> None:
+        """When a chord's width or offset is not a whole number, ChordSpot should refuse it.
 
         Function under test: :class:`songsheets.placement.ChordSpot`
         """
@@ -612,6 +777,9 @@ class TestLayoutLine:
             pytest.param(3500, "lorem ipsum", Gap(1, None), -164, id="3.5 pt: 1 space"),
             pytest.param(4000, "lorem ipsum", Gap(1, None), -664, id="4.0 pt: 1 space"),
             pytest.param(2000, "lo - rem ipsum", Gap(4, None), 676, id="2.0 pt: hyphen"),
+            pytest.param(
+                2536, "lorem ipsum", Gap(1, None), 800, id="2.536 pt: 0.8 pt past, no hyphen"
+            ),
             pytest.param(-9000, "lo -  rem ipsum", Gap(1, 6), 0, id="-9.0 pt: padded hyphen"),
             pytest.param(-12000, "lo  -  rem ipsum", Gap(1, 8), 220, id="-12.0 pt: padded both"),
         ],
@@ -1018,6 +1186,53 @@ class TestLayoutLine:
         assert abs(layout.chords[0].miss) <= ALLOWANCE
         assert layout.reports == ()
 
+    def test_miss_is_measured_after_a_later_insert(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When a later fix moves an earlier chord's syllable, layout_line should still report it.
+
+        LineSpec refuses a break on a chord past the words, so the validation is switched off
+        to reach the final measuring pass: the later spread moves the first chord's syllable.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        monkeypatch.setattr(LineSpec, "__post_init__", lambda self: None)
+        spec = _two_words(
+            (
+                ChordSpot(width=9336, offset=0, word=0),
+                ChordSpot(width=9336, offset=12000, word=None, break_at=2),
+                ChordSpot(width=9336, offset=18000, word=0, break_at=3),
+            )
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == "  lorem ipsum"
+        assert layout.chords[0].miss == -6672
+        assert layout.reports == ('Chord 1 on "lorem ipsum" sits 6.67 pt short of its syllable',)
+
+    def test_lead_in_with_a_wider_lyric_space(self) -> None:
+        """When the lyric space differs from the chord space, layout_line should search a period.
+
+        The indent that fits is found only past the point where the clamps stop binding, in the
+        extra period of ``widths.space`` indents.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _two_words(
+            (ChordSpot(width=8664, offset=0, word=0),), space_lyric=3599, lead_in=22934
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.indent == 9
+        assert abs(layout.chords[0].miss) <= ALLOWANCE
+        assert layout.reports == ()
+
     def test_lead_in_without_a_fitting_indent(self) -> None:
         """When no indent lets the first chord follow the lead-in, layout_line should refuse.
 
@@ -1062,6 +1277,29 @@ class TestLayoutLine:
         first, second = layout.chords
         assert second.gap == Gap(1, None)
         assert second.position == first.position + 25000 + 3336
+        assert layout.reports == ()
+
+    def test_after_a_chord_ending_at_the_last_letter(self) -> None:
+        """When the last word's chord ends at its last letter, layout_line should use rule 2.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # The first chord sits 13 spaces in (43368) and is 21972 wide, so it ends at 65340.
+        spec = _two_words(
+            (
+                ChordSpot(width=21972, offset=42672, word=1, break_at=8),
+                ChordSpot(width=9336, offset=65340 + 3 * 3336, word=None),
+            )
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        first, second = layout.chords
+        assert first.position + 21972 == 65340
+        assert second.gap == Gap(3, None)
         assert layout.reports == ()
 
     @pytest.mark.parametrize(

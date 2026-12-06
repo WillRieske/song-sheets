@@ -30,12 +30,17 @@ class Widths:
     hyphen: int
 
     def __post_init__(self) -> None:
-        """Reject a width or a fine-space size that is not positive."""
-        named: list[tuple[str, float]] = [("space", self.space), ("hyphen", self.hyphen)]
+        """Reject a width that is not a whole positive number, or a fine size that is not > 0."""
+        widths: list[tuple[str, int]] = [("space", self.space), ("hyphen", self.hyphen)]
+        sizes: list[tuple[str, float]] = []
         for size, width in self.fine:
-            named.extend([(f"fine size {size}", size), (f"fine width at {size} pt", width)])
-        for name, value in named:
-            if value <= 0:
+            sizes.append((f"fine size {size}", size))
+            widths.append((f"fine width at {size} pt", width))
+        for width_name, width_value in widths:
+            _require_whole(width_name, width_value)
+        checked: list[tuple[str, float]] = [*widths, *sizes]
+        for name, value in checked:
+            if not value > 0:  # not ``<=``: NaN is neither
                 raise ValueError(f"{name} must be positive, got {value}")
 
 
@@ -91,10 +96,11 @@ class ChordSpot:
     ``width`` is the chord's own typeset width. ``offset`` is the width of the lyric text before
     its syllable (rule 1), or for a chord after the last word its wanted distance from the line
     start. ``word`` is the index of the word it sits over, None for a chord after the last word.
-    ``break_at`` is, for a chord inside a word, the character index where its syllable starts.
+    ``break_at`` is, for a chord inside a word, the character index where its syllable starts;
+    a chord with no word has none.
 
     Raises:
-        ValueError: ``width`` is not positive or ``offset`` is negative.
+        ValueError: ``width`` is not positive, ``offset`` is negative, or either is not an int.
 
     """
 
@@ -104,7 +110,9 @@ class ChordSpot:
     break_at: int | None = None
 
     def __post_init__(self) -> None:
-        """Reject a chord with no width or a negative offset."""
+        """Reject a chord with no width, a negative offset, or a width or offset not an int."""
+        _require_whole("width", self.width)
+        _require_whole("offset", self.offset)
         if self.width <= 0:
             raise ValueError(f"width must be positive, got {self.width}")
         if self.offset < 0:
@@ -141,10 +149,21 @@ class LineSpec:
     def __post_init__(self) -> None:
         """Reject a bad space, lead-in or run width, and a chord pointing outside the line.
 
-        Chords must come in lyric order, and ``word_starts`` must ascend inside the lyric. Not
-        checked here: that a trailing run has a chord to head it (``layout_line`` does), and
-        that ``lyric_width`` or the chord offsets agree with the lyric.
+        Chords must come in lyric order, ``word_starts`` must be the start of each word of the
+        lyric, and every width must be a whole number of millipoints. Not checked here: that a
+        trailing run has a chord to head it (``layout_line`` does), and that ``lyric_width`` or
+        the chord offsets agree with the lyric.
         """
+        for name, value in [
+            ("space_lyric", self.space_lyric),
+            ("lyric_width", self.lyric_width),
+            ("column", self.column),
+        ]:
+            _require_whole(name, value)
+        if self.lead_in is not None:
+            _require_whole("lead_in", self.lead_in)
+        for number, width in enumerate(self.trailing_run, start=1):
+            _require_whole(f"trailing_run item {number}", width)
         if self.space_lyric <= 0:
             raise ValueError(f"space_lyric must be positive, got {self.space_lyric}")
         starts = self.word_starts
@@ -154,6 +173,15 @@ class LineSpec:
                 "word_starts must ascend and start inside the lyric of"
                 f" {len(self.lyric)} characters, got {starts}"
             )
+        expected = tuple(
+            index
+            for index, letter in enumerate(self.lyric)
+            if letter != " " and (index == 0 or self.lyric[index - 1] == " ")
+        )
+        if starts != expected:
+            raise ValueError(
+                f"word_starts must be the start of each word of the lyric, {expected}, got {starts}"
+            )
         if self.lead_in is not None and self.lead_in <= 0:
             raise ValueError(f"lead_in must be positive, got {self.lead_in}")
         _require_positive_items("trailing_run", self.trailing_run)
@@ -162,6 +190,10 @@ class LineSpec:
                 raise ValueError(
                     f"chord {number} word {chord.word} is out of range"
                     f" for {len(self.word_starts)} words"
+                )
+            if chord.word is None and chord.break_at is not None:
+                raise ValueError(
+                    f"chord {number} has no word, so it cannot carry break_at {chord.break_at}"
                 )
             if chord.break_at is not None and not 0 <= chord.break_at <= len(self.lyric):
                 raise ValueError(
@@ -422,6 +454,12 @@ def _lead_in_indent(spec: LineSpec, widths: Widths) -> int:
         f"no lyric indent lets chord 1 sit within {ALLOWANCE} of its syllable after the"
         " lead-in chord"
     )
+
+
+def _require_whole(name: str, value: object) -> None:
+    """Raise ValueError unless ``value`` is an int (a whole number of millipoints)."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{name} must be a whole number of millipoints, got {value}")
 
 
 def _require_positive_items(field: str, values: tuple[int, ...]) -> None:

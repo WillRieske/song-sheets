@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from songsheets.profile import (
     ALLOWANCE,
     MIN_CHORD_GAP_SPACES,
+    MIN_LEAD_IN_INDENT_SPACES,
     SPACED_HYPHEN,
     TIGHT_CHORD_GAP_SPACES,
 )
@@ -104,7 +105,10 @@ class LineSpec:
 
     ``lyric`` holds plain words with single spaces and ``word_starts`` the character index of
     each word. ``chords`` are in line order. ``space_lyric`` is the width of a regular space in
-    the lyric's font, used for spreads and hyphen padding.
+    the lyric's font, used for spreads, hyphen padding and the lead-in indent. ``lead_in`` is the
+    width of a lead-in chord (rule 11), or None. ``trailing_run`` holds the widths of the chords
+    and bar lines typed one space apart after the line's last chord, which heads the run
+    (decision D28).
     """
 
     lyric: str
@@ -113,11 +117,22 @@ class LineSpec:
     lyric_width: int
     space_lyric: int
     column: int
+    lead_in: int | None = None
+    trailing_run: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
-        """Reject a space width that is not positive, and a chord pointing outside the line."""
+        """Reject a bad space, lead-in or run width, and a chord pointing outside the line.
+
+        Not checked here: that a trailing run has a chord to head it (``layout_line`` does), and
+        that ``lyric_width`` or the chord offsets agree with the lyric.
+        """
         if self.space_lyric <= 0:
             raise ValueError(f"space_lyric must be positive, got {self.space_lyric}")
+        if self.lead_in is not None and self.lead_in <= 0:
+            raise ValueError(f"lead_in must be positive, got {self.lead_in}")
+        for number, width in enumerate(self.trailing_run, start=1):
+            if width <= 0:
+                raise ValueError(f"trailing_run item {number} must be positive, got {width}")
         for number, chord in enumerate(self.chords, start=1):
             if chord.word is not None and not 0 <= chord.word < len(self.word_starts):
                 raise ValueError(
@@ -144,13 +159,18 @@ class Placed:
 class LineLayout:
     """A laid-out line of a chord sheet.
 
-    ``lyric`` is the lyric as printed, with its spreads and spaced hyphens. ``chords`` match
-    ``LineSpec.chords`` one for one. ``reports`` has one line per chord still more than
-    ``ALLOWANCE`` off its syllable. ``width`` is the wider of the chord line and the lyric line.
+    ``lyric`` is the lyric as printed, with its lead-in indent, spreads and spaced hyphens;
+    ``indent`` is the number of regular spaces of that indent. A lead-in chord sits at the left
+    edge with no gap; ``chords`` match ``LineSpec.chords`` one for one, the first measured from
+    the lead-in chord's end when there is one. ``run_gaps`` is the gap before each item of the
+    trailing run. ``reports`` has one line per chord still more than ``ALLOWANCE`` off its
+    syllable. ``width`` is the wider of the chord line and the lyric line.
     """
 
     lyric: str
+    indent: int
     chords: tuple[Placed, ...]
+    run_gaps: tuple[Gap, ...]
     reports: tuple[str, ...]
     width: int
 
@@ -165,7 +185,7 @@ class _Insert:
 
 
 def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None) -> LineLayout:
-    """Lay out one lyric line and its chords (rules 1 to 3, 9 and 10).
+    """Lay out one lyric line and its chords (rules 1 to 3, 9, 10 and 11).
 
     A crowded chord is fixed by spreading the lyric between words, else by tightening the gap,
     else by a spaced hyphen inside the word. Spreads and hyphens need room: the line with every
@@ -174,9 +194,18 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     ``has_room=None``, a result wider than ``spec.column`` means the line is to be cut (rule 6):
     lay it out again with ``has_room=True`` and cut that layout.
 
-    A chord past the words (``word=None``) is placed where wanted: it is never fixed with a
-    spread or hyphen, and never reported.
+    A chord past the words (``word=None``) is placed where wanted, measured from the lyric as
+    printed, so a spread earlier on the line moves it; it follows the chord before it by one
+    space when that chord is on the last word and ends past the last letter. It is never fixed
+    with a spread or hyphen, and never reported. A lead-in chord (rule 11) indents the lyric.
+
+    Raises:
+        ValueError: ``spec.trailing_run`` is set on a line with no chords, or no indent lets a
+            chord over the first word follow the lead-in chord within the allowance.
+
     """
+    if spec.trailing_run and not spec.chords:
+        raise ValueError("a trailing run follows the line's last chord, and this line has none")
     if has_room is not False:
         fixed = _arrange(spec, widths, may_insert=True)
         if has_room or fixed.width <= spec.column:
@@ -184,27 +213,53 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     return _arrange(spec, widths, may_insert=False)
 
 
+def layout_chord_only(chord_widths: tuple[int, ...], widths: Widths) -> tuple[Gap, ...]:
+    """Return the gap before each chord or bar of a chord-only line.
+
+    The first starts at the left edge; each one after it follows by one body space, whatever
+    the widths, so ``widths`` only fixes the sheet size the gaps belong to. Not reported:
+    whether the line fits a column.
+
+    Raises:
+        ValueError: a width in ``chord_widths`` is not positive.
+
+    """
+    for number, width in enumerate(chord_widths, start=1):
+        if width <= 0:
+            raise ValueError(f"chord_widths item {number} must be positive, got {width}")
+    return tuple(
+        Gap(0 if index == 0 else TIGHT_CHORD_GAP_SPACES, None) for index in range(len(chord_widths))
+    )
+
+
 def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
     """Lay the line out, adding spreads and spaced hyphens only when ``may_insert``."""
+    indent = _lead_in_indent(spec, widths)
+    indent_width = indent * spec.space_lyric
     inserts: list[_Insert] = []
     placed: list[Placed] = []
     reports: list[str] = []
-    x = 0
-    has_previous = False
+    x = 0 if spec.lead_in is None else spec.lead_in
+    has_previous = spec.lead_in is not None
     previous_word: int | None = None
+    last_word = len(spec.word_starts) - 1
     for number, chord in enumerate(spec.chords, start=1):
         char = _syllable_char(spec, chord)
-        syllable = chord.offset + sum(i.width for i in inserts if i.at <= char)
-        minimum = MIN_CHORD_GAP_SPACES if has_previous else 0
-        gap = fill_gap(syllable - x, widths, min_spaces=minimum)
-        if x + gap.width(widths) - syllable > ALLOWANCE:
-            gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
-            overrun = x + widths.space - syllable
-            insert = _fix(spec, widths, chord, previous_word, overrun) if may_insert else None
-            if insert is not None:
-                inserts.append(insert)
-                syllable += insert.width
+        syllable = chord.offset + indent_width + sum(i.width for i in inserts if i.at <= char)
+        lyric_end = spec.lyric_width + indent_width + sum(i.width for i in inserts)
+        if chord.word is None and previous_word == last_word and x > lyric_end:
+            gap = Gap(TIGHT_CHORD_GAP_SPACES, None)
+        else:
+            minimum = MIN_CHORD_GAP_SPACES if has_previous else 0
+            gap = fill_gap(syllable - x, widths, min_spaces=minimum)
+            if x + gap.width(widths) - syllable > ALLOWANCE:
                 gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
+                overrun = x + widths.space - syllable
+                insert = _fix(spec, widths, chord, previous_word, overrun) if may_insert else None
+                if insert is not None:
+                    inserts.append(insert)
+                    syllable += insert.width
+                    gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
         position = x + gap.width(widths)
         miss = position - syllable
         placed.append(Placed(gap, position, miss))
@@ -216,13 +271,17 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
         x = position + chord.width
         has_previous = True
         previous_word = chord.word
+    run_gaps = tuple(Gap(TIGHT_CHORD_GAP_SPACES, None) for _ in spec.trailing_run)
+    x += sum(widths.space + width for width in spec.trailing_run)
     lyric = spec.lyric
     for insert in sorted(inserts, key=lambda item: item.at, reverse=True):
         lyric = lyric[: insert.at] + insert.text + lyric[insert.at :]
-    lyric_width = spec.lyric_width + sum(i.width for i in inserts)
+    lyric_width = spec.lyric_width + indent_width + sum(i.width for i in inserts)
     return LineLayout(
-        lyric=lyric,
+        lyric=" " * indent + lyric,
+        indent=indent,
         chords=tuple(placed),
+        run_gaps=run_gaps,
         reports=tuple(reports),
         width=max(x, lyric_width),
     )
@@ -249,6 +308,38 @@ def _fix(
     count = max(0, -(-(beyond - widths.hyphen) // spec.space_lyric))
     text = " " * (count // 2) + SPACED_HYPHEN + " " * (count - count // 2)
     return _Insert(chord.break_at, text, widths.hyphen + count * spec.space_lyric)
+
+
+def _lead_in_indent(spec: LineSpec, widths: Widths) -> int:
+    """Return the regular spaces a lead-in chord's line is indented by (rule 11).
+
+    The fewest, at least two, that let a chord over the first word follow the lead-in chord by
+    the normal gap and sit within the allowance. Two when no chord is over the first word: the
+    line's first chord is then placed by rule 3 like any later chord. Zero for a line with no
+    lead-in chord.
+
+    Raises:
+        ValueError: no indent works. The gap wanted grows by ``space_lyric`` per indent space, so
+            its remainder modulo ``widths.space`` repeats within ``widths.space`` steps; the
+            search covers that cycle past the point where the minimum gap no longer binds.
+
+    """
+    if spec.lead_in is None:
+        return 0
+    indent = MIN_LEAD_IN_INDENT_SPACES
+    if not spec.chords or spec.chords[0].word != 0:
+        return indent
+    first = spec.chords[0]
+    clear_of_minimum = (spec.lead_in + MIN_CHORD_GAP_SPACES * widths.space) // spec.space_lyric + 1
+    for indent in range(MIN_LEAD_IN_INDENT_SPACES, clear_of_minimum + widths.space):
+        syllable = first.offset + indent * spec.space_lyric
+        gap = fill_gap(syllable - spec.lead_in, widths, min_spaces=MIN_CHORD_GAP_SPACES)
+        if abs(spec.lead_in + gap.width(widths) - syllable) <= ALLOWANCE:
+            return indent
+    raise ValueError(
+        f"no lyric indent lets chord 1 sit within {ALLOWANCE} of its syllable after the"
+        " lead-in chord"
+    )
 
 
 def _syllable_char(spec: LineSpec, chord: ChordSpot) -> int:

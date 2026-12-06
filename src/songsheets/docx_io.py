@@ -20,6 +20,7 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _PACKAGE_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+MAX_PART_BYTES = 64 * 1024 * 1024  # most one XML part may unpack to (a guard against zip bombs)
 _OFF_VALUES = ("0", "false", "off")
 _BUILT_IN_SIZE = 10.0  # Word's size when a file names none anywhere
 _FALLBACK_FONT = "Calibri"  # a run whose font comes from a theme we do not read
@@ -512,9 +513,15 @@ def _read_footer(footer: ET.Element, context: _Context) -> Footer | None:
 def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
     """Read one XML part of the file, or raise a ``DocxError`` naming the file."""
     try:
-        data = archive.read(part)
+        with archive.open(part) as stream:
+            data = stream.read(MAX_PART_BYTES + 1)
     except KeyError:
         raise DocxError(f"{name}: the file has no {part}, so it is not a Word document") from None
+    if len(data) > MAX_PART_BYTES:
+        raise DocxError(
+            f"{name}: {part} is larger than {MAX_PART_BYTES} bytes when unpacked, "
+            "so it was not read"
+        )
     try:
         return ET.fromstring(data)
     except ET.ParseError as error:
@@ -545,9 +552,10 @@ def from_bytes(data: bytes, name: str = "document") -> Document:
     """Read a Word document held in memory; ``name`` is what an error message calls it.
 
     Raises ``DocxError`` for anything that is not a readable Word file (not a zip, a damaged
-    zip or XML part, no ``word/document.xml``, no body). Not checked: that ``data`` is
-    ``bytes`` (anything else fails inside ``zipfile``), the size of the file, or that its parts
-    follow the Word schema beyond the elements this module reads.
+    zip or XML part, no ``word/document.xml``, no body, or an XML part that unpacks to more
+    than ``MAX_PART_BYTES`` (64 MiB), which guards against a zip bomb). Not checked: that
+    ``data`` is ``bytes`` (anything else fails inside ``zipfile``), the size of the file itself,
+    or that its parts follow the Word schema beyond the elements this module reads.
     """
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -622,7 +630,8 @@ def read_docx(path: Path) -> Document:
     """Read a .docx file; any letter case of the file type is accepted.
 
     Raises ``DocxError`` (naming the file) when the file type is not ``.docx``, the file
-    cannot be read, or it is not a readable Word file (see ``from_bytes``). Not checked: that
+    cannot be read, or it is not a readable Word file (see ``from_bytes``, which also gives
+    the 64 MiB cap on each unpacked part). Not checked: that
     ``path`` is a ``Path`` (a ``str`` has no ``suffix`` and fails with ``AttributeError``).
     """
     if path.suffix.lower() != ".docx":

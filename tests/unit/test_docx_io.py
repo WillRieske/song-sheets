@@ -4,14 +4,15 @@ import io
 import random
 import shutil
 import zipfile
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from songsheets import docx_io
 from songsheets.docx_io import (
     Document,
     DocxError,
+    Footer,
     Line,
     PageSetup,
     Run,
@@ -23,6 +24,7 @@ from songsheets.profile import CHART
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 NAMESPACE = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 FLAT = chr(0x266D)
+KEYED = (FIXTURES / "lorem-sample-keyed.docx").read_bytes()
 
 
 def make_docx(path: Path, body: str, *, styles: str | None = None) -> Path:
@@ -35,11 +37,18 @@ def make_docx(path: Path, body: str, *, styles: str | None = None) -> Path:
     return path
 
 
-def make_zip(path: Path, parts: dict[str, str]) -> Path:
-    """Write a zip holding exactly ``parts`` (name to text) and return ``path``."""
-    with zipfile.ZipFile(path, "w") as archive:
+def zip_bytes(parts: dict[str, str]) -> bytes:
+    """Make a zip holding exactly ``parts`` (name to text) and return its bytes."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
         for name, text in parts.items():
             archive.writestr(name, text)
+    return buffer.getvalue()
+
+
+def make_zip(path: Path, parts: dict[str, str]) -> Path:
+    """Write a zip holding exactly ``parts`` (name to text) and return ``path``."""
+    path.write_bytes(zip_bytes(parts))
     return path
 
 
@@ -830,150 +839,105 @@ class TestReadDocx:
         # Assert
         assert str(caught.value) == expected
 
-    def test_when_zip_is_damaged_read_docx_should_raise_naming_the_file(
-        self, tmp_path: Path
-    ) -> None:
-        """When the zip is damaged, read_docx should raise an error naming the file.
-
-        Function under test: :func:`songsheets.docx_io.read_docx`
-        """
-        # Arrange
-        path = tmp_path / "Lorem Damaged.docx"
-        path.write_bytes(b"this is not a zip file")
-        expected = f"{path}: not a readable Word file (File is not a zip file)"
-
-        # Act
-        with pytest.raises(DocxError) as caught:
-            read_docx(path)
-
-        # Assert
-        assert str(caught.value) == expected
-
-    def test_when_document_part_is_missing_read_docx_should_raise_naming_the_file(
-        self, tmp_path: Path
-    ) -> None:
-        """When the zip has no word/document.xml, read_docx should raise naming the file.
-
-        Function under test: :func:`songsheets.docx_io.read_docx`
-        """
-        # Arrange
-        path = make_zip(tmp_path / "Lorem Empty.docx", {"readme.txt": "Lorem"})
-        expected = f"{path}: the file has no word/document.xml, so it is not a Word document"
-
-        # Act
-        with pytest.raises(DocxError) as caught:
-            read_docx(path)
-
-        # Assert
-        assert str(caught.value) == expected
-
-    def test_when_document_xml_is_damaged_read_docx_should_raise_naming_the_file(
-        self, tmp_path: Path
-    ) -> None:
-        """When word/document.xml is not valid XML, read_docx should raise naming the file.
-
-        Function under test: :func:`songsheets.docx_io.read_docx`
-        """
-        # Arrange
-        path = make_zip(tmp_path / "Lorem Broken.docx", {"word/document.xml": "<w:document"})
-        expected = f"{path}: word/document.xml is damaged (unclosed token: line 1, column 0)"
-
-        # Act
-        with pytest.raises(DocxError) as caught:
-            read_docx(path)
-
-        # Assert
-        assert str(caught.value) == expected
-
     def test_when_file_does_not_exist_read_docx_should_raise_naming_the_file(
         self, tmp_path: Path
     ) -> None:
         """When the file does not exist, read_docx should raise an error naming the file.
 
+        The operating system's own wording after the prefix is not asserted.
+
         Function under test: :func:`songsheets.docx_io.read_docx`
         """
         # Arrange
         path = tmp_path / "Lorem Missing.docx"
-        expected = f"{path}: cannot be read ([Errno 2] No such file or directory: {str(path)!r})"
+        expected_start = f"{path}: cannot be read ("
 
         # Act
         with pytest.raises(DocxError) as caught:
             read_docx(path)
 
         # Assert
-        assert str(caught.value) == expected
-
-    def test_when_document_xml_has_no_body_read_docx_should_raise_naming_the_file(
-        self, tmp_path: Path
-    ) -> None:
-        """When word/document.xml has no body, read_docx should raise naming the file.
-
-        Function under test: :func:`songsheets.docx_io.read_docx`
-        """
-        # Arrange
-        path = make_zip(
-            tmp_path / "Lorem Bodiless.docx", {"word/document.xml": f"<w:document {NAMESPACE}/>"}
-        )
-        expected = f"{path}: word/document.xml has no body"
-
-        # Act
-        with pytest.raises(DocxError) as caught:
-            read_docx(path)
-
-        # Assert
-        assert str(caught.value) == expected
-
-    def test_when_document_xml_names_an_unknown_encoding_read_docx_should_raise_naming_the_file(
-        self, tmp_path: Path
-    ) -> None:
-        """When word/document.xml declares an unknown encoding, read_docx should raise naming it.
-
-        Function under test: :func:`songsheets.docx_io.read_docx`
-        """
-        # Arrange
-        path = make_zip(
-            tmp_path / "Lorem Encoding.docx",
-            {"word/document.xml": '<?xml version="1.0" encoding="UTF-9"?><a/>'},
-        )
-        expected = f"{path}: not a readable Word file (unknown encoding: UTF-9)"
-
-        # Act
-        with pytest.raises(DocxError) as caught:
-            read_docx(path)
-
-        # Assert
-        assert str(caught.value) == expected
+        assert str(caught.value).startswith(expected_start)
 
     @pytest.mark.parametrize(
-        ("damage", "reason"),
+        ("contents", "own_text"),
         [
-            pytest.param(truncated, "File is not a zip file", id="truncated"),
+            pytest.param(b"this is not a zip file", "not a readable Word file (", id="not a zip"),
             pytest.param(
-                with_far_directory_offset, "negative seek value -13418", id="far directory offset"
+                zip_bytes({"readme.txt": "Lorem"}),
+                "the file has no word/document.xml, so it is not a Word document",
+                id="no document part",
             ),
             pytest.param(
-                with_unsupported_method,
-                "That compression method is not supported",
-                id="unsupported method",
+                zip_bytes({"word/document.xml": "<w:document"}),
+                "word/document.xml is damaged (",
+                id="document is not XML",
             ),
             pytest.param(
-                with_corrupt_deflate_stream,
-                "Error -3 while decompressing data: invalid block type",
-                id="corrupt deflate",
+                zip_bytes({"word/document.xml": f"<w:document {NAMESPACE}/>"}),
+                "word/document.xml has no body",
+                id="no body",
+            ),
+            pytest.param(
+                zip_bytes({"word/document.xml": '<?xml version="1.0" encoding="UTF-9"?><a/>'}),
+                "not a readable Word file (",
+                id="unknown encoding",
+            ),
+            pytest.param(truncated(KEYED), "not a readable Word file (", id="truncated"),
+            pytest.param(
+                with_far_directory_offset(KEYED),
+                "not a readable Word file (",
+                id="far directory offset",
+            ),
+            pytest.param(
+                with_unsupported_method(KEYED),
+                "not a readable Word file (",
+                id="unsupported compression method",
+            ),
+            pytest.param(
+                with_corrupt_deflate_stream(KEYED),
+                "not a readable Word file (",
+                id="corrupt compressed data",
             ),
         ],
     )
-    def test_when_a_real_file_is_damaged_read_docx_should_raise_naming_the_file(
-        self, tmp_path: Path, damage: Callable[[bytes], bytes], reason: str
+    def test_when_file_cannot_be_read_as_word_read_docx_should_raise_naming_the_file(
+        self, tmp_path: Path, contents: bytes, own_text: str
     ) -> None:
-        """When a real sample is damaged in its zip structure, read_docx should raise naming it.
+        """When the file is not a readable Word file, read_docx should raise naming the file.
+
+        Only this module's own wording is asserted, after the file name. The wording of the zip,
+        zlib and XML libraries that follows it in parentheses differs between versions.
 
         Function under test: :func:`songsheets.docx_io.read_docx`
         """
         # Arrange
-        path = tmp_path / "Lorem Damaged Sample.docx"
-        path.write_bytes(damage((FIXTURES / "lorem-sample-keyed.docx").read_bytes()))
-        expected = f"{path}: not a readable Word file ({reason})"
+        path = tmp_path / "Lorem Unreadable.docx"
+        path.write_bytes(contents)
+        expected_start = f"{path}: {own_text}"
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            read_docx(path)
+
+        # Assert
+        assert str(caught.value).startswith(expected_start)
+
+    def test_when_a_part_unpacks_past_the_cap_read_docx_should_raise_naming_file_and_part(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a part unpacks to more than the cap, read_docx should raise naming file and part.
+
+        The cap is lowered for the test, so a small file stands in for a zip bomb.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        monkeypatch.setattr(docx_io, "MAX_PART_BYTES", 100)
+        path = make_docx(tmp_path / "Lorem Bomb.docx", para(run("Lorem " * 100)))
+        expected = (
+            f"{path}: word/document.xml is larger than 100 bytes when unpacked, so it was not read"
+        )
 
         # Act
         with pytest.raises(DocxError) as caught:
@@ -981,6 +945,55 @@ class TestReadDocx:
 
         # Assert
         assert str(caught.value) == expected
+
+    def test_when_the_file_has_a_footer_read_docx_should_read_its_text_and_page_number_size(
+        self, tmp_path: Path
+    ) -> None:
+        """When the file has a footer, read_docx should read its centered text and number size.
+
+        The footer is hand-built here in Word's layout: a tab, the centered text, a tab, then
+        the page number field.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        package = "http://schemas.openxmlformats.org/package/2006/relationships"
+        body = (
+            f'<w:document {NAMESPACE} xmlns:r="{office}"><w:body>{para(run("Lorem"))}'
+            '<w:sectPr><w:footerReference w:type="default" r:id="rId1"/></w:sectPr>'
+            "</w:body></w:document>"
+        )
+        rels = (
+            f'<Relationships xmlns="{package}">'
+            '<Relationship Id="rId1" Type="footer" Target="footer1.xml"/></Relationships>'
+        )
+        fonts = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>'
+        field_run = f'<w:r><w:rPr>{fonts}<w:sz w:val="16"/></w:rPr>%s</w:r>'
+        footer = (
+            f"<w:ftr {NAMESPACE}><w:p><w:r><w:tab/></w:r>"
+            f'<w:r><w:rPr>{fonts}<w:i/><w:sz w:val="14"/></w:rPr><w:t>Lorem Ipsum</w:t></w:r>'
+            "<w:r><w:tab/></w:r>"
+            + field_run % '<w:fldChar w:fldCharType="begin"/>'
+            + field_run % "<w:instrText>PAGE</w:instrText>"
+            + field_run % '<w:fldChar w:fldCharType="end"/>'
+            + "</w:p></w:ftr>"
+        )
+        path = make_zip(
+            tmp_path / "Lorem Footer.docx",
+            {
+                "word/document.xml": body,
+                "word/_rels/document.xml.rels": rels,
+                "word/footer1.xml": footer,
+            },
+        )
+
+        # Act
+        result = read_docx(path).footer
+
+        # Assert
+        centered = Run(text="Lorem Ipsum", size=7.0, italic=True, font="Arial")
+        assert result == Footer(center=(centered,), page_number_size=8.0)
 
 
 class TestFromBytes:
@@ -997,11 +1010,10 @@ class TestFromBytes:
         Function under test: :func:`songsheets.docx_io.from_bytes`
         """
         # Arrange
-        original = (FIXTURES / "lorem-sample-keyed.docx").read_bytes()
         chooser = random.Random(7)
         changed_files = []
         for _ in range(300):
-            changed = bytearray(original)
+            changed = bytearray(KEYED)
             changed[chooser.randrange(len(changed))] = chooser.randrange(256)
             changed_files.append(bytes(changed))
 
@@ -1012,32 +1024,26 @@ class TestFromBytes:
         assert len(outcomes) == 300
         assert all(isinstance(outcome, Document | DocxError) for outcome in outcomes)
 
-    def test_when_the_name_is_given_from_bytes_should_use_it_in_the_error(self) -> None:
-        """When a name is given, from_bytes should call the file by that name in its error.
+    @pytest.mark.parametrize(
+        ("arguments", "expected_start"),
+        [
+            pytest.param(("Lorem Memory",), "Lorem Memory: not a readable Word file (", id="named"),
+            pytest.param((), "document: not a readable Word file (", id="default name"),
+        ],
+    )
+    def test_when_file_is_unreadable_from_bytes_should_call_it_by_the_name_given(
+        self, arguments: tuple[str, ...], expected_start: str
+    ) -> None:
+        """When the data is unreadable, from_bytes should call the file by its name, or "document".
 
         Function under test: :func:`songsheets.docx_io.from_bytes`
         """
         # Arrange
-        expected = "Lorem Memory: not a readable Word file (File is not a zip file)"
+        data = b"Lorem ipsum"
 
         # Act
         with pytest.raises(DocxError) as caught:
-            from_bytes(b"Lorem ipsum", "Lorem Memory")
+            from_bytes(data, *arguments)
 
         # Assert
-        assert str(caught.value) == expected
-
-    def test_when_no_name_is_given_from_bytes_should_call_the_file_document(self) -> None:
-        """When no name is given, from_bytes should call the file "document" in its error.
-
-        Function under test: :func:`songsheets.docx_io.from_bytes`
-        """
-        # Arrange
-        expected = "document: not a readable Word file (File is not a zip file)"
-
-        # Act
-        with pytest.raises(DocxError) as caught:
-            from_bytes(b"Lorem ipsum")
-
-        # Assert
-        assert str(caught.value) == expected
+        assert str(caught.value).startswith(expected_start)

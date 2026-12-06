@@ -26,8 +26,25 @@ GitHub Actions.
 - **Python 3.12** through `uv` (`.python-version`); the machine's default Python is 3.14 and
   is not used. Commit `uv.lock`.
 - **Package** `songsheets`, `src/` layout. **No runtime dependencies**: all six modules import
-  only the standard library and each other, in the direction the import contracts allow
-  (Task 1). `placement` never calls `metrics`.
+  only the standard library and each other, in the direction the import rules allow
+  (Task 1): `profile`; then `metrics`; then `chords`; then `chordpro`, `placement` and
+  `docx_io`, none of which imports another of the three. `placement` never imports `metrics`;
+  the import rules of Task 1 enforce that too.
+- **Running tests.** This machine lets one heavy test run happen at a time, so every command
+  that runs tests is written
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
+  pytest command is blocked by a hook). Inside a task, run only that task's test files, never
+  the whole suite; the whole suite runs once, in "After the last task". testmon is on by
+  default: an immediate re-run with nothing changed selects no tests, which is not a
+  failure. A wait on the machine-wide lock can be long, so run the command in the background
+  when a tool call has a time limit. `--co`, `pre-commit`, ruff, mypy and `lint-imports`
+  commands need no wrapper.
+- **Before Task 2 starts**, whoever runs the plan asks the user for the folders that hold their
+  songs and his service documents, and passes them to the Task 2 implementer, who writes them
+  into the untracked file `.songwords-paths` (Task 2 gives the format). The song-word hook
+  runs on every commit from Task 2 on and stops with a setup error when that file is missing.
+  A subagent that needs the paths and does not have them stops and reports NEEDS_CONTEXT; it
+  does not guess paths and does not commit.
 - **Widths are integers in millipoints** (thousandths of a point). No floating-point number
   takes part in a width comparison (spec section 5, rule 2). Type sizes are points as `float`
   in half-point steps.
@@ -105,7 +122,7 @@ docx_io        ->  runs, lines and paragraphs written as a .docx
 ### Task 1: Repository setup
 
 Builds the Python project, the commit and CI gates, and the structural tests the rest of the
-plan relies on. Nothing in it touches song data. After it, `uv run pytest` runs 36 tests (all
+plan relies on. Nothing in it touches song data. After it, `uv run pytest` runs 51 tests (all
 in `tests/fitness/`), and every later task adds its own tests under `tests/unit/`.
 
 **Files:**
@@ -129,10 +146,15 @@ in `tests/fitness/`), and every later task adds its own tests under `tests/unit/
   - Package `songsheets` (`src/songsheets/`, version `0.1.0`, no runtime dependencies).
   - Pytest marker `local`: a test that reads the user's own files on this machine; it must
     fail, never skip, when those files are missing, and is excluded from CI with
-    `-m "not local"`. Declared in `pyproject.toml`; `--strict-markers` is on.
+    `-m "not local"`. Declared in `pyproject.toml`; `--strict-markers` is on. A `local` test
+    lives under `tests/unit/`, never under `tests/fitness/`: the fitness lines of the gate
+    and CI run that folder with no `-m "not local"`.
   - `tests.fitness.import_rules`: `PACKAGE: str`, `SRC: Path`,
     `LAYERS: tuple[frozenset[str], ...]` (lowest layer first),
-    `NOT_YET_WRITTEN: frozenset[str]`, `allowed_internal(module: str) -> frozenset[str]`,
+    `NEVER_IMPORTS: dict[str, frozenset[str]] = {"placement": frozenset({"metrics"})}`
+    (lower-layer modules a module still may not import),
+    `NOT_YET_WRITTEN: frozenset[str]`, `allowed_internal(module: str) -> frozenset[str]`
+    (every lower layer less `NEVER_IMPORTS[module]`; `KeyError` for a name not in `LAYERS`),
     `module_files(module: str, src: Path = SRC) -> list[Path]` and
     `violations(source: str, package_parts: tuple[str, ...], owner: str) -> list[str]`.
   - The rule every later module task must follow: the task that creates
@@ -141,13 +163,24 @@ in `tests/fitness/`), and every later task adds its own tests under `tests/unit/
     `tests/fitness/import_rules.py` in the same commit. Until it does, a fitness test fails
     with "now exists: remove it from NOT_YET_WRITTEN".
   - Layer direction (also in `pyproject.toml` for `lint-imports`, with each module marked
-    optional so the contract holds before the module exists): `profile` at the bottom, `metrics`
-    above it (it reads one constant from `profile`); `chords` above them; `chordpro`, `placement` and `docx_io` on top, none of the
-    three importing another of the three. Every one of the six imports only the standard
-    library and lower layers.
-  - Hook types installed by `uv run pre-commit install`: `pre-commit` and `commit-msg`.
+    optional so the contract holds before the module exists): `profile` at the bottom,
+    `metrics` above it (it reads one constant from `profile`); `chords` above them;
+    `chordpro`, `placement` and `docx_io` on top, none of the three importing another of the
+    three. Every one of the six imports only the standard library and lower layers, and
+    `placement` never imports `metrics` (`NEVER_IMPORTS`). That last rule is in the fitness
+    test only: an import-linter `forbidden` contract fails while a module it names does not
+    exist (checked: `Module 'songsheets.placement' does not exist.`). The layer order is this
+    plan's design: spec section 10 requires standard-library-only imports for `metrics`,
+    `chords`, `placement` and `profile`, and the plan applies the same rule to `chordpro` and
+    `docx_io`.
+  - Hook types installed by `uv run pre-commit install`: `pre-commit` and `commit-msg`. With
+    `default_stages: [pre-commit]`, only a hook that names its stages runs on the commit
+    message (gitlint here; Task 2's `no-song-words` too).
+  - `.worktreeinclude`: copies `.testmondata*` and Task 2's `.songwords-paths` into each new
+    worktree.
   - Commit gate (`.claude/gate.json`): format check, `ruff check` plus `lint-imports`, `mypy`,
-    a testmon-scoped `pytest -m "not local"`, and `tests/fitness/` in full without testmon.
+    a testmon-scoped `pytest --testmon-forceselect -m "not local"`, and `tests/fitness/` in
+    full without testmon.
 
 - [ ] **Step 1: Write the project files**
 
@@ -267,7 +300,8 @@ New-Item -ItemType File -Force tests/__init__.py, tests/unit/__init__.py, tests/
 
 Replace `.gitignore` with the following. It keeps `/prototype/`, `/reviews/`, `*.docx`, `*.pdf`
 and `*.lnk` ignored, lets `tests/fixtures` hold `.docx` files, and ignores the testmon cache,
-`/examples/` and `/.songwords-paths` (Task 2's list of the user's own song folders).
+`/examples/`, `/.songwords-paths` (Task 2's list of the user's own song folders) and
+`/.claude/settings.local.json` (Claude Code's settings for one checkout).
 
 ```gitignore
 # Session prototypes: two of them hold song words and Scripture typed in from licensed
@@ -300,6 +334,9 @@ __pycache__/
 
 # Local review notes
 /reviews/
+
+# Claude Code's settings for this one checkout (they may hold local paths and permissions)
+/.claude/settings.local.json
 ```
 
 Create `.gitattributes` (a `.docx` fixture is a zip, so line-ending conversion must never touch
@@ -311,13 +348,17 @@ the fixtures):
 tests/fixtures/** -text
 ```
 
-Create `.worktreeinclude` (Claude Code copies the testmon cache into each new worktree):
+Create `.worktreeinclude` (Claude Code copies the testmon cache and Task 2's list of song
+folders into each new worktree):
 
 ```text
 # Copied into every worktree Claude Code creates (gitignored files only).
 # The testmon cache: without it, a new worktree's first commit-gate run is the
 # whole suite (see ~/.claude/development-methodology.md, "Testmon in worktrees").
 .testmondata*
+# The list of the user's own song folders (Task 2): without it the no-song-words hook
+# stops every commit in a new worktree.
+.songwords-paths
 ```
 
 - [ ] **Step 2: Create the environment and lock file**
@@ -343,11 +384,15 @@ module in it is optional and none exists yet).
 - [ ] **Step 3: Write the gate and CI files**
 
 Create `.pre-commit-config.yaml`. The ruff `rev` equals the `ruff==` pin in `pyproject.toml`
-and the version in `uv.lock`; move the three together.
+and the version in `uv.lock`; move the three together. `default_stages: [pre-commit]` keeps
+mypy, lint-imports and gitleaks from running a second time on the commit message.
 
 ```yaml
 # Install both hook types once per clone: uv run pre-commit install
 default_install_hook_types: [pre-commit, commit-msg]
+# A hook runs at the pre-commit stage only, unless it names its stages (as gitlint does,
+# to check the commit message).
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Pinned to the ruff version in pyproject.toml and uv.lock, so pre-commit and
@@ -465,7 +510,9 @@ Create `.markdownlint-cli2.jsonc`:
 
 Create `.claude/gate.json`. The first test line is testmon-scoped for speed; the second runs
 `tests/fitness/` in full every time, because those tests read source files as text, which
-testmon cannot track.
+testmon cannot track. The first line passes `--testmon-forceselect`, not `--testmon`: with a
+`-m` filter, plain `--testmon` turns its selection off (it prints `selection automatically
+deactivated because -m was used`) and the line would run the whole suite on every commit.
 
 ```json
 {
@@ -473,14 +520,15 @@ testmon cannot track.
   "lint": [["uv", "run", "ruff", "check", "."], ["uv", "run", "lint-imports"]],
   "typecheck": [["uv", "run", "mypy"]],
   "test": [
-    ["uv", "run", "pytest", "--testmon", "-q", "-m", "not local"],
+    ["uv", "run", "pytest", "--testmon-forceselect", "-q", "-m", "not local"],
     ["uv", "run", "pytest", "tests/fitness/", "--no-testmon", "-n", "auto", "-q"]
   ]
 }
 ```
 
-Create `.github/workflows/ci.yml`. It has three jobs: `test` on `windows-latest` (installs
-LibreOffice and Ghostscript, then runs lint, format check, layer contracts, mypy, the tests
+Create `.github/workflows/ci.yml`. It has three jobs: `test` on `windows-latest` (a 30-minute
+limit and the `uv` version pinned; installs LibreOffice and Ghostscript, checks the five
+fonts `metrics` reads, then runs lint, format check, layer contracts, mypy, the tests
 with `--no-testmon -m "not local"` and the fitness folder in full), `secrets` (the
 methodology's pinned, SHA-256-verified full-history gitleaks scan) and `version-tag` (a tag
 must equal the `pyproject.toml` version).
@@ -499,11 +547,15 @@ jobs:
     # Windows only, as designed (spec section 10): font widths come from C:\Windows\Fonts,
     # and the rendering tests need LibreOffice and Ghostscript.
     runs-on: windows-latest
+    # A hung LibreOffice or choco install must not hold a runner for the default six hours.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
         with:
           enable-cache: true
+          # Pinned to the uv that wrote uv.lock, so CI resolves the lock file the same way.
+          version: "0.12.2"
           # Pinned. Unpinned, CI runs whatever Python the runner image ships that week.
           python-version: "3.12"
       - name: Install LibreOffice and Ghostscript
@@ -520,7 +572,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "soffice not found" }
           $gs = Get-Command gswin64c -ErrorAction Stop
           & $gs.Source --version
-          if (-not (Test-Path "C:\Windows\Fonts\arial.ttf")) { throw "Arial is missing" }
+          # The five fonts metrics reads (Task 4).
+          foreach ($font in "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf", "seguisym.ttf") {
+            if (-not (Test-Path "C:\Windows\Fonts\$font")) { throw "$font is missing" }
+          }
       - run: uv sync --frozen
       - name: Lint
         run: uv run ruff check .
@@ -535,8 +590,11 @@ jobs:
         # the user's own files, which CI does not have.
         run: uv run pytest -n auto --no-testmon -m "not local"
       - name: Fitness functions ran and none was skipped
+        # The step above already ran these tests; this one mirrors the commit gate's second
+        # test line (.claude/gate.json), so the guarantee has its own line in the log.
         # tests/fitness/conftest.py turns a skip into a failure, so a green step means every
-        # fitness function executed.
+        # fitness function executed. It has no -m "not local": `local` tests live in
+        # tests/unit/, never in tests/fitness/.
         run: uv run pytest tests/fitness/ -n auto --no-testmon -q
 
   secrets:
@@ -603,7 +661,9 @@ jobs:
 Create `tests/fitness/test_fail_closed.py`. Its first class tests the function that rewrites a
 report; its second copies the real conftest files into a throwaway tree and runs a child pytest
 to prove the hooks are wired (a marked skip, a runtime skip and a module-level skip under
-`tests/fitness/` must fail; a skip elsewhere must stay a skip).
+`tests/fitness/` must fail, and so must a test module elsewhere whose import of a fitness
+helper skips; a marked skip elsewhere must stay a skip). An xfail report fails whatever its
+outcome: skipped, passed unexpectedly or failed as expected.
 
 ```python
 """Fitness functions: a skipped or xfail test under tests/fitness/ fails the run."""
@@ -655,13 +715,18 @@ class TestFailSkippedReport:
         assert report.outcome == "failed"
         assert "no database" in str(report.longrepr)
 
-    def test_an_xfail_report_becomes_a_failure(self) -> None:
-        """When a report is an expected failure, fail_skipped_report should mark it failed.
+    @pytest.mark.parametrize(
+        "outcome",
+        ["skipped", "passed", "failed"],
+        ids=["xfail", "passed unexpectedly", "failed as expected"],
+    )
+    def test_an_xfail_report_becomes_a_failure(self, outcome: str) -> None:
+        """When a report is marked xfail, fail_skipped_report should mark it failed.
 
         Function under test: :func:`tests.fitness.fail_closed.fail_skipped_report`
         """
         # Arrange
-        report = _report("skipped", ("test_x.py", 1, "XFAIL"), wasxfail="known bug")
+        report = _report(outcome, ("test_x.py", 1, "XFAIL"), wasxfail="known bug")
 
         # Act
         fail_skipped_report(report)
@@ -689,10 +754,14 @@ class TestTheHooksAreWired:
     """A throwaway copy of the real hook files, run in a child pytest."""
 
     def test_skips_under_a_fitness_folder_fail_the_child_run(self, tmp_path: Path) -> None:
-        """Rule under test: the two conftest files turn skips under tests/fitness/ into failures.
+        """When a child run holds skips, the hooks should fail those under tests/fitness/ only.
 
-        The child run holds a marked skip, a runtime skip and a module-level skip there, and a
-        marked skip elsewhere that must stay a skip.
+        Rule under test: the two conftest files turn skips under tests/fitness/ into failures.
+
+        The child run holds a marked skip, a runtime skip and a module-level skip there; a test
+        module outside the folder that imports a fitness helper which skips at module level
+        (the collection hook's second branch); and a marked skip elsewhere that must stay a
+        skip.
         """
         # Arrange
         fitness = tmp_path / "tests" / "fitness"
@@ -708,6 +777,12 @@ class TestTheHooksAreWired:
         )
         (fitness / "test_module.py").write_text(
             "import pytest\n\npytest.skip('z', allow_module_level=True)\n", encoding="utf-8"
+        )
+        (fitness / "helper.py").write_text(
+            "import pytest\n\npytest.skip('w', allow_module_level=True)\n", encoding="utf-8"
+        )
+        (tmp_path / "tests" / "test_outside.py").write_text(
+            "from tests.fitness import helper  # noqa: F401\n", encoding="utf-8"
         )
         (tmp_path / "tests" / "test_elsewhere.py").write_text(
             "import pytest\n\n\n@pytest.mark.skip(reason='kept')\ndef test_kept() -> None: ...\n",
@@ -740,13 +815,14 @@ class TestTheHooksAreWired:
         assert "ERROR tests/fitness/test_marked.py::test_marked" in result.stdout
         assert "FAILED tests/fitness/test_marked.py::test_runtime" in result.stdout
         assert "ERROR tests/fitness/test_module.py" in result.stdout
+        assert "ERROR tests/test_outside.py" in result.stdout
         assert "do not skip it" in result.stdout
 ```
 
 - [ ] **Step 5: Run the test and see it fail**
 
 ```powershell
-uv run pytest tests/fitness/test_fail_closed.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fail_closed.py --no-testmon -q
 ```
 
 Expected: collection error `ModuleNotFoundError: No module named 'tests.fitness.fail_closed'`
@@ -894,7 +970,9 @@ from tests.fitness.fail_closed import FailClosedCollection
 # the `sysmon` core (coverage's default on Python 3.14) does not support: testmon then links
 # most tests to nothing but their own file and misses most affected tests. testmon builds
 # Coverage(config_file=False), so only the environment variable reaches it. It must be set
-# before the first test; xdist workers inherit it.
+# before the first test; xdist workers inherit it. On 3.12, the version this project pins,
+# `ctrace` is already the default: the line is kept so a move to 3.14 cannot silently break
+# testmon's test selection.
 os.environ.setdefault("COVERAGE_CORE", "ctrace")
 
 
@@ -913,14 +991,17 @@ def pytest_configure(config: pytest.Config) -> None:
 - [ ] **Step 7: Run the test and see it pass**
 
 ```powershell
-uv run pytest tests/fitness/test_fail_closed.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fail_closed.py --no-testmon -q
 ```
 
-Expected: `4 passed`.
+Expected: `6 passed`.
 
 - [ ] **Step 8: Write the failing test for the import rules**
 
-Create `tests/fitness/test_pure_imports.py`. `TestViolations` tests the rule on source strings;
+Create `tests/fitness/test_pure_imports.py`. `TestViolations` tests the rule on source strings
+(every allowed and forbidden direction between neighboring layers, and `placement` never
+importing `metrics`); `TestAllowedInternal` pins what each module may import, so a wrong
+`LAYERS` order or a lost `NEVER_IMPORTS` entry fails before any module exists;
 `TestModuleSources` applies it to the real `src/songsheets` tree: a module with no file passes
 only while `NOT_YET_WRITTEN` lists it, and a listed module that has a file fails.
 
@@ -929,8 +1010,6 @@ only while `NOT_YET_WRITTEN` lists it, and a listed module that has a file fails
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from tests.fitness.import_rules import (
@@ -938,6 +1017,7 @@ from tests.fitness.import_rules import (
     NOT_YET_WRITTEN,
     PACKAGE,
     SRC,
+    allowed_internal,
     module_files,
     violations,
 )
@@ -954,7 +1034,9 @@ class TestViolations:
             ("import json\nfrom pathlib import Path\n", "profile"),
             ("from __future__ import annotations\n", "metrics"),
             ("from songsheets.profile import SIZE\n", "chords"),
-            ("from songsheets import metrics\n", "placement"),
+            ("from songsheets.profile import SIZE\n", "metrics"),
+            ("from songsheets.metrics import width\n", "chords"),
+            ("from songsheets.profile import SIZE\n", "placement"),
             ("from .chords import Chord\n", "chordpro"),
             ("from . import profile\n", "docx_io"),
             ("import songsheets.chords\n", "placement"),
@@ -980,6 +1062,10 @@ class TestViolations:
             ("from songsheets.chords import Chord\n", "profile", "songsheets.chords"),
             ("from songsheets.docx_io import read\n", "placement", "songsheets.docx_io"),
             ("from .chordpro import parse\n", "placement", "songsheets.chordpro"),
+            ("from songsheets import metrics\n", "placement", "songsheets.metrics"),
+            ("from songsheets.chords import Chord\n", "metrics", "songsheets.chords"),
+            ("from songsheets.docx_io import read\n", "chordpro", "songsheets.docx_io"),
+            ("from songsheets.metrics import width\n", "profile", "songsheets.metrics"),
             ("from . import compose\n", "chords", "songsheets.compose"),
             ("import songsheets\n", "chords", "songsheets"),
             ("x = __import__('yaml')\n", "profile", "dynamic import"),
@@ -1012,14 +1098,50 @@ class TestViolations:
         assert found == []
 
 
+class TestAllowedInternal:
+    """Tests of allowed_internal."""
+
+    @pytest.mark.parametrize(
+        ("module", "expected"),
+        [
+            ("profile", set()),
+            ("metrics", {"profile"}),
+            ("chords", {"profile", "metrics"}),
+            ("chordpro", {"profile", "metrics", "chords"}),
+            ("placement", {"profile", "chords"}),
+            ("docx_io", {"profile", "metrics", "chords"}),
+        ],
+    )
+    def test_each_module_may_import_the_lower_layers(self, module: str, expected: set[str]) -> None:
+        """When asked for a module, allowed_internal should give the lower layers it may import.
+
+        Function under test: :func:`tests.fitness.import_rules.allowed_internal`
+        """
+        # Arrange & Act
+        allowed = allowed_internal(module)
+
+        # Assert
+        assert allowed == expected
+
+    def test_an_unknown_module_raises(self) -> None:
+        """When asked for a name that is not in LAYERS, allowed_internal should raise KeyError.
+
+        Function under test: :func:`tests.fitness.import_rules.allowed_internal`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(KeyError, match="compose"):
+            allowed_internal("compose")
+
+
 class TestModuleSources:
     """The real source tree, checked against the rules."""
 
     @pytest.mark.parametrize("module", ALL_MODULES)
     def test_module_imports_only_the_standard_library_and_lower_layers(self, module: str) -> None:
-        """Rule under test: a pure module imports the standard library and lower layers only.
+        """When a module's sources are read, they should import nothing it may not import.
 
-        A module with no file passes only while NOT_YET_WRITTEN lists it.
+        Rule under test: a pure module imports the standard library and lower layers only;
+        a module with no file passes only while NOT_YET_WRITTEN lists it.
         """
         # Arrange
         files = module_files(module)
@@ -1045,7 +1167,10 @@ class TestModuleSources:
 
     @pytest.mark.parametrize("module", ALL_MODULES)
     def test_a_module_listed_as_not_yet_written_has_no_file(self, module: str) -> None:
-        """Rule under test: a module with a source file is taken off NOT_YET_WRITTEN."""
+        """When a module has a source file, NOT_YET_WRITTEN should not list it.
+
+        Rule under test: a module with a source file is taken off NOT_YET_WRITTEN.
+        """
         # Arrange & Act
         files = module_files(module)
 
@@ -1056,7 +1181,10 @@ class TestModuleSources:
         )
 
     def test_every_listed_name_is_one_of_the_six_modules(self) -> None:
-        """Rule under test: NOT_YET_WRITTEN names only modules that LAYERS knows."""
+        """When NOT_YET_WRITTEN is read, every name in it should be one of the six modules.
+
+        Rule under test: NOT_YET_WRITTEN names only modules that LAYERS knows.
+        """
         # Arrange & Act
         unknown = NOT_YET_WRITTEN - set(ALL_MODULES)
 
@@ -1064,18 +1192,17 @@ class TestModuleSources:
         assert unknown == set()
 
     def test_the_source_folder_is_where_the_modules_live(self) -> None:
-        """Rule under test: the SRC path the checks read exists, so a move cannot empty them."""
-        # Arrange & Act
-        is_dir = Path(SRC).is_dir()
+        """When the checks look for module files, the folder they read should exist.
 
-        # Assert
-        assert is_dir
+        Rule under test: the SRC path the checks read exists, so a move cannot empty them.
+        """
+        assert SRC.is_dir()
 ```
 
 - [ ] **Step 9: Run the test and see it fail**
 
 ```powershell
-uv run pytest tests/fitness/test_pure_imports.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py --no-testmon -q
 ```
 
 Expected: collection error `ModuleNotFoundError: No module named 'tests.fitness.import_rules'`
@@ -1089,7 +1216,9 @@ Create `tests/fitness/import_rules.py`:
 """What each pure module may import (spec section 10): the standard library, and lower layers.
 
 `tests/fitness/test_pure_imports.py` applies these rules to the module sources. The same
-direction is stated for import-linter in pyproject.toml; keep the two in step.
+direction is stated for import-linter in pyproject.toml; keep the two in step. NEVER_IMPORTS
+is checked here only: an import-linter `forbidden` contract fails while a module it names
+does not exist.
 """
 
 from __future__ import annotations
@@ -1100,6 +1229,7 @@ from pathlib import Path
 
 __all__ = [
     "LAYERS",
+    "NEVER_IMPORTS",
     "NOT_YET_WRITTEN",
     "PACKAGE",
     "SRC",
@@ -1120,6 +1250,10 @@ LAYERS: tuple[frozenset[str], ...] = (
     frozenset({"chordpro", "placement", "docx_io"}),
 )
 
+# Lower-layer modules a module must still never import. `placement` works on widths handed
+# to it and never measures text itself (spec section 5), so it never imports `metrics`.
+NEVER_IMPORTS: dict[str, frozenset[str]] = {"placement": frozenset({"metrics"})}
+
 # The modules whose source file does not exist yet. A module absent from the repository
 # passes only while it is listed here; once its file exists it must be taken off this set, so
 # a module cannot go unchecked by being listed, and cannot be missing by accident. The task
@@ -1132,11 +1266,15 @@ _DYNAMIC_IMPORTS = frozenset({"__import__", "import_module"})
 
 
 def allowed_internal(module: str) -> frozenset[str]:
-    """Return the first-party modules `module` may import: every module in a lower layer."""
+    """Return the first-party modules `module` may import.
+
+    That is every module in a lower layer, less the ones NEVER_IMPORTS names for `module`.
+    Raises `KeyError` for a name that is not in LAYERS.
+    """
     allowed: set[str] = set()
     for layer in LAYERS:
         if module in layer:
-            return frozenset(allowed)
+            return frozenset(allowed) - NEVER_IMPORTS.get(module, frozenset())
         allowed |= layer
     raise KeyError(f"{module} is not in LAYERS")
 
@@ -1199,27 +1337,37 @@ def violations(source: str, package_parts: tuple[str, ...], owner: str) -> list[
 - [ ] **Step 11: Run the tests and see them pass**
 
 ```powershell
-uv run pytest tests/fitness --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness --no-testmon -q
 ```
 
-Expected: `36 passed`.
+Expected: `51 passed`.
 
 - [ ] **Step 12: Run every gate command by hand**
+
+The two test commands are the gate's two test lines, limited to `tests/fitness`, which is
+every test this task has.
 
 ```powershell
 uv run ruff format --check .
 uv run ruff check .
 uv run lint-imports
 uv run mypy
-uv run pytest -q
-uv run pytest tests/fitness/ --no-testmon -n auto -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness --testmon-forceselect -q -m "not local"
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ --no-testmon -n auto -q
 ```
 
-Expected: `10 files already formatted` (or whatever the count is: none to reformat),
-`All checks passed!`, `Contracts: 1 kept, 0 broken.`, `Success: no issues found in 10 source files`, then
-`36 passed` (a second bare `uv run pytest` prints `no tests ran`: testmon selected nothing
-because nothing changed), and `36 passed`. If `ruff format --check` lists a file, run
-`uv run ruff format .` and re-run the checks.
+Expected, one line per command:
+
+1. `10 files already formatted` (none to reformat).
+2. `All checks passed!`
+3. `Contracts: 1 kept, 0 broken.`
+4. `Success: no issues found in 10 source files`
+5. `51 passed` (the first run testmon records: every earlier run passed `--no-testmon`).
+6. `51 passed`
+
+testmon is on: an immediate re-run with nothing changed selects no tests, which is not a
+failure; a second run of command 5 prints `no tests ran`. If `ruff format --check` lists a
+file, run `uv run ruff format .` and re-run the checks.
 
 - [ ] **Step 13: Install the hooks and run them over the staged files**
 
@@ -1233,11 +1381,15 @@ Expected: the first run prints `Installing environment for ...` for each hook re
 then every hook is `Passed` or `Skipped` (markdownlint has no Markdown file to check).
 `check yaml` passing is the only local validation of `ci.yml`; its jobs run for the first time
 on GitHub, and the first run is the check of the `choco install` and LibreOffice path lines.
+That first run also prints the LibreOffice and Ghostscript versions choco installed (in the
+step "The external programs are present"); pin them then, with `--version <x>` on each
+package in the `choco install` line, in a `ci:` commit of their own, so local and CI agree.
 
 - [ ] **Step 14: Commit**
 
+Step 13 staged every file of this task.
+
 ```powershell
-git add .gitattributes .gitignore .gitlint .markdownlint-cli2.jsonc .pre-commit-config.yaml .python-version .worktreeinclude .claude/gate.json .github/workflows/ci.yml pyproject.toml uv.lock src tests
 git commit -m "chore: set up the Python project, gates and CI"
 ```
 
@@ -1247,18 +1399,22 @@ past a failure).
 ### Task 2: The two song-word checks
 
 Spec sections 7.1 and 12.4. Two guards keep song words and Scripture out of the repository.
-(a) A local pre-commit hook compares every tracked file with the user's own song and service
-folders. It cannot run in CI, which has no copy of those files. (b) A fitness test, which does
-run in CI, checks that every `.cho` and `.docx` fixture holds only words from a fixed Lorem
-Ipsum list. Neither prints song text.
+(a) A local hook compares every staged file, of any kind, and the commit message with the
+user's own song and service folders: a song line found anywhere in a file's text, inside a
+longer line or wrapped over several, fails the commit. It cannot run in CI, which has no copy
+of those files. (b) A fitness test, which does run in CI, checks that every `.cho` and
+`.docx` fixture holds only words from a fixed Lorem Ipsum list, with structural words allowed
+only where structure stands. Neither prints song text. Both fail when they cannot check
+something, rather than passing quietly.
 
 **Files:**
 
 - Create: `scripts/check_no_song_words.py`, `tests/fitness/lorem_check.py`,
   `tests/fixtures/lorem_words.txt`, `tests/fixtures/lorem_check_sample.cho`,
-  `.songwords-paths` (untracked, by hand)
+  `.songwords-paths` (untracked, written from the two folder paths the controller supplies)
 - Modify: `pyproject.toml` (mypy also checks `scripts`), `.pre-commit-config.yaml` (add the
-  `no-song-words` hook)
+  `no-song-words` hook), `tests/conftest.py` (adds the small `.docx` writer both test files
+  use)
 - Test: `tests/unit/test_check_no_song_words.py`, `tests/fitness/test_fixtures_lorem_only.py`
 
 **Interfaces:**
@@ -1267,75 +1423,158 @@ Ipsum list. Neither prints song text.
   for `.songwords-paths` and `tests/fixtures/**/*.docx`, and the pytest `pythonpath` entry
   `scripts` (so tests write `import check_no_song_words`).
 - Produces, in `scripts/check_no_song_words.py` (top-level module `check_no_song_words`):
-  - Constants `MIN_WORDS = 4`, `PATHS_FILE_NAME = ".songwords-paths"`, and
-    `class PathsConfig(NamedTuple)` with `folders: list[Path]` and `skip_names: list[str]`.
-  - `normalize_line(text: str) -> str`, `is_chord_line(text: str) -> bool`,
-    `is_road_map_line(text: str) -> bool`, `line_key(text: str) -> str | None`.
-  - `docx_paragraphs(path: Path) -> list[str]` (reads `word/document.xml`; raises
-    `zipfile.BadZipFile`, `KeyError` or `ElementTree.ParseError` for a bad file) and
-    `read_lines(path: Path) -> list[str]` (`.docx`, and text files; `.cho` loses inline chords,
-    directive lines and `#` comments).
-  - `collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) -> tuple[set[str], int]`
-    (the normalized lines, and how many files could not be read),
-    `find_matches(lines: Iterable[str], known: set[str]) -> list[int]` (1-based line numbers),
+  - Constants `MIN_WORDS = 4`, `MAX_UNREADABLE = 5`, `PATHS_FILE_NAME = ".songwords-paths"`,
+    `SOURCE_SUFFIXES` (`.docx`, `.txt`, `.cho`), `UNREADABLE_KINDS` (`.doc`, `.pdf`, `.rtf`,
+    `.odt`, `.pptx`), `ROAD_MAP_INITIALS = "VCPBEOIR"` (a copy of the initials of
+    `songsheets.profile.ROADMAP_TOKENS`, which Task 3 defines after this task; a unit test that
+    the two agree belongs with that constant) and `READ_ERRORS` (the exception classes reading one file can raise).
+  - `class PathsConfig(NamedTuple)` with `folders: list[Path]` and `skip_names: list[str]`;
+    `class SongLines(NamedTuple)` with `known: set[str]`, `unreadable: int`,
+    `unsupported: dict[str, int]` and `empty_folders: list[Path]`; `class
+    UncheckableFileError(ValueError)`; the type alias `SongIndex`.
+  - `normalize_line(text: str) -> str`, `is_chord_name(token: str) -> bool`,
+    `is_chord_line(text: str) -> bool`, `is_road_map_line(text: str) -> bool`,
+    `line_key(text: str) -> str | None`.
+  - `docx_paragraphs(path: Path) -> list[str]` (the body, header, footer, footnote, endnote and
+    comment parts, then the word fields of `docProps/core.xml`), `read_text(path: Path) -> str`
+    (UTF-16 with a byte order mark, UTF-8 or Windows-1252; `UncheckableFileError` for NUL bytes
+    or a zip) and `read_lines(path: Path) -> list[str]` (any file; a `.cho` keeps directive
+    values, `#` comments and bracket text, and loses only its chords).
+  - `collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) -> SongLines`,
+    `index_song_lines(known: Iterable[str]) -> SongIndex`,
+    `find_matches(lines: Iterable[str], index: SongIndex) -> list[int]` (1-based numbers of
+    every line a known line touches, matched as a run of words across the whole text),
     `read_paths_file(paths_file: Path) -> PathsConfig` and
-    `main(argv: Sequence[str] | None = None) -> int` (exit 0 clean, 1 a tracked file holds a
-    song line, 2 the setup is wrong).
+    `main(argv: Sequence[str] | None = None) -> int` (exit 0 clean, 1 a checked file holds a
+    song line or cannot be checked, 2 the setup is wrong or the song lines cannot be trusted).
+- Produces, in `tests/conftest.py`: `word_part(root: str, inner: str) -> str` and
+  `write_docx(path: Path, paragraphs: Sequence[str] = (), parts: Mapping[str, str] | None = None)
+  -> None`, a minimal `.docx` writer for tests.
 - Produces, in `tests/fitness/lorem_check.py`: `FIXTURES: Path`, `LOREM_WORDS_FILE: Path`,
-  `EXEMPT_WORDS: frozenset[str]`, `load_lorem_words(path: Path = LOREM_WORDS_FILE) -> frozenset[str]`,
+  `EXEMPT_WORDS: frozenset[str]`, `UNCHECKED_KINDS: dict[str, str]`,
+  `load_lorem_words(path: Path = LOREM_WORDS_FILE) -> frozenset[str]`,
   `fixture_files(root: Path = FIXTURES) -> list[Path]` and
   `foreign_words(path: Path, lorem: frozenset[str]) -> list[tuple[int, str]]`.
 - Produces: `tests/fixtures/lorem_words.txt` (the fixed word list: one lower-case Latin word per
-  line, sorted, unique) and `tests/fixtures/lorem_check_sample.cho` (a small known-good fixture
-  that keeps the scan from passing on an empty folder). A later task whose fixture needs a
+  line, sorted, unique, LF line endings; its SHA-256 is pinned in
+  `tests/fitness/test_fixtures_lorem_only.py`, so adding a word means updating that hash in the
+  same commit) and `tests/fixtures/lorem_check_sample.cho` (a small known-good fixture that
+  keeps the scan from passing on an empty folder). A later task whose fixture needs a
   structural word that `foreign_words` reports (the failure names it) adds the word to
   `EXEMPT_WORDS` only when the toolkit itself writes or reads that word; a fixture's own words
-  must be Lorem Ipsum words from the list.
-- Produces: the `.songwords-paths` file format: one folder per line; a line starting with `#` is
+  must be Lorem Ipsum words from the list. A new kind of file under `tests/fixtures` must be
+  read by `foreign_words` or listed in `UNCHECKED_KINDS` with its reason.
+- Produces: the `.songwords-paths` file format: one folder per line (one pair of surrounding
+  double quotes is removed, as Windows' "Copy as path" adds them); a line starting with `#` is
   a comment; a line starting with `!` is a file-name pattern to skip (case-insensitive,
-  `fnmatch` style), used for the `Lorem Ipsum Sample*` files that the fixtures copy.
+  `fnmatch` style), used for the `Lorem Ipsum Sample*` files that the fixtures copy, and, only
+  on the user's say-so, to accept that songs of a kind the hook cannot read (`!*.doc`) go
+  unprotected.
 
 - [ ] **Step 1: Write the failing tests for the hook's comparison**
+
+Replace `tests/conftest.py` with the following. It keeps Task 1's two setup items and adds
+`word_part` and `write_docx`, the small `.docx` writer both test files of this task use:
+
+```python
+"""Shared pytest setup: the testmon coverage core, the fail-closed hook, a `.docx` writer."""
+
+from __future__ import annotations
+
+import os
+import zipfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
+
+from tests.fitness.fail_closed import FailClosedCollection
+
+WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+# pytest-testmon attributes coverage to each test through coverage.py dynamic contexts, which
+# the `sysmon` core (coverage's default on Python 3.14) does not support: testmon then links
+# most tests to nothing but their own file and misses most affected tests. testmon builds
+# Coverage(config_file=False), so only the environment variable reaches it. It must be set
+# before the first test; xdist workers inherit it. On 3.12, the version this project pins,
+# `ctrace` is already the default: the line is kept so a move to 3.14 cannot silently break
+# testmon's test selection.
+os.environ.setdefault("COVERAGE_CORE", "ctrace")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Register the hook that fails a skip raised while collecting tests/fitness/.
+
+    A module-level `pytest.skip(allow_module_level=True)` or `pytest.importorskip` never
+    produces a test report, so the test-run hook in tests/fitness/conftest.py cannot see it.
+    """
+    config.pluginmanager.register(
+        FailClosedCollection(Path(__file__).resolve().parent / "fitness", config.rootpath),
+        name="fitness-fail-closed-collection",
+    )
+
+
+def word_part(root: str, inner: str) -> str:
+    """Return a WordprocessingML part: an XML declaration, then `<w:root>inner</w:root>`."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<w:{root} xmlns:w="{WORD_NAMESPACE}">{inner}</w:{root}>'
+    )
+
+
+def write_docx(
+    path: Path, paragraphs: Sequence[str] = (), parts: Mapping[str, str] | None = None
+) -> None:
+    """Write a minimal `.docx`: one single-run paragraph per string in `paragraphs`.
+
+    `parts` maps further zip member names to their text; a `word/document.xml` there
+    replaces the one built from `paragraphs`.
+    """
+    body = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in paragraphs)
+    members = {"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
+    members.update(parts or {})
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, text in members.items():
+            archive.writestr(name, text)
+```
 
 Create `tests/unit/test_check_no_song_words.py`. Every test builds its stand-in songs folder of
 Lorem Ipsum text with `tmp_path`, so no real song is read. `TestMain` covers the spec's row: a
 tracked file holding a four-word line with other capitals and curly apostrophes fails and is
 named, and the output holds the file name and line number but none of the words.
+`TestFindMatches` shows a song line is found inside a longer line (a Python string, a JSON
+value, after a list number) and wrapped over two lines. The rest pin the fail-loud cases: a
+song file of a kind the hook cannot read, a listed folder with no song file and too many
+unreadable song files stop with status 2; a checked file that is not text fails.
 
 ```python
 """Tests of scripts/check_no_song_words.py, on a stand-in song folder of Lorem Ipsum text."""
 
 from __future__ import annotations
 
+import re
+import time
 import zipfile
 from pathlib import Path
 
 import pytest
 
 import check_no_song_words as check
+from tests.conftest import word_part, write_docx
 
 LOREM_LINE = "Lorem ipsum dolor sit amet"
 RIGHT_QUOTE = chr(0x2019)  # a curly apostrophe
 LEFT_QUOTE = chr(0x2018)  # the other curly one
-
-
-def _write_docx(path: Path, paragraphs: list[str]) -> None:
-    """Write a minimal `.docx` whose body holds one paragraph per string in `paragraphs`."""
-    body = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in paragraphs)
-    document = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        f"<w:body>{body}</w:body></w:document>"
-    )
-    with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("word/document.xml", document)
+BACKSLASH = chr(92)
+ZERO_WIDTH_SPACE = chr(0x200B)
+COMBINING_ACUTE = chr(0x0301)
 
 
 def _make_song_folder(root: Path) -> Path:
     """Create a stand-in songs folder and a `.songwords-paths` file naming it; return the file."""
     songs = root / "songs"
     (songs / "Lorem Song").mkdir(parents=True)
-    _write_docx(
+    write_docx(
         songs / "Lorem Song" / "Lorem Song.docx",
         ["Lorem Song", "G   D/F#   Em7   C", "Lorem ipsum dolor sit amet", "Sed do eiusmod"],
     )
@@ -1350,6 +1589,11 @@ def _make_song_folder(root: Path) -> Path:
     return paths_file
 
 
+def _words(text: str) -> set[str]:
+    """Return the lower-case words of `text`."""
+    return set(re.findall(r"[a-z]+", text.lower()))
+
+
 class TestNormalizeLine:
     """Tests of normalize_line."""
 
@@ -1362,14 +1606,23 @@ class TestNormalizeLine:
             ("don" + RIGHT_QUOTE + "t", "dont"),
             ("don" + LEFT_QUOTE + "t", "dont"),
             ("don`t", "dont"),
+            ("don" + chr(0x02BB) + "t", "dont"),
+            ("don" + chr(0x201B) + "t", "dont"),
+            ("don" + chr(0xFF07) + "t", "dont"),
+            ("don" + chr(0xB4) + "t", "dont"),
+            ("don" + BACKSLASH + "u2019t", "dont"),
+            ("don&rsquo;t and don&#8217;t", "dont and dont"),
+            ("lorem" + BACKSLASH + "nipsum", "lorem ipsum"),
+            ("e" + COMBINING_ACUTE + "t", chr(0xE9) + "t"),
+            ("lo" + ZERO_WIDTH_SPACE + "rem", "lorem"),
             ("  spaced   out  ", "spaced out"),
             ("", ""),
         ],
     )
-    def test_it_ignores_capitals_punctuation_and_apostrophe_kind(
+    def test_it_ignores_capitals_punctuation_apostrophes_and_escapes(
         self, text: str, expected: str
     ) -> None:
-        """When a line differs by capitals, punctuation or apostrophe, normalize_line should agree.
+        """When lines differ only in letter case, punctuation or escapes, they should agree.
 
         Function under test: :func:`check_no_song_words.normalize_line`
         """
@@ -1380,12 +1633,41 @@ class TestNormalizeLine:
         assert result == expected
 
 
+class TestIsChordName:
+    """Tests of is_chord_name."""
+
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [
+            ("G", True),
+            ("D/F#", True),
+            ("Cmaj7(#11)", True),
+            ("4sus", True),
+            ("b7", True),
+            ("N.C.", True),
+            ("Banana split", False),
+            ("Lorem", False),
+            ("H", False),
+        ],
+    )
+    def test_it_tells_a_chord_from_a_word(self, token: str, expected: bool) -> None:
+        """When given a token, is_chord_name should say whether it is one chord name.
+
+        Function under test: :func:`check_no_song_words.is_chord_name`
+        """
+        # Arrange & Act
+        result = check.is_chord_name(token)
+
+        # Assert
+        assert result is expected
+
+
 class TestIsChordLine:
     """Tests of is_chord_line."""
 
     @pytest.mark.parametrize(
         "text",
-        ["G  D/F#  Em7  C", "1  5/7  6m  4sus", "[G] | C", "Am7 Dsus4 | G x2", "Cmaj7(#11) F"],
+        ["G  D/F#  Em7  C", "1  5/7  6m  4sus", "G | C", "Am7 Dsus4 | G x2", "Cmaj7(#11) F"],
     )
     def test_a_line_of_chords_is_a_chord_line(self, text: str) -> None:
         """When every token is a chord, bar or repeat mark, is_chord_line should be True.
@@ -1393,7 +1675,7 @@ class TestIsChordLine:
         Function under test: :func:`check_no_song_words.is_chord_line`
         """
         # Arrange & Act
-        result = check.is_chord_line(text.replace("[G]", "G"))
+        result = check.is_chord_line(text)
 
         # Assert
         assert result is True
@@ -1410,15 +1692,31 @@ class TestIsChordLine:
         # Assert
         assert result is False
 
+    def test_a_long_number_is_decided_quickly(self) -> None:
+        """When a token is a long run of digits, is_chord_line should answer within a second.
+
+        Function under test: :func:`check_no_song_words.is_chord_line`
+        """
+        # Arrange
+        text = "G 1" + "2" * 40 + "x"
+        started = time.perf_counter()
+
+        # Act
+        result = check.is_chord_line(text)
+
+        # Assert
+        assert result is False
+        assert time.perf_counter() - started < 1.0
+
 
 class TestIsRoadMapLine:
     """Tests of is_road_map_line."""
 
     @pytest.mark.parametrize(
-        "text", ["V1-C-V2-C  72 bpm  Key: G", "I - V1 - C 60 bpm", "PC-X-B2 4"]
+        "text", ["V1-C-V2-C  72 bpm  Key: G", "I - V1 - C 60 bpm", "P-C-B2 4", "V-C-E Capo 2"]
     )
     def test_a_road_map_header_is_recognized(self, text: str) -> None:
-        """When a line starts with hyphen-joined section tokens, is_road_map_line should be True.
+        """When a line is road map initials, then tempo or key, is_road_map_line should be True.
 
         Function under test: :func:`check_no_song_words.is_road_map_line`
         """
@@ -1428,9 +1726,21 @@ class TestIsRoadMapLine:
         # Assert
         assert result is True
 
-    @pytest.mark.parametrize("text", ["Lorem ipsum dolor sit", "Come-and-see the Lord", "V1"])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Lorem ipsum dolor sit",
+            "Come-and-see the Lord",
+            "V1",
+            "ALL-IN-ONE Lorem ipsum dolor sit amet",
+            "I - O - U lorem ipsum dolor sit",
+            "V-C lorem ipsum dolor sit",
+            "X-C 72 bpm",
+            "PC-X-B2 4",
+        ],
+    )
     def test_a_lyric_line_is_not_a_road_map(self, text: str) -> None:
-        """When a line is ordinary words, is_road_map_line should be False.
+        """When a line holds other capitals or words after the road map, it should be False.
 
         Function under test: :func:`check_no_song_words.is_road_map_line`
         """
@@ -1478,7 +1788,7 @@ class TestLineKey:
         assert result is None
 
     def test_a_road_map_header_does_not_count(self) -> None:
-        """When a line is a road map header with more than four words, line_key should return None.
+        """When a line is a road map header of more than four words, line_key should be None.
 
         Function under test: :func:`check_no_song_words.line_key`
         """
@@ -1487,6 +1797,157 @@ class TestLineKey:
 
         # Assert
         assert result is None
+
+
+class TestDocxParagraphs:
+    """Tests of docx_paragraphs."""
+
+    def test_a_paragraph_split_into_runs_is_one_line(self, tmp_path: Path) -> None:
+        """When a paragraph's words are split over runs, docx_paragraphs should join them.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        body = (
+            "<w:body><w:p><w:r><w:t>Lorem ip</w:t></w:r><w:r><w:t>sum dolor</w:t></w:r>"
+            "<w:r><w:br/><w:t>sit amet</w:t></w:r></w:p></w:body>"
+        )
+        write_docx(path, parts={"word/document.xml": word_part("document", body)})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == ["Lorem ipsum dolor", "sit amet"]
+
+    @pytest.mark.parametrize(
+        ("run", "expected"),
+        [
+            ("<w:t>Lorem</w:t><w:tab/><w:t>ipsum</w:t>", "Lorem ipsum"),
+            ("<w:t>Lorem</w:t><w:noBreakHyphen/><w:t>ipsum</w:t>", "Lorem-ipsum"),
+            ("<w:t>Lor</w:t><w:softHyphen/><w:t>em</w:t>", "Lorem"),
+        ],
+    )
+    def test_tabs_and_hyphens_are_read(self, tmp_path: Path, run: str, expected: str) -> None:
+        """When a run holds a tab or a Word hyphen mark, docx_paragraphs should read it as text.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        body = f"<w:body><w:p><w:r>{run}</w:r></w:p></w:body>"
+        write_docx(path, parts={"word/document.xml": word_part("document", body)})
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == [expected]
+
+    def test_headers_footers_comments_and_properties_are_read(self, tmp_path: Path) -> None:
+        """When words sit outside the body, docx_paragraphs should read them after the body.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        core = (
+            '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/'
+            'metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            "<dc:title>Lorem title</dc:title><dc:creator>Ipsum creator</dc:creator>"
+            "</cp:coreProperties>"
+        )
+        comment = "<w:comment><w:p><w:r><w:t>Lorem comment</w:t></w:r></w:p></w:comment>"
+        write_docx(
+            path,
+            ["Lorem body"],
+            parts={
+                "word/header1.xml": word_part(
+                    "hdr", "<w:p><w:r><w:t>Lorem header</w:t></w:r></w:p>"
+                ),
+                "word/footer2.xml": word_part(
+                    "ftr", "<w:p><w:r><w:t>Lorem footer</w:t></w:r></w:p>"
+                ),
+                "word/comments.xml": word_part("comments", comment),
+                "docProps/core.xml": core,
+            },
+        )
+
+        # Act
+        lines = check.docx_paragraphs(path)
+
+        # Assert
+        assert lines == [
+            "Lorem body",
+            "Lorem comment",
+            "Lorem footer",
+            "Lorem header",
+            "Lorem title",
+            "Ipsum creator",
+        ]
+
+    def test_a_zip_without_a_document_raises_key_error(self, tmp_path: Path) -> None:
+        """When the zip has no word/document.xml, docx_paragraphs should raise KeyError.
+
+        Function under test: :func:`check_no_song_words.docx_paragraphs`
+        """
+        # Arrange
+        path = tmp_path / "a.docx"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("other.xml", "<x/>")
+
+        # Act & Assert
+        with pytest.raises(KeyError):
+            check.docx_paragraphs(path)
+
+
+class TestReadText:
+    """Tests of read_text."""
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            ("Lorem ipsum".encode("utf-16"), "Lorem ipsum"),
+            (b"don" + bytes((0x92,)) + b"t", "don" + RIGHT_QUOTE + "t"),
+            (("don" + RIGHT_QUOTE + "t").encode("utf-8"), "don" + RIGHT_QUOTE + "t"),
+        ],
+        ids=["utf-16", "windows-1252", "utf-8"],
+    )
+    def test_utf16_utf8_and_windows_text_are_decoded(
+        self, tmp_path: Path, data: bytes, expected: str
+    ) -> None:
+        """When a file is UTF-16 with a byte order mark, UTF-8 or Windows-1252, it should decode.
+
+        Function under test: :func:`check_no_song_words.read_text`
+        """
+        # Arrange
+        path = tmp_path / "a.txt"
+        path.write_bytes(data)
+
+        # Act
+        text = check.read_text(path)
+
+        # Assert
+        assert text == expected
+
+    @pytest.mark.parametrize(
+        "data",
+        [b"Lorem" + bytes(1) + b"ipsum", b"PK" + bytes((3, 4)) + b"Lorem ipsum"],
+        ids=["nul bytes", "a zip"],
+    )
+    def test_a_file_that_is_not_text_raises(self, tmp_path: Path, data: bytes) -> None:
+        """When a file holds NUL bytes or is a zip, read_text should raise UncheckableFileError.
+
+        Function under test: :func:`check_no_song_words.read_text`
+        """
+        # Arrange
+        path = tmp_path / "a.bin"
+        path.write_bytes(data)
+
+        # Act & Assert
+        with pytest.raises(check.UncheckableFileError, match=r"a\.bin"):
+            check.read_text(path)
 
 
 class TestReadLines:
@@ -1499,7 +1960,7 @@ class TestReadLines:
         """
         # Arrange
         path = tmp_path / "a.docx"
-        _write_docx(path, ["Lorem ipsum", "dolor sit amet"])
+        write_docx(path, ["Lorem ipsum", "dolor sit amet"])
 
         # Act
         lines = check.read_lines(path)
@@ -1507,35 +1968,45 @@ class TestReadLines:
         # Assert
         assert lines == ["Lorem ipsum", "dolor sit amet"]
 
-    def test_cho_lines_lose_chords_directives_and_comments(self, tmp_path: Path) -> None:
-        """When given a `.cho`, read_lines should return the sung words only.
+    def test_cho_lines_keep_their_words_and_lose_their_chords(self, tmp_path: Path) -> None:
+        """When given a `.cho`, read_lines should keep every word and drop only the chords.
 
         Function under test: :func:`check_no_song_words.read_lines`
         """
         # Arrange
         path = tmp_path / "a.cho"
-        path.write_text("{title: X}\n# note\n[G]Lorem ip[C]sum dolor\n", encoding="utf-8")
+        path.write_text(
+            "{title: Lorem ipsum}\n# dolor sit amet\n[G]Lorem ip[C]sum dolor\n"
+            "[Sed ut perspiciatis]Lorem [*cresc.]ipsum\n{start_of_verse}\n",
+            encoding="utf-8",
+        )
 
         # Act
         lines = check.read_lines(path)
 
         # Assert
-        assert lines == ["Lorem ipsum dolor"]
+        assert [check.normalize_line(line) for line in lines] == [
+            "lorem ipsum",
+            "dolor sit amet",
+            "lorem ipsum dolor",
+            "sed ut perspiciatis lorem cresc ipsum",
+            "",
+        ]
 
-    def test_other_suffixes_are_ignored(self, tmp_path: Path) -> None:
-        """When given a file of another kind, read_lines should return nothing.
+    def test_a_file_of_any_other_kind_is_read_as_text(self, tmp_path: Path) -> None:
+        """When given a file of a kind not listed anywhere, read_lines should read it as text.
 
         Function under test: :func:`check_no_song_words.read_lines`
         """
         # Arrange
-        path = tmp_path / "a.png"
-        path.write_bytes(b"Lorem ipsum dolor sit amet")
+        path = tmp_path / "a.ps1"
+        path.write_text("# Lorem ipsum dolor sit amet\n", encoding="utf-8")
 
         # Act
         lines = check.read_lines(path)
 
         # Assert
-        assert lines == []
+        assert lines == ["# Lorem ipsum dolor sit amet"]
 
 
 class TestCollectSongLines:
@@ -1550,18 +2021,22 @@ class TestCollectSongLines:
         _make_song_folder(tmp_path)
 
         # Act
-        known, unreadable = check.collect_song_lines([tmp_path / "songs"])
+        found = check.collect_song_lines([tmp_path / "songs"])
 
         # Assert
-        assert known == {
-            "lorem ipsum dolor sit amet",
-            "consectetur adipiscing elit sed",
-            "ut enim ad minim veniam",
-            "lorem ipsum dont sit amet",
-        }
-        assert unreadable == 0
+        assert found == check.SongLines(
+            known={
+                "lorem ipsum dolor sit amet",
+                "consectetur adipiscing elit sed",
+                "ut enim ad minim veniam",
+                "lorem ipsum dont sit amet",
+            },
+            unreadable=0,
+            unsupported={},
+            empty_folders=[],
+        )
 
-    def test_a_corrupt_docx_is_counted_not_fatal(self, tmp_path: Path) -> None:
+    def test_a_file_that_is_not_a_zip_is_counted_not_fatal(self, tmp_path: Path) -> None:
         """When one `.docx` is not a zip, collect_song_lines should count it and go on.
 
         Function under test: :func:`check_no_song_words.collect_song_lines`
@@ -1571,67 +2046,183 @@ class TestCollectSongLines:
         (tmp_path / "good.txt").write_text("Lorem ipsum dolor sit\n", encoding="utf-8")
 
         # Act
-        known, unreadable = check.collect_song_lines([tmp_path])
+        found = check.collect_song_lines([tmp_path])
 
         # Assert
-        assert known == {"lorem ipsum dolor sit"}
-        assert unreadable == 1
+        assert (found.known, found.unreadable) == ({"lorem ipsum dolor sit"}, 1)
 
-    def test_files_matching_a_skip_pattern_are_not_read(self, tmp_path: Path) -> None:
-        """When a file name matches a skip pattern in other letter case, collect_song_lines should skip it.
+    def test_a_damaged_compressed_part_is_counted_not_fatal(self, tmp_path: Path) -> None:
+        """When a `.docx` part's compressed data is damaged, it should be counted, not fatal.
 
         Function under test: :func:`check_no_song_words.collect_song_lines`
-        """  # noqa: E501
+        """
         # Arrange
-        _write_docx(tmp_path / "Lorem Ipsum Sample - G.docx", ["Lorem ipsum dolor sit amet"])
+        bad = tmp_path / "bad.docx"
+        with zipfile.ZipFile(bad, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("word/document.xml", "<w:document>" + "Lorem " * 500 + "</w:document>")
+        with zipfile.ZipFile(bad) as archive:
+            info = archive.getinfo("word/document.xml")
+        data = bytearray(bad.read_bytes())
+        start = info.header_offset + 30 + len(info.filename)
+        data[start : start + 20] = bytes(range(200, 220))
+        bad.write_bytes(bytes(data))
+        (tmp_path / "good.txt").write_text("Lorem ipsum dolor sit\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path])
+
+        # Assert
+        assert (found.known, found.unreadable) == ({"lorem ipsum dolor sit"}, 1)
+
+    def test_files_matching_a_skip_pattern_are_not_read(self, tmp_path: Path) -> None:
+        """When a file name matches a skip pattern in other letter case, it should be skipped.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        write_docx(tmp_path / "Lorem Ipsum Sample - G.docx", ["Lorem ipsum dolor sit amet"])
         (tmp_path / "other.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
 
         # Act
-        known, _ = check.collect_song_lines([tmp_path], ["lorem IPSUM sample*"])
+        found = check.collect_song_lines([tmp_path], ["lorem IPSUM sample*"])
 
         # Assert
-        assert known == {"ut enim ad minim veniam"}
+        assert found.known == {"ut enim ad minim veniam"}
 
     def test_word_lock_files_are_skipped(self, tmp_path: Path) -> None:
-        """When a `~$` lock file sits in the folder, collect_song_lines should not read it.
+        """When a `~$` lock file sits beside a song, collect_song_lines should not read it.
 
         Function under test: :func:`check_no_song_words.collect_song_lines`
         """
         # Arrange
         (tmp_path / "~$lock.docx").write_bytes(b"x")
+        (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
 
         # Act
-        known, unreadable = check.collect_song_lines([tmp_path])
+        found = check.collect_song_lines([tmp_path])
 
         # Assert
-        assert (known, unreadable) == (set(), 0)
+        assert (found.known, found.unreadable) == ({"ut enim ad minim veniam"}, 0)
+
+    def test_files_it_cannot_read_are_counted_by_kind(self, tmp_path: Path) -> None:
+        """When a folder holds `.doc` and `.pdf` songs, collect_song_lines should count them.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        for name in ("a.doc", "b.DOC", "c.pdf", "d.png"):
+            (tmp_path / name).write_bytes(b"x")
+        (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path])
+
+        # Assert
+        assert found.unsupported == {".doc": 2, ".pdf": 1}
+
+    def test_a_skip_line_acknowledges_files_it_cannot_read(self, tmp_path: Path) -> None:
+        """When a skip pattern names the `.doc` files, collect_song_lines should not count them.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        (tmp_path / "a.doc").write_bytes(b"x")
+        (tmp_path / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([tmp_path], ["*.doc"])
+
+        # Assert
+        assert found.unsupported == {}
+
+    def test_a_folder_with_no_song_file_is_named(self, tmp_path: Path) -> None:
+        """When one listed folder holds no song file, collect_song_lines should name it.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        full, empty = tmp_path / "full", tmp_path / "empty"
+        full.mkdir()
+        empty.mkdir()
+        (full / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+        (empty / "picture.png").write_bytes(b"x")
+
+        # Act
+        found = check.collect_song_lines([full, empty])
+
+        # Assert
+        assert found.empty_folders == [empty]
+
+    def test_a_folder_it_cannot_list_is_counted(self, tmp_path: Path) -> None:
+        """When a listed folder cannot be listed, collect_song_lines should count it.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        not_a_folder = tmp_path / "song.txt"
+        not_a_folder.write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([not_a_folder])
+
+        # Assert
+        assert found.unreadable == 1
 
 
 class TestFindMatches:
-    """Tests of find_matches."""
+    """Tests of find_matches (with index_song_lines, which builds its index)."""
 
-    def test_it_returns_one_based_numbers_of_matching_lines(self) -> None:
-        """When two of three lines are known, find_matches should return their numbers.
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            (["LOREM IPSUM, dolor sit amet!", "Other words here too", LOREM_LINE], [1, 3]),
+            ([f'x = "{LOREM_LINE}"'], [1]),
+            (['"title": "Lorem ipsum dolor sit amet",'], [1]),
+            ([f"1. {LOREM_LINE}"], [1]),
+            ([f"Sed {LOREM_LINE} consectetur"], [1]),
+            (["Sed ut Lorem ipsum", "dolor sit amet. Ut enim"], [1, 2]),
+            (['x = ("Lorem ipsum "', '     "dolor sit amet")'], [1, 2]),
+            (["Lorem ipsum dolor sit"], []),
+            (["Lorem ipsum dolor", "Sed ut perspiciatis sit amet"], []),
+        ],
+        ids=[
+            "whole lines",
+            "inside a string",
+            "a json value",
+            "after a list number",
+            "inside a sentence",
+            "wrapped over two lines",
+            "split over two string literals",
+            "only part of the line",
+            "words apart",
+        ],
+    )
+    def test_a_known_line_is_found_anywhere_in_the_text(
+        self, lines: list[str], expected: list[int]
+    ) -> None:
+        """When a known line appears in the text as a run of words, find_matches should find it.
 
         Function under test: :func:`check_no_song_words.find_matches`
         """
         # Arrange
-        known = {"lorem ipsum dolor sit amet"}
-        lines = ["LOREM IPSUM, dolor sit amet!", "Other words here too", LOREM_LINE]
+        index = check.index_song_lines({"lorem ipsum dolor sit amet"})
 
         # Act
-        matches = check.find_matches(lines, known)
+        matches = check.find_matches(lines, index)
 
         # Assert
-        assert matches == [1, 3]
+        assert matches == expected
 
     def test_a_short_line_never_matches(self) -> None:
         """When a known line is shorter than four words, find_matches should ignore it.
 
         Function under test: :func:`check_no_song_words.find_matches`
         """
-        # Arrange & Act
-        matches = check.find_matches(["Lorem ipsum dolor"], {"lorem ipsum dolor"})
+        # Arrange
+        index = check.index_song_lines({"lorem ipsum dolor"})
+
+        # Act
+        matches = check.find_matches(["Lorem ipsum dolor"], index)
 
         # Assert
         assert matches == []
@@ -1654,6 +2245,24 @@ class TestReadPathsFile:
 
         # Assert
         assert config == check.PathsConfig([tmp_path], ["Lorem Ipsum Sample*"])
+
+    @pytest.mark.parametrize("encoding", ["utf-16", "utf-8-sig"])
+    def test_a_quoted_path_in_a_windows_text_file_is_read(
+        self, tmp_path: Path, encoding: str
+    ) -> None:
+        """When a folder is in quotes in a UTF-16 or UTF-8 file, read_paths_file should read it.
+
+        Function under test: :func:`check_no_song_words.read_paths_file`
+        """
+        # Arrange
+        paths_file = tmp_path / ".songwords-paths"
+        paths_file.write_text(f'"{tmp_path}"\n', encoding=encoding)
+
+        # Act
+        config = check.read_paths_file(paths_file)
+
+        # Assert
+        assert config.folders == [tmp_path]
 
     def test_a_missing_file_raises(self, tmp_path: Path) -> None:
         """When the paths file does not exist, read_paths_file should raise FileNotFoundError.
@@ -1694,13 +2303,13 @@ class TestReadPathsFile:
 class TestMain:
     """Tests of main, the whole check against a stand-in songs folder."""
 
-    def test_a_tracked_file_with_a_song_line_fails_and_names_the_file(
+    def test_a_tracked_file_with_a_song_line_fails_and_names_the_line(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """When a tracked file holds a song line with other capitals and curly apostrophes, main should fail naming it.
+        """When a file holds a song line in other capitals and apostrophes, main should fail.
 
         Function under test: :func:`check_no_song_words.main`
-        """  # noqa: E501
+        """
         # Arrange
         paths_file = _make_song_folder(tmp_path)
         tracked = tmp_path / "tracked.md"
@@ -1715,29 +2324,30 @@ class TestMain:
         # Assert
         output = capsys.readouterr().out
         assert status == 1
+        assert f"{tracked}:1:" not in output
         assert f"{tracked}:2:" in output
         assert f"{tracked}:3:" in output
 
     def test_it_never_prints_the_matching_words(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """When it fails, main should print the file and line number but no word of the line.
+        """When it fails, main should print the file and line number but no word of the lines.
 
         Function under test: :func:`check_no_song_words.main`
         """
         # Arrange
         paths_file = _make_song_folder(tmp_path)
         tracked = tmp_path / "tracked.txt"
-        tracked.write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+        song_lines = ["Ut enim ad minim veniam", LOREM_LINE]
+        tracked.write_text("\n".join(song_lines) + "\n", encoding="utf-8")
 
         # Act
         status = check.main(["--paths-file", str(paths_file), str(tracked)])
 
         # Assert
         captured = capsys.readouterr()
-        everything = (captured.out + captured.err).lower()
         assert status == 1
-        assert not any(word in everything for word in ("minim", "veniam", "enim"))
+        assert _words(captured.out + captured.err) & _words(" ".join(song_lines)) == set()
 
     def test_a_tracked_docx_with_a_song_line_fails(self, tmp_path: Path) -> None:
         """When a tracked `.docx` holds a song line, main should fail.
@@ -1747,13 +2357,48 @@ class TestMain:
         # Arrange
         paths_file = _make_song_folder(tmp_path)
         tracked = tmp_path / "fixture.docx"
-        _write_docx(tracked, ["Heading", "lorem ipsum DOLOR sit amet."])
+        write_docx(tracked, ["Heading", "lorem ipsum DOLOR sit amet."])
 
         # Act
         status = check.main(["--paths-file", str(paths_file), str(tracked)])
 
         # Assert
         assert status == 1
+
+    def test_a_commit_message_with_a_song_line_fails(self, tmp_path: Path) -> None:
+        """When the commit message file holds a song line, main should fail.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        message = tmp_path / "COMMIT_EDITMSG"
+        message.write_text("feat: add a sample\n\nUt enim ad minim veniam\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(message)])
+
+        # Assert
+        assert status == 1
+
+    def test_a_tracked_file_that_cannot_be_read_fails(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a file to check is not text, main should fail and say it was not checked.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        tracked = tmp_path / "data.bin"
+        tracked.write_bytes(b"Lorem" + bytes(1))
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 1
+        assert f"{tracked}: could not be read" in capsys.readouterr().err
 
     def test_a_copy_of_a_skipped_sample_file_passes(self, tmp_path: Path) -> None:
         """When the paths file skips the Lorem sample by name, main should accept its copy.
@@ -1763,12 +2408,12 @@ class TestMain:
         # Arrange
         songs = tmp_path / "songs"
         songs.mkdir()
-        _write_docx(songs / "Lorem Ipsum Sample.docx", ["Lorem ipsum dolor sit amet"])
+        write_docx(songs / "Lorem Ipsum Sample.docx", ["Lorem ipsum dolor sit amet"])
         paths_file = tmp_path / ".songwords-paths"
         paths_file.write_text(f"{songs}\n!Lorem Ipsum Sample*\n", encoding="utf-8")
         (songs / "Real Song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
         copy = tmp_path / "fixture.docx"
-        _write_docx(copy, ["Lorem ipsum dolor sit amet"])
+        write_docx(copy, ["Lorem ipsum dolor sit amet"])
 
         # Act
         status = check.main(["--paths-file", str(paths_file), str(copy)])
@@ -1791,6 +2436,145 @@ class TestMain:
 
         # Assert
         assert status == 0
+
+    def test_no_files_to_check_pass_once_the_paths_file_is_valid(self, tmp_path: Path) -> None:
+        """When no file is named, main should return 0 once the paths file is valid.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = tmp_path / ".songwords-paths"
+        paths_file.write_text(f"{tmp_path}\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file)])
+
+        # Assert
+        assert status == 0
+
+    def test_a_few_unreadable_song_files_are_reported_and_the_check_goes_on(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When up to MAX_UNREADABLE song files cannot be read, main should warn and go on.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        (tmp_path / "songs" / "broken.docx").write_bytes(b"not a zip")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 0
+        assert "1 song file(s) or folder(s) could not be read" in capsys.readouterr().err
+
+    def test_too_many_unreadable_song_files_stop_with_status_2(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When more than MAX_UNREADABLE song files cannot be read, main should return 2.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        for number in range(check.MAX_UNREADABLE + 1):
+            (tmp_path / "songs" / f"broken {number}.docx").write_bytes(b"not a zip")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 2
+        assert "could not be read (more than" in capsys.readouterr().err
+
+    def test_song_files_of_a_kind_it_cannot_read_stop_with_status_2(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a song folder holds a `.doc` no skip line names, main should return 2.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        (tmp_path / "songs" / "old.doc").write_bytes(b"x")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        error = capsys.readouterr().err
+        assert status == 2
+        assert "(1 .doc)" in error
+        assert "`!*.doc`" in error
+
+    def test_a_skip_line_for_a_kind_it_cannot_read_lets_the_check_run(self, tmp_path: Path) -> None:
+        """When `!*.doc` acknowledges the `.doc` songs, main should check the files.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        (tmp_path / "songs" / "old.doc").write_bytes(b"x")
+        paths_file.write_text(f"{tmp_path / 'songs'}\n!*.doc\n", encoding="utf-8")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 0
+
+    def test_a_listed_folder_with_no_song_file_stops_with_status_2(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When one listed folder holds no song file, main should return 2 and name it.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = _make_song_folder(tmp_path)
+        (tmp_path / "typo").mkdir()
+        paths_file.write_text(f"{tmp_path / 'songs'}\n{tmp_path / 'typo'}\n", encoding="utf-8")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 2
+        assert f"{tmp_path / 'typo'} listed in" in capsys.readouterr().err
+
+    def test_folders_with_no_song_lines_stop_with_status_2(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the song files hold no line of four words, main should return 2.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        (tmp_path / "songs").mkdir()
+        (tmp_path / "songs" / "short.txt").write_text("Lorem ipsum\n", encoding="utf-8")
+        paths_file = tmp_path / ".songwords-paths"
+        paths_file.write_text(f"{tmp_path / 'songs'}\n", encoding="utf-8")
+        tracked = tmp_path / "clean.md"
+        tracked.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file), str(tracked)])
+
+        # Assert
+        assert status == 2
+        assert "No song lines found" in capsys.readouterr().err
 
     def test_a_missing_paths_file_stops_with_a_clear_message(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -1823,12 +2607,30 @@ class TestMain:
         # Assert
         assert status == 2
         assert "gone" in capsys.readouterr().err
+
+    def test_a_paths_file_that_is_not_text_stops_with_a_clear_message(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the paths file is not text, main should return 2 and say so.
+
+        Function under test: :func:`check_no_song_words.main`
+        """
+        # Arrange
+        paths_file = tmp_path / ".songwords-paths"
+        paths_file.write_bytes(b"C:" + bytes(1))
+
+        # Act
+        status = check.main(["--paths-file", str(paths_file)])
+
+        # Assert
+        assert status == 2
+        assert "is not a text file" in capsys.readouterr().err
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```powershell
-uv run pytest tests/unit/test_check_no_song_words.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check_no_song_words.py --no-testmon -q
 ```
 
 Expected: collection error `ModuleNotFoundError: No module named 'check_no_song_words'` and
@@ -1839,30 +2641,40 @@ Expected: collection error `ModuleNotFoundError: No module named 'check_no_song_
 Create `scripts/check_no_song_words.py`:
 
 ```python
-"""Pre-commit check: no tracked file holds a line from the user's own song files.
+"""Pre-commit check: no tracked file or commit message holds a line from the user's songs.
 
 Spec sections 7.1 and 12.4. The user's song and service folders are listed, one per line, in
 the untracked file `.songwords-paths` in the repository root; a line starting with `!` there
-is a file name pattern to skip, for the Lorem Ipsum sample files that tests/fixtures copies
-(`!Lorem Ipsum Sample*`). Every line of four or more words in a `.docx`, `.txt` or `.cho` file
-under those folders is collected. A tracked file fails when one of its lines is the same,
-compared without regard to capital letters, punctuation or the kind of apostrophe. Shorter
-lines, chord-only lines and road map header lines are not checked.
+is a file name pattern to skip (`!Lorem Ipsum Sample*`, for the Lorem Ipsum sample files that
+tests/fixtures copies). Every line of four or more words in a `.docx`, `.txt` or `.cho` file
+under those folders is collected (for a `.docx`: the body, headers, footers, notes, comments
+and the title fields of `docProps/core.xml`). A checked file fails when such a line appears
+anywhere in its text as a run of words, inside a longer line or wrapped over several lines,
+compared without regard to capital letters, punctuation, the kind of apostrophe, or an
+escape (a backslash escape as Python and JSON write one, or an HTML character reference).
+Chord-only lines and road map header lines are never collected.
 
-The check never prints a matching word. It prints the tracked file's name and the line
+The check never prints a matching word. It prints the checked file's name and the line
 number, and counts. It cannot run in CI, which has no copy of the user's files; CI checks the
 fixtures against a fixed Lorem Ipsum word list instead (tests/fitness/test_fixtures_lorem_only.py).
 
-Exit status: 0 clean, 1 a tracked file holds a song line, 2 the setup is wrong (the paths file
-or one of its folders is missing), so a check that could not run never passes quietly.
+Exit status: 0 clean; 1 a checked file holds a song line or could not be checked; 2 the setup
+is wrong (the paths file or one of its folders is missing, a folder holds no song file, song
+files of a kind this check cannot read are not skipped by a `!` line, or too many song files
+could not be read), so a check that could not run never passes quietly.
 """
 
 from __future__ import annotations
 
 import argparse
+import codecs
+import html
+import os
 import re
 import sys
+import unicodedata
 import zipfile
+import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -1870,52 +2682,113 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 __all__ = [
+    "MAX_UNREADABLE",
     "MIN_WORDS",
     "PATHS_FILE_NAME",
+    "READ_ERRORS",
+    "ROAD_MAP_INITIALS",
+    "SOURCE_SUFFIXES",
+    "UNREADABLE_KINDS",
     "PathsConfig",
+    "SongIndex",
+    "SongLines",
+    "UncheckableFileError",
     "collect_song_lines",
     "docx_paragraphs",
     "find_matches",
+    "index_song_lines",
     "is_chord_line",
+    "is_chord_name",
     "is_road_map_line",
     "line_key",
     "main",
     "normalize_line",
     "read_lines",
     "read_paths_file",
+    "read_text",
 ]
 
 MIN_WORDS = 4
+# More song files than this that cannot be read stop the check: the known lines would be too
+# incomplete to trust. Up to this many are reported on every run and the check goes on, so one
+# damaged old chart does not stop every commit.
+MAX_UNREADABLE = 5
 PATHS_FILE_NAME = ".songwords-paths"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# What is read from the user's folders: the song files themselves.
+# The song files read from the user's folders.
 SOURCE_SUFFIXES = frozenset({".docx", ".txt", ".cho"})
-# What is read from tracked files: the same, plus text a song line could be pasted into.
-TRACKED_SUFFIXES = SOURCE_SUFFIXES | {
-    ".md",
-    ".py",
-    ".json",
-    ".jsonc",
-    ".toml",
-    ".yml",
-    ".yaml",
-    ".xml",
-    ".csv",
-}
+# Song files this check cannot read. Each one is a song it cannot protect, so `main` stops
+# (exit 2) until a `!` line in .songwords-paths skips it by name (`!*.doc`): the gap is then
+# the user's decision, not an accident. Reading them (converting `.doc` with LibreOffice and
+# reading PDF text with Ghostscript) is left to a later plan.
+UNREADABLE_KINDS = frozenset({".doc", ".pdf", ".rtf", ".odt", ".pptx"})
+# The road map initials of the spec's road map table (verse, chorus, prechorus, bridge,
+# ending, outro, intro, reading). Task 3 defines the same initials in
+# songsheets.profile.ROADMAP_TOKENS; this script cannot import the package, so it holds a
+# copy. Keep the two in step.
+ROAD_MAP_INITIALS = "VCPBEOIR"
+
+
+class UncheckableFileError(ValueError):
+    """A file that is not text this check can read: it holds NUL bytes, or is a zip."""
+
+
+# Everything reading one file can raise. A song file that raises one is counted as
+# unreadable; a checked file that raises one fails the check.
+READ_ERRORS: tuple[type[Exception], ...] = (
+    OSError,
+    EOFError,
+    KeyError,
+    RuntimeError,
+    NotImplementedError,
+    UnicodeDecodeError,
+    UncheckableFileError,
+    ElementTree.ParseError,
+    zipfile.BadZipFile,
+    zlib.error,
+)
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-_APOSTROPHES = "".join(chr(code) for code in (0x2019, 0x2018, 0x02BC, 0x02B9, 0x2032, 0xB4)) + "`"
-_APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(_APOSTROPHES, "'"))
-_CHORD_NAME = (
-    r"(?:[A-G][#b]?|[#b]?[1-7])"  # root: a letter, or a number in a numbers chart
-    r"(?:maj|min|m|M|dim|aug|sus|add|\+|-)*\d*(?:\(?[#b]?\d+\)?)*"  # quality and extensions
-    r"(?:/(?:[A-G][#b]?|[#b]?[1-7]))?"  # bass note
+_DC = "{http://purl.org/dc/elements/1.1/}"
+_CP = "{http://schemas.openxmlformats.org/package/2006/metadata/core-properties}"
+# The parts of a `.docx` whose paragraphs are read, after word/document.xml.
+_DOCX_PARTS = re.compile(r"^word/(?:header\d*|footer\d*|footnotes|endnotes|comments)\.xml$")
+# The fields of docProps/core.xml that hold words.
+_CORE_FIELDS = (
+    f"{_DC}title",
+    f"{_DC}subject",
+    f"{_DC}creator",
+    f"{_CP}keywords",
+    f"{_CP}lastModifiedBy",
 )
-_CHORD_TOKEN = re.compile(rf"^(?:{_CHORD_NAME}|\||[xX]\d+|\|\||/)$")
-_CHORD_BRACKET = re.compile(r"\[[^\]]*\]")
-# A road map header line: `V1-C-V2-C  72 bpm  Key: G`. It names the order of sections, not words.
-_ROAD_MAP_LINE = re.compile(r"^\s*(?:[A-Z]{1,3}\d?\s*-\s*)+[A-Z]{1,3}\d?(?:\s|$)")
+_ZIP_START = b"PK" + bytes((3, 4))
+_APOSTROPHES = "".join(
+    chr(code) for code in (0x2019, 0x2018, 0x201B, 0x02BC, 0x02BB, 0x02B9, 0x2032, 0xFF07, 0xB4)
+)
+_APOSTROPHE_TABLE = str.maketrans(dict.fromkeys(_APOSTROPHES + "`", "'"))
+# A backslash escape as Python, JSON or TOML write it: a backslash, then `u` and four hex
+# digits, `U` and eight, or one of `n`, `r`, `t` (a line break or tab, read as a space).
+_ESCAPE = re.compile(r"[\\](?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|[nrt])")
+_CHORD_NAME = re.compile(
+    r"(?:[A-G][#b]?|[#b]?[1-7])"  # root: a letter, or a number in a numbers chart
+    # Quality and extensions. Each repeated part starts with its own character, so a run of
+    # digits can be matched only one way (no catastrophic backtracking).
+    r"(?:maj|min|m|M|dim|aug|sus|add|\+|-)*\d*(?:[#b]\d+|\([#b]?\d+\))*"
+    r"(?:/(?:[A-G][#b]?|[#b]?[1-7]))?"  # bass note
+    r"|N\.?C\.?"  # no chord
+)
+_BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
+# One initial, or the same initial repeated (`CC` is the chorus twice), then an optional number.
+_ROAD_MAP_TOKEN = "(?:" + "|".join(f"{letter}+" for letter in ROAD_MAP_INITIALS) + r")\d*"
+_ROAD_MAP_START = re.compile(rf"\s*{_ROAD_MAP_TOKEN}(?:\s*-\s*{_ROAD_MAP_TOKEN})+(?=\s|$)")
+# What may follow the road map on a header line: tempo, key, capo and time signature.
+_HEADER_WORD = re.compile(r"\d+(?:/\d+)?|bpm|key|capo|time|tempo", re.IGNORECASE)
+_CHO_DIRECTIVE = re.compile(r"\{\s*[\w-]+\s*(?::\s*([^{}]*?))?\s*\}")
+_BRACKET = re.compile(r"\[([^\]]*)\]")
+
+# For each first MIN_WORDS words, the known lines (as word tuples) that start with them.
+type SongIndex = dict[tuple[str, ...], list[tuple[str, ...]]]
 
 
 class PathsConfig(NamedTuple):
@@ -1925,14 +2798,45 @@ class PathsConfig(NamedTuple):
     skip_names: list[str]
 
 
+class SongLines(NamedTuple):
+    """What `collect_song_lines` found under the user's folders."""
+
+    known: set[str]  # the normalized song lines
+    unreadable: int  # song files (or folders) that could not be read
+    unsupported: dict[str, int]  # files of an UNREADABLE_KINDS suffix not skipped, by suffix
+    empty_folders: list[Path]  # listed folders that hold no song file at all
+
+
+def _unescape(text: str) -> str:
+    """Return `text` with backslash escapes and HTML character references decoded."""
+
+    def decode(match: re.Match[str]) -> str:
+        digits = match.group(1) or match.group(2)
+        if digits is None or int(digits, 16) > 0x10FFFF:
+            return " "
+        return chr(int(digits, 16))
+
+    return html.unescape(_ESCAPE.sub(decode, text))
+
+
 def normalize_line(text: str) -> str:
     """Return `text` lower-cased, with every apostrophe removed and other punctuation as a space.
 
-    Two lines that differ only in capital letters, punctuation or the kind of apostrophe
-    (straight, curly, a grave accent) normalize to the same string.
+    Two lines that differ only in capital letters, punctuation, the kind of apostrophe
+    (straight, curly, a grave accent), a composed or decomposed accent, an invisible format
+    character, or an escape (a backslash escape, `&rsquo;`) normalize to the same string.
     """
-    folded = text.translate(_APOSTROPHE_TABLE).casefold().replace("'", "")
+    text = _unescape(text).translate(_APOSTROPHE_TABLE)
+    if not text.isascii():
+        text = unicodedata.normalize("NFKC", text)
+        text = "".join(char for char in text if unicodedata.category(char) not in ("Cf", "Mn"))
+    folded = text.casefold().replace("'", "")
     return " ".join(re.sub(r"[\W_]+", " ", folded).split())
+
+
+def is_chord_name(token: str) -> bool:
+    """Return True when `token` is one chord name (`G`, `D/F#`, `Cmaj7(#11)`, `4sus`, `N.C.`)."""
+    return _CHORD_NAME.fullmatch(token) is not None
 
 
 def is_chord_line(text: str) -> bool:
@@ -1942,16 +2846,24 @@ def is_chord_line(text: str) -> bool:
     chord-only line of four chords would otherwise match any other chart's.
     """
     tokens = text.split()
-    return bool(tokens) and all(_CHORD_TOKEN.match(token) for token in tokens)
+    return bool(tokens) and all(
+        is_chord_name(token) or _BAR_OR_REPEAT.fullmatch(token) for token in tokens
+    )
 
 
 def is_road_map_line(text: str) -> bool:
-    """Return True when `text` starts with a road map (`V1-C-V2-C  72 bpm  Key: G`).
+    """Return True when `text` is a road map header line (`V1-C-V2-C  72 bpm  Key: G`).
 
-    The header line of a chart names the order of its sections and its tempo, not words, and
-    the same header could stand in a fixture and in a real song.
+    The line starts with two or more road map initials (`ROAD_MAP_INITIALS`, each with an
+    optional number) joined by hyphens, and the rest holds only numbers, `bpm`, `key`,
+    `capo`, `time`, `tempo` and chord names. It names the order of the sections, not words,
+    and the same header could stand in a fixture and in a real song.
     """
-    return _ROAD_MAP_LINE.match(text) is not None
+    start = _ROAD_MAP_START.match(text)
+    if start is None:
+        return False
+    rest = text[start.end() :].replace(":", " ").split()
+    return all(_HEADER_WORD.fullmatch(token) or is_chord_name(token) for token in rest)
 
 
 def line_key(text: str) -> str | None:
@@ -1968,15 +2880,8 @@ def line_key(text: str) -> str | None:
     return normalized
 
 
-def docx_paragraphs(path: Path) -> list[str]:
-    """Return the text lines of a `.docx` file's body, one per paragraph or line break.
-
-    Reads `word/document.xml` from the zip. A tab becomes a space and a line break splits
-    the paragraph. Raises `zipfile.BadZipFile`, `KeyError` or `ElementTree.ParseError` for a
-    file that is not a readable Word document.
-    """
-    with zipfile.ZipFile(path) as archive:
-        root = ElementTree.fromstring(archive.read("word/document.xml"))
+def _paragraph_lines(root: ElementTree.Element) -> list[str]:
+    """Return the text lines of every paragraph under `root`, one per paragraph or line break."""
     lines: list[str] = []
     for paragraph in root.iter(f"{_W}p"):
         parts: list[str] = []
@@ -1985,32 +2890,87 @@ def docx_paragraphs(path: Path) -> list[str]:
                 parts.append(element.text or "")
             elif element.tag == f"{_W}tab":
                 parts.append(" ")
+            elif element.tag == f"{_W}noBreakHyphen":
+                parts.append("-")
             elif element.tag in (f"{_W}br", f"{_W}cr"):
                 parts.append("\n")
         lines.extend("".join(parts).split("\n"))
     return lines
 
 
-def read_lines(path: Path) -> list[str]:
-    """Return the text lines of `path`, or an empty list for a suffix this check ignores.
+def docx_paragraphs(path: Path) -> list[str]:
+    """Return the text lines of a `.docx` file, one per paragraph or line break.
 
-    A `.cho` file has its inline chords (`[G]`) removed and its `{directive}` lines and `#`
-    comment lines dropped, so what remains is the words as sung. Raises `OSError` and the
-    errors of `docx_paragraphs` for an unreadable file.
+    Reads `word/document.xml`, then every header, footer, footnote, endnote and comment part,
+    then the title, subject, creator, keywords and last-modified-by fields of
+    `docProps/core.xml`. A tab becomes a space, a non-breaking hyphen a hyphen, and a line
+    break splits the paragraph. Raises one of `READ_ERRORS` for a file that is not a readable
+    Word document (`KeyError` when it has no `word/document.xml`).
+    """
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        parts = ["word/document.xml", *sorted(name for name in names if _DOCX_PARTS.match(name))]
+        roots = [ElementTree.fromstring(archive.read(name)) for name in parts]
+        core = (
+            ElementTree.fromstring(archive.read("docProps/core.xml"))
+            if "docProps/core.xml" in names
+            else None
+        )
+    lines = [line for root in roots for line in _paragraph_lines(root)]
+    if core is not None:
+        for field in _CORE_FIELDS:
+            lines.extend(element.text for element in core.iter(field) if element.text)
+    return lines
+
+
+def read_text(path: Path) -> str:
+    """Return the text of `path`: UTF-16 with a byte order mark, UTF-8, or Windows-1252.
+
+    Raises `UncheckableFileError` for a file holding NUL bytes or a zip (not text), and
+    `UnicodeDecodeError` for bytes that are none of the three.
+    """
+    data = path.read_bytes()
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16")
+    if bytes(1) in data or data.startswith(_ZIP_START):
+        raise UncheckableFileError(f"{path.name} is not text")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252")
+
+
+def _bracket_text(match: re.Match[str]) -> str:
+    """Return the text a `[...]` in a ChordPro line stands for: nothing for a chord."""
+    inside = match.group(1)
+    return "" if is_chord_name(inside) else f" {inside.removeprefix('*')} "
+
+
+def _cho_line(line: str) -> str:
+    """Return the words of one ChordPro line: a directive's value, a comment, a lyric."""
+    stripped = line.strip()
+    if stripped.startswith("#"):
+        return stripped[1:]
+    directive = _CHO_DIRECTIVE.fullmatch(stripped)
+    if directive is not None:
+        return _BRACKET.sub(_bracket_text, directive.group(1) or "")
+    return _BRACKET.sub(_bracket_text, line)
+
+
+def read_lines(path: Path) -> list[str]:
+    """Return the text lines of `path`, a `.docx` or any text file.
+
+    A `.cho` file keeps the value of each `{name: value}` line, the text of each `#` comment
+    and the words of each lyric line, with its inline chords (`[G]`) removed; the text of an
+    annotation (`[*cresc.]`) or of any other bracket is kept. Raises one of `READ_ERRORS` for
+    a file that cannot be read.
     """
     suffix = path.suffix.lower()
     if suffix == ".docx":
         return docx_paragraphs(path)
-    if suffix not in TRACKED_SUFFIXES:
-        return []
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
-    lines = text.splitlines()
+    lines = read_text(path).splitlines()
     if suffix == ".cho":
-        lines = [
-            _CHORD_BRACKET.sub("", line)
-            for line in lines
-            if not line.lstrip().startswith(("{", "#"))
-        ]
+        return [_cho_line(line) for line in lines]
     return lines
 
 
@@ -2019,73 +2979,109 @@ def _is_skipped(name: str, skip_names: Sequence[str]) -> bool:
     return any(fnmatchcase(name.lower(), pattern.lower()) for pattern in skip_names)
 
 
-def _song_files(folders: Iterable[Path], skip_names: Sequence[str]) -> Iterator[Path]:
-    """Yield every song file under `folders`, skipping `~$` lock files and `skip_names`."""
-    for folder in folders:
-        for path in sorted(folder.rglob("*")):
-            if (
-                path.is_file()
-                and path.suffix.lower() in SOURCE_SUFFIXES
-                and not path.name.startswith("~$")
-                and not _is_skipped(path.name, skip_names)
-            ):
-                yield path
+def _files_under(folder: Path, errors: list[OSError]) -> Iterator[Path]:
+    """Yield every file under `folder` in name order; add each unlistable folder to `errors`."""
+    for parent, folders, files in os.walk(folder, onerror=errors.append):
+        folders.sort()
+        for name in sorted(files):
+            yield Path(parent) / name
 
 
-def collect_song_lines(
-    folders: Iterable[Path], skip_names: Sequence[str] = ()
-) -> tuple[set[str], int]:
-    """Return the normalized song lines under `folders`, and how many files could not be read.
+def collect_song_lines(folders: Iterable[Path], skip_names: Sequence[str] = ()) -> SongLines:
+    """Return the normalized song lines under `folders`, with what could not be read.
 
-    Files whose name matches a pattern in `skip_names` (`Lorem Ipsum Sample*`) are not read:
-    they are the Lorem Ipsum samples that tests/fixtures holds copies of. An unreadable file
-    (a corrupt `.docx`, a file another program has locked) is counted, not fatal: one broken
-    old chart must not stop every commit. The count is reported by `main`.
+    Files whose name matches a pattern in `skip_names` (`Lorem Ipsum Sample*`) and Word's
+    `~$` lock files are not read. A song file that cannot be read (a damaged `.docx`, a file
+    another program has locked) and a folder that cannot be listed are counted, not fatal;
+    files of an `UNREADABLE_KINDS` suffix are counted by suffix; a folder that holds no song
+    file is named. `main` decides what each means.
     """
     known: set[str] = set()
     unreadable = 0
-    for path in _song_files(folders, skip_names):
-        try:
-            lines = read_lines(path)
-        except (OSError, zipfile.BadZipFile, KeyError, ElementTree.ParseError):
-            unreadable += 1
-            continue
-        for line in lines:
-            key = line_key(line)
-            if key is not None:
-                known.add(key)
-    return known, unreadable
+    unsupported: dict[str, int] = {}
+    empty_folders: list[Path] = []
+    for folder in folders:
+        errors: list[OSError] = []
+        song_files = 0
+        for path in _files_under(folder, errors):
+            suffix = path.suffix.lower()
+            if path.name.startswith("~$") or _is_skipped(path.name, skip_names):
+                continue
+            if suffix in UNREADABLE_KINDS:
+                unsupported[suffix] = unsupported.get(suffix, 0) + 1
+                continue
+            if suffix not in SOURCE_SUFFIXES:
+                continue
+            song_files += 1
+            try:
+                lines = read_lines(path)
+            except READ_ERRORS:
+                unreadable += 1
+                continue
+            for line in lines:
+                key = line_key(line)
+                if key is not None:
+                    known.add(key)
+        unreadable += len(errors)
+        if song_files == 0:
+            empty_folders.append(folder)
+    return SongLines(known, unreadable, unsupported, empty_folders)
 
 
-def find_matches(lines: Iterable[str], known: set[str]) -> list[int]:
-    """Return the 1-based numbers of the `lines` whose normalized form is in `known`."""
-    matches: list[int] = []
+def index_song_lines(known: Iterable[str]) -> SongIndex:
+    """Return `known` indexed by each line's first `MIN_WORDS` words, for `find_matches`."""
+    index: SongIndex = {}
+    for key in known:
+        words = tuple(key.split())
+        if len(words) >= MIN_WORDS:
+            index.setdefault(words[:MIN_WORDS], []).append(words)
+    return index
+
+
+def find_matches(lines: Iterable[str], index: SongIndex) -> list[int]:
+    """Return the 1-based numbers of the `lines` that hold a known song line, whole or in part.
+
+    The lines are read as one stream of normalized words, so a song line is found inside a
+    longer line (`x = "..."`, `1. ...`) and when it is wrapped over several lines; every
+    line it touches is returned.
+    """
+    tokens: list[str] = []
+    owner: list[int] = []
     for number, line in enumerate(lines, start=1):
-        key = line_key(line)
-        if key is not None and key in known:
-            matches.append(number)
-    return matches
+        line_words = normalize_line(line).split()
+        tokens.extend(line_words)
+        owner.extend([number] * len(line_words))
+    hits: set[int] = set()
+    for start in range(len(tokens) - MIN_WORDS + 1):
+        for words in index.get(tuple(tokens[start : start + MIN_WORDS]), ()):
+            if tuple(tokens[start : start + len(words)]) == words:
+                hits.update(owner[start : start + len(words)])
+    return sorted(hits)
 
 
 def read_paths_file(paths_file: Path) -> PathsConfig:
     """Return the folders and the skipped file names listed in `paths_file`.
 
     One entry per line. A line starting with `#` is a comment; a line starting with `!` is a
-    file name pattern to skip (`!Lorem Ipsum Sample*`); any other line is a folder. Raises
-    `FileNotFoundError` when the file is missing or lists no folder, and `NotADirectoryError`
-    naming the first listed folder that does not exist.
+    file name pattern to skip (`!Lorem Ipsum Sample*`); any other line is a folder, with one
+    pair of surrounding double quotes removed (as Windows' "Copy as path" adds them). Raises
+    `FileNotFoundError` when the file is missing or lists no folder, `NotADirectoryError`
+    naming the first listed folder that does not exist, and `UnicodeDecodeError` or
+    `UncheckableFileError` when the file is not text.
     """
     if not paths_file.is_file():
         raise FileNotFoundError(str(paths_file))
     folders: list[Path] = []
     skip_names: list[str] = []
-    for raw in paths_file.read_text(encoding="utf-8-sig").splitlines():
+    for raw in read_text(paths_file).splitlines():
         entry = raw.strip()
         if not entry or entry.startswith("#"):
             continue
         if entry.startswith("!"):
             skip_names.append(entry[1:].strip())
             continue
+        if len(entry) >= 2 and entry[0] == entry[-1] == '"':
+            entry = entry[1:-1]
         folder = Path(entry)
         if not folder.is_dir():
             raise NotADirectoryError(entry)
@@ -2095,13 +3091,38 @@ def read_paths_file(paths_file: Path) -> PathsConfig:
     return PathsConfig(folders, skip_names)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Check the tracked files named in `argv` against the user's song folders.
+def _setup_problems(found: SongLines, paths_file: Path) -> list[str]:
+    """Return a message for each reason the song lines `found` cannot be trusted."""
+    problems = [
+        f"The folder {folder} listed in {paths_file} holds no .docx, .txt or .cho file."
+        for folder in found.empty_folders
+    ]
+    if found.unsupported:
+        counts = sorted(found.unsupported.items())
+        kinds = ", ".join(f"{count} {suffix}" for suffix, count in counts)
+        problems.append(
+            f"The song folders hold files this check cannot read ({kinds}), so their songs are "
+            f"not protected. To accept that, add a skip line for each kind to {paths_file} "
+            "(for example `!*.doc`)."
+        )
+    if found.unreadable > MAX_UNREADABLE:
+        problems.append(
+            f"{found.unreadable} song files or folders could not be read (more than "
+            f"{MAX_UNREADABLE}); close them in Word or repair them."
+        )
+    if not found.known and not problems:
+        problems.append(f"No song lines found under the folders in {paths_file}.")
+    return problems
 
-    Returns 0 when no file holds a song line, 1 when one does, 2 when the setup is wrong.
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Check the files named in `argv` (tracked files, or a commit message) against the songs.
+
+    Returns 0 when no file holds a song line, 1 when one does or cannot be checked, and 2
+    when the setup is wrong.
     """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0] if __doc__ else None)
-    parser.add_argument("files", nargs="*", type=Path, help="tracked files to check")
+    parser.add_argument("files", nargs="*", type=Path, help="files to check")
     parser.add_argument(
         "--paths-file",
         type=Path,
@@ -2126,30 +3147,42 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-
-    known, unreadable = collect_song_lines(config.folders, config.skip_names)
-    if unreadable:
-        print(f"no-song-words: {unreadable} song file(s) could not be read and were skipped.")
-    if not known:
+    except (UnicodeDecodeError, UncheckableFileError):
         print(
-            f"no-song-words: cannot run. No song lines found under the folders in "
-            f"{args.paths_file}.",
+            f"no-song-words: cannot run. {args.paths_file} is not a text file; save it as "
+            "UTF-8 text.",
             file=sys.stderr,
         )
         return 2
+    if not args.files:
+        return 0
 
+    found = collect_song_lines(config.folders, config.skip_names)
+    problems = _setup_problems(found, args.paths_file)
+    if problems:
+        for problem in problems:
+            print(f"no-song-words: cannot run. {problem}", file=sys.stderr)
+        return 2
+    if found.unreadable:
+        print(
+            f"no-song-words: {found.unreadable} song file(s) or folder(s) could not be read "
+            "and were skipped.",
+            file=sys.stderr,
+        )
+
+    index = index_song_lines(found.known)
     failed = False
     for path in args.files:
-        if path.suffix.lower() not in TRACKED_SUFFIXES or not path.is_file():
+        if not path.is_file():
             continue
         try:
             lines = read_lines(path)
-        except (OSError, zipfile.BadZipFile, KeyError, ElementTree.ParseError):
+        except READ_ERRORS:
             print(f"{path}: could not be read, so it was not checked", file=sys.stderr)
             failed = True
             continue
-        for number in find_matches(lines, known):
-            print(f"{path}:{number}: this line is a line from your song files")
+        for number in find_matches(lines, index):
+            print(f"{path}:{number}: this line holds a line from your song files")
             failed = True
     return 1 if failed else 0
 
@@ -2161,10 +3194,12 @@ if __name__ == "__main__":
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```powershell
-uv run pytest tests/unit/test_check_no_song_words.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check_no_song_words.py --no-testmon -q
 ```
 
-Expected: `47 passed`.
+Expected: `108 passed`. This task's test commands pass `--no-testmon`, so every run selects
+every test. (Without that flag, testmon is on: an immediate re-run with nothing changed selects
+no tests, which is not a failure.)
 
 - [ ] **Step 5: Let mypy and the hook cover `scripts`**
 
@@ -2178,15 +3213,17 @@ In `.pre-commit-config.yaml`, under the `repo: local` hooks, insert this hook be
 `lint-imports` hook and the `gitleaks` hook:
 
 ```yaml
-      # Spec sections 7.1 and 12.4: fails when a tracked file holds a line of four or more
-      # words from the user's own song and service folders (listed in the untracked
-      # .songwords-paths file; see scripts/check_no_song_words.py). It never prints the
-      # words, only file and line number.
+      # Spec sections 7.1 and 12.4: fails when a staged file of any kind, or the commit
+      # message, holds a line of four or more words from the user's own song and service
+      # folders (listed in the untracked .songwords-paths file; see
+      # scripts/check_no_song_words.py). It never prints the words, only file and line
+      # number. `verbose` shows its notes (song files it could not read) when it passes too.
       - id: no-song-words
         name: no song words in tracked files
         entry: uv run python scripts/check_no_song_words.py
         language: system
-        files: \.(docx|txt|cho|md|py|json|jsonc|toml|ya?ml|xml|csv)$
+        stages: [pre-commit, commit-msg]
+        verbose: true
 ```
 
 Run the checks:
@@ -2197,46 +3234,44 @@ uv run ruff check .
 uv run mypy
 ```
 
-Expected: `14 files already formatted`, `All checks passed!`, `Success: no issues found in 14 source files`.
+Expected: `12 files already formatted`, `All checks passed!`, `Success: no issues found in 12
+source files` (Task 1's ten files, the script and its test file).
 
 - [ ] **Step 6: Write the failing test for the Lorem Ipsum fixtures**
 
 Create `tests/fitness/test_fixtures_lorem_only.py`. `TestForeignWords` covers the spec rows: a
-`.cho` lyric word that is not on the list is reported with its name, and structure (directive
-names, section labels, chord names, annotations, road map tokens, the CCLI line's fixed
-wording) is not. `TestRepositoryFixtures` is the real check over `tests/fixtures`.
+`.cho` lyric word that is not on the list is reported with its name, and structural words
+(section labels, cues, chord names, annotations, road map initials, the CCLI line's fixed
+wording) are not, but only where structure stands: words that are not Lorem are named when
+they hide in a bracket, a `#` comment, a section label or a directive value, and structural
+words in a `.cho` lyric line are named too. `TestRepositoryFixtures` is the real check over
+`tests/fixtures`; it also fails on a new kind of fixture file and on any change to the word
+list that does not update its pinned SHA-256.
 
 ```python
 """Fitness functions: every `.cho` and `.docx` fixture holds only Lorem Ipsum words (spec 12.4)."""
 
 from __future__ import annotations
 
-import zipfile
+import hashlib
 from pathlib import Path
 
 import pytest
 
+from tests.conftest import word_part, write_docx
 from tests.fitness.lorem_check import (
     FIXTURES,
     LOREM_WORDS_FILE,
+    UNCHECKED_KINDS,
     fixture_files,
     foreign_words,
     load_lorem_words,
 )
 
 COPYRIGHT_SIGN = chr(0xA9)
-
-
-def _write_docx(path: Path, paragraphs: list[str]) -> None:
-    """Write a minimal `.docx` whose body holds one paragraph per string in `paragraphs`."""
-    body = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in paragraphs)
-    document = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        f"<w:body>{body}</w:body></w:document>"
-    )
-    with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("word/document.xml", document)
+# The SHA-256 of tests/fixtures/lorem_words.txt as reviewed (LF line endings). A word added
+# to the list changes it, so every addition is a reviewed change of this line too.
+LOREM_WORDS_SHA256 = "418eb5d08c542a83694db6839a517ef0ba2241b08f30188b23e45e23661c1be1"
 
 
 class TestForeignWords:
@@ -2257,17 +3292,18 @@ class TestForeignWords:
         # Assert
         assert found == [(2, "banana")]
 
-    def test_structure_is_not_checked(self, tmp_path: Path) -> None:
-        """When a `.cho` holds directive names, labels, chords and annotations, foreign_words should be empty.
+    def test_structural_words_in_structure_are_allowed(self, tmp_path: Path) -> None:
+        """When a `.cho` holds labels, cues, chords and road map tokens, it should pass.
 
         Function under test: :func:`tests.fitness.lorem_check.foreign_words`
-        """  # noqa: E501
+        """
         # Arrange
         path = tmp_path / "ok.cho"
         path.write_text(
-            "{title: Lorem Ipsum}\n{start_of_verse: Pre-Chorus 2}\n{x_arrangement: blues}\n"
-            "{x_roadmap: V1-PC-X}\n{meta: ccli 0000000}\n{comment_italic: modulate to A}\n"
-            "# a ChordPro comment\n[Am7]Lorem [D/F#]ipsum [*cresc.]dolor\n{end_of_verse}\n",
+            "{title: Lorem Ipsum}\n{start_of_verse: Pre-Chorus 2}\n{x_arrangement: lorem}\n"
+            "{x_roadmap: V1-P-C-B2}\n{meta: ccli 0000000}\n{key: D}\n"
+            "{comment_italic: modulate to D}\n{define: Gsus4 base-fret 1 frets 3 3 0 0 1 3}\n"
+            "# capo 2\n[Am7]Lorem [D/F#]ipsum [*cresc.]dolor\n[G] [D] | [C] x2\n{end_of_verse}\n",
             encoding="utf-8",
         )
 
@@ -2292,16 +3328,71 @@ class TestForeignWords:
         # Assert
         assert found == [(1, "Banana")]
 
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            ("[Banana split]Lorem ipsum", ["Banana", "split"]),
+            ("[*banana split]Lorem ipsum", ["banana", "split"]),
+            ("# banana split", ["banana", "split"]),
+            ("{start_of_verse: banana split}", ["banana", "split"]),
+            ("{meta: banana split}", ["banana", "split"]),
+            ("{x_arrangement: banana split}", ["banana", "split"]),
+            ("{x_roadmap: banana split}", ["banana", "split"]),
+            ("{key: G}{title: banana split}", ["title", "banana", "split"]),
+        ],
+        ids=[
+            "bracket text",
+            "annotation",
+            "comment",
+            "section label",
+            "meta value",
+            "arrangement",
+            "road map",
+            "two directives on one line",
+        ],
+    )
+    def test_words_hidden_in_structure_are_named(
+        self, tmp_path: Path, line: str, expected: list[str]
+    ) -> None:
+        """When words that are not Lorem stand in a structural place, they should be named.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.cho"
+        path.write_text(line + "\n", encoding="utf-8")
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(1, word) for word in expected]
+
+    def test_structural_words_are_not_allowed_in_a_lyric(self, tmp_path: Path) -> None:
+        """When a `.cho` lyric holds structural words or capitals, foreign_words should name them.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.cho"
+        path.write_text("[G]Lorem of time THE V\n", encoding="utf-8")
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(1, "of"), (1, "time"), (1, "THE"), (1, "V")]
+
     def test_a_docx_word_not_on_the_list_is_named_and_chord_lines_are_skipped(
         self, tmp_path: Path
     ) -> None:
-        """When a `.docx` holds a foreign word and a chord line, foreign_words should name only the word.
+        """When a `.docx` holds a foreign word and a chord line, it should name only the word.
 
         Function under test: :func:`tests.fitness.lorem_check.foreign_words`
-        """  # noqa: E501
+        """
         # Arrange
         path = tmp_path / "bad.docx"
-        _write_docx(
+        write_docx(
             path,
             [
                 "V1-C-V2-C  72 bpm  Key: G",
@@ -2316,6 +3407,50 @@ class TestForeignWords:
 
         # Assert
         assert found == [(3, "banana")]
+
+    def test_a_capital_word_in_a_docx_is_named(self, tmp_path: Path) -> None:
+        """When a `.docx` holds capital words that are not road map or key letters, name them.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.docx"
+        write_docx(path, ["THE GOD I O A lorem"])
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(1, "THE"), (1, "GOD")]
+
+    def test_a_docx_header_comment_and_title_are_checked(self, tmp_path: Path) -> None:
+        """When a `.docx` holds words outside its body, foreign_words should name them.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.docx"
+        core = (
+            '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/'
+            'metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            "<dc:title>Lorem cherry</dc:title></cp:coreProperties>"
+        )
+        comment = "<w:comment><w:p><w:r><w:t>split</w:t></w:r></w:p></w:comment>"
+        write_docx(
+            path,
+            ["Lorem"],
+            parts={
+                "word/header1.xml": word_part("hdr", "<w:p><w:r><w:t>banana</w:t></w:r></w:p>"),
+                "word/comments.xml": word_part("comments", comment),
+                "docProps/core.xml": core,
+            },
+        )
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(2, "split"), (3, "banana"), (4, "cherry")]
 
     def test_another_kind_of_file_is_refused(self, tmp_path: Path) -> None:
         """When given a file that is neither `.cho` nor `.docx`, foreign_words should raise.
@@ -2335,10 +3470,10 @@ class TestFixtureFiles:
     """Tests of fixture_files."""
 
     def test_it_finds_cho_and_docx_files_in_subfolders_only(self, tmp_path: Path) -> None:
-        """When a tree holds `.cho`, `.docx`, `.txt` and lock files, fixture_files should list the first two.
+        """When a tree holds other files too, fixture_files should list only `.cho` and `.docx`.
 
         Function under test: :func:`tests.fitness.lorem_check.fixture_files`
-        """  # noqa: E501
+        """
         # Arrange
         (tmp_path / "deep").mkdir()
         for name in ("a.cho", "deep/b.DOCX", "c.txt", "~$d.docx"):
@@ -2355,7 +3490,10 @@ class TestRepositoryFixtures:
     """The real fixtures under tests/fixtures."""
 
     def test_the_scan_finds_the_fixtures(self) -> None:
-        """Rule under test: the fixture scan is not empty, so a moved folder cannot pass it vacuously."""  # noqa: E501
+        """When the fixtures are scanned, the scan should find the known sample.
+
+        Rule under test: the fixture scan is not empty, so a moved folder cannot pass vacuously.
+        """
         # Arrange & Act
         names = [path.name for path in fixture_files()]
 
@@ -2363,7 +3501,10 @@ class TestRepositoryFixtures:
         assert "lorem_check_sample.cho" in names
 
     def test_every_fixture_holds_only_lorem_words(self) -> None:
-        """Rule under test: no `.cho` or `.docx` fixture holds a word outside the Lorem Ipsum list."""  # noqa: E501
+        """When every fixture is read, no word outside the Lorem list should be found.
+
+        Rule under test: no `.cho` or `.docx` fixture holds a word that is not Lorem Ipsum.
+        """
         # Arrange
         lorem = load_lorem_words()
 
@@ -2375,8 +3516,35 @@ class TestRepositoryFixtures:
         # Assert
         assert {name: words for name, words in problems.items() if words} == {}
 
+    def test_every_fixture_file_is_of_a_checked_kind(self) -> None:
+        """When a new kind of fixture file is added, this test should fail until it is decided.
+
+        Rule under test: every file under tests/fixtures is read by the check or listed in
+        UNCHECKED_KINDS with a reason.
+        """
+        # Arrange
+        files = [
+            path
+            for path in FIXTURES.rglob("*")
+            if path.is_file() and not path.name.startswith("~$")
+        ]
+
+        # Act
+        unchecked = [
+            str(path.relative_to(FIXTURES))
+            for path in files
+            if path.suffix.lower() not in {".cho", ".docx", *UNCHECKED_KINDS}
+            and path != LOREM_WORDS_FILE
+        ]
+
+        # Assert
+        assert unchecked == []
+
     def test_the_word_list_is_plain_sorted_lower_case_words(self) -> None:
-        """Rule under test: lorem_words.txt is one lower-case Latin word per line, sorted, unique."""  # noqa: E501
+        """When the word list is read, every line should be one lower-case Latin word.
+
+        Rule under test: lorem_words.txt is one lower-case word per line, sorted, unique.
+        """
         # Arrange
         lines = LOREM_WORDS_FILE.read_text(encoding="utf-8").splitlines()
 
@@ -2387,12 +3555,23 @@ class TestRepositoryFixtures:
         assert bad == []
         assert lines == sorted(set(lines))
         assert len(lines) >= 100
+
+    def test_the_word_list_is_the_reviewed_one(self) -> None:
+        """When a word is added to the list, this test should fail until the hash is updated.
+
+        Rule under test: lorem_words.txt changes only together with LOREM_WORDS_SHA256.
+        """
+        # Arrange & Act
+        digest = hashlib.sha256(LOREM_WORDS_FILE.read_bytes()).hexdigest()
+
+        # Assert
+        assert digest == LOREM_WORDS_SHA256
 ```
 
 - [ ] **Step 7: Run the test and see it fail**
 
 ```powershell
-uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
 ```
 
 Expected: collection error `ModuleNotFoundError: No module named 'tests.fitness.lorem_check'`
@@ -2400,8 +3579,11 @@ and `1 error`.
 
 - [ ] **Step 8: Write the fixtures and the checker**
 
-Create `tests/fixtures/lorem_words.txt`. It is the standard Lorem Ipsum vocabulary (the public
-domain Latin passages every Lorem Ipsum generator uses) plus `solum`; one word per line, sorted:
+Create `tests/fixtures/lorem_words.txt`, with LF line endings (its SHA-256 is pinned in the
+test file). It is the standard Lorem Ipsum vocabulary (the public domain Latin passages every
+Lorem Ipsum generator uses), plus `solum`, plus ten Latin words and fragments the user's
+Lorem Ipsum sample files use (`adde`, `ictus`, `incid`, `lau`, `linea`, `om`, `omnes`,
+`repre`, `unus`, `voluptat`); one word per line, sorted:
 
 ```text
 a
@@ -2668,9 +3850,15 @@ Create `tests/fitness/lorem_check.py`:
 ```python
 """Finds words in `.cho` and `.docx` fixtures that are not Lorem Ipsum (spec section 12.4).
 
-Everything a fixture holds must be a word from tests/fixtures/lorem_words.txt, except the
-structure the toolkit itself writes or reads: directive names, section labels, chord names,
-the cues of the rules document, road map tokens and the fixed wording of the CCLI line.
+Every word a fixture holds must be a word from tests/fixtures/lorem_words.txt. Structure is
+the one exception, and only where structure stands: in a `.cho` directive's value (a title,
+a section label, a cue, the road map), an annotation (`[*cresc.]`) and a `#` comment, the
+structural words of EXEMPT_WORDS, the road map initials and the key letters are allowed too.
+A `.docx` has no markup that tells a label or a cue from a lyric, so there every paragraph
+counts as structure. A `.cho` lyric line gets no exception: its words must be Lorem.
+
+Chords are not words: chord brackets (`[G]`), chord-only lines, bar lines and repeat marks
+(`x2`) are dropped. Only chord definitions (`{define}`, `{chord}`) are not read at all.
 """
 
 from __future__ import annotations
@@ -2679,12 +3867,13 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from check_no_song_words import docx_paragraphs, is_chord_line
+from check_no_song_words import ROAD_MAP_INITIALS, docx_paragraphs, is_chord_line, is_chord_name
 
 __all__ = [
     "EXEMPT_WORDS",
     "FIXTURES",
     "LOREM_WORDS_FILE",
+    "UNCHECKED_KINDS",
     "fixture_files",
     "foreign_words",
     "load_lorem_words",
@@ -2693,12 +3882,18 @@ __all__ = [
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 LOREM_WORDS_FILE = FIXTURES / "lorem_words.txt"
 
+# File kinds under tests/fixtures that this check does not read, each with the reason. Any
+# other kind (besides `.cho`, `.docx` and lorem_words.txt itself) fails
+# test_every_fixture_file_is_of_a_checked_kind until it is read here or listed here.
+UNCHECKED_KINDS: dict[str, str] = {}
+
 # Structural words, lower case: section labels (`Verse 1`, `Pre-Chorus`), the cues of the rules
 # document (`modulate to`, `capo`, `intro: last line of Verse 1`), the labels of the header
 # line (`bpm`, `Key`), the fixed wording of the CCLI line, and `music` / `publishing`, the
 # two owner words of the spec's fixture copyright (`0000 Lorem Ipsum Publishing`). A word is
 # added here only when the toolkit itself writes or reads it, never because a fixture happens
-# to use it; a fixture's own words must be Lorem.
+# to use it; a fixture's own words must be Lorem. These words are allowed in structure only,
+# never in a `.cho` lyric line.
 EXEMPT_WORDS = frozenset(
     {
         "verse",
@@ -2737,14 +3932,14 @@ EXEMPT_WORDS = frozenset(
     }
 )
 
-# Directives whose value is structure, not words: section labels, the key, tempo and time,
-# the CCLI number, the road map, the arrangement name and chord definitions.
-_STRUCTURAL_VALUE = re.compile(
-    r"^(?:start_of_.*|end_of_.*|so[cvbt]|eo[cvbt]|key|tempo|time|capo|meta|define|chord"
-    r"|x_roadmap|x_arrangement)$"
-)
-_DIRECTIVE = re.compile(r"^\s*\{\s*([\w-]+)\s*(?::\s*(.*?))?\s*\}\s*$")
-_CHORD_BRACKET = re.compile(r"\[[^\]]*\]")
+# Single capitals allowed in structure: the road map initials (`V1-P-C-B2`) and the key
+# letters (`modulate to D`). No other capital word is exempt.
+_STRUCTURE_LETTERS = frozenset(ROAD_MAP_INITIALS + "ABCDEFG")
+# Directives whose value is a chord definition, not text.
+_UNCHECKED_DIRECTIVES = frozenset({"define", "chord"})
+_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
+_BRACKET = re.compile(r"\[([^\]]*)\]")
+_BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
 _APOSTROPHE_TABLE = str.maketrans(dict.fromkeys((chr(0x2019), chr(0x2018), chr(0xB4), "`"), "'"))
 
@@ -2769,31 +3964,66 @@ def fixture_files(root: Path = FIXTURES) -> list[Path]:
     )
 
 
-def _cho_texts(path: Path) -> Iterator[tuple[int, str]]:
-    """Yield `(line number, text that must be Lorem)` for each line of a ChordPro file."""
+def _split_brackets(text: str) -> tuple[str, list[str]]:
+    """Return `text` with its chord brackets removed, and the texts of its annotations.
+
+    A bracket that is neither a chord nor an annotation (`[*cresc.]`) keeps its text.
+    """
+    annotations: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        inside = match.group(1)
+        if inside.startswith("*"):
+            annotations.append(inside[1:])
+            return " "
+        return "" if is_chord_name(inside) else f" {inside} "
+
+    return _BRACKET.sub(replace, text), annotations
+
+
+def _cho_texts(path: Path) -> Iterator[tuple[int, str, bool]]:
+    """Yield `(line number, text, is structure)` for each text of a ChordPro file."""
     for number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         line = raw.strip()
-        if not line or line.startswith("#"):
+        if not line:
             continue
-        directive = _DIRECTIVE.match(line)
-        if directive:
+        if line.startswith("#"):
+            yield number, line[1:], True
+            continue
+        directive = _DIRECTIVE.fullmatch(line)
+        if directive is not None:
             name, value = directive.group(1), directive.group(2)
-            if value and not _STRUCTURAL_VALUE.match(name):
-                yield number, value
+            if value and name.lower() not in _UNCHECKED_DIRECTIVES:
+                text, annotations = _split_brackets(value)
+                yield number, " ".join([text, *annotations]), True
             continue
-        yield number, _CHORD_BRACKET.sub("", line)
+        if line.startswith("{"):
+            # Not one well-formed directive (two on a line, say): every word in it is checked.
+            yield number, line, True
+            continue
+        lyric, annotations = _split_brackets(line)
+        yield number, lyric, False
+        for annotation in annotations:
+            yield number, annotation, True
 
 
-def _docx_texts(path: Path) -> Iterator[tuple[int, str]]:
-    """Yield `(paragraph number, text that must be Lorem)` for each non-chord paragraph."""
+def _docx_texts(path: Path) -> Iterator[tuple[int, str, bool]]:
+    """Yield `(paragraph number, text, is structure)` for each non-chord paragraph."""
     for number, line in enumerate(docx_paragraphs(path), start=1):
         if not is_chord_line(line):
-            yield number, line
+            yield number, line, True
 
 
-def _is_road_map_token(word: str) -> bool:
-    """Return True for a road map token: one to three capital letters (`V`, `C`, `PC`, `X`)."""
-    return word.isupper() and len(word) <= 3
+def _is_allowed(word: str, lorem: frozenset[str], structure: bool) -> bool:
+    """Return True when `word` is Lorem, or is structure standing in structure."""
+    if word.lower() in lorem:
+        return True
+    if not structure:
+        return False
+    if word.lower() in EXEMPT_WORDS or word in _STRUCTURE_LETTERS:
+        return True
+    # A road map initial repeated: `CC` is the chorus twice, `BBB` the bridge three times.
+    return len(set(word)) == 1 and word[0] in ROAD_MAP_INITIALS
 
 
 def foreign_words(path: Path, lorem: frozenset[str]) -> list[tuple[int, str]]:
@@ -2809,21 +4039,21 @@ def foreign_words(path: Path, lorem: frozenset[str]) -> list[tuple[int, str]]:
     else:
         raise ValueError(f"{path.name}: only .cho and .docx fixtures are checked")
     found: list[tuple[int, str]] = []
-    for number, text in texts:
-        for word in _WORD.findall(text.translate(_APOSTROPHE_TABLE)):
-            if word.lower() in lorem or word.lower() in EXEMPT_WORDS or _is_road_map_token(word):
-                continue
-            found.append((number, word))
+    for number, text, structure in texts:
+        kept = " ".join(token for token in text.split() if not _BAR_OR_REPEAT.fullmatch(token))
+        for word in _WORD.findall(kept.translate(_APOSTROPHE_TABLE)):
+            if not _is_allowed(word, lorem, structure):
+                found.append((number, word))
     return found
 ```
 
 - [ ] **Step 9: Run the tests and see them pass**
 
 ```powershell
-uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
 ```
 
-Expected: `9 passed`.
+Expected: `22 passed`.
 
 - [ ] **Step 10: Run every gate command by hand**
 
@@ -2832,19 +4062,23 @@ uv run ruff format --check .
 uv run ruff check .
 uv run lint-imports
 uv run mypy
-uv run pytest -q --no-testmon -m "not local"
-uv run pytest tests/fitness/ --no-testmon -n auto -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check_no_song_words.py tests/fitness -q --no-testmon -m "not local"
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ --no-testmon -n auto -q
 ```
 
-Expected: all clean, then `92 passed`, then `45 passed`.
+Expected: `14 files already formatted`, `All checks passed!`, `Contracts: 1 kept, 0 broken.`,
+`Success: no issues found in 14 source files`, then `181 passed` (108 + 73), then `73 passed`
+(Task 1's 51 and this task's 22).
 
 - [ ] **Step 11: Create the untracked list of song folders and run the hook**
 
-Ask the user for the full paths of the folders that hold their song files and service
-documents (the Songs folder and the folder of service descriptions); do not guess them. Create
-`.songwords-paths` in the repository root, one folder per line, then a skip line for the
-Lorem Ipsum sample files that `tests/fixtures` copies. The file is gitignored; check that
-`git status` does not list it.
+The controller supplies, in this task's prompt, the full paths of the two folders that hold the
+user's song files and service documents (the Songs folder and the folder of service
+descriptions). If the prompt does not give both paths, stop here and report NEEDS_CONTEXT: do
+not guess them, do not create the file, and do not commit (the hook added in Step 5 fails every
+commit while `.songwords-paths` is missing). Create `.songwords-paths` in the repository root,
+one folder per line, then a skip line for the Lorem Ipsum sample files that `tests/fixtures`
+copies. The file is gitignored; check that `git status` does not list it.
 
 ```text
 C:\path\to\the\songs\folder
@@ -2859,20 +4093,34 @@ git add pyproject.toml .pre-commit-config.yaml scripts tests
 uv run pre-commit run no-song-words --all-files
 ```
 
-Expected: `no song words in tracked files....Passed`, perhaps with a note that some song files
-could not be read and were skipped. A failure lists `<tracked file>:<line number>: this line is
-a line from your song files` and no words. Open that line in the named file and replace it
-with Lorem Ipsum text; if the line is a Lorem Ipsum sample copy, make sure the `!` line above
-matches the sample's file name. A message that starts `no-song-words: cannot run` means
-`.songwords-paths` or one of its folders is missing, and the hook fails on purpose.
+Expected: `no song words in tracked files....Passed`, then the `- hook id: no-song-words` and
+`- duration:` lines (the hook is verbose), and perhaps a note on stderr that a few song files
+could not be read and were skipped.
 
-The hook reads every `.docx` under the listed folders each time it runs, so a commit takes a
+What a failure means:
+
+- `<file>:<line number>: this line holds a line from your song files` (no words are printed):
+  open that line in the named file. If it holds song words, replace them with Lorem Ipsum text.
+  If it is a Lorem Ipsum sample copy, make sure the `!` line above matches the sample's file
+  name. If it is ordinary prose that happens to equal a line of four or more words from the
+  user's files (the check finds a known line anywhere in a file's words, so this plan and the
+  spec are checked too), reword that line and tell the controller which file it was.
+- `no-song-words: cannot run. ... files this check cannot read (... .doc, ... .pdf)`: the song
+  folders hold songs of a kind the hook cannot read, which it would leave unprotected. Do not
+  add skip lines yourself: report the counts to the controller, who asks the user. Only on the
+  user's say-so add one `!` line per kind (for example `!*.doc`) and run the hook again.
+- Any other message that starts `no-song-words: cannot run` names what is wrong with
+  `.songwords-paths` or the folders (a folder missing, a folder with no song file, more than
+  five song files that cannot be read); fix the file or report it, and do not commit.
+
+The hook reads every song file under the listed folders each time it runs, so a commit takes a
 few seconds longer. If that becomes slow, measure it before adding a cache.
 
 - [ ] **Step 12: Commit**
 
+Step 11 staged this task's files (`.songwords-paths` stays untracked).
+
 ```powershell
-git add pyproject.toml .pre-commit-config.yaml scripts tests
 git commit -m "feat: check that no song words reach the repository"
 ```
 
@@ -2900,13 +4148,19 @@ Facts worked out from the rules document, which the tests below pin:
 - The rules document says superscripts are "about two-thirds size"; the 65 percent in
   `SUPERSCRIPT_WIDTH_PERCENT` comes from the spec (section 5 rule 7), so the local test does
   not check it.
-- `CCLI_LICENSE`, `CONTAINER_FOLDERS` and `MASHUP_PREFIX` come from the spec (sections 4.3 and
-  1.5); the rules document does not hold them, so the local test does not check them.
+- `CCLI_LICENSE`, `CONTAINER_FOLDERS`, `MASHUP_PREFIX` and `NEVER_READ_FOLDERS` come from the
+  spec (sections 4.1 and 4.3); the rules document does not hold them, so the local test does
+  not check them.
+- `MIN_LEAD_IN_INDENT_SPACES` (2) is the fewest spaces `placement` indents a line with a
+  lead-in chord by. The rules document (2.3, lyric line item 4) says only "a few spaces", so
+  the local test does not check it; it lives here so that every placement constant is in one
+  place.
 
 **Files:**
 - Create: `src/songsheets/profile.py`
 - Test: `tests/unit/test_profile.py` (ordinary unit tests)
 - Test: `tests/unit/test_profile_rules_document.py` (marked `local`; reads the rules document)
+- Modify: `tests/fitness/import_rules.py` (take `profile` off `NOT_YET_WRITTEN`)
 
 **Interfaces:**
 - Consumes: nothing (standard library only). The pytest marker `local` is registered in
@@ -2916,7 +4170,9 @@ Facts worked out from the rules document, which the tests below pin:
     `FINE_SPACE_SIZES_PT: tuple[float, ...] = (2, 4, 6, 8, 10)`,
     `SUPERSCRIPT_WIDTH_PERCENT: int = 65`, `SPACED_HYPHEN: str = " - "`,
     `CCLI_LICENSE: str = "00000"`, `CONTAINER_FOLDERS = ("Christmas songs", "Psalms")`,
-    `MASHUP_PREFIX = "mashup"`, `TWIPS_TO_MILLIPOINTS: int = 50`
+    `MASHUP_PREFIX = "mashup"`, `TWIPS_TO_MILLIPOINTS: int = 50`,
+    `MIN_LEAD_IN_INDENT_SPACES: int = 2`,
+    `NEVER_READ_FOLDERS: tuple[str, ...] = ("__MACOSX", "thumbnail", "CCLI docs", "_backups")`
   - `LABELS: tuple[str, ...]` (13 labels), `ROADMAP_TOKENS: dict[str, str]` (8 initials)
   - `@dataclass(frozen=True) class SheetProfile` with fields `name`, `title_pt`,
     `title_break_pt`, `authors_pt`, `authors_break_pt`, `body_pt`, `spacer_pt`, `ccli_pt`,
@@ -2958,6 +4214,26 @@ ALL_PROFILES = [
     CONGREGATION_LYRICS,
     PACKET,
     PACKET_LARGE_PRINT,
+]
+
+SIZE_FIELDS = [
+    "title_pt",
+    "title_break_pt",
+    "authors_pt",
+    "authors_break_pt",
+    "body_pt",
+    "small_word_pt",
+    "cue_pt",
+    "spacer_pt",
+    "ccli_pt",
+]
+PACKET_PAGE_FIELDS = [
+    "margin_top",
+    "margin_bottom",
+    "margin_left",
+    "margin_right",
+    "footer_license_pt",
+    "footer_page_number_pt",
 ]
 
 
@@ -3029,8 +4305,60 @@ class TestSheetProfile:
 
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
-        assert (CHART_LARGE_PRINT.body_pt, CHART_LARGE_PRINT.title_pt) == (14, 18)
-        assert (CHART.body_pt, CHART.title_pt) == (12, 16)
+        # Arrange
+        large = (CHART_LARGE_PRINT.body_pt, CHART_LARGE_PRINT.title_pt)
+
+        # Act
+        regular = (CHART.body_pt, CHART.title_pt)
+
+        # Assert
+        assert large == (14, 18)
+        assert regular == (12, 16)
+
+    def test_large_print_chart_keeps_the_regular_break_sizes(self) -> None:
+        """When the two chart profiles are compared, SheetProfile should keep the break sizes.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange: the rules document gives no break sizes for large print (see Task 3 prose).
+        fields = ["title_break_pt", "authors_break_pt"]
+
+        # Act
+        large = [getattr(CHART_LARGE_PRINT, field) for field in fields]
+
+        # Assert
+        assert large == [getattr(CHART, field) for field in fields]
+
+    @pytest.mark.parametrize(
+        ("packet", "chart"), [(PACKET, CHART), (PACKET_LARGE_PRINT, CHART_LARGE_PRINT)]
+    )
+    def test_packet_uses_its_chart_sizes(self, packet: SheetProfile, chart: SheetProfile) -> None:
+        """When a packet and its chart are compared, SheetProfile should give both the same sizes.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        packet_sizes = [getattr(packet, field) for field in SIZE_FIELDS]
+
+        # Act
+        chart_sizes = [getattr(chart, field) for field in SIZE_FIELDS]
+
+        # Assert
+        assert packet_sizes == chart_sizes
+
+    def test_large_print_packet_has_the_packet_page(self) -> None:
+        """When the two packets are compared, SheetProfile should give both the same page.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        large = [getattr(PACKET_LARGE_PRINT, field) for field in PACKET_PAGE_FIELDS]
+
+        # Act
+        regular = [getattr(PACKET, field) for field in PACKET_PAGE_FIELDS]
+
+        # Assert
+        assert large == regular
 
     def test_only_the_slide_sheet_has_a_repeat_marker(self) -> None:
         """When every profile is read, SheetProfile should give a repeat marker to slides only.
@@ -3063,30 +4391,61 @@ class TestConstants:
 
         Function under test: :data:`songsheets.profile.ALLOWANCE`
         """
-        assert profile.ALLOWANCE == 800
-        assert profile.MIN_CHORD_GAP_SPACES == 2
-        assert profile.TIGHT_CHORD_GAP_SPACES == 1
-        assert profile.FINE_SPACE_SIZES_PT == (2, 4, 6, 8, 10)
-        assert profile.SUPERSCRIPT_WIDTH_PERCENT == 65
-        assert profile.SPACED_HYPHEN == " - "
+        # Arrange
+        expected = (800, 2, 1, (2, 4, 6, 8, 10), 65, " - ", 2)
+
+        # Act
+        found = (
+            profile.ALLOWANCE,
+            profile.MIN_CHORD_GAP_SPACES,
+            profile.TIGHT_CHORD_GAP_SPACES,
+            profile.FINE_SPACE_SIZES_PT,
+            profile.SUPERSCRIPT_WIDTH_PERCENT,
+            profile.SPACED_HYPHEN,
+            profile.MIN_LEAD_IN_INDENT_SPACES,
+        )
+
+        # Assert
+        assert found == expected
 
     def test_folder_constants(self) -> None:
         """When the folder constants are read, profile should hold the catalog's names.
 
         Function under test: :data:`songsheets.profile.CONTAINER_FOLDERS`
         """
-        assert profile.CONTAINER_FOLDERS == ("Christmas songs", "Psalms")
-        assert profile.MASHUP_PREFIX == "mashup"
-        assert profile.CCLI_LICENSE == "00000"
+        # Arrange
+        expected = (
+            ("Christmas songs", "Psalms"),
+            "mashup",
+            "00000",
+            ("__MACOSX", "thumbnail", "CCLI docs", "_backups"),
+        )
+
+        # Act
+        found = (
+            profile.CONTAINER_FOLDERS,
+            profile.MASHUP_PREFIX,
+            profile.CCLI_LICENSE,
+            profile.NEVER_READ_FOLDERS,
+        )
+
+        # Assert
+        assert found == expected
 
     def test_labels_include_refrain_and_reading(self) -> None:
         """When the label list is read, LABELS should hold the thirteen spellings.
 
         Function under test: :data:`songsheets.profile.LABELS`
         """
-        assert len(profile.LABELS) == 13
-        assert "Refrain" in profile.LABELS
-        assert "Reading" in profile.LABELS
+        # Arrange
+        labels = profile.LABELS
+
+        # Act
+        has_both = "Refrain" in labels and "Reading" in labels
+
+        # Assert
+        assert len(labels) == 13
+        assert has_both
 
     def test_road_map_tokens_cover_the_eight_initials(self) -> None:
         """When the road map table is read, ROADMAP_TOKENS should map eight initials.
@@ -3174,24 +4533,19 @@ def _flat(number: str) -> str:
     return re.sub(r"\s+", " ", "\n".join(_section(number)))
 
 
-def _rows(number: str) -> list[list[str]]:
-    """Return the body rows of the first table in a section, with bold and code marks removed."""
-    rows: list[list[str]] = []
-    for line in _section(number):
-        if not line.startswith("|"):
-            continue
+def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
+    """Return one cell of the first table row in a section whose name cell starts ``row_name``.
+
+    The section's table lines are searched in order after the first two (the header row and
+    the ``|---|`` separator). Bold and code marks are removed from every cell.
+    """
+    table_lines = [line for line in _section(number) if line.startswith("|")]
+    for line in table_lines[2:]:
         cells = [
             cell.strip().replace("`", "").replace("**", "") for cell in line.strip("|\n").split("|")
         ]
-        rows.append(cells)
-    return rows[2:]  # drop the header row and the |---| separator
-
-
-def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
-    """Return one cell of the first row in a table whose name cell starts with ``row_name``."""
-    for row in _rows(number):
-        if row[name_column].startswith(row_name):
-            return row[column]
+        if cells[name_column].startswith(row_name):
+            return cells[column]
     pytest.fail(f"section {number} has no row starting with {row_name!r}")
 
 
@@ -3201,6 +4555,27 @@ def _pt(cell: str) -> float:
     if not match:
         pytest.fail(f"no size in cell {cell!r}")
     return float(match.group(1))
+
+
+def _between(text: str, first: str, last: str) -> str:
+    """Return the part of ``text`` from ``first`` up to ``last``, failing when either is gone."""
+    start = text.find(first)
+    if start < 0:
+        pytest.fail(f"the rules document no longer says {first!r}")
+    end = text.find(last, start)
+    if end < 0:
+        pytest.fail(f"the rules document no longer says {last!r} after {first!r}")
+    return text[start:end]
+
+
+def _number_word(text: str, pattern: str) -> int:
+    """Return the number a word such as ``two`` stands for in ``pattern``'s match in ``text``."""
+    match = re.search(pattern, text)
+    if not match:
+        pytest.fail(f"the rules document no longer matches {pattern!r}")
+    if match.group(1) not in NUMBER_WORDS:
+        pytest.fail(f"{match.group(1)!r} is not a number word this test knows")
+    return NUMBER_WORDS[match.group(1)]
 
 
 def _numbers(cell: str, pattern: str) -> list[int]:
@@ -3215,29 +4590,47 @@ class TestSizeTables:
     """The size tables of the rules document against the profiles."""
 
     @pytest.mark.parametrize(
-        ("row", "text_field", "break_field"),
+        ("section", "sheet", "row", "text_field", "break_field"),
         [
-            ("Song title", "title_pt", "title_break_pt"),
-            ("Authors", "authors_pt", "authors_break_pt"),
-            ("Spacer", None, "spacer_pt"),
-            ("CCLI line", "ccli_pt", "ccli_pt"),
+            ("2.1", CHART, "Song title", "title_pt", "title_break_pt"),
+            ("2.1", CHART, "Authors", "authors_pt", "authors_break_pt"),
+            ("2.1", CHART, "Spacer", None, "spacer_pt"),
+            ("2.1", CHART, "CCLI line", "ccli_pt", "ccli_pt"),
+            ("3.1", SLIDE_LYRICS, "Song title", "title_pt", "title_break_pt"),
+            ("3.1", SLIDE_LYRICS, "Authors", "authors_pt", "authors_break_pt"),
+            ("3.1", SLIDE_LYRICS, "Spacer", None, "spacer_pt"),
+            ("3.1", SLIDE_LYRICS, "Verse or bridge slide", "body_pt", "body_pt"),
+            ("3.1", SLIDE_LYRICS, "Repeat marker", "repeat_marker_pt", "repeat_marker_break_pt"),
+            ("3.1", SLIDE_LYRICS, "CCLI line", "ccli_pt", "ccli_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Song title", "title_pt", "title_break_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Authors", "authors_pt", "authors_break_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Spacer", None, "spacer_pt"),
+            ("3.2", CONGREGATION_LYRICS, "Verse lines", "body_pt", "body_pt"),
+            ("3.2", CONGREGATION_LYRICS, "CCLI line", "ccli_pt", "ccli_pt"),
         ],
     )
-    def test_chart_line_order_table(
-        self, row: str, text_field: str | None, break_field: str
+    def test_line_order_tables(
+        self,
+        section: str,
+        sheet: SheetProfile,
+        row: str,
+        text_field: str | None,
+        break_field: str,
     ) -> None:
-        """When rules document 2.1 is read, the CHART profile should hold each size in it.
+        """When rules document 2.1, 3.1 or 3.2 is read, the profile should hold each size in it.
 
-        Function under test: :data:`songsheets.profile.CHART`
+        Function under test: :class:`songsheets.profile.SheetProfile`
         """
         # Arrange
-        text_size = _pt(_cell("2.1", row, 2, 1)) if text_field else None
-        break_size = _pt(_cell("2.1", row, 3, 1))
+        text_size = _pt(_cell(section, row, 2, 1)) if text_field else None
+        break_size = _pt(_cell(section, row, 3, 1))
 
-        # Act / Assert
-        if text_field:
-            assert getattr(CHART, text_field) == text_size
-        assert getattr(CHART, break_field) == break_size
+        # Act
+        found_text = getattr(sheet, text_field) if text_field else None
+        found_break = getattr(sheet, break_field)
+
+        # Assert
+        assert (found_text, found_break) == (text_size, break_size)
 
     @pytest.mark.parametrize(
         ("row", "field"),
@@ -3260,60 +4653,11 @@ class TestSizeTables:
         regular = _pt(_cell("2.6", row, 1, 0))
         large = _pt(_cell("2.6", row, 2, 0))
 
-        # Act / Assert
-        assert getattr(CHART, field) == regular
-        assert getattr(CHART_LARGE_PRINT, field) == large
+        # Act
+        found = (getattr(CHART, field), getattr(CHART_LARGE_PRINT, field))
 
-    @pytest.mark.parametrize(
-        ("row", "text_field", "break_field"),
-        [
-            ("Song title", "title_pt", "title_break_pt"),
-            ("Authors", "authors_pt", "authors_break_pt"),
-            ("Spacer", None, "spacer_pt"),
-            ("Verse or bridge slide", "body_pt", "body_pt"),
-            ("Repeat marker", "repeat_marker_pt", "repeat_marker_break_pt"),
-            ("CCLI line", "ccli_pt", "ccli_pt"),
-        ],
-    )
-    def test_slide_lyrics_table(self, row: str, text_field: str | None, break_field: str) -> None:
-        """When rules document 3.1 is read, the SLIDE_LYRICS profile should hold each size in it.
-
-        Function under test: :data:`songsheets.profile.SLIDE_LYRICS`
-        """
-        # Arrange
-        text_size = _pt(_cell("3.1", row, 2, 1)) if text_field else None
-        break_size = _pt(_cell("3.1", row, 3, 1))
-
-        # Act / Assert
-        if text_field:
-            assert getattr(SLIDE_LYRICS, text_field) == text_size
-        assert getattr(SLIDE_LYRICS, break_field) == break_size
-
-    @pytest.mark.parametrize(
-        ("row", "text_field", "break_field"),
-        [
-            ("Song title", "title_pt", "title_break_pt"),
-            ("Authors", "authors_pt", "authors_break_pt"),
-            ("Spacer", None, "spacer_pt"),
-            ("Verse lines", "body_pt", "body_pt"),
-            ("CCLI line", "ccli_pt", "ccli_pt"),
-        ],
-    )
-    def test_congregation_lyrics_table(
-        self, row: str, text_field: str | None, break_field: str
-    ) -> None:
-        """When rules document 3.2 is read, CONGREGATION_LYRICS should hold each size in it.
-
-        Function under test: :data:`songsheets.profile.CONGREGATION_LYRICS`
-        """
-        # Arrange
-        text_size = _pt(_cell("3.2", row, 2, 1)) if text_field else None
-        break_size = _pt(_cell("3.2", row, 3, 1))
-
-        # Act / Assert
-        if text_field:
-            assert getattr(CONGREGATION_LYRICS, text_field) == text_size
-        assert getattr(CONGREGATION_LYRICS, break_field) == break_size
+        # Assert
+        assert found == (regular, large)
 
     @pytest.mark.parametrize(
         ("element", "sheet", "field"),
@@ -3347,8 +4691,11 @@ class TestSizeTables:
         # Arrange
         listed = _pt(_cell("4", element, 3, 0))
 
-        # Act / Assert
-        assert getattr(sheet, field) == listed
+        # Act
+        found = getattr(sheet, field)
+
+        # Assert
+        assert found == listed
 
 
 class TestPageValues:
@@ -3363,17 +4710,23 @@ class TestPageValues:
         # Arrange
         paper = _numbers(_cell("1.1", "Paper", 1, 0), r"\((\d+) x (\d+)\)")
         columns_cell = _cell("1.1", "Columns", 1, 0)
+        columns = int(columns_cell.split(",")[0])
         (gap,) = _numbers(columns_cell, r"\((\d+)\)")
         (top,) = _numbers(_cell("1.1", "Top", 1, 0), r"\((\d+)\)")
         (bottom,) = _numbers(_cell("1.1", "Bottom", 1, 0), r"\((\d+)\)")
         (sides,) = _numbers(_cell("1.1", "Left and right", 1, 0), r"\((\d+)\)")
 
-        # Act / Assert
-        assert (sheet.page_width, sheet.page_height) == tuple(paper)
-        assert (sheet.margin_top, sheet.margin_bottom) == (top, bottom)
-        assert (sheet.margin_left, sheet.margin_right) == (sides, sides)
-        assert sheet.columns == int(columns_cell.split(",")[0])
-        assert sheet.column_gap == gap
+        # Act
+        found = (
+            (sheet.page_width, sheet.page_height),
+            (sheet.margin_top, sheet.margin_bottom),
+            (sheet.margin_left, sheet.margin_right),
+            sheet.columns,
+            sheet.column_gap,
+        )
+
+        # Assert
+        assert found == (tuple(paper), (top, bottom), (sides, sides), columns, gap)
 
     def test_packet_page_item(self) -> None:
         """When rules document 3A item 1 is read, the PACKET profile should hold its margins.
@@ -3391,11 +4744,15 @@ class TestPageValues:
         assert gap is not None
         top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
 
-        # Act / Assert
-        assert (PACKET.margin_top, PACKET.margin_left) == (top, left)
-        assert (PACKET.margin_right, PACKET.margin_bottom) == (right, bottom)
-        assert PACKET.column_gap == round(float(gap.group(1)) * 1440)
-        assert PACKET.columns == 2
+        # Act
+        found = (
+            (PACKET.margin_top, PACKET.margin_left, PACKET.margin_right, PACKET.margin_bottom),
+            PACKET.column_gap,
+            PACKET.columns,
+        )
+
+        # Assert
+        assert found == ((top, left, right, bottom), round(float(gap.group(1)) * 1440), 2)
 
 
 class TestPlacementConstants:
@@ -3410,8 +4767,11 @@ class TestPlacementConstants:
         found = re.search(r"quarter of a space, ([\d.]+) pt", _flat("2.3"))
         assert found is not None
 
-        # Act / Assert
-        assert round(float(found.group(1)) * 1000) == profile.ALLOWANCE
+        # Act
+        ours = profile.ALLOWANCE
+
+        # Assert
+        assert ours == round(float(found.group(1)) * 1000)
 
     def test_chord_gap_in_spaces(self) -> None:
         """When rules document 2.3 item 5 is read, the two gap constants should be its numbers.
@@ -3420,14 +4780,14 @@ class TestPlacementConstants:
         """
         # Arrange
         text = _flat("2.3")
-        normal = re.search(r"normally at least (\w+) spaces apart", text)
-        tight = re.search(r"never closer than (\w+) whole space", text)
-        assert normal is not None
-        assert tight is not None
+        normal = _number_word(text, r"normally at least (\w+) spaces apart")
+        tight = _number_word(text, r"never closer than (\w+) whole space")
 
-        # Act / Assert
-        assert NUMBER_WORDS[normal.group(1)] == profile.MIN_CHORD_GAP_SPACES
-        assert NUMBER_WORDS[tight.group(1)] == profile.TIGHT_CHORD_GAP_SPACES
+        # Act
+        ours = (profile.MIN_CHORD_GAP_SPACES, profile.TIGHT_CHORD_GAP_SPACES)
+
+        # Assert
+        assert ours == (normal, tight)
 
     def test_fine_space_sizes(self) -> None:
         """When rules document 2.3 item 4a is read, FINE_SPACE_SIZES_PT should be its sizes.
@@ -3438,11 +4798,11 @@ class TestPlacementConstants:
         found = re.search(r"bold space at ([\d, or]+) pt", _flat("2.3"))
         assert found is not None
 
-        # Act / Assert
-        assert (
-            tuple(float(n) for n in re.findall(r"\d+", found.group(1)))
-            == profile.FINE_SPACE_SIZES_PT
-        )
+        # Act
+        ours = profile.FINE_SPACE_SIZES_PT
+
+        # Assert
+        assert ours == tuple(float(n) for n in re.findall(r"\d+", found.group(1)))
 
 
 class TestLabelsAndRoadMap:
@@ -3454,13 +4814,14 @@ class TestLabelsAndRoadMap:
         Function under test: :data:`songsheets.profile.LABELS`
         """
         # Arrange
-        text = _flat("2.3")
-        start = text.index("The label, bold 12 pt:")
-        end = text.index("Capitalize the first letter", start)
-        listed = tuple(re.findall(r"`([^`]+)`", text[start:end]))
+        text = _between(_flat("2.3"), "The label, bold 12 pt:", "Capitalize the first letter")
+        listed = tuple(re.findall(r"`([^`]+)`", text))
 
-        # Act / Assert
-        assert listed == profile.LABELS
+        # Act
+        ours = profile.LABELS
+
+        # Assert
+        assert ours == listed
 
     def test_road_map_tokens(self) -> None:
         """When rules document 2.2 item 1 is read, ROADMAP_TOKENS should map its initials.
@@ -3468,11 +4829,9 @@ class TestLabelsAndRoadMap:
         Function under test: :data:`songsheets.profile.ROADMAP_TOKENS`
         """
         # Arrange
-        text = _flat("2.2")
-        start = text.index("Initials:")
-        end = text.index("A repeated letter", start)
+        text = _between(_flat("2.2"), "Initials:", "A repeated letter")
         listed: dict[str, str] = {}
-        for initial, word in re.findall(r"`([A-Z])` ((?:a )?[A-Za-z-]+)", text[start:end]):
+        for initial, word in re.findall(r"`([A-Z])` ((?:a )?[A-Za-z-]+)", text):
             listed.setdefault(initial, word.removeprefix("a "))  # the first mention defines it
 
         # Act
@@ -3484,10 +4843,13 @@ class TestLabelsAndRoadMap:
 
 - [ ] **Step 3: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_profile.py tests/unit/test_profile_rules_document.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile.py tests/unit/test_profile_rules_document.py -q`
+
+(The wrapper is required on this machine. Testmon is on: an immediate re-run with nothing
+changed selects no tests, which is not a failure.)
 
 Expected: both files fail at collection with
-`ModuleNotFoundError: No module named 'songsheets.profile'`.
+`ImportError: cannot import name 'profile' from 'songsheets'`.
 
 - [ ] **Step 4: Write `profile`**
 
@@ -3534,6 +4896,13 @@ CONTAINER_FOLDERS = ("Christmas songs", "Psalms")
 MASHUP_PREFIX = "mashup"
 """A folder whose name starts with this (any case) is a mashup, a song of its own."""
 
+NEVER_READ_FOLDERS: tuple[str, ...] = ("__MACOSX", "thumbnail", "CCLI docs", "_backups")
+"""Folders inside a song folder that no command looks into."""
+
+MIN_LEAD_IN_INDENT_SPACES: int = 2
+"""Fewest regular spaces a line with a lead-in chord is indented by (rules document 2.3, lyric
+line item 4, says only "a few spaces"; placement uses this as the least that works)."""
+
 TWIPS_TO_MILLIPOINTS: int = 50
 """One twentieth of a point is 50 millipoints."""
 
@@ -3552,7 +4921,8 @@ LABELS: tuple[str, ...] = (
     "Refrain",
     "Reading",
 )
-"""Section labels of the rules document (2.3), in its order."""
+"""Section labels of the rules document (2.3), in its order. It is the document's list of
+spellings (it has ``Verse 1`` and ``Verse 2`` and no ``Verse 3``), not a closed set of labels."""
 
 ROADMAP_TOKENS: dict[str, str] = {
     "V": "Verse",
@@ -3564,7 +4934,10 @@ ROADMAP_TOKENS: dict[str, str] = {
     "O": "Outro",
     "R": "Reading",
 }
-"""Road map initials (rules document 2.2) to the kind of section they stand for."""
+"""Road map initials (rules document 2.2) to the kind of section they stand for.
+
+Each value names the kind, not the labels: the spec's table lets ``I`` mean intro or
+instrumental, ``C`` also a refrain, ``P`` also a prechorus. Do not match labels against it."""
 
 
 @dataclass(frozen=True)
@@ -3752,50 +5125,63 @@ PACKET_LARGE_PRINT = SheetProfile(
 
 - [ ] **Step 5: Run the ordinary tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_profile.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile.py -q`
 
-Expected: all pass.
+Expected: 25 passed.
 
-- [ ] **Step 6: Run the rules document test against the real file and see it pass**
+- [ ] **Step 6: Run the rules document test, first with the variable unset, then against the real file**
 
-Run, in PowerShell (the path has an apostrophe and an ampersand, so keep the double quotes):
+Run the unset check first, in PowerShell (a failed test is always selected again by testmon,
+so this order shows the failure reliably):
+
+```powershell
+$env:SONGSHEETS_RULES_DOC = $null
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile_rules_document.py -q
+```
+
+Expected: 51 failed, each with `SONGSHEETS_RULES_DOC is not set` (a failure, not a skip).
+
+Then run it against the real file (the path has an apostrophe and an ampersand, so keep the
+double quotes):
 
 ```powershell
 $env:SONGSHEETS_RULES_DOC = "<Songs folder>\__About, Other\Template\Song Sheet Formatting Rules.md"
-uv run pytest tests/unit/test_profile_rules_document.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile_rules_document.py -q
 ```
 
-Expected: 51 passed. With `SONGSHEETS_RULES_DOC` unset the same command must fail every test
-with `SONGSHEETS_RULES_DOC is not set` (a failure, not a skip).
+Expected: 51 passed.
 
-- [ ] **Step 7: Run the lint and type gates**
+- [ ] **Step 7: Take `profile` off `NOT_YET_WRITTEN`**
+
+`src/songsheets/profile.py` now exists, so the fitness test of Task 1 fails until its name is
+removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
+the `NOT_YET_WRITTEN` assignment so it reads (this is the set after Tasks 1 and 2, with
+`profile` taken out; `ruff format` wraps it as shown):
+
+```python
+NOT_YET_WRITTEN: frozenset[str] = frozenset(
+    {"metrics", "chords", "chordpro", "placement", "docx_io"}
+)
+```
+
+Run: `uv run ruff format tests/fitness/import_rules.py` and then
+`python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon`
+
+Expected: PASS, with `profile`'s imports now checked.
+
+- [ ] **Step 8: Run the lint and type gates**
 
 Run: `uv run ruff format src tests; uv run ruff check src tests; uv run mypy src tests`
 
 Expected: ruff reports `All checks passed!` and mypy `Success: no issues found`.
 
-- [ ] **Step 8: Stage the files**
+- [ ] **Step 9: Stage the files**
 
 ```bash
-git add src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py
+git add src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py tests/fitness/import_rules.py
 ```
 
-- [ ] **Before this commit: take `profile` off `NOT_YET_WRITTEN`**
-
-`src/songsheets/profile.py` now exists, so the fitness test of Task 1 fails until its name is
-removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
-the `NOT_YET_WRITTEN` assignment so it reads:
-
-```python
-NOT_YET_WRITTEN: frozenset[str] = frozenset({"metrics", "chords", "chordpro", "placement", "docx_io"})
-```
-
-Run: `uv run ruff format tests/fitness/import_rules.py` and then
-`uv run pytest tests/fitness -q --no-testmon`
-Expected: PASS, with `profile`'s imports now checked. Stage it with this task's
-other files before committing: `git add tests/fitness/import_rules.py`.
-
-- [ ] **Step 9: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git commit -m "feat(profile): add sheet profiles and placement constants checked against the rules document"
@@ -3823,7 +5209,13 @@ rounding rather than truncating keeps the error under half a millipoint for ever
 **Fallback.** A character missing from the Arial face file is measured from Segoe UI Symbol
 (`seguisym.ttf`, regular, whatever the face; the flat sign U+266D is 451 per mille there).
 A character in neither raises `UnknownCharacterError`, a `ValueError` carrying `.char`, never
-a width of zero. The caller, which knows the song and line, adds them to its report.
+a width of zero. The caller, which knows the song and line, adds them to its report. Only the
+Basic Multilingual Plane (code points up to U+FFFF) is read, so a character above U+FFFF is
+reported even if Segoe UI Symbol has it; the message says "Basic Multilingual Plane". The error
+can be copied and pickled, and its message is plain ASCII so any console prints it.
+
+**Damaged files.** A font file that is empty, cut short or not TrueType raises
+`FontFileError`, never a bare `struct.error`.
 
 Measured facts this task's tests pin (checked against the real files on 2026-12-06): in
 Arial Bold a `W` is 944 per mille, the same as regular, so the "bold is measured from the bold
@@ -3832,6 +5224,7 @@ file" test uses `b` (556 regular, 611 bold) instead.
 **Files:**
 - Create: `src/songsheets/metrics.py`
 - Test: `tests/unit/test_metrics.py`
+- Modify: `tests/fitness/import_rules.py` (take `metrics` off `NOT_YET_WRITTEN`)
 
 **Interfaces:**
 - Consumes: `songsheets.profile.SUPERSCRIPT_WIDTH_PERCENT` (Task 3). Environment variable
@@ -3839,11 +5232,11 @@ file" test uses `b` (556 regular, 611 bold) instead.
   `arialbd.ttf`, `ariali.ttf`, `arialbi.ttf`, `seguisym.ttf`.
 - Produces, in `songsheets.metrics`:
   - `class Face(enum.Enum)`: `REGULAR`, `BOLD`, `ITALIC`, `BOLD_ITALIC` (each value is its file name)
-  - `class FontFileError(OSError)`: a font file is missing or unreadable (message names the file and `SONGSHEETS_FONT_DIR`)
-  - `class UnknownCharacterError(ValueError)`: `__init__(self, char: str)`, attribute `.char`
+  - `class FontFileError(OSError)`: a font file is missing, unreadable, empty, cut short or not TrueType (message names the file; for a missing file also `SONGSHEETS_FONT_DIR`)
+  - `class UnknownCharacterError(ValueError)`: `__init__(self, char: str)`, attribute `.char`; copyable and picklable; the message is ASCII
   - `def text_width(text: str, size_pt: float, face: Face = Face.REGULAR, *, superscript: bool = False) -> int` (millipoints; `ValueError` when `size_pt <= 0`)
   - `def space_width(size_pt: float, face: Face = Face.REGULAR) -> int` (millipoints)
-  - private `_load_font(path: Path) -> dict[int, int]` (cached; code point to per-mille advance), `_font_dir() -> Path`; constants `FONT_DIR_ENV`, `DEFAULT_FONT_DIR`, `SYMBOL_FONT_FILE`
+  - private `_load_font(path: Path) -> dict[int, int]` (cached; code point to per-mille advance), `_parse_widths(data: bytes, path: Path) -> dict[int, int]`, `_font_dir() -> Path`; constants `FONT_DIR_ENV`, `DEFAULT_FONT_DIR`, `SYMBOL_FONT_FILE`
 
 - [ ] **Step 1: Write the tests**
 
@@ -3856,6 +5249,8 @@ tool turns them into invisible characters.
 
 from __future__ import annotations
 
+import copy
+import pickle
 from pathlib import Path
 
 import pytest
@@ -3945,17 +5340,50 @@ class TestTextWidth:
 
         Function under test: :func:`songsheets.metrics.text_width`
         """
-        # Arrange: Arial has no U+266D, so the width comes from seguisym.ttf.
+        # Arrange: Arial has no U+266D, so the width comes from seguisym.ttf (451 per mille).
         arial = metrics._load_font(metrics._font_dir() / Face.REGULAR.value)
-        symbol = metrics._load_font(metrics._font_dir() / metrics.SYMBOL_FONT_FILE)
 
         # Act
         width = text_width(chr(0x266D), 12)
 
         # Assert
         assert 0x266D not in arial
-        assert width == symbol[0x266D] * 12
-        assert width > 0
+        assert width == 451 * 12
+
+    @pytest.mark.parametrize(
+        ("char", "permille"),
+        [
+            ("~", 584),
+            (chr(0xA9), 737),
+            (chr(0xE9), 556),
+            (chr(0xB0), 400),
+            (chr(0x1FF), 611),
+            (chr(0x266D), 451),
+        ],
+    )
+    def test_widths_across_cmap_segments(self, char: str, permille: int) -> None:
+        """When characters from each cmap segment kind are measured at 1 pt, text_width is exact.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange: ~ ends Arial's ASCII segment; the next four sit in the indirect segment
+        # (U+00A0 to U+01FF); the flat sign comes from Segoe UI Symbol.
+        # Act
+        width = text_width(char, 1)
+
+        # Assert: at 1 pt (1000 millipoints) the width is the per-mille value.
+        assert width == permille
+
+    @pytest.mark.parametrize(
+        ("text", "size", "expected"),
+        [(" - ", 12, 10668), (" - ", 14, 12446), (" ", 14, 3892)],
+    )
+    def test_widths_that_placement_relies_on(self, text: str, size: float, expected: int) -> None:
+        """When a spaced hyphen or a 14 pt space is measured, text_width should give placement's.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        assert text_width(text, size) == expected
 
     def test_unknown_character_raises_and_names_it(self) -> None:
         """When a character is in neither font, text_width should raise UnknownCharacterError.
@@ -3971,6 +5399,37 @@ class TestTextWidth:
         assert raised.value.char == unknown
         assert "U+0378" in str(raised.value)
         assert isinstance(raised.value, ValueError)
+
+    def test_unknown_character_error_can_be_copied_and_pickled(self) -> None:
+        """When an UnknownCharacterError is copied or pickled, it should keep its character.
+
+        Function under test: :class:`songsheets.metrics.UnknownCharacterError`
+        """
+        # Arrange
+        original = UnknownCharacterError(chr(0x378))
+
+        # Act
+        copied = copy.copy(original)
+        unpickled = pickle.loads(pickle.dumps(original))
+
+        # Assert
+        assert (copied.char, unpickled.char) == (chr(0x378), chr(0x378))
+        assert str(unpickled) == str(original)
+
+    def test_message_is_ascii_even_for_a_character_the_console_cannot_print(self) -> None:
+        """When the character is above U+FFFF, the message should still be plain ASCII.
+
+        Function under test: :class:`songsheets.metrics.UnknownCharacterError`
+        """
+        # Arrange: U+1D12B (a double flat) is in Segoe UI Symbol, but only above the BMP.
+        error = UnknownCharacterError(chr(0x1D12B))
+
+        # Act
+        message = str(error)
+
+        # Assert
+        assert message.isascii()
+        assert "U+1D12B" in message
 
     @pytest.mark.parametrize("size", [0, -12])
     def test_size_must_be_positive(self, size: float) -> None:
@@ -3995,6 +5454,22 @@ class TestTextWidth:
         with pytest.raises(FontFileError, match=r"arial\.ttf") as raised:
             text_width("a", 12)
         assert metrics.FONT_DIR_ENV in str(raised.value)
+
+    @pytest.mark.parametrize("content", [b"", b"\x00\x01\x00\x00\x00", b"not a font at all"])
+    def test_corrupt_font_file_is_a_clear_error(
+        self, content: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a font file is empty, cut short or no font, text_width should raise FontFileError.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        (tmp_path / Face.REGULAR.value).write_bytes(content)
+        monkeypatch.setenv(metrics.FONT_DIR_ENV, str(tmp_path))
+
+        # Act / Assert
+        with pytest.raises(FontFileError, match=r"arial\.ttf"):
+            text_width("a", 12)
 
     def test_fonts_are_loaded_once(self) -> None:
         """When the same face is measured twice, text_width should read its file once.
@@ -4034,7 +5509,10 @@ class TestSpaceWidth:
 
 - [ ] **Step 2: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_metrics.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_metrics.py -q`
+
+(The wrapper is required on this machine. Testmon is on: an immediate re-run with nothing
+changed selects no tests, which is not a failure.)
 
 Expected: collection error `ImportError: cannot import name 'metrics' from 'songsheets'`.
 
@@ -4085,17 +5563,24 @@ class FontFileError(OSError):
 
 
 class UnknownCharacterError(ValueError):
-    """A character is in neither Arial nor Segoe UI Symbol, so it has no width.
+    """A character has no width: it is not in the Basic Multilingual Plane of either font.
 
-    The caller adds where it was found (the song and line); this error carries the character.
+    Only code points up to U+FFFF are read (the fonts' format 4 character maps), so a character
+    above U+FFFF is reported here even if Segoe UI Symbol has it. The caller adds where it was
+    found (the song and line); this error carries the character.
     """
 
     def __init__(self, char: str) -> None:
-        """Remember ``char`` and name it, with its code point, in the message."""
-        super().__init__(
-            f"no width for {char!r} (U+{ord(char):04X}): not in Arial or Segoe UI Symbol"
-        )
+        """Remember ``char``; its one argument keeps the error copyable and picklable."""
+        super().__init__(char)
         self.char = char
+
+    def __str__(self) -> str:
+        """Name the character by code point, in plain ASCII, so any console can print it."""
+        return (
+            f"no width for {self.char!a} (U+{ord(self.char):04X}): not in the Basic "
+            f"Multilingual Plane of Arial or Segoe UI Symbol"
+        )
 
 
 def _font_dir() -> Path:
@@ -4116,6 +5601,10 @@ def _load_font(path: Path) -> dict[int, int]:
     Parses the ``head``, ``hhea``, ``hmtx`` and ``cmap`` tables (Windows Unicode BMP,
     format 4). Cached, so each file is read once per process. Code points above U+FFFF are
     not covered.
+
+    Raises:
+        FontFileError: the file is missing, is not TrueType, or is cut short.
+
     """
     try:
         data = path.read_bytes()
@@ -4124,6 +5613,16 @@ def _load_font(path: Path) -> dict[int, int]:
             f"cannot read font file {path}: {error}. Set {FONT_DIR_ENV} to the folder that "
             f"holds Arial and Segoe UI Symbol."
         ) from error
+    if data[:4] not in (b"\x00\x01\x00\x00", b"true"):
+        raise FontFileError(f"{path} is not a TrueType font file")
+    try:
+        return _parse_widths(data, path)
+    except (struct.error, IndexError) as error:
+        raise FontFileError(f"{path} is cut short or damaged: {error}") from error
+
+
+def _parse_widths(data: bytes, path: Path) -> dict[int, int]:
+    """Return code point -> per-mille advance from the bytes of a TrueType file."""
     (table_count,) = struct.unpack_from(">H", data, 4)
     tables: dict[str, int] = {}
     for index in range(table_count):
@@ -4216,39 +5715,40 @@ def space_width(size_pt: float, face: Face = Face.REGULAR) -> int:
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_metrics.py tests/unit/test_profile.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_metrics.py tests/unit/test_profile.py -q`
 
-Expected: all pass. They need the Windows fonts; on a machine without them,
-set `SONGSHEETS_FONT_DIR`.
+Expected: 61 passed (36 in `test_metrics.py`, 25 in `test_profile.py`). They need the Windows
+fonts; on a machine without them, set `SONGSHEETS_FONT_DIR`.
 
-- [ ] **Step 5: Run the lint and type gates**
-
-Run: `uv run ruff format src tests; uv run ruff check src tests; uv run mypy src tests`
-
-Expected: ruff reports `All checks passed!` and mypy `Success: no issues found`.
-
-- [ ] **Step 6: Stage the files**
-
-```bash
-git add src/songsheets/metrics.py tests/unit/test_metrics.py
-```
-
-- [ ] **Before this commit: take `metrics` off `NOT_YET_WRITTEN`**
+- [ ] **Step 5: Take `metrics` off `NOT_YET_WRITTEN`**
 
 `src/songsheets/metrics.py` now exists, so the fitness test of Task 1 fails until its name is
 removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
-the `NOT_YET_WRITTEN` assignment so it reads:
+the `NOT_YET_WRITTEN` assignment so it reads (this is the set after Task 3, with `metrics`
+taken out):
 
 ```python
 NOT_YET_WRITTEN: frozenset[str] = frozenset({"chords", "chordpro", "placement", "docx_io"})
 ```
 
 Run: `uv run ruff format tests/fitness/import_rules.py` and then
-`uv run pytest tests/fitness -q --no-testmon`
-Expected: PASS, with `metrics`'s imports now checked. Stage it with this task's
-other files before committing: `git add tests/fitness/import_rules.py`.
+`python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon`
 
-- [ ] **Step 7: Commit**
+Expected: PASS, with `metrics`'s imports now checked.
+
+- [ ] **Step 6: Run the lint and type gates**
+
+Run: `uv run ruff format src tests; uv run ruff check src tests; uv run mypy src tests`
+
+Expected: ruff reports `All checks passed!` and mypy `Success: no issues found`.
+
+- [ ] **Step 7: Stage the files**
+
+```bash
+git add src/songsheets/metrics.py tests/unit/test_metrics.py tests/fitness/import_rules.py
+```
+
+- [ ] **Step 8: Commit**
 
 ```bash
 git commit -m "feat(metrics): measure text widths from the Arial and Segoe UI Symbol font files"
@@ -4261,6 +5761,7 @@ git commit -m "feat(metrics): measure text widths from the Arial and Segoe UI Sy
 **Files:**
 - Create: `src/songsheets/chords.py`
 - Test: `tests/unit/test_chords.py` (create)
+- Modify: `tests/fitness/import_rules.py`
 
 **Interfaces:**
 - Consumes: nothing from the package; standard library `re` and `dataclasses` only.
@@ -4269,10 +5770,10 @@ git commit -m "feat(metrics): measure text widths from the Arial and Segoe UI Sy
   - `@dataclass(frozen=True) class Chord: root: str; quality: str = ""; bass: str | None = None`, with properties `is_numbers -> bool` and `is_no_chord -> bool`. `root` and `bass` are a letter note (`A`, `C#`, `Bb`) or a scale degree (`6`, `#4`, `b7`; a flat is always stored as `b`), keeping the accidental they were written with. `quality` is one of `QUALITIES`. Constructing an impossible chord raises `ChordError`.
   - `NO_CHORD: Chord` (root `N.C.`), `NO_CHORD_NAME = "N.C."`.
   - `KEYS: tuple[str, ...]` = `C Db D Eb E F F# Gb G Ab A Bb B`; `LETTERS = "CDEFGAB"`.
-  - `QUALITIES: tuple[str, ...]` = `"" m 2 6 7 9 11 13 m2 m6 m7 m9 m11 maj maj7 maj9 sus sus2 sus4 7sus 7sus4 add add9 m7b5 dim dim7 aug`.
-  - `def parse_letters(name: str) -> Chord` and `def parse_numbers(name: str) -> Chord`: `N.C.` gives `NO_CHORD`; the flat sign (U+266D) and sharp sign (U+266F) are read as `b` and `#`; the degree sign and `o` are stored as `dim` (`C°` is `Cdim`, `Co7` is `Cdim7`) and `+` as `aug`; a capital `M` alone (`CM`, `C#M`) is rejected, never read as minor.
+  - `QUALITIES: tuple[str, ...]` = `"" m 2 6 7 9 11 13 m2 m6 m7 m9 m11 maj maj7 maj9 sus sus2 sus4 7sus 7sus4 add add9 m7b5 dim dim7 aug 5 add2 add4 add11 madd9 m13 maj13 7b9 7#9 9sus4`. The first 27 cover every quality in spec section 12.1, probe P3 and rules section 2.4 and their ordinary neighbors; the last ten are further ordinary chord names a chart holds. The list is closed: any other quality is rejected, and a name the catalog needs later is added here with its test rows, not by loosening the parser.
+  - `def parse_letters(name: str) -> Chord` and `def parse_numbers(name: str) -> Chord`: `N.C.` gives `NO_CHORD`; the flat sign (U+266D) and sharp sign (U+266F) are read as `b` and `#`; the degree sign and `o` are stored as `dim` (`C°` is `Cdim`, `Co7` is `Cdim7`) and `+` as `aug`; a capital `M` alone (`CM`, `C#M`) is rejected, never read as minor, and a capital `M` before a number (`CM7`) is rejected with the hint `write maj7`.
   - `def format_chord(chord: Chord) -> str`: the one-line ChordPro name; `parse_letters(format_chord(c)) == c` for a letter chord, `parse_numbers(format_chord(c)) == c` for a numbers chord.
-  - `def check_key(key: str) -> str`: returns a key in `KEYS`; a minor key raises with `write its relative major <X> instead`; anything else raises with `not a major key`.
+  - `def check_key(key: str) -> str`: returns a key in `KEYS`; a minor key raises with `write its relative major <X> instead`; a major key spelled another way (`C#`, `Cb`) raises with `is spelled <X> here`; anything else raises with `not a major key`.
   - `def to_numbers(chord: Chord, key: str) -> Chord`, `def to_letters(chord: Chord, key: str) -> Chord`, `def transpose(chord: Chord, from_key: str, to_key: str) -> Chord`. The degree comes from the letter name and the accidental from the pitch difference; a note that would need a double sharp or flat raises (`D#` in Gb, `#7` in F#). Quality digits are never transposed.
 
 - [ ] **Step 1: Write the failing tests**
@@ -4305,10 +5806,12 @@ from songsheets.chords import (
 )
 
 FLAT_SIGN = chr(0x266D)
+SHARP_SIGN = chr(0x266F)
 DEGREE_SIGN = chr(0xB0)
 NOTE_NAMES = tuple(letter + accidental for letter in LETTERS for accidental in ("", "#", "b"))
 NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
+NEW_QUALITIES = ("5", "add2", "add4", "add11", "madd9", "m13", "maj13", "7b9", "7#9", "9sus4")
 
 
 def _pitch(note: str) -> int:
@@ -4320,6 +5823,9 @@ def _spellable(note: str, key: str) -> bool:
     """Whether ``note`` is at most one sharp or flat from its letter's scale note in ``key``."""
     step = (LETTERS.index(note[0]) - LETTERS.index(key[0])) % 7
     return (_pitch(note) - _pitch(key) - MAJOR_STEPS[step]) % 12 in (0, 1, 11)
+
+
+SPELLABLE_PAIRS = [(key, note) for key in KEYS for note in NOTE_NAMES if _spellable(note, key)]
 
 
 @st.composite
@@ -4346,6 +5852,7 @@ class TestChord:
             ("6", "", "E"),
             ("8", "", None),
             ("N.C.", "m", None),
+            ("N.C.", "", "C"),
         ],
     )
     def test_rejects_parts_no_chord_name_gives(
@@ -4368,6 +5875,17 @@ class TestChord:
         Function under test: :meth:`songsheets.chords.Chord.is_numbers`
         """
         assert chord.is_numbers is expected
+
+    @pytest.mark.parametrize(
+        ("chord", "expected"),
+        [(NO_CHORD, True), (Chord("A", "7", "C#"), False), (Chord("6", "m"), False)],
+    )
+    def test_tells_no_chord_from_a_chord(self, chord: Chord, expected: bool) -> None:
+        """When asked, Chord.is_no_chord should say whether the chord is N.C.
+
+        Function under test: :meth:`songsheets.chords.Chord.is_no_chord`
+        """
+        assert chord.is_no_chord is expected
 
 
 class TestParseLetters:
@@ -4399,6 +5917,18 @@ class TestParseLetters:
             ("C13", Chord("C", "13")),
             ("Cb", Chord("Cb")),
             ("E#", Chord("E#")),
+            ("F" + SHARP_SIGN + "m7", Chord("F#", "m7")),
+            ("A/C" + SHARP_SIGN, Chord("A", "", "C#")),
+            ("Cmadd9", Chord("C", "madd9")),
+            ("Cadd2", Chord("C", "add2")),
+            ("Cadd4", Chord("C", "add4")),
+            ("Cadd11", Chord("C", "add11")),
+            ("Cm13", Chord("C", "m13")),
+            ("Cmaj13", Chord("C", "maj13")),
+            ("C7b9", Chord("C", "7b9")),
+            ("C7#9", Chord("C", "7#9")),
+            ("C9sus4", Chord("C", "9sus4")),
+            ("C5", Chord("C", "5")),
         ],
     )
     def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
@@ -4446,6 +5976,20 @@ class TestParseLetters:
         assert repr(name) in str(caught.value)
         assert "capital M" in str(caught.value)
 
+    @pytest.mark.parametrize(("name", "hint"), [("CM7", "write maj7"), ("C#M9", "write maj9")])
+    def test_hints_maj_for_a_capital_m_before_a_number(self, name: str, hint: str) -> None:
+        """When the quality is a capital M and a number, parse_letters should say to write maj.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_letters(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
+        assert hint in str(caught.value)
+
     @pytest.mark.parametrize("name", ["H", "", "A/", "Cxyz", "CM7", "A/H", "6m", "C/E/G"])
     def test_rejects_a_name_that_is_not_a_letter_chord(self, name: str) -> None:
         """When the name is not a supported letter chord, parse_letters should name it.
@@ -4477,6 +6021,9 @@ class TestParseNumbers:
             ("5sus4", Chord("5", "sus4")),
             ("111", Chord("1", "11")),
             ("1" + DEGREE_SIGN, Chord("1", "dim")),
+            (SHARP_SIGN + "4m7b5", Chord("#4", "m7b5")),
+            ("15", Chord("1", "5")),
+            ("b77b9", Chord("b7", "7b9")),
         ],
     )
     def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
@@ -4583,7 +6130,26 @@ class TestCheckKey:
         assert repr(key) in str(caught.value)
         assert f"relative major {major} instead" in str(caught.value)
 
-    @pytest.mark.parametrize("key", ["H", "", "C#", "Cb", "c", "Hm", "D/F#"])
+    @pytest.mark.parametrize(
+        ("key", "spelled"),
+        [("C#", "Db"), ("D#", "Eb"), ("G#", "Ab"), ("A#", "Bb"), ("Cb", "B"), ("E#", "F")],
+    )
+    def test_rejects_a_major_key_spelled_another_way_naming_the_spelling(
+        self, key: str, spelled: str
+    ) -> None:
+        """When given a key whose pitch is in KEYS under another spelling, check_key says which.
+
+        Function under test: :func:`songsheets.chords.check_key`
+        """
+        # Act
+        with pytest.raises(ChordError) as caught:
+            check_key(key)
+
+        # Assert
+        assert repr(key) in str(caught.value)
+        assert f"is spelled {spelled} here" in str(caught.value)
+
+    @pytest.mark.parametrize("key", ["H", "", "c", "Hm", "D/F#"])
     def test_rejects_a_name_that_is_not_a_key(self, key: str) -> None:
         """When given a name that is not an accepted key, check_key should name it.
 
@@ -4738,7 +6304,15 @@ class TestToLetters:
 
         Function under test: :func:`songsheets.chords.to_letters`
         """
-        assert to_letters(parse_numbers("2m7"), key).quality == "m7"
+        # Arrange
+        second_note = LETTERS[(LETTERS.index(key[0]) + 1) % 7]
+
+        # Act
+        name = format_chord(to_letters(parse_numbers("2m7"), key))
+
+        # Assert
+        assert name.startswith(second_note)
+        assert name.endswith("m7")
 
     def test_keeps_no_chord(self) -> None:
         """When given N.C., to_letters should return it unchanged.
@@ -4775,6 +6349,36 @@ class TestToLetters:
         """
         with pytest.raises(ChordError, match="'H'"):
             to_letters(Chord("5"), "H")
+
+    @pytest.mark.parametrize(("key", "note"), SPELLABLE_PAIRS)
+    def test_gives_back_every_spellable_note_in_every_key(self, key: str, note: str) -> None:
+        """When a spellable note is numbered and written back in its key, it should be unchanged.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = Chord(note, "m7", note)
+
+        # Act
+        result = to_letters(to_numbers(chord, key), key)
+
+        # Assert
+        assert result == chord
+
+    @pytest.mark.parametrize("quality", NEW_QUALITIES)
+    def test_gives_back_each_added_quality(self, quality: str) -> None:
+        """When a chord with an added quality is numbered and written back, it is unchanged.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = Chord("Bb", quality, "D")
+
+        # Act
+        result = to_letters(to_numbers(chord, "Eb"), "Eb")
+
+        # Assert
+        assert result == chord
 
     @given(_letter_chords_in_a_key())
     def test_gives_back_the_letter_chord_numbered_in_the_same_key(
@@ -4818,11 +6422,32 @@ class TestTranspose:
         Function under test: :func:`songsheets.chords.transpose`
         """
         assert format_chord(transpose(parse_letters(name), from_key, to_key)) == expected
+
+    @pytest.mark.parametrize(
+        ("chord", "from_key", "to_key", "message"),
+        [
+            (Chord("C"), "H", "G", "'H'"),
+            (Chord("C"), "C", "H", "'H'"),
+            (Chord("C"), "Bm", "G", "relative major D"),
+            (Chord("C"), "C", "F#m", "relative major A"),
+            (Chord("6"), "C", "G", "already in numbers"),
+            (Chord("B#"), "C", "F#", "#7 in F#"),
+        ],
+    )
+    def test_rejects_a_key_a_numbers_chord_or_a_double_accidental(
+        self, chord: Chord, from_key: str, to_key: str, message: str
+    ) -> None:
+        """When a key or chord cannot be converted, transpose should raise ChordError naming it.
+
+        Function under test: :func:`songsheets.chords.transpose`
+        """
+        with pytest.raises(ChordError, match=message):
+            transpose(chord, from_key, to_key)
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chords.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
 Expected: collection fails with `ModuleNotFoundError: No module named 'songsheets.chords'`.
 
@@ -4879,6 +6504,16 @@ QUALITIES: tuple[str, ...] = (
     "dim",
     "dim7",
     "aug",
+    "5",
+    "add2",
+    "add4",
+    "add11",
+    "madd9",
+    "m13",
+    "maj13",
+    "7b9",
+    "7#9",
+    "9sus4",
 )
 """Every quality a chord may have, in the form a ChordPro file writes it."""
 
@@ -4992,6 +6627,11 @@ def _parse(name: str, pattern: re.Pattern[str], kind: str) -> Chord:
         raise ChordError(
             f"{name!r}: a capital M is not read as minor; write m for minor or maj for major"
         )
+    if quality[:1] == "M" and quality[1:].isdigit():
+        raise ChordError(
+            f"{name!r}: a capital M is not read as minor; "
+            f"write maj{quality[1:]} for a major chord with that number"
+        )
     if quality not in QUALITIES:
         raise ChordError(f"{name!r} has a quality that is not supported: {quality!r}")
     return Chord(match["root"], quality, match["bass"])
@@ -5008,11 +6648,15 @@ def check_key(key: str) -> str:
 
     Raises:
         ChordError: ``key`` is a minor key (the message names the relative major to write
-            instead) or is not a key at all.
+            instead), a major key under another spelling (``C#``: the message names ``Db``), or
+            is not a key at all.
 
     """
     if key in KEYS:
         return key
+    if _LETTER_NOTE.fullmatch(key) is not None:
+        spelled = next(name for name in KEYS if _pitch(name) == _pitch(key))
+        raise ChordError(f"{key!r} is spelled {spelled} here; use one of {', '.join(KEYS)}")
     tonic = key[:-1]
     if key.endswith("m") and _LETTER_NOTE.fullmatch(tonic) is not None:
         raise ChordError(
@@ -5113,36 +6757,36 @@ def _note(degree: str, key: str) -> str:
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chords.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
-Expected: `337 passed`.
+Expected: `609 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Run the linters and type checker**
+- [ ] **Step 5: Take `chords` off `NOT_YET_WRITTEN` and run the fitness tests**
 
-Run: `uv run ruff check src/songsheets/chords.py tests/unit/test_chords.py; uv run ruff format --check src/songsheets/chords.py tests/unit/test_chords.py; uv run mypy src/songsheets/chords.py tests/unit/test_chords.py`
-
-Expected: `All checks passed!`, `2 files already formatted`, `Success: no issues found in 2 source files`.
-
-- [ ] **Step 6: Stage the files**
-
-Run: `git add src/songsheets/chords.py tests/unit/test_chords.py`
-
-- [ ] **Before this commit: take `chords` off `NOT_YET_WRITTEN`**
-
-`src/songsheets/chords.py` now exists, so the fitness test of Task 1 fails until its name is
-removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
-the `NOT_YET_WRITTEN` assignment so it reads:
+`src/songsheets/chords.py` now exists, so the fitness test of Task 1 fails until the module's
+name is removed from the set of modules not yet written. In `tests/fitness/import_rules.py`,
+delete `"chords"` from the set in `NOT_YET_WRITTEN` so the assignment reads:
 
 ```python
 NOT_YET_WRITTEN: frozenset[str] = frozenset({"chordpro", "placement", "docx_io"})
 ```
 
 Run: `uv run ruff format tests/fitness/import_rules.py` and then
-`uv run pytest tests/fitness -q --no-testmon`
-Expected: PASS, with `chords`'s imports now checked. Stage it with this task's
-other files before committing: `git add tests/fitness/import_rules.py`.
+`python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon`
 
-- [ ] **Step 7: Commit**
+Expected: PASS, with `chords`'s imports now checked.
+
+- [ ] **Step 6: Run the linters and type checker**
+
+Run: `uv run ruff check src/songsheets/chords.py tests/unit/test_chords.py tests/fitness/import_rules.py; uv run ruff format --check src/songsheets/chords.py tests/unit/test_chords.py tests/fitness/import_rules.py; uv run mypy src/songsheets/chords.py tests/unit/test_chords.py`
+
+Expected: `All checks passed!`, `3 files already formatted`, `Success: no issues found in 2 source files`.
+
+- [ ] **Step 7: Stage the files**
+
+Run: `git add src/songsheets/chords.py tests/unit/test_chords.py tests/fitness/import_rules.py`
+
+- [ ] **Step 8: Commit**
 
 Run: `git commit -m "feat(chords): parse chord names and convert letters to numbers keeping spelling"`
 
@@ -5159,7 +6803,7 @@ Then check it landed: `git log -1 --oneline`.
 - Produces:
   - `class PieceStyle(enum.Enum)`: `NORMAL`, `SUPERSCRIPT`, `SMALL`.
   - `@dataclass(frozen=True) class Piece: text: str; style: PieceStyle; symbol_font: bool = False`.
-  - `def typeset(chord: Chord) -> tuple[Piece, ...]`: the house typesetting of rules section 2.4. Extension numbers `SUPERSCRIPT`; `sus`, `maj`, `add` (and `dim`, `aug`, which the rules do not mention and which are typeset the same way as words) `SMALL`, with a number after them `SUPERSCRIPT`; a sharp or flat `SUPERSCRIPT`, before the number in a numbers chord; a numbers chord's flat is U+266D with `symbol_font=True`, a letter chord's a lowercase `b`; `m`, the slash and the bass's letter or number `NORMAL`. Neighboring runs with the same style and font are joined, so `A/C#` is `A/C` + superscript `#` and `F#7` is `F` + superscript `#7` (section 12.1). Joining the texts gives `format_chord(chord)`, with the flat sign in place of `b` in a numbers chord. "Two chords in one bar" in the 2.4 table is a line-layout rule, not a chord, and is not typeset here.
+  - `def typeset(chord: Chord) -> tuple[Piece, ...]`: the house typesetting of rules section 2.4. Extension numbers `SUPERSCRIPT`; `sus`, `maj`, `add` (and `dim`, `aug`, which the rules do not mention and which are typeset the same way as words: a guess, and an open point to confirm with the user against a real house chart; the test rows for them say so) `SMALL`, with a number after them `SUPERSCRIPT`; a sharp or flat `SUPERSCRIPT`, before the number in a numbers chord; a numbers chord's flat is U+266D with `symbol_font=True`, a letter chord's a lowercase `b`; `m`, the slash and the bass's letter or number `NORMAL`. Neighboring runs with the same style and font are joined, so `A/C#` is `A/C` + superscript `#` and `F#7` is `F` + superscript `#7` (section 12.1). Joining the texts gives `format_chord(chord)`, with the flat sign in place of `b` in a numbers chord. "Two chords in one bar" in the 2.4 table is a line-layout rule, not a chord, and is not typeset here.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -5280,6 +6924,7 @@ class TestTypeset:
                     Piece("1", NORMAL),
                 ),
             ),
+            # dim and aug are not in the rules' 2.4 table: small words is a guess to confirm
             ("Bdim", "C", (Piece("7", NORMAL), Piece("dim", SMALL))),
             ("Caug", "C", (Piece("1", NORMAL), Piece("aug", SMALL))),
             ("F6", "C", (Piece("4", NORMAL), Piece("6", SUPERSCRIPT))),
@@ -5349,6 +6994,7 @@ class TestTypeset:
         [
             (NO_CHORD, (Piece("N.C.", NORMAL),)),
             (Chord("E", "m7b5"), (Piece("Em", NORMAL), Piece("7b5", SUPERSCRIPT))),
+            # dim7: the dim styling is a guess to confirm (see above)
             (
                 Chord("C", "dim7"),
                 (Piece("C", NORMAL), Piece("dim", SMALL), Piece("7", SUPERSCRIPT)),
@@ -5362,6 +7008,16 @@ class TestTypeset:
                     Piece("4", SUPERSCRIPT),
                 ),
             ),
+            (Chord("C", "7#9"), (Piece("C", NORMAL), Piece("7#9", SUPERSCRIPT))),
+            (
+                Chord("1", "7b9"),
+                (Piece("1", NORMAL), Piece("7", SUPERSCRIPT), FLAT_PIECE, Piece("9", SUPERSCRIPT)),
+            ),
+            (
+                Chord("A", "madd9"),
+                (Piece("Am", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
+            ),
+            (Chord("C", "5"), (Piece("C", NORMAL), Piece("5", SUPERSCRIPT))),
             (
                 Chord("b7", "", "b6"),
                 (FLAT_PIECE, Piece("7/", NORMAL), FLAT_PIECE, Piece("6", NORMAL)),
@@ -5407,7 +7063,7 @@ class TestTypeset:
 
 - [ ] **Step 2: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chords.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
 Expected: collection fails with `ImportError: cannot import name 'Piece' from 'songsheets.chords'`.
 
@@ -5522,9 +7178,9 @@ def _join(pieces: list[Piece]) -> tuple[Piece, ...]:
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chords.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
-Expected: `388 passed`.
+Expected: `664 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
 - [ ] **Step 5: Run the linters and type checker**
 
@@ -5549,6 +7205,7 @@ Then check it landed: `git log -1 --oneline`.
 **Files:**
 
 - Create: `src/songsheets/chordpro.py`
+- Modify: `tests/fitness/import_rules.py`
 - Test: `tests/unit/test_chordpro.py`
 
 **Interfaces:**
@@ -5559,11 +7216,13 @@ Then check it landed: `git log -1 --oneline`.
   - `class LineKind(enum.Enum)`: `LYRIC`, `CHORDS_ONLY`, `COMMENT`, `DIRECTIVE`.
   - `class SectionKind(enum.Enum)`: `VERSE`, `CHORUS`, `BRIDGE`, `READING`.
   - `@dataclass(frozen=True) class ChordMark`: `index: int`, `text: str`, `annotation: bool = False`.
-  - `@dataclass(frozen=True) class Line`: `kind: LineKind`, `lyric: str = ""`, `chords: tuple[ChordMark, ...] = ()`, `lead_in: ChordMark | None = None`, `tokens: tuple[str, ...] = ()`, `text: str = ""`, `style: str = "comment_italic"`.
+  - `@dataclass(frozen=True) class Line`: `kind: LineKind`, `lyric: str = ""`, `chords: tuple[ChordMark, ...] = ()`, `lead_in: ChordMark | None = None`, `tokens: tuple[str, ...] = ()`, `text: str = ""`, `style: Literal["comment", "comment_italic"] = "comment_italic"`.
   - `@dataclass(frozen=True) class Section`: `kind: SectionKind`, `label: str`, `lines: tuple[Line, ...]`, `key: str | None = None`.
   - `@dataclass(frozen=True) class Extra`: `text: str`, `position: int`.
   - `@dataclass(frozen=True) class Song`: `title`, `composer`, `copyright`, `ccli`, `key`, `tempo`, `time`, `roadmap`, `arrangement` (all `str | None = None`), `body: tuple[Section | Line, ...] = ()`, `extras: tuple[Extra, ...] = ()`.
   - `def read(text: str) -> Song`.
+- Tests: three classes, grouped by topic, all testing `read`: `TestRead` (the header and the loose parts), `TestReadSections` and `TestReadLines`. Each test names its function under test in its docstring. The module-level helper `_cho(*lines: str) -> str` joins lines with `
+` and ends the text with a newline; Task 8's tests use it too.
 
 **How the model is shaped (read this before the steps).**
 
@@ -5572,7 +7231,7 @@ Then check it landed: `git log -1 --oneline`.
 - An annotation (`[*cresc.]`) is a `ChordMark` with `annotation=True` and the text after the star (`cresc.`). The repeat brace `[*} last time x3]` is the annotation `} last time x3`.
 - `Song.body` holds `Section` items and top-level `Line` items (comments and notes between sections) in file order. A second `{key}` is not a body item: it is the `key` of the next `Section`. The song's first `{key}` is `Song.key`; sections after a key change are in the new key until the next change, and a consumer carries that forward.
 - A directive the module does not know (`{capo: 2}`, `{album: x}`, `{x_other: 1}`, `{meta: album x}`) is an `Extra`: its text exactly as written and `position`, the number of body items before it. It is written just before `body[position]`, or after the last item when `position == len(body)`. An unknown directive inside a section is not an error: it is a `DIRECTIVE` line kept in place in that section's `lines`.
-- Section kinds: `{start_of_verse}` is `VERSE` except that the label `Reading` makes it `READING` and the label `Refrain` makes it `CHORUS`; `{start_of_chorus}` is `CHORUS`; `{start_of_bridge}` is `BRIDGE`. A bare `{start_of_chorus}` is labeled `Chorus`, a bare bridge `Bridge`, a bare verse `Verse`. A chord inside a `READING` section is an error naming the line.
+- Section kinds: `{start_of_verse}` is `VERSE` except that a label whose first word is `Reading` makes it `READING` and one whose first word is `Refrain` makes it `CHORUS` (case, digits, a trailing `*` and anything in parentheses do not count, so `Reading 2` and `Reading (Lorem 2)` are readings; `Readings` is a verse); `{start_of_chorus}` is `CHORUS`; `{start_of_bridge}` is `BRIDGE`. One function, `_kind_of`, decides this from the directive word and the label; `read` calls it, and so does `write` in Task 8. A bare `{start_of_chorus}` is labeled `Chorus`, a bare bridge `Bridge`, a bare verse `Verse`. A chord inside a `READING` section is an error naming the line. So is text after a directive's closing brace (`{capo: 2} # lorem`, `{title: L}{key: G}`).
 
 - [ ] **Step 1: Write the first failing tests (header directives, unknown directives, encoding)**
 
@@ -5730,34 +7389,18 @@ class TestRead:
         # Assert
         assert (song.title, song.key, song.body, song.extras) == ("Lorem", "G", (), ())
 
-    def test_byte_order_mark_and_windows_line_endings(self) -> None:
-        """When a source has a byte order mark and CRLF endings, read should not keep them.
-
-        Function under test: :func:`songsheets.chordpro.read`
-        """
-        # Arrange
-        text = chr(0xFEFF) + "{title: Lorem}\r\n{key: G}\r\n{comment_italic: lorem solum}\r\n"
-
-        # Act
-        song = read(text)
-
-        # Assert
-        assert (song.title, song.key, song.body) == (
-            "Lorem",
-            "G",
-            (Line(kind=LineKind.COMMENT, text="lorem solum"),),
-        )
-
     @pytest.mark.parametrize(
         ("text", "line"),
         [
-            ("{title: Lorem", "line 1"),
+            ("{title: Lorem", "line 1: directive has no closing brace"),
             (_cho("{title: Lorem}", "{title: Ipsum}"), "line 2"),
             (_cho("{key: G}", "", "{tempo: 60}", "{tempo: 70}"), "line 4"),
+            ("{capo: 2} # lorem", "line 1: text after the closing brace"),
+            ("{title: Lorem}{key: G}", "line 1: text after the closing brace"),
         ],
     )
     def test_bad_header_names_the_line(self, text: str, line: str) -> None:
-        """When a directive is unclosed or repeated, read should raise an error naming the line.
+        """When a directive is unclosed, has text after it or repeats, read should name the line.
 
         Function under test: :func:`songsheets.chordpro.read`
         """
@@ -5768,7 +7411,7 @@ class TestRead:
 
 - [ ] **Step 2: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: collection error, `ModuleNotFoundError: No module named 'songsheets.chordpro'`.
 
@@ -5784,13 +7427,16 @@ brackets inside the words, an annotation is a bracket that starts with a star, a
 are ``start_of_verse`` / ``start_of_chorus`` / ``start_of_bridge`` blocks. Chord names stay plain
 strings here; this module imports nothing else from the package.
 
-``write`` then ``read`` gives the same ``Song`` back, and ``read`` then ``write`` gives the same
-text back for any text that ``write`` produced.
+``write`` then ``read`` gives the same ``Song`` back for a consistent song (``write`` raises
+``ChordProError`` for one that ``read`` would change or refuse), and ``read`` then ``write`` gives
+the same text back for any text that ``write`` produced. A file a person has edited by hand is
+written back in the house form: see ``write``.
 """
 
 import enum
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 
 class ChordProError(ValueError):
@@ -5849,7 +7495,7 @@ class Line:
     lead_in: ChordMark | None = None
     tokens: tuple[str, ...] = ()
     text: str = ""
-    style: str = "comment_italic"
+    style: Literal["comment", "comment_italic"] = "comment_italic"
 
 
 @dataclass(frozen=True)
@@ -5919,6 +7565,16 @@ _FIELDS = {
 }
 
 
+def _match_directive(number: int, stripped: str) -> re.Match[str]:
+    """Match one ``{...}`` line, or raise an error naming the line."""
+    match = _DIRECTIVE.fullmatch(stripped)
+    if match is not None and not re.search(r"\}\s*\{", match.group(2)):
+        return match
+    if match is None and "}" not in stripped:
+        raise ChordProError(f"line {number}: directive has no closing brace")
+    raise ChordProError(f"line {number}: text after the closing brace")
+
+
 def _content_line(number: int, raw: str, *, reading: bool) -> Line:
     """Turn one line of words into a ``Line`` (chords are not read yet)."""
     return Line(kind=LineKind.LYRIC, lyric=raw)
@@ -5961,14 +7617,17 @@ class _Parser:
 
     def _directive(self, number: int, stripped: str) -> None:
         """Read one ``{...}`` line."""
-        match = _DIRECTIVE.fullmatch(stripped)
-        if match is None:
-            raise ChordProError(f"line {number}: directive has no closing brace")
+        match = _match_directive(number, stripped)
         name = match.group(1).lower()
         name = _ALIASES.get(name, name)
         value = match.group(2)
         if name in ("comment", "comment_italic"):
-            self.body.append(Line(kind=LineKind.COMMENT, text=value, style=name))
+            line = Line(
+                kind=LineKind.COMMENT,
+                text=value,
+                style="comment" if name == "comment" else "comment_italic",
+            )
+            self.body.append(line)
             return
         field = _FIELDS.get(name)
         if name == "meta":
@@ -6000,36 +7659,36 @@ def read(text: str) -> Song:
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 15 passed.
+Expected: 16 passed. testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Before this commit: take `chordpro` off `NOT_YET_WRITTEN`**
+- [ ] **Step 5: Take `chordpro` off `NOT_YET_WRITTEN` and run the fitness tests**
 
-`src/songsheets/chordpro.py` now exists, so the fitness test of Task 1 fails until its name is
-removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
-the `NOT_YET_WRITTEN` assignment so it reads:
+`src/songsheets/chordpro.py` now exists, so the fitness test of Task 1 fails until the module's
+name is removed from the set of modules not yet written. In `tests/fitness/import_rules.py`,
+delete `"chordpro"` from the set in `NOT_YET_WRITTEN` so the assignment reads:
 
 ```python
 NOT_YET_WRITTEN: frozenset[str] = frozenset({"placement", "docx_io"})
 ```
 
 Run: `uv run ruff format tests/fitness/import_rules.py` and then
-`uv run pytest tests/fitness -q --no-testmon`
-Expected: PASS, with `chordpro`'s imports now checked. Stage it with this task's
-other files before committing: `git add tests/fitness/import_rules.py`.
+`python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon`
 
-- [ ] **Step 5: Commit**
+Expected: PASS, with `chordpro`'s imports now checked (it imports only the standard library).
+
+- [ ] **Step 6: Commit**
 
 ```bash
-git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
+git add src/songsheets/chordpro.py tests/unit/test_chordpro.py tests/fitness/import_rules.py
 ```
 
 ```bash
 git commit -m "feat(chordpro): add the song model and read the header directives"
 ```
 
-- [ ] **Step 6: Write the failing tests for sections, labels and key changes**
+- [ ] **Step 7: Write the failing tests for sections, labels and key changes**
 
 In `tests/unit/test_chordpro.py`, replace everything above the `_cho` helper (the module docstring and the imports) with:
 
@@ -6082,6 +7741,19 @@ class TestReadSections:
             ("{start_of_bridge}", "{end_of_bridge}", SectionKind.BRIDGE, "Bridge"),
             ("{sob: Bridge 2}", "{eob}", SectionKind.BRIDGE, "Bridge 2"),
             ("{start_of_verse: Reading}", "{end_of_verse}", SectionKind.READING, "Reading"),
+            ("{start_of_verse: reading}", "{end_of_verse}", SectionKind.READING, "reading"),
+            ("{start_of_verse: Reading 2}", "{end_of_verse}", SectionKind.READING, "Reading 2"),
+            (
+                "{start_of_verse: Reading (Lorem 2)}",
+                "{end_of_verse}",
+                SectionKind.READING,
+                "Reading (Lorem 2)",
+            ),
+            ('{start_of_verse label="Reading"}', "{end_of_verse}", SectionKind.READING, "Reading"),
+            ('{start_of_verse label="Refrain"}', "{end_of_verse}", SectionKind.CHORUS, "Refrain"),
+            ("{start_of_verse: Refrain 2}", "{end_of_verse}", SectionKind.CHORUS, "Refrain 2"),
+            ("{start_of_verse: Readings}", "{end_of_verse}", SectionKind.VERSE, "Readings"),
+            ("{start_of_chorus: Chorus*}", "{end_of_chorus}", SectionKind.CHORUS, "Chorus*"),
             ("{start_of_verse: Intro}", "{end_of_verse}", SectionKind.VERSE, "Intro"),
             ("{start_of_verse}", "{eov}", SectionKind.VERSE, "Verse"),
         ],
@@ -6191,11 +7863,17 @@ class TestReadSections:
         ("text", "line"),
         [
             (_cho("{title: Lorem}", "{start_of_verse: Verse 1}", "Lorem ipsum"), "line 2"),
-            (_cho("{start_of_verse: Verse 1}", "{end_of_chorus}"), "line 2"),
-            (_cho("{end_of_verse}"), "line 1"),
+            (
+                _cho("{start_of_verse: Verse 1}", "{end_of_chorus}"),
+                "line 2: .*does not close .*from line 1",
+            ),
+            (_cho("{end_of_verse}"), "line 1: .*has no matching start"),
             (_cho("{start_of_verse: Verse 1}", "{start_of_chorus}"), "line 2"),
             (_cho("{key: G}", "", "{key: A}"), "line 3"),
-            (_cho("{key: G}", "{key: A}", "{key: B}", "{start_of_verse}"), "line 3"),
+            (
+                _cho("{key: G}", "{key: A}", "{key: B}", "{start_of_verse}"),
+                "line 3: another .*before the same section",
+            ),
             (_cho("{start_of_verse}", "{key: A}", "{end_of_verse}"), "line 2"),
         ],
     )
@@ -6209,19 +7887,20 @@ class TestReadSections:
             read(text)
 ```
 
-- [ ] **Step 7: Run the tests and see them fail**
+- [ ] **Step 8: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 23 failed, 16 passed. The section tests fail because `{start_of_verse}` and the other section directives are still read as unknown directives and the lines between them as body lines.
+Expected: 31 failed, 17 passed. The section tests fail because `{start_of_verse}` and the other section directives are still read as unknown directives and the lines between them as body lines.
 
-- [ ] **Step 8: Read sections, labels and key changes**
+- [ ] **Step 9: Read sections, labels and key changes**
 
 In `src/songsheets/chordpro.py`, replace the whole `_Parser` class (from `class _Parser:` down to, but not including, `def read(`) with the block below. It adds the section constants and helpers above the class, and the open-section handling, the key-change rule and the closing checks inside it.
 
 ```python
 _DIRECTIVE_WORDS = ("verse", "chorus", "bridge")
 _DEFAULT_LABELS = {"verse": "Verse", "chorus": "Chorus", "bridge": "Bridge"}
+_FIRST_WORD = re.compile(r"[A-Za-z]+")
 _LABEL = re.compile(r'label\s*=\s*(?:"([^"]*)"|(\S.*))')
 
 
@@ -6234,10 +7913,17 @@ def _label_of(value: str) -> str:
 
 
 def _kind_of(word: str, label: str) -> SectionKind:
-    """Return the section kind for a directive word and label (``Reading``, ``Refrain``)."""
-    if word == "verse" and label.casefold() == "reading":
+    """Return the section kind for a directive word and label.
+
+    A verse whose label starts with the word ``Reading`` is a reading, and one whose label starts
+    with ``Refrain`` is a chorus, ignoring case, digits, a trailing ``*`` and anything in
+    parentheses (``Reading 2``, ``Refrain (Lorem 2)``). ``write`` calls this too, so the two agree.
+    """
+    found = _FIRST_WORD.match(label.strip())
+    first = found.group(0).casefold() if found else ""
+    if word == "verse" and first == "reading":
         return SectionKind.READING
-    if word == "verse" and label.casefold() == "refrain":
+    if word == "verse" and first == "refrain":
         return SectionKind.CHORUS
     return SectionKind(word)
 
@@ -6308,9 +7994,7 @@ class _Parser:
 
     def _directive(self, number: int, stripped: str) -> None:
         """Read one ``{...}`` line."""
-        match = _DIRECTIVE.fullmatch(stripped)
-        if match is None:
-            raise ChordProError(f"line {number}: directive has no closing brace")
+        match = _match_directive(number, stripped)
         name = match.group(1).lower()
         name = _ALIASES.get(name, name)
         value = match.group(2)
@@ -6320,7 +8004,12 @@ class _Parser:
         elif name.startswith("end_of_") and word in _DIRECTIVE_WORDS:
             self._end(number, word)
         elif name in ("comment", "comment_italic"):
-            self._add_line(Line(kind=LineKind.COMMENT, text=value, style=name))
+            line = Line(
+                kind=LineKind.COMMENT,
+                text=value,
+                style="comment" if name == "comment" else "comment_italic",
+            )
+            self._add_line(line)
         elif name == "key":
             self._key(number, value)
         else:
@@ -6340,8 +8029,13 @@ class _Parser:
 
     def _end(self, number: int, word: str) -> None:
         """Close the open section."""
-        if self.open is None or self.open.word != word:
+        if self.open is None:
             raise ChordProError(f"line {number}: {{end_of_{word}}} has no matching start")
+        if self.open.word != word:
+            raise ChordProError(
+                f"line {number}: {{end_of_{word}}} does not close "
+                f"{{start_of_{self.open.word}}} from line {self.open.start}"
+            )
         section = Section(
             kind=self.open.kind,
             label=self.open.label,
@@ -6358,7 +8052,7 @@ class _Parser:
         if "key" not in self.fields:
             self.fields["key"] = value
         elif self.pending_key is not None:
-            raise ChordProError(f"line {number}: second {{key}} before the same section")
+            raise ChordProError(f"line {number}: another {{key}} before the same section")
         else:
             self.pending_key = (value, number)
 
@@ -6381,13 +8075,13 @@ class _Parser:
             self.fields[field] = value
 ```
 
-- [ ] **Step 9: Run the tests and see them pass**
+- [ ] **Step 10: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 39 passed.
+Expected: 48 passed.
 
-- [ ] **Step 10: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -6397,7 +8091,7 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 git commit -m "feat(chordpro): read sections, labels and key changes"
 ```
 
-- [ ] **Step 11: Write the failing tests for chords, annotations, lead-ins, chord-only lines and comments**
+- [ ] **Step 12: Write the failing tests for chords, annotations, lead-ins, chord-only lines and comments**
 
 In `tests/unit/test_chordpro.py`, replace the module docstring and imports above `_cho` with:
 
@@ -6487,6 +8181,34 @@ class TestReadLines:
             lead_in=ChordMark(0, "A7/C#"),
         )
 
+    def test_lead_in_then_a_chord_on_the_first_letter(self) -> None:
+        """When a lead-in is followed by a chord on the first letter, read should keep both.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange & Act
+        line = _only_line("[A7/C#] [D]Lorem ipsum")
+
+        # Assert
+        assert line == Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum",
+            chords=(ChordMark(0, "D"),),
+            lead_in=ChordMark(0, "A7/C#"),
+        )
+
+    def test_two_chords_with_no_space_between_have_no_lead_in(self) -> None:
+        """When two chords touch at the start of a line, read should split off no lead-in.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange & Act
+        line = _only_line("[A][B] Lorem")
+
+        # Assert
+        assert line.lead_in is None
+        assert line.chords == (ChordMark(0, "A"), ChordMark(0, "B"))
+
     @pytest.mark.parametrize("written", ["[A]Lorem ipsum", "[*cresc.] Lorem ipsum"])
     def test_no_lead_in_without_the_space_or_for_an_annotation(self, written: str) -> None:
         """When the start mark has no space after it or is an annotation, read should not split it.
@@ -6519,6 +8241,17 @@ class TestReadLines:
 
         # Assert
         assert line == Line(kind=LineKind.CHORDS_ONLY, tokens=tokens)
+
+    def test_trailing_spaces_are_not_kept(self) -> None:
+        """When a lyric line ends in spaces, read should not keep them in the lyric.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange & Act
+        line = _only_line("[G]Lorem ipsum   ")
+
+        # Assert
+        assert line.lyric == "Lorem ipsum"
 
     def test_comment_keeps_bracketed_chords_raw(self) -> None:
         """When a comment holds bracketed chords, read should keep its text raw.
@@ -6571,15 +8304,31 @@ class TestReadLines:
         section = song.body[0]
         assert isinstance(section, Section)
         assert section.lines == (Line(kind=LineKind.LYRIC, lyric="Lorem ipsum dolor"),)
+
+    def test_byte_order_mark_and_line_endings_do_not_reach_a_label_or_chord(self) -> None:
+        """When a source has a byte order mark and CRLF or CR endings, read should not keep them.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        plain = _cho("{title: Lorem}", "{start_of_verse: Verse 1}", "[G]Lorem", "{end_of_verse}")
+
+        # Act
+        with_bom_and_crlf = read(chr(0xFEFF) + plain.replace("\n", "\r\n"))
+        with_cr = read(plain.replace("\n", "\r"))
+
+        # Assert
+        assert with_bom_and_crlf == read(plain)
+        assert with_cr == read(plain)
 ```
 
-- [ ] **Step 12: Run the tests and see them fail**
+- [ ] **Step 13: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 14 failed, 41 passed. The failures are the lyric lines: `[G]` is still part of the words.
+Expected: 17 failed, 51 passed. The failures are the lyric lines and the reading and bracket tests: `[G]` is still part of the words.
 
-- [ ] **Step 13: Read chords, annotations, lead-ins and chord-only lines**
+- [ ] **Step 14: Read chords, annotations, lead-ins and chord-only lines**
 
 In `src/songsheets/chordpro.py`, replace the `_content_line` stub (from `def _content_line` down to, but not including, `_DIRECTIVE_WORDS = `) with the block below. It adds the bracket splitter and the real `_content_line`.
 
@@ -6632,7 +8381,6 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
         and not first.annotation
         and first.index == 0
         and lyric.startswith(" ")
-        and lyric.strip()
         and all(mark.index >= 1 for mark in marks[1:])
     ):
         lead_in = first
@@ -6641,27 +8389,27 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
     return Line(kind=LineKind.LYRIC, lyric=lyric, chords=marks, lead_in=lead_in)
 ```
 
-- [ ] **Step 14: Run the tests and see them pass**
+- [ ] **Step 15: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 55 passed.
+Expected: 68 passed.
 
-- [ ] **Step 15: Run the type check and the linter**
+- [ ] **Step 16: Run the type check and the linter**
 
-Run: `uv run mypy`
+Run: `uv run mypy src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
-Expected: `Success: no issues found`.
+Expected: `Success: no issues found in 2 source files`.
 
-Run: `uv run ruff check src tests`
+Run: `uv run ruff check src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
 Expected: `All checks passed!`
 
-Run: `uv run ruff format --check src tests`
+Run: `uv run ruff format --check src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
-Expected: all files already formatted.
+Expected: `2 files already formatted`.
 
-- [ ] **Step 16: Commit**
+- [ ] **Step 17: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -6681,11 +8429,17 @@ git commit -m "feat(chordpro): read chords, annotations, lead-in chords and chor
 
 **Interfaces:**
 
-- Consumes: everything Task 7 produced (`Song`, `Section`, `Line`, `ChordMark`, `Extra`, `LineKind`, `SectionKind`, `ChordProError`, `read`).
+- Consumes: everything Task 7 produced (`Song`, `Section`, `Line`, `ChordMark`, `Extra`, `LineKind`, `SectionKind`, `ChordProError`, `read`, and `_kind_of`, which `write` calls to check a section's label). In `tests/unit/test_chordpro.py`, the module-level helper `_cho(*lines: str) -> str` from Task 7 Step 1 (joins lines with `\n` and ends the text with a newline).
 - Produces, in `songsheets.chordpro`:
-  - `def write(song: Song) -> str`: always the long directive forms; the header in the fixed order title, composer, copyright, `{meta: ccli N}`, key, tempo, time, `x_roadmap`, `x_arrangement`; unknown directives at their position; one blank line before each body item; text ends with a newline; an empty song gives `""`. Raises `ChordProError` for a section key when the song has no key, and for a chord whose index is outside its lyric.
-  - `def read_file(path: Path) -> Song`: UTF-8, tolerates a byte order mark and Windows line endings. There is no `write_file` yet; file safety comes in a later plan.
-- Guarantees: `read(write(song)) == song` for any song whose sections are consistent (a `READING` section holds no chords, a section `key` needs a song `key`, a chord's index lies inside its lyric, and a `VERSE` is not labeled `Reading` or `Refrain`), and `write(read(text)) == text` for any text that `write` produced.
+  - `def write(song: Song) -> str`: always the long directive forms; the header in the fixed order title, composer, copyright, `{meta: ccli N}`, key, tempo, time, `x_roadmap`, `x_arrangement`; unknown directives at their position (a position past the end is written last); one blank line before each body item; the text ends with a newline and uses `\n` line endings, so the later file writer must open the file with `newline="\n"`; an empty song gives `""`. Raises `ChordProError` for a song that `read` would refuse or change:
+    - a section key when the song has no key, and an `Extra` with a negative position;
+    - a section label that is empty, has a leading or trailing space, or holds a brace or a line break, and a label whose kind `_kind_of` would not give back (a `VERSE` labeled `Reading` or `Refrain 2`, a `READING` not labeled `Reading`);
+    - a `READING` section with a chord, a lead-in chord or a chord-only line that holds a chord (annotations and bars are allowed);
+    - a lyric line whose lyric is empty or only spaces and bars, holds `[` or a line break, would start a directive or a comment (`{` or `#` first), ends in a space, starts with a space under a chord (`read` would take it as a lead-in), or has a chord whose index is outside its lyric.
+  - `def read_file(path: Path) -> Song`: UTF-8, tolerates a byte order mark and Windows line endings; raises `ChordProError` (`<name>: not UTF-8 text`) for any other encoding. There is no `write_file` yet; file safety comes in a later plan.
+- Guarantees: `write(read(text)) == text` for any text that `write` produced, and `read(write(song)) == song` for any song that `write` accepts, provided its marks are sorted by index with `lead_in` at index 0, and its header values, comment text, directive text and chord-only tokens are text on one line without braces or brackets (`write` does not check these).
+- **What `write` changes in a file a person has edited.** `write` is for songs the toolkit builds. Given `read` of a hand-edited file it writes the house form: blank lines inside a section are dropped and one is put before each section; every `#` line is dropped, wherever it sits (whether to keep them as a `Line` kind is a decision for the owner before `meta` is built); header directives go to the fixed order (a `{tempo}` typed after a section moves to the top), `{ccli: 5}` and `{meta: CCLI 5}` become `{meta: ccli 5}`; short names (`{t:}`, `{c:}`, `{soc}`, `{eoc}`) and `label="Verse 1"` become the long spaced forms, and a bare `{start_of_verse}` becomes `{start_of_verse: Verse}`; an unknown directive typed above the title moves below the header; trailing spaces go, chord-only lines are respaced (`[A]  [E]|[D]` becomes `[A] [E] | [D]`), a missing final newline is added and CRLF becomes LF. So a later `sheets meta` must edit the lines it changes and keep the rest of the file as it is; it must not be built as `write(read(file))`.
+- Tests: `TestWrite` (Step 1) and `TestWriteLyricLines` (Step 6) test `write`; `TestReadFile` (Step 11) tests `read_file`; `TestSampleFile`, `TestRoundTrip` and `TestRoundTripProperty` (Steps 16 and 21) group the tests that check `read` and `write` together. Each test names its function under test in its docstring.
 
 - [ ] **Step 1: Write the failing tests for the header, body order, unknown directives and chord-only lines**
 
@@ -6755,8 +8509,11 @@ class TestWrite:
 
         Function under test: :func:`songsheets.chordpro.write`
         """
-        # Arrange & Act & Assert
-        assert write(Song()) == ""
+        # Arrange & Act
+        text = write(Song())
+
+        # Assert
+        assert text == ""
 
     def test_sections_comments_and_extras_in_body_order(self) -> None:
         """When the body has comments and sections, write should keep their order and spacing.
@@ -6867,17 +8624,153 @@ class TestWrite:
 
         # Assert
         assert text == _cho("{start_of_verse: Verse 1}", "{ textfont : Arial }", "{end_of_verse}")
+
+    def test_empty_ccli_number_is_written_without_a_trailing_space(self) -> None:
+        """When the CCLI number is empty, write should give ``{meta: ccli}`` with no space.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange & Act
+        text = write(Song(ccli=""))
+
+        # Assert
+        assert text == "{meta: ccli}\n"
+
+    def test_extra_past_the_end_is_written_last(self) -> None:
+        """When a directive's position is past the body, write should put it after the last item.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        body = (Line(kind=LineKind.COMMENT, text="lorem"),)
+        song = Song(title="Lorem", body=body, extras=(Extra(text="{capo: 2}", position=99),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho("{title: Lorem}", "", "{comment_italic: lorem}", "", "{capo: 2}")
+
+    def test_negative_directive_position_is_an_error(self) -> None:
+        """When a directive's position is negative, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(extras=(Extra(text="{capo: 2}", position=-1),))
+
+        # Act & Assert
+        with pytest.raises(ChordProError, match="negative position"):
+            write(song)
+
+    def test_reading_may_hold_bars_and_annotations(self) -> None:
+        """When a reading holds only a bar and an annotation, write should accept it.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.CHORDS_ONLY, tokens=("|", "*cresc."))
+        song = Song(body=(Section(kind=SectionKind.READING, label="Reading", lines=(line,)),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == _cho("{start_of_verse: Reading}", "| [*cresc.]", "{end_of_verse}")
+        assert read(text) == song
+
+    @pytest.mark.parametrize(
+        ("section", "message"),
+        [
+            pytest.param(
+                Section(
+                    SectionKind.READING,
+                    "Reading",
+                    (Line(kind=LineKind.LYRIC, lyric="Lorem", chords=(ChordMark(0, "G"),)),),
+                ),
+                "carries no chords",
+                id="chord in a reading",
+            ),
+            pytest.param(
+                Section(
+                    SectionKind.READING,
+                    "Reading",
+                    (Line(kind=LineKind.LYRIC, lyric="Lorem", lead_in=ChordMark(0, "G")),),
+                ),
+                "carries no chords",
+                id="lead-in in a reading",
+            ),
+            pytest.param(
+                Section(
+                    SectionKind.READING,
+                    "Reading",
+                    (Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "|")),),
+                ),
+                "carries no chords",
+                id="chord-only line in a reading",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Reading", ()),
+                "another kind of section",
+                id="verse labeled Reading",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Reading 2", ()),
+                "another kind of section",
+                id="verse labeled Reading 2",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "refrain", ()),
+                "another kind of section",
+                id="verse labeled refrain",
+            ),
+            pytest.param(
+                Section(SectionKind.READING, "Lorem", ()),
+                "another kind of section",
+                id="reading with another label",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "", ()), "plain text on one line", id="empty label"
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, " Verse 1", ()),
+                "plain text on one line",
+                id="label with a leading space",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Verse 1}", ()),
+                "plain text on one line",
+                id="label with a brace",
+            ),
+            pytest.param(
+                Section(SectionKind.VERSE, "Verse\n1", ()),
+                "plain text on one line",
+                id="label with a line break",
+            ),
+        ],
+    )
+    def test_inconsistent_section_is_an_error(self, section: Section, message: str) -> None:
+        """When a section would read back changed or refused, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(section,))
+
+        # Act & Assert
+        with pytest.raises(ChordProError, match=message):
+            write(song)
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: collection error, `ImportError: cannot import name 'write' from 'songsheets.chordpro'`.
 
 - [ ] **Step 3: Write `write`**
 
-Append to the end of `src/songsheets/chordpro.py`. Chords inside lyric lines are not written yet: `_lyric_text` is a stub that writes only the words, and the next cycle replaces it.
+Append to the end of `src/songsheets/chordpro.py`. Chords inside lyric lines are not written yet: `_lyric_text` is a stub that writes only the words, and the next cycle replaces it. The checks on sections and on the `Extra` positions are written now.
 
 ```python
 _WRITE_WORDS = {
@@ -6915,8 +8808,26 @@ def _line_text(line: Line) -> str:
     return _lyric_text(line)
 
 
+def _check_section(section: Section) -> None:
+    """Raise ``ChordProError`` unless ``read`` would give this section back unchanged."""
+    label = section.label
+    if not label or label != label.strip() or any(char in label for char in "{}\r\n"):
+        raise ChordProError(f"section label {label!r} must be plain text on one line")
+    if _kind_of(_WRITE_WORDS[section.kind], label) is not section.kind:
+        raise ChordProError(f"section label {label!r} would be read as another kind of section")
+    if section.kind is not SectionKind.READING:
+        return
+    for line in section.lines:
+        chord_only = line.kind is LineKind.CHORDS_ONLY and any(
+            token != "|" and not token.startswith("*") for token in line.tokens
+        )
+        if chord_only or line.lead_in is not None or any(not m.annotation for m in line.chords):
+            raise ChordProError(f"a Reading section carries no chords ({label!r})")
+
+
 def _section_lines(song: Song, section: Section) -> list[str]:
     """Return the lines of one section: its key change, start, lines and end."""
+    _check_section(section)
     lines: list[str] = []
     if section.key is not None:
         if song.key is None:
@@ -6934,8 +8845,16 @@ def write(song: Song) -> str:
     """Write a ``Song`` as ChordPro text, always in the long directive forms.
 
     The header comes first in a fixed order, then the body in order with one blank line before
-    each item. Raises ``ChordProError`` for a section key with no song key, or a chord outside
-    its lyric.
+    each item. The text uses ``\n`` line endings. Raises ``ChordProError`` for a song that
+    ``read`` would refuse or change: a section key with no song key, a negative ``Extra``
+    position, a section label that is not plain text or would be read as another kind of section,
+    a chord in a ``READING`` section, and a lyric line that is empty, holds a bracket, starts with
+    ``{`` or ``#``, ends in a space, or starts with a space under a chord.
+
+    ``write`` is for songs the toolkit builds. Given a song read from a file a person has edited,
+    it writes the house form: ``#`` lines and blank lines inside a section are lost, the header is
+    put in its fixed order, the short directive names, ``label="..."`` and chord-line spacing are
+    rewritten to the long forms, and an unknown directive moves to its place in the body.
     """
     pairs = (
         ("title", song.title),
@@ -6951,6 +8870,8 @@ def write(song: Song) -> str:
     out = [_directive_text(name, value) for name, value in pairs if value is not None]
     extras: dict[int, list[str]] = {}
     for extra in song.extras:
+        if extra.position < 0:
+            raise ChordProError(f"the directive {extra.text!r} has a negative position")
         extras.setdefault(min(extra.position, len(song.body)), []).append(extra.text)
     out.extend(extras.get(0, []))
     for index in range(len(song.body) + 1):
@@ -6966,9 +8887,9 @@ def write(song: Song) -> str:
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 61 passed.
+Expected: 89 passed. testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
 - [ ] **Step 5: Commit**
 
@@ -7055,13 +8976,96 @@ class TestWriteLyricLines:
         # Act & Assert
         with pytest.raises(ChordProError, match="outside the lyric"):
             write(Song(body=(line,)))
+
+    def test_chords_are_written_in_index_order(self) -> None:
+        """When the chords are given out of order, write should still write them in index order.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum dolor sit amet",
+            chords=(ChordMark(18, "C"), ChordMark(0, "G")),
+        )
+
+        # Act
+        text = write(Song(body=(line,)))
+
+        # Assert
+        assert text == "[G]Lorem ipsum dolor [C]sit amet\n"
+
+    def test_brace_after_a_chord_is_allowed(self) -> None:
+        """When a lyric starts with a brace but a chord comes first, write should accept it.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        line = Line(kind=LineKind.LYRIC, lyric="{Lorem", chords=(ChordMark(0, "G"),))
+
+        # Act
+        text = write(Song(body=(line,)))
+
+        # Assert
+        assert text == "[G]{Lorem\n"
+        assert read(text).body == (line,)
+
+    @pytest.mark.parametrize(
+        ("line", "message"),
+        [
+            pytest.param(Line(kind=LineKind.LYRIC, lyric=""), "no words", id="empty lyric"),
+            pytest.param(Line(kind=LineKind.LYRIC, lyric="   "), "no words", id="only spaces"),
+            pytest.param(Line(kind=LineKind.LYRIC, lyric=" | "), "no words", id="only a bar"),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="Lorem [G] ipsum"),
+                "bracket or a line break",
+                id="bracket in the lyric",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="Lorem\nipsum"),
+                "bracket or a line break",
+                id="line break in the lyric",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="{Lorem}"),
+                "directive or a comment",
+                id="lyric that starts with a brace",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="# Lorem"),
+                "directive or a comment",
+                id="lyric that starts with a hash",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric="Lorem "),
+                "ends in a space",
+                id="trailing space with no mark after it",
+            ),
+            pytest.param(
+                Line(kind=LineKind.LYRIC, lyric=" Lorem", chords=(ChordMark(0, "G"),)),
+                "starts with a space under a chord",
+                id="leading space under a chord",
+            ),
+        ],
+    )
+    def test_inconsistent_lyric_line_is_an_error(self, line: Line, message: str) -> None:
+        """When a lyric line would read back changed or refused, write should raise an error.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(body=(line,))
+
+        # Act & Assert
+        with pytest.raises(ChordProError, match=message):
+            write(song)
 ```
 
 - [ ] **Step 7: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 5 failed, 61 passed. Each failing test shows the chords missing from the written line.
+Expected: 16 failed, 89 passed. Each failing chord test shows the chords missing from the written line, and each failing error row shows that `write` raised no error.
 
 - [ ] **Step 8: Write chords, annotations and the lead-in**
 
@@ -7069,7 +9073,17 @@ In `src/songsheets/chordpro.py`, replace the `_lyric_text` stub function with:
 
 ```python
 def _lyric_text(line: Line) -> str:
-    """Return a lyric line as written: the lead-in chord, then the words with chords inside."""
+    """Return a lyric line as written: the lead-in chord, then the words with chords inside.
+
+    Raises ``ChordProError`` for a line that ``read`` would read back differently.
+    """
+    if line.lyric.strip(" |") == "":
+        raise ChordProError("a lyric line has no words")
+    if any(char in line.lyric for char in "[\r\n"):
+        raise ChordProError(f"the lyric {line.lyric!r} holds a bracket or a line break")
+    chord_at_start = any(mark.index == 0 and not mark.annotation for mark in line.chords)
+    if line.lead_in is None and line.lyric.startswith(" ") and chord_at_start:
+        raise ChordProError(f"the lyric {line.lyric!r} starts with a space under a chord")
     parts = [f"{_mark_text(line.lead_in)} "] if line.lead_in is not None else []
     position = 0
     for mark in sorted(line.chords, key=lambda found: found.index):
@@ -7079,14 +9093,19 @@ def _lyric_text(line: Line) -> str:
         parts.append(_mark_text(mark))
         position = mark.index
     parts.append(line.lyric[position:])
-    return "".join(parts)
+    text = "".join(parts)
+    if text != text.rstrip():
+        raise ChordProError(f"the lyric {line.lyric!r} ends in a space")
+    if text.lstrip().startswith(("{", "#")):
+        raise ChordProError(f"the lyric {line.lyric!r} would be read as a directive or a comment")
+    return text
 ```
 
 - [ ] **Step 9: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 66 passed.
+Expected: 105 passed.
 
 - [ ] **Step 10: Commit**
 
@@ -7166,11 +9185,24 @@ class TestReadFile:
 
         # Assert
         assert song.title == f"Lorem {accented}ipsum"
+
+    def test_text_that_is_not_utf8_is_an_error(self, tmp_path: Path) -> None:
+        """When a file is not UTF-8 text, read_file should raise an error naming the file.
+
+        Function under test: :func:`songsheets.chordpro.read_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem.cho"
+        path.write_bytes("{title: Lorem}".encode("utf-16"))
+
+        # Act & Assert
+        with pytest.raises(ChordProError, match=r"Lorem\.cho: not UTF-8 text"):
+            read_file(path)
 ```
 
 - [ ] **Step 12: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: collection error, `ImportError: cannot import name 'read_file' from 'songsheets.chordpro'`.
 
@@ -7190,14 +9222,18 @@ Then append to the end of the file:
 ```python
 def read_file(path: Path) -> Song:
     """Read a ChordPro file: UTF-8, with or without a byte order mark, any line endings."""
-    return read(path.read_text(encoding="utf-8-sig"))
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ChordProError(f"{path.name}: not UTF-8 text") from error
+    return read(text)
 ```
 
 - [ ] **Step 14: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 68 passed.
+Expected: 108 passed.
 
 - [ ] **Step 15: Commit**
 
@@ -7220,8 +9256,8 @@ _FIXTURE = Path(__file__).parent.parent / "fixtures" / "lorem_ipsum_sample.cho"
 class TestSampleFile:
     """Tests for the Lorem Ipsum sample source in the fixtures folder."""
 
-    def test_sample_file_reads_with_every_part(self) -> None:
-        """When the sample source is read, read_file should give each part of the format.
+    def test_sample_file_reads_as_the_spec_example(self) -> None:
+        """When the sample source is read, read_file should give the parts of the spec's example.
 
         Function under test: :func:`songsheets.chordpro.read_file`
         """
@@ -7268,13 +9304,13 @@ class TestSampleFile:
 
 - [ ] **Step 17: Run the tests and see them fail**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 2 failed, 68 passed. Both fail with `FileNotFoundError` for `tests/fixtures/lorem_ipsum_sample.cho`.
+Expected: 2 failed, 108 passed. Both fail with `FileNotFoundError` for `tests/fixtures/lorem_ipsum_sample.cho`.
 
 - [ ] **Step 18: Create the sample source file**
 
-Create `tests/fixtures/lorem_ipsum_sample.cho` with exactly this content (it must end with one newline and have no blank line at the end). It is also the text `write` produces for the song it holds, which the second test checks.
+Create `tests/fixtures/lorem_ipsum_sample.cho` with exactly this content (it must end with one newline and have no blank line at the end). It is also the text `write` produces for the song it holds, which the second test checks. It holds only Lorem Ipsum words, section labels, chord names and directive names; keep it so.
 
 ```text
 {title: Lorem Ipsum Dolor Sit}
@@ -7316,11 +9352,23 @@ Ut labore et dolore magna aliqua
 {end_of_chorus}
 ```
 
+Run the two song-word checks on the new file:
+
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q`
+
+Expected: all pass.
+
+Run: `uv run pre-commit run no-song-words --files tests/fixtures/lorem_ipsum_sample.cho`
+
+Expected: `no song words in tracked files....Passed`.
+
+If the first fails, it names the line and the word that is neither a Lorem Ipsum word nor structure: replace that word in the file with a word from `tests/fixtures/lorem_words.txt`, and keep the file the text `write` produces (Step 19 shows whether it still is). If the hook fails, it names a line that matches a line in the user's song files: replace that line with Lorem Ipsum text. Never add a word to `lorem_words.txt` or to `EXEMPT_WORDS`, and never edit `.songwords-paths`, to make a check pass. A hook message that starts `no-song-words: cannot run` means `.songwords-paths` is missing: stop and report NEEDS_CONTEXT, as the Global Constraints say.
+
 - [ ] **Step 19: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 70 passed.
+Expected: 110 passed.
 
 - [ ] **Step 20: Commit**
 
@@ -7334,7 +9382,7 @@ git commit -m "test(chordpro): read and write back a Lorem Ipsum sample source"
 
 - [ ] **Step 21: Write the round-trip tests and the property test**
 
-These tests check behavior built in the steps above, so they pass as soon as they run. Step 23 shows they can fail.
+These tests check behavior built in the steps above, so they pass as soon as they run. Step 23 shows they can fail. `test_hand_edited_text_is_rewritten_in_house_form` pins what `write` changes in a hand-edited file (see the Interfaces).
 
 In `tests/unit/test_chordpro.py`, replace the module docstring and imports above `_cho` with:
 
@@ -7370,6 +9418,8 @@ def _titled(*lines: str) -> str:
     return _cho("{title: Lorem}", "", *lines)
 
 
+# These rows hold chords but no {key}: chordpro does not enforce the spec rule that a source with
+# chords has one, so a later check that does should not be expected to pass them.
 _ROWS = {
     "title": _cho("{title: Lorem Ipsum Dolor Sit}"),
     "authors": _cho("{composer: Consectetur Adipiscing, Tempor Incididunt}"),
@@ -7444,6 +9494,106 @@ class TestRoundTrip:
         assert write(song) == text
         assert read(write(song)) == song
 
+    @pytest.mark.parametrize(
+        ("typed", "written"),
+        [
+            pytest.param(
+                _cho("{t: Lorem}", "{soc}", "[G]Lorem", "{eoc}"),
+                _cho("{title: Lorem}", "", "{start_of_chorus}", "[G]Lorem", "{end_of_chorus}"),
+                id="short directive names",
+            ),
+            pytest.param(
+                _cho("{c: lorem}", "{ci: ipsum}"),
+                _cho("{comment: lorem}", "", "{comment_italic: ipsum}"),
+                id="short comment names",
+            ),
+            pytest.param(
+                _cho('{start_of_verse label="Verse 1"}', "{eov}", "{sov}", "{eov}"),
+                _cho(
+                    "{start_of_verse: Verse 1}",
+                    "{end_of_verse}",
+                    "",
+                    "{start_of_verse: Verse}",
+                    "{end_of_verse}",
+                ),
+                id="label form and bare verse",
+            ),
+            pytest.param(_cho("{ccli: 5}"), _cho("{meta: ccli 5}"), id="ccli directive"),
+            pytest.param(_cho("{meta: CCLI 5}"), _cho("{meta: ccli 5}"), id="ccli in capitals"),
+            pytest.param(
+                _cho("{tempo: 60}", "{key: G}", "{title: Lorem}"),
+                _cho("{title: Lorem}", "{key: G}", "{tempo: 60}"),
+                id="header order",
+            ),
+            pytest.param(
+                _cho(
+                    "{title: Lorem}", "{start_of_verse: Verse 1}", "{end_of_verse}", "{tempo: 60}"
+                ),
+                _cho(
+                    "{title: Lorem}",
+                    "{tempo: 60}",
+                    "",
+                    "{start_of_verse: Verse 1}",
+                    "{end_of_verse}",
+                ),
+                id="header directive after a section",
+            ),
+            pytest.param(
+                _cho("{capo: 2}", "{title: Lorem}"),
+                _cho("{title: Lorem}", "{capo: 2}"),
+                id="unknown directive above the title",
+            ),
+            pytest.param(
+                _cho(
+                    "# lorem",
+                    "{title: Lorem}",
+                    "{start_of_verse: Verse 1}",
+                    "# ipsum",
+                    "Dolor",
+                    "{end_of_verse}",
+                ),
+                _cho("{title: Lorem}", "", "{start_of_verse: Verse 1}", "Dolor", "{end_of_verse}"),
+                id="hash lines are dropped",
+            ),
+            pytest.param(
+                _cho("{start_of_verse: Verse 1}", "", "Lorem", "", "", "Ipsum", "{end_of_verse}"),
+                _cho("{start_of_verse: Verse 1}", "Lorem", "Ipsum", "{end_of_verse}"),
+                id="blank lines inside a section",
+            ),
+            pytest.param(
+                _cho("{sov}", "{eov}", "{sov}", "{eov}"),
+                _cho(
+                    "{start_of_verse: Verse}",
+                    "{end_of_verse}",
+                    "",
+                    "{start_of_verse: Verse}",
+                    "{end_of_verse}",
+                ),
+                id="one blank line between sections",
+            ),
+            pytest.param(
+                _cho("{start_of_verse: Verse 1}", "[A]  [E]|[D]", "{end_of_verse}"),
+                _cho("{start_of_verse: Verse 1}", "[A] [E] | [D]", "{end_of_verse}"),
+                id="chord-only line spacing",
+            ),
+            pytest.param(
+                "{title: Lorem}  \r\n{key: G}",
+                _cho("{title: Lorem}", "{key: G}"),
+                id="trailing spaces, CRLF and no final newline",
+            ),
+        ],
+    )
+    def test_hand_edited_text_is_rewritten_in_house_form(self, typed: str, written: str) -> None:
+        """When hand-edited text is read and written, write should give the house form.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange & Act
+        text = write(read(typed))
+
+        # Assert
+        assert text == written
+
     def test_program_rewritten_form_reads_as_the_original(self) -> None:
         """When the ChordPro program's write-back is read, read should give the original song.
 
@@ -7495,6 +9645,9 @@ _SECTIONS = (
     (SectionKind.CHORUS, "Refrain"),
     (SectionKind.BRIDGE, "Bridge"),
     (SectionKind.READING, "Reading"),
+    (SectionKind.READING, "Reading 2"),
+    (SectionKind.CHORUS, "Refrain 2"),
+    (SectionKind.VERSE, "Readings"),
 )
 _PHRASES = st.lists(st.sampled_from(_WORDS), min_size=1, max_size=6).map(" ".join)
 
@@ -7598,31 +9751,35 @@ class TestRoundTripProperty:
 
 - [ ] **Step 22: Run the tests and see them pass**
 
-Run: `uv run pytest tests/unit/test_chordpro.py -v`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 95 passed.
+Expected: 148 passed.
 
-- [ ] **Step 23: Check that the round-trip tests can fail**
+- [ ] **Step 23: Check that the round-trip and write tests can fail**
 
-In `src/songsheets/chordpro.py`, in `_content_line`, change `ChordMark(mark.index - 1, mark.text, mark.annotation)` to `ChordMark(mark.index, mark.text, mark.annotation)`.
+Make each change below on its own, run the command, and undo the change before the next one.
 
-Run: `uv run pytest tests/unit/test_chordpro.py -q`
+Run for each: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
-Expected: 4 failed, 91 passed (the lead-in tests among them, and the property test). Then undo the change and run the same command again: 95 passed.
+1. In `src/songsheets/chordpro.py`, in `_content_line`, change `ChordMark(mark.index - 1, mark.text, mark.annotation)` to `ChordMark(mark.index, mark.text, mark.annotation)`. Expected: 5 failed, 143 passed (the two lead-in read tests, the `lead-in chord` row, the sample-file write test and the property test).
+2. In `write`, change `min(extra.position, len(song.body))` to `extra.position`. Expected: 1 failed, 147 passed (`test_extra_past_the_end_is_written_last`).
+3. In `_lyric_text`, change `key=lambda found: found.index` to `key=lambda found: 0`. Expected: 1 failed, 147 passed (`test_chords_are_written_in_index_order`).
+
+After undoing the last change, run the same command: 148 passed.
 
 - [ ] **Step 24: Run the type check and the linter**
 
-Run: `uv run mypy`
+Run: `uv run mypy src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
-Expected: `Success: no issues found`.
+Expected: `Success: no issues found in 2 source files`.
 
-Run: `uv run ruff check src tests`
+Run: `uv run ruff check src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
 Expected: `All checks passed!`
 
-Run: `uv run ruff format --check src tests`
+Run: `uv run ruff format --check src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
-Expected: all files already formatted.
+Expected: `2 files already formatted`.
 
 - [ ] **Step 25: Commit**
 
@@ -7640,7 +9797,8 @@ git commit -m "test(chordpro): round trip every row of the format table and any 
 
 Spec section 5 rule 2. Every width is an `int` in millipoints (thousandths of a point), so "more
 than 0.8 pt off" is the exact integer test `abs(miss) > ALLOWANCE` and a miss of exactly 800 gets
-no fine space. Placement never calls `metrics`: callers hand it widths. The 12 pt numbers used in
+no fine space. Placement never calls `metrics` (Task 1's `NEVER_IMPORTS` enforces it): callers
+hand it widths. The 12 pt numbers used in
 the tests: a space is 3336; a bold fine space at s pt is 278 x s (2 pt 556, 4 pt 1112, 6 pt 1668,
 8 pt 2224, 10 pt 2780); a spaced hyphen ` - ` is 10668. At 14 pt a space is 3892 and the spaced
 hyphen 12446; fine spaces keep their own sizes.
@@ -7648,6 +9806,7 @@ hyphen 12446; fine spaces keep their own sizes.
 **Files:**
 - Create: `src/songsheets/placement.py`
 - Test: `tests/unit/test_placement.py` (create)
+- Modify: `tests/fitness/import_rules.py` (take `placement` off `NOT_YET_WRITTEN`)
 
 **Interfaces:**
 - Consumes: `songsheets.profile.ALLOWANCE: int` (800).
@@ -7693,15 +9852,14 @@ from songsheets.placement import Gap, Widths, fill_gap
 _FINE = ((2, 556), (4, 1112), (6, 1668), (8, 2224), (10, 2780))
 """Bold fine spaces at 2 to 10 pt, the same at every body size."""
 
-
-def widths_at_12pt() -> Widths:
-    """Return the spacing widths of a 12 pt sheet."""
-    return Widths(space=3336, fine=_FINE, hyphen=10668)
+_SPACE_AND_HYPHEN = {12: (3336, 10668), 14: (3892, 12446)}
+"""Arial's space and spaced hyphen ` - ` at 12 pt and at 14 pt (large print)."""
 
 
-def widths_at_14pt() -> Widths:
-    """Return the spacing widths of a 14 pt large print sheet."""
-    return Widths(space=3892, fine=_FINE, hyphen=12446)
+def widths_at(size_pt: int) -> Widths:
+    """Return the spacing widths of a ``size_pt`` sheet: 12 regular, 14 large print."""
+    space, hyphen = _SPACE_AND_HYPHEN[size_pt]
+    return Widths(space=space, fine=_FINE, hyphen=hyphen)
 
 
 class TestGapWidth:
@@ -7721,7 +9879,7 @@ class TestGapWidth:
 
         Function under test: :meth:`songsheets.placement.Gap.width`
         """
-        assert gap.width(widths_at_12pt()) == expected
+        assert gap.width(widths_at(12)) == expected
 
 
 class TestFillGap:
@@ -7745,7 +9903,7 @@ class TestFillGap:
 
         Function under test: :func:`songsheets.placement.fill_gap`
         """
-        assert fill_gap(wanted, widths_at_12pt()) == expected
+        assert fill_gap(wanted, widths_at(12)) == expected
 
     def test_midway_twice(self) -> None:
         """When the midway gap is filled twice, fill_gap should give the same gap both times.
@@ -7753,7 +9911,7 @@ class TestFillGap:
         Function under test: :func:`songsheets.placement.fill_gap`
         """
         # Arrange
-        widths = widths_at_12pt()
+        widths = widths_at(12)
 
         # Act
         first = fill_gap(5004, widths)
@@ -7777,13 +9935,13 @@ class TestFillGap:
 
         Function under test: :func:`songsheets.placement.fill_gap`
         """
-        assert fill_gap(wanted, widths_at_12pt(), min_spaces=min_spaces) == expected
+        assert fill_gap(wanted, widths_at(12), min_spaces=min_spaces) == expected
 
     @pytest.mark.parametrize(
         ("widths", "wanted", "expected"),
         [
-            pytest.param(widths_at_12pt(), 5500, Gap(1, 8), id="12 pt: 1 space + 8 pt"),
-            pytest.param(widths_at_14pt(), 6417, Gap(1, 10), id="14 pt: 1 space + 10 pt"),
+            pytest.param(widths_at(12), 5500, Gap(1, 8), id="12 pt: 1 space + 8 pt"),
+            pytest.param(widths_at(14), 6417, Gap(1, 10), id="14 pt: 1 space + 10 pt"),
         ],
     )
     def test_large_print(self, widths: Widths, wanted: int, expected: Gap) -> None:
@@ -7797,7 +9955,7 @@ class TestFillGap:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_placement.py -v
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.placement'`.
@@ -7867,34 +10025,41 @@ def fill_gap(wanted: int, widths: Widths, *, min_spaces: int = 0) -> Gap:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-uv run pytest tests/unit/test_placement.py -v
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
 uv run ruff check src/songsheets/placement.py tests/unit/test_placement.py
 uv run ruff format --check src/songsheets/placement.py tests/unit/test_placement.py
 uv run mypy src/songsheets/placement.py tests/unit/test_placement.py
 ```
 
 Expected: `20 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
-`Success: no issues found in 2 source files`.
+`Success: no issues found in 2 source files`. testmon is on: an immediate re-run with nothing
+changed selects no tests, which is not a failure.
 
-- [ ] **Before this commit: take `placement` off `NOT_YET_WRITTEN`**
+- [ ] **Step 5: Take `placement` off `NOT_YET_WRITTEN`**
 
 `src/songsheets/placement.py` now exists, so the fitness test of Task 1 fails until its name is
-removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
-the `NOT_YET_WRITTEN` assignment so it reads:
+removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, delete
+`"placement"` from the set in the `NOT_YET_WRITTEN` assignment. Tasks run in order, so after
+the edit it reads:
 
 ```python
 NOT_YET_WRITTEN: frozenset[str] = frozenset({"docx_io"})
 ```
 
-Run: `uv run ruff format tests/fitness/import_rules.py` and then
-`uv run pytest tests/fitness -q --no-testmon`
-Expected: PASS, with `placement`'s imports now checked. Stage it with this task's
-other files before committing: `git add tests/fitness/import_rules.py`.
-
-- [ ] **Step 5: Commit**
+Run:
 
 ```bash
-git add src/songsheets/placement.py tests/unit/test_placement.py
+uv run ruff format tests/fitness/import_rules.py
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+```
+
+Expected: every test passes, with `placement`'s imports now checked (including the
+`NEVER_IMPORTS` rule that `placement` never imports `metrics`).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/songsheets/placement.py tests/unit/test_placement.py tests/fitness/import_rules.py
 ```
 
 ```bash
@@ -7922,7 +10087,11 @@ Room is all or nothing: the line is laid out with every spread and hyphen it nee
 wider of its chord line and lyric line is wider than the column, it is laid out again with none
 (only tightening), and every chord still more than 800 off is reported. `has_room=True` keeps
 the spreads whatever the column (the caller is going to cut the line, rule 6 step 1);
-`has_room=False` never uses them. Reports quote at most the first two words of the line.
+`has_room=False` never uses them. With the default `has_room=None`, a result wider than the
+column means the line is to be cut (rule 6): the caller lays it out again with `has_room=True`
+and cuts that layout. Reports quote at most the first two words of the line, and give the miss
+in points to two decimals with halves rounded away from zero, in whole-number arithmetic (1335 prints as
+`1.34`, never through a float).
 
 The arithmetic behind the rows (12 pt; "x" is where the first chord ends):
 
@@ -7937,14 +10106,21 @@ The arithmetic behind the rows (12 pt; "x" is where the first chord ends):
 | Same word, 5.0 / 3.5 / 4.0 pt | tightening is enough | `Gap(1, 6)` 4 past / `Gap(1, None)` 164 short / `Gap(1, None)` 664 short |
 | Same word, 2.0 pt | one space 1336 past; hyphen: 12668 wanted | `lo - rem`, `Gap(4, None)` = 13344, 676 past |
 | Same word, -9.0 pt | hyphen alone leaves one space 1668 past; one space after it | `lo -  rem`, 5004 wanted, `Gap(1, 6)`, exact |
+| Same word, -12.0 pt | one space 15336 past, 14536 over the allowance; the hyphen takes 10668, leaving 3868: two spaces, one before and one after | `lo  -  rem`, 5340 wanted, `Gap(1, 8)` = 5560, 220 past |
 | Same word, no room | one space | reported 1336 ("1.34 pt") and 12336 ("12.34 pt") past |
+| Same word, 2.001 pt, no room | one space | reported 1335 past, "1.34 pt" (a float would print 1.33) |
+| Two spreads: `lorem ipsum dolor`, chords 32836 on `lorem`, 35340 on `ipsum`, 9336 on `dolor` | each later chord one space after the one before is 2836 past; one added space before `ipsum` and one before `dolor` | `lorem  ipsum  dolor`, positions 0, 36172, 74848, both misses -500 |
+| Two hyphens: chords 9000 at 0, 12000 at `re` (9336), 9336 at `m` (20000) of `lorem` | second: one space 3000 past, a hyphen moves `re` to 20004, 11004 wanted, `Gap(3, 4)`, 116 past; third: its syllable is now 30668, one space 4788 past, a hyphen moves it to 41336, 9216 wanted, `Gap(3, None)`, 792 past | `lo - re - m ipsum`, positions 0, 20120, 42128 |
 | `Fmaj7` (32345 wide) on `rem` of `lorem,`, `G7` on `ipsum` (36672) | `Fmaj7` at 3 spaces (10008), ends 42353; one space 9017 past; three added spaces | `lorem,    ipsum`, 4327 wanted, `Gap(1, 4)`, 121 past |
 
 The "after any spread" property test runs gaps wanted from -20 pt to 2.5 pt: every one ends one
 space apart (never two), within 800, with the fewest spaces added. The "any uncrowded layout"
 property test builds lines whose chords all have room for two spaces and checks every chord is
 within 800, positions strictly increase, every gap is two spaces or more, and the lyric is
-unchanged.
+unchanged. The "any line" property test builds lines of four words with chords on any letters,
+crowded or not, and checks that every chord after the first starts at least one whole space
+after the one before it ends, every chord is within 800, nothing is reported, and the printed
+lyric with its spreads and spaced hyphens taken out is the lyric as given.
 
 **Files:**
 - Modify: `src/songsheets/placement.py` (replace the whole file)
@@ -7976,6 +10152,8 @@ from songsheets.placement import Gap, Widths, fill_gap
 with
 
 ```python
+import re
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -8056,7 +10234,7 @@ class TestLayoutLine:
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.chords[0].gap == Gap(0, None)
@@ -8082,7 +10260,7 @@ class TestLayoutLine:
         spec = _next_word(gap_wanted, column=column)
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.lyric == lyric
@@ -8099,7 +10277,7 @@ class TestLayoutLine:
         spec = _next_word(500, column=FULL)
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.lyric == "lorem ipsum"
@@ -8118,7 +10296,7 @@ class TestLayoutLine:
         first_end = 33336 - gap_wanted
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         added = layout.lyric.count(" ") - 1
@@ -8136,6 +10314,7 @@ class TestLayoutLine:
             pytest.param(4000, "lorem ipsum", Gap(1, None), -664, id="4.0 pt: 1 space"),
             pytest.param(2000, "lo - rem ipsum", Gap(4, None), 676, id="2.0 pt: hyphen"),
             pytest.param(-9000, "lo -  rem ipsum", Gap(1, 6), 0, id="-9.0 pt: padded hyphen"),
+            pytest.param(-12000, "lo  -  rem ipsum", Gap(1, 8), 220, id="-12.0 pt: padded both"),
         ],
     )
     def test_same_word(self, gap_wanted: int, lyric: str, gap: Gap, miss: int) -> None:
@@ -8147,7 +10326,7 @@ class TestLayoutLine:
         spec = _same_word(gap_wanted)
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.lyric == lyric
@@ -8161,6 +10340,7 @@ class TestLayoutLine:
         [
             pytest.param(2000, "1.34", id="2.0 pt"),
             pytest.param(-9000, "12.34", id="-9.0 pt"),
+            pytest.param(2001, "1.34", id="2.001 pt: 1.335 pt past rounds up"),
         ],
     )
     def test_same_word_full_line(self, gap_wanted: int, past: str) -> None:
@@ -8172,7 +10352,7 @@ class TestLayoutLine:
         spec = _same_word(gap_wanted, column=FULL)
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.lyric == "lorem ipsum"
@@ -8189,8 +10369,8 @@ class TestLayoutLine:
         numbers_chart = _same_word(4000)
 
         # Act
-        letters = layout_line(letter_chart, widths_at_12pt())
-        numbers = layout_line(numbers_chart, widths_at_12pt())
+        letters = layout_line(letter_chart, widths_at(12))
+        numbers = layout_line(numbers_chart, widths_at(12))
 
         # Assert
         assert letters.lyric == "lo - rem ipsum"
@@ -8215,7 +10395,7 @@ class TestLayoutLine:
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.lyric == "lorem,    ipsum"
@@ -8244,7 +10424,7 @@ class TestLayoutLine:
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.lyric == "lorem ipsum dolor"
@@ -8252,6 +10432,59 @@ class TestLayoutLine:
             'Chord 2 on "lorem ipsum ..." sits 2.84 pt past its syllable',
             'Chord 3 on "lorem ipsum ..." sits 6.17 pt past its syllable',
         )
+
+    @pytest.mark.parametrize(
+        ("spec", "lyric", "positions"),
+        [
+            pytest.param(
+                LineSpec(
+                    lyric="lorem ipsum dolor",
+                    chords=(
+                        ChordSpot(width=32836, offset=0, word=0),
+                        ChordSpot(width=35340, offset=33336, word=1),
+                        ChordSpot(width=9336, offset=68676, word=2),
+                    ),
+                    word_starts=(0, 6, 12),
+                    lyric_width=95352,
+                    space_lyric=3336,
+                    column=ROOMY,
+                ),
+                "lorem  ipsum  dolor",
+                (0, 36172, 74848),
+                id="two spreads",
+            ),
+            pytest.param(
+                LineSpec(
+                    lyric="lorem ipsum",
+                    chords=(
+                        ChordSpot(width=9000, offset=0, word=0),
+                        ChordSpot(width=12000, offset=9336, word=0, break_at=2),
+                        ChordSpot(width=9336, offset=20000, word=0, break_at=4),
+                    ),
+                    word_starts=(0, 6),
+                    lyric_width=65340,
+                    space_lyric=3336,
+                    column=ROOMY,
+                ),
+                "lo - re - m ipsum",
+                (0, 20120, 42128),
+                id="two hyphens",
+            ),
+        ],
+    )
+    def test_two_fixes(self, spec: LineSpec, lyric: str, positions: tuple[int, ...]) -> None:
+        """When two chords on one line are crowded, layout_line should keep both fixes.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == lyric
+        assert tuple(placed.position for placed in layout.chords) == positions
+        assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
+        assert layout.reports == ()
 
     @pytest.mark.parametrize(
         ("column", "has_room", "lyric"),
@@ -8269,7 +10502,7 @@ class TestLayoutLine:
         spec = _next_word(500, column=column)
 
         # Act
-        layout = layout_line(spec, widths_at_12pt(), has_room=has_room)
+        layout = layout_line(spec, widths_at(12), has_room=has_room)
 
         # Assert
         assert layout.lyric == lyric
@@ -8303,7 +10536,7 @@ class TestLayoutLine:
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         positions = [placed.position for placed in layout.chords]
@@ -8312,6 +10545,53 @@ class TestLayoutLine:
         assert all(placed.gap.spaces >= 2 for placed in layout.chords[1:])
         assert layout.lyric == spec.lyric
         assert layout.reports == ()
+
+    @given(
+        spots=st.lists(
+            st.tuples(st.integers(0, 3), st.integers(0, 4), st.integers(1_000, 40_000)),
+            min_size=1,
+            max_size=8,
+            unique_by=lambda spot: spot[:2],
+        )
+    )
+    def test_any_line(self, spots: list[tuple[int, int, int]]) -> None:
+        """When any line has room, layout_line should keep chords a space apart and words whole.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # Four words of five letters, each letter 6000 wide; chords on any letters.
+        chords = tuple(
+            ChordSpot(
+                width=width,
+                offset=word * 33336 + letter * 6000,
+                word=word,
+                break_at=word * 6 + letter if letter else None,
+            )
+            for word, letter, width in sorted(spots)
+        )
+        spec = LineSpec(
+            lyric="lorem lorem lorem lorem",
+            chords=chords,
+            word_starts=(0, 6, 12, 18),
+            lyric_width=130008,
+            space_lyric=3336,
+            column=ROOMY,
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        ends = [
+            placed.position + chord.width
+            for chord, placed in zip(chords, layout.chords, strict=True)
+        ]
+        starts = [placed.position for placed in layout.chords[1:]]
+        assert all(start >= end + 3336 for end, start in zip(ends, starts, strict=False))
+        assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
+        assert layout.reports == ()
+        assert " ".join(re.sub(r" *- *", "", layout.lyric).split()) == spec.lyric
 
     def test_past_the_words(self) -> None:
         """When a chord is 3 spaces past the words, layout_line should keep that distance.
@@ -8332,7 +10612,7 @@ class TestLayoutLine:
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert abs(layout.chords[1].position - (65340 + 3 * 3336)) <= ALLOWANCE
@@ -8342,7 +10622,7 @@ class TestLayoutLine:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_placement.py -v
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'ChordSpot' from
@@ -8487,7 +10767,9 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     A crowded chord is fixed by spreading the lyric between words, else by tightening the gap,
     else by a spaced hyphen inside the word. Spreads and hyphens need room: the line with every
     one of them on it must fit the column, or none is used. ``has_room=True`` uses them anyway
-    (the caller is going to cut the line); ``has_room=False`` never uses them.
+    (the caller is going to cut the line); ``has_room=False`` never uses them. With
+    ``has_room=None``, a result wider than ``spec.column`` means the line is to be cut (rule 6):
+    lay it out again with ``has_room=True`` and cut that layout.
     """
     if has_room is not False:
         fixed = _arrange(spec, widths, may_insert=True)
@@ -8522,7 +10804,7 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
         placed.append(Placed(gap, position, miss))
         if chord.word is not None and abs(miss) > ALLOWANCE:
             reports.append(
-                f'Chord {number} on "{_quote(spec.lyric)}" sits {miss / 1000:.2f} pt past'
+                f'Chord {number} on "{_quote(spec.lyric)}" sits {_points(miss)} pt past'
                 " its syllable"
             )
         x = position + chord.width
@@ -8576,19 +10858,27 @@ def _quote(lyric: str) -> str:
     """Return the first two words of a lyric, with an ellipsis when it has more."""
     words = lyric.split()
     return " ".join(words[:2]) + (" ..." if len(words) > 2 else "")
+
+
+def _points(millipoints: int) -> str:
+    """Return millipoints as points with two decimals, halves away from zero, no floats."""
+    sign = "-" if millipoints < 0 else ""
+    hundredths = (abs(millipoints) + 5) // 10
+    return f"{sign}{hundredths // 100}.{hundredths % 100:02d}"
 ```
 
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-uv run pytest tests/unit/test_placement.py -v
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
 uv run ruff check src/songsheets/placement.py tests/unit/test_placement.py
 uv run ruff format --check src/songsheets/placement.py tests/unit/test_placement.py
 uv run mypy src/songsheets/placement.py tests/unit/test_placement.py
 ```
 
-Expected: `43 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
-`Success: no issues found in 2 source files`.
+Expected: `48 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
+`Success: no issues found in 2 source files`. testmon is on: an immediate re-run with nothing
+changed selects no tests, which is not a failure.
 
 - [ ] **Step 5: Commit**
 
@@ -8609,12 +10899,25 @@ Spec section 5 rule 11 (lead-in chords), the run and past-the-words rules at the
 print laid out again at 14 pt with the same functions).
 
 - **Lead-in:** the lead-in chord sits at the left edge with no gap. The lyric is indented by the
-  fewest regular spaces, at least two, for which the line's first chord follows the lead-in
-  chord by the normal two-space gap of rule 2 and sits within 800 of its syllable. With
+  fewest regular spaces, at least two, for which a chord over the first word follows the
+  lead-in chord by the normal two-space gap of rule 2 and sits within 800 of its syllable; with
+  no chord over the first word it is two, and the line's first chord is placed by rule 3 like
+  any later chord (spec rule 11: "later chords on the line keep their syllables"). With
   `A7/C#` 31673 wide and `D` on the first letter, eleven spaces (36696) leave a 5023 gap that two
   spaces overshoot by 1649; twelve (40032) leave 8359, filled as 2 spaces + 6 pt = 8340, 19
   short. With no chord on the first word (`D` on `ipsum` at 37344), two spaces leave 12343,
-  filled as 3 spaces + 8 pt = 12232, 111 short.
+  filled as 3 spaces + 8 pt = 12232, 111 short. With a wider lead-in (40000) and `D` on
+  `ipsum`, the indent stays two: the syllable is at 44016, two spaces put `D` 2656 past, so rule
+  3 tightens to one space, 680 short (`Gap(1, None)`); growing the indent instead would make
+  the line one space wider than the spec allows.
+- **After a chord past the words, following a spread:** a chord after the last word keeps its
+  distance from the last letter as printed, so a spread earlier on the line moves it, and
+  "past the last letter" is judged against the spread lyric. On `lorem ipsum` spread to
+  `lorem  ipsum` (68676 wide), a chord 3 spaces past the unspread words (75348) wants 78684:
+  after a chord on `ipsum` ending at 45508 it gets `Gap(10, None)` = 33360 (position 78868, 184
+  past); after one ending at 71172, past the spread last letter, it follows by one space
+  (74508); after one ending at 67172, past the unspread last letter but not the spread one, it
+  is placed by rule 2: 11512 wanted, `Gap(3, 6)` = 11676 (position 78848).
 - **Trailing run:** `trailing_run` holds the widths of the chords and bar lines that follow the
   line's last chord one space apart (`[A] [E] | [D]`: `A` is the last `ChordSpot`, the run is
   `E`, `|`, `D`). Each gets `Gap(1, None)`, and the chord line's width includes them. A run with
@@ -8628,25 +10931,33 @@ print laid out again at 14 pt with the same functions).
   within 800 and nothing reported. A spread that fits a 78 pt column at 12 pt (lyric 68676) does
   not at 14 pt (80122), so at 14 pt the same line is tightened (lyric 76230 fits) and reported.
   These 14 pt tests exercise Task 10's code and pass as soon as the import resolves; the lead-in,
-  run, past-the-last-letter and chord-only tests are the ones the new code makes pass.
+  run, past-the-last-letter and chord-only tests, and the `one space after` case of the
+  past-the-words-after-a-spread test, are the ones the new code makes pass (its other two cases
+  already pass on Task 10's code).
 
 **Files:**
 - Modify: `src/songsheets/placement.py` (replace the whole file)
 - Test: `tests/unit/test_placement.py` (modify)
 
 **Interfaces:**
-- Consumes: Tasks 9 and 10.
+- Consumes: Tasks 9 and 10; `songsheets.profile.ALLOWANCE`, `MIN_CHORD_GAP_SPACES`,
+  `TIGHT_CHORD_GAP_SPACES`, `SPACED_HYPHEN`, and `MIN_LEAD_IN_INDENT_SPACES: int` (2, added by
+  Task 3).
 - Produces (final shapes the `compose` plan uses):
   - `@dataclass(frozen=True) class LineSpec: lyric: str; chords: tuple[ChordSpot, ...]; word_starts: tuple[int, ...]; lyric_width: int; space_lyric: int; column: int; lead_in: int | None = None; trailing_run: tuple[int, ...] = ()`
   - `@dataclass(frozen=True) class LineLayout: lyric: str; indent: int; chords: tuple[Placed, ...]; run_gaps: tuple[Gap, ...]; reports: tuple[str, ...]; width: int`
   - `def layout_chord_only(chord_widths: tuple[int, ...], widths: Widths) -> tuple[Gap, ...]`
-  - `layout_line` raises `ValueError` for a `trailing_run` on a line with no chords.
+  - `layout_line` raises `ValueError` for a `trailing_run` on a line with no chords. With
+    `has_room=None`, a result wider than `spec.column` means the line is to be cut (rule 6):
+    lay it out again with `has_room=True` and cut that layout.
 
 - [ ] **Step 1: Write the failing tests**
 
 In `tests/unit/test_placement.py`, replace the import block
 
 ```python
+import re
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -8658,6 +10969,7 @@ from songsheets.profile import ALLOWANCE
 with
 
 ```python
+import re
 from collections.abc import Callable
 
 import pytest
@@ -8696,7 +11008,7 @@ is the last class in the file; then a new class follows):
         spec = line(gap_wanted, size_pt=14)
 
         # Act
-        layout = layout_line(spec, widths_at_14pt())
+        layout = layout_line(spec, widths_at(14))
 
         # Assert
         assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
@@ -8705,8 +11017,8 @@ is the last class in the file; then a new class follows):
     @pytest.mark.parametrize(
         ("size_pt", "widths", "lyric", "reported"),
         [
-            pytest.param(12, widths_at_12pt(), "lorem  ipsum", False, id="12 pt keeps its spread"),
-            pytest.param(14, widths_at_14pt(), "lorem ipsum", True, id="14 pt is tightened"),
+            pytest.param(12, widths_at(12), "lorem  ipsum", False, id="12 pt keeps its spread"),
+            pytest.param(14, widths_at(14), "lorem ipsum", True, id="14 pt is tightened"),
         ],
     )
     def test_spread_that_fits_only_at_12pt(
@@ -8729,19 +11041,33 @@ is the last class in the file; then a new class follows):
         assert layout.width <= 78_000
 
     @pytest.mark.parametrize(
-        ("first_chord", "indent"),
+        ("lead_in", "first_chord", "indent", "gap"),
         [
-            pytest.param(ChordSpot(width=8664, offset=37344, word=1), 2, id="no chord on Lorem"),
-            pytest.param(ChordSpot(width=8664, offset=0, word=0), 12, id="D on Lorem"),
+            pytest.param(
+                31673,
+                ChordSpot(width=8664, offset=37344, word=1),
+                2,
+                Gap(3, 8),
+                id="no chord on Lorem",
+            ),
+            pytest.param(
+                31673, ChordSpot(width=8664, offset=0, word=0), 12, Gap(2, 6), id="D on Lorem"
+            ),
+            pytest.param(
+                40000,
+                ChordSpot(width=8664, offset=37344, word=1),
+                2,
+                Gap(1, None),
+                id="wide lead-in, chord on ipsum",
+            ),
         ],
     )
-    def test_lead_in(self, first_chord: ChordSpot, indent: int) -> None:
+    def test_lead_in(self, lead_in: int, first_chord: ChordSpot, indent: int, gap: Gap) -> None:
         """When a line has a lead-in chord, layout_line should indent the lyric to clear it.
 
         Function under test: :func:`songsheets.placement.layout_line`
         """
         # Arrange
-        lead_in = 31673
         spec = LineSpec(
             lyric="Lorem ipsum",
             chords=(first_chord,),
@@ -8753,11 +11079,12 @@ is the last class in the file; then a new class follows):
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.indent == indent
         assert layout.lyric == " " * indent + "Lorem ipsum"
+        assert layout.chords[0].gap == gap
         assert abs(layout.chords[0].miss) <= ALLOWANCE
         assert layout.chords[0].position >= lead_in + 3336
         assert layout.reports == ()
@@ -8781,7 +11108,7 @@ is the last class in the file; then a new class follows):
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         first, second = layout.chords
@@ -8789,11 +11116,48 @@ is the last class in the file; then a new class follows):
         assert second.position == first.position + 25000 + 3336
         assert layout.reports == ()
 
-    def test_trailing_run(self) -> None:
-        """When chords and a bar are typed one space apart after the words, layout_line should keep them so.
+    @pytest.mark.parametrize(
+        ("second_width", "gap", "position"),
+        [
+            pytest.param(9336, Gap(10, None), 78868, id="keeps its distance"),
+            pytest.param(35000, Gap(1, None), 74508, id="one space after"),
+            pytest.param(31000, Gap(3, 6), 78848, id="ends before the last letter"),
+        ],
+    )
+    def test_past_the_words_after_a_spread(
+        self, second_width: int, gap: Gap, position: int
+    ) -> None:
+        """When a spread comes before a chord past the words, layout_line should move that chord.
 
         Function under test: :func:`songsheets.placement.layout_line`
-        """  # noqa: E501
+        """
+        # Arrange
+        spec = LineSpec(
+            lyric="lorem ipsum",
+            chords=(
+                ChordSpot(width=32836, offset=0, word=0),
+                ChordSpot(width=second_width, offset=33336, word=1),
+                ChordSpot(width=9336, offset=65340 + 3 * 3336, word=None),
+            ),
+            word_starts=(0, 6),
+            lyric_width=65340,
+            space_lyric=3336,
+            column=ROOMY,
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == "lorem  ipsum"
+        assert layout.chords[2].gap == gap
+        assert layout.chords[2].position == position
+
+    def test_trailing_run(self) -> None:
+        """When chords follow the words one space apart, layout_line should keep them so.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
         # Arrange
         spec = LineSpec(
             lyric="lorem ipsum",
@@ -8809,7 +11173,7 @@ is the last class in the file; then a new class follows):
         )
 
         # Act
-        layout = layout_line(spec, widths_at_12pt())
+        layout = layout_line(spec, widths_at(12))
 
         # Assert
         assert layout.run_gaps == (Gap(1, None), Gap(1, None), Gap(1, None))
@@ -8833,7 +11197,7 @@ is the last class in the file; then a new class follows):
 
         # Act & Assert
         with pytest.raises(ValueError, match="trailing run"):
-            layout_line(spec, widths_at_12pt())
+            layout_line(spec, widths_at(12))
 
 
 class TestLayoutChordOnly:
@@ -8845,7 +11209,7 @@ class TestLayoutChordOnly:
         Function under test: :func:`songsheets.placement.layout_chord_only`
         """
         # Arrange
-        widths = widths_at_12pt()
+        widths = widths_at(12)
 
         # Act
         gaps = layout_chord_only((8664, 8004, 3360, 8664), widths)
@@ -8858,7 +11222,7 @@ class TestLayoutChordOnly:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_placement.py -v
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'layout_chord_only' from
@@ -8881,12 +11245,10 @@ from dataclasses import dataclass
 from songsheets.profile import (
     ALLOWANCE,
     MIN_CHORD_GAP_SPACES,
+    MIN_LEAD_IN_INDENT_SPACES,
     SPACED_HYPHEN,
     TIGHT_CHORD_GAP_SPACES,
 )
-
-_MIN_LEAD_IN_INDENT = 2
-"""Fewest regular spaces a line with a lead-in chord is indented by (rule 11)."""
 
 
 @dataclass(frozen=True)
@@ -9016,7 +11378,9 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     A crowded chord is fixed by spreading the lyric between words, else by tightening the gap,
     else by a spaced hyphen inside the word. Spreads and hyphens need room: the line with every
     one of them on it must fit the column, or none is used. ``has_room=True`` uses them anyway
-    (the caller is going to cut the line); ``has_room=False`` never uses them.
+    (the caller is going to cut the line); ``has_room=False`` never uses them. With
+    ``has_room=None``, a result wider than ``spec.column`` means the line is to be cut (rule 6):
+    lay it out again with ``has_room=True`` and cut that layout.
     """
     if spec.trailing_run and not spec.chords:
         raise ValueError("a trailing run follows the line's last chord, and this line has none")
@@ -9071,7 +11435,7 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
         placed.append(Placed(gap, position, miss))
         if chord.word is not None and abs(miss) > ALLOWANCE:
             reports.append(
-                f'Chord {number} on "{_quote(spec.lyric)}" sits {miss / 1000:.2f} pt past'
+                f'Chord {number} on "{_quote(spec.lyric)}" sits {_points(miss)} pt past'
                 " its syllable"
             )
         x = position + chord.width
@@ -9119,13 +11483,15 @@ def _fix(
 def _lead_in_indent(spec: LineSpec, widths: Widths) -> int:
     """Return the regular spaces a lead-in chord's line is indented by (rule 11).
 
-    The fewest, at least two, that let the first chord over a word follow the lead-in chord by
-    the normal gap and sit within the allowance. Zero for a line with no lead-in chord.
+    The fewest, at least two, that let a chord over the first word follow the lead-in chord by
+    the normal gap and sit within the allowance. Two when no chord is over the first word: the
+    line's first chord is then placed by rule 3 like any later chord. Zero for a line with no
+    lead-in chord.
     """
     if spec.lead_in is None:
         return 0
-    indent = _MIN_LEAD_IN_INDENT
-    if not spec.chords or spec.chords[0].word is None:
+    indent = MIN_LEAD_IN_INDENT_SPACES
+    if not spec.chords or spec.chords[0].word != 0:
         return indent
     first = spec.chords[0]
     while True:
@@ -9149,19 +11515,27 @@ def _quote(lyric: str) -> str:
     """Return the first two words of a lyric, with an ellipsis when it has more."""
     words = lyric.split()
     return " ".join(words[:2]) + (" ..." if len(words) > 2 else "")
+
+
+def _points(millipoints: int) -> str:
+    """Return millipoints as points with two decimals, halves away from zero, no floats."""
+    sign = "-" if millipoints < 0 else ""
+    hundredths = (abs(millipoints) + 5) // 10
+    return f"{sign}{hundredths // 100}.{hundredths % 100:02d}"
 ```
 
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-uv run pytest tests/unit/test_placement.py -v
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
 uv run ruff check src/songsheets/placement.py tests/unit/test_placement.py
 uv run ruff format --check src/songsheets/placement.py tests/unit/test_placement.py
 uv run mypy src/songsheets/placement.py tests/unit/test_placement.py
 ```
 
-Expected: `59 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
-`Success: no issues found in 2 source files`.
+Expected: `68 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
+`Success: no issues found in 2 source files`. testmon is on: an immediate re-run with nothing
+changed selects no tests, which is not a failure.
 
 - [ ] **Step 5: Commit**
 
@@ -9182,26 +11556,31 @@ Then check it landed: `git log --oneline -1` shows the message above.
 **Files:**
 - Create: `src/songsheets/docx_io.py`
 - Create: `tests/unit/test_docx_io.py`
-- Create: `tests/fixtures/lorem-sample-numbers.docx`, `tests/fixtures/lorem-sample-keyed.docx`, `tests/fixtures/lorem-sample-lyrics.docx`, `tests/fixtures/lorem-sample-congregation.docx` (copies of the four Lorem Ipsum sample files)
+- Create: `tests/fixtures/lorem-sample-numbers.docx`, `tests/fixtures/lorem-sample-keyed.docx`, `tests/fixtures/lorem-sample-lyrics.docx`, `tests/fixtures/lorem-sample-congregation.docx` (copies of the four Lorem Ipsum sample files, with the author's name removed from each copy)
+- Modify: `tests/fitness/import_rules.py`
 - Test: `tests/unit/test_docx_io.py`
 
 **Interfaces:**
-- Consumes: nothing from the package. `docx_io` imports only the standard library (`io`, `posixpath`, `zipfile`, `zlib`, `collections`, `dataclasses`, `pathlib`, `xml.etree.ElementTree`).
+- Consumes: nothing from the package. `docx_io` imports only the standard library (`io`, `posixpath`, `zipfile`, `zlib`, `collections`, `collections.abc`, `dataclasses`, `pathlib`, `xml.etree.ElementTree`). Only the tests import `songsheets.profile` (the page test below), which Task 3 wrote.
 - Produces (all in `songsheets.docx_io`):
   - `class DocxError(ValueError)`
   - `@dataclass(frozen=True) class Run: text: str; size: float; bold: bool = False; italic: bool = False; superscript: bool = False; font: str = "Arial"`
   - `@dataclass(frozen=True) class Line: runs: tuple[Run, ...]; break_size: float; break_bold: bool = False; break_italic: bool = False`
-  - `@dataclass(frozen=True) class Paragraph: lines: tuple[Line, ...]; column_break_before: bool = False; spacing_after: int | None = None; line_spacing: int | None = None`
+  - `@dataclass(frozen=True) class Paragraph: lines: tuple[Line, ...]; column_break_before: bool = False; spacing_after: int | None = 0; line_spacing: int | None = 240` (twentieths of a point: 0 pt after and single spacing by default; `None` is allowed for a paragraph built in code and is written as that same 0 pt after and single spacing)
   - `@dataclass(frozen=True) class PageSetup: page_width: int = 12240; page_height: int = 15840; margin_top: int = 432; margin_bottom: int = 288; margin_left: int = 288; margin_right: int = 288; columns: int = 2; column_gap: int = 144; header_distance: int = 720; footer_distance: int = 720` (twentieths of a point; the defaults are the house page)
   - `@dataclass(frozen=True) class Footer: center: tuple[Run, ...]; page_number_size: float | None`
-  - `@dataclass(frozen=True) class Document: paragraphs: tuple[Paragraph, ...]; page: PageSetup; footer: Footer | None = None; default_size: float = 11.0; left_behind: dict[str, int] = {}` (`left_behind` is left out of `==`, so a document and the one read back from its bytes compare equal)
+  - `@dataclass(frozen=True) class Document: paragraphs: tuple[Paragraph, ...]; page: PageSetup; footer: Footer | None = None; default_size: float = 11.0; left_behind: dict[str, int] = field(default_factory=dict, compare=False)` (`left_behind` is left out of `==`, so a document and the one read back from its bytes compare equal)
   - `def read_docx(path: Path) -> Document`
   - `def from_bytes(data: bytes, name: str = "document") -> Document` (the same reading for a file already in memory; `name` is what an error message calls it)
 - Model notes the later plans rely on:
   - A paragraph's **last line is the one the paragraph mark ends**. A chart that ends `CCLI line<br/>` then the paragraph mark therefore ends with an empty line whose `break_size` is the mark's size (7 pt in the house format). Every other line is ended by a manual line break whose size, bold and italic are the break run's.
   - A run with no size of its own takes the file's default: the `w:docDefaults` size, overridden by the default paragraph style's size. With no `styles.xml`, 10 pt (Word's own default). The Lorem lyrics sample reads as 12 pt this way.
-  - `left_behind` keys (only keys with a count above zero appear): `pictures`, `comments`, `footnotes`, `highlights`, `underlined text`, `colored text`, `links`, `tabs`, `tables`, `page breaks`, `section breaks`, `fixed line heights`. Text inside a link is kept; tabs, tables and the rest are only counted.
-  - A column break in the middle of a paragraph is read as the end of one paragraph and the start of a new one with `column_break_before=True`.
+  - `left_behind` keys (only keys with a count above zero appear): `pictures`, `comments`, `footnotes`, `highlights`, `underlined text`, `colored text`, `links`, `tabs`, `tables`, `page breaks`, `section breaks`, `fixed line heights`, `symbols` (a Word symbol, a no-break hyphen, a soft hyphen or a position tab: the character is lost, so a flat sign inserted as a symbol would turn `Bb` into `B`), `content controls` and `styles`. Text inside a link or a content control is kept; tabs, tables and the rest are only counted.
+  - `styles` counts each place where the file gives a size through a named style that this reader does not resolve: a paragraph or run that names a style (other than the default paragraph style) which sets a size, and once for a default paragraph style that is based on a style which sets a size. The text is read at the file's default size, so a count here means a size may be wrong. A style no text uses is not counted.
+  - A column break in the middle of a paragraph is read as the end of one paragraph and the start of a new one with `column_break_before=True`. Two column breaks in a row give an empty paragraph (one line, no runs) that carries the first break.
+  - A paragraph's `spacing_after` and `line_spacing` are **resolved on read**, the way sizes are: the paragraph's own `w:spacing`, else the spacing of its named paragraph style (and the styles that style is based on), else of the default paragraph style, else the `w:pPrDefault` of `styles.xml`, else 0 pt after and single (240). A read therefore always gives whole numbers, never `None`, and a document written back keeps the spacing in force (the numbers and keyed samples read `(after=160, line=240)`, the lyrics sample `(0, 240)`, the congregation sample `(160, 259)`). A fixed line height is counted under `fixed line heights` and the inherited line spacing is used instead.
+  - A file with no section properties reads as Word's own page (letter, 1 inch margins, one column), not as the house page.
+  - Footer reading is tested only against this module's own writer: none of the four samples has a footer, so a footer written by Word has not been read.
 
 - [ ] **Step 1: Copy the four Lorem Ipsum sample files into `tests/fixtures/`**
 
@@ -9214,14 +11593,14 @@ cp "$SRC/Lorem Ipsum Sample - #.docx" tests/fixtures/lorem-sample-numbers.docx
 cp "$SRC/Lorem Ipsum Sample - G.docx" tests/fixtures/lorem-sample-keyed.docx
 cp "$SRC/Lorem Ipsum Sample - lyrics.docx" tests/fixtures/lorem-sample-lyrics.docx
 cp "$SRC/Lorem Ipsum Sample - lyrics (congregation sheet).docx" tests/fixtures/lorem-sample-congregation.docx
-ls -l tests/fixtures
+ls -l tests/fixtures/*.docx
 ```
 
 Expected: four `.docx` files listed, each between 10,000 and 13,000 bytes.
 
-- [ ] **Step 2: Confirm each copied file's text holds only Lorem Ipsum words**
+- [ ] **Step 2: Remove the author's name from each copied file**
 
-The command reads `word/document.xml` of each fixture, strips the tags and prints every word that is neither a Lorem Ipsum word nor a structural word (section label, chord letter, `bpm`, `CCLI` wording). Run it from the repository root:
+Word stores the author's full name as creator and last modifier in `docProps/core.xml` of each file. The commit would put that name in git history and on GitHub, so remove both entries from the copies now. This command rewrites each copied file with `dc:creator` and `cp:lastModifiedBy` taken out of `docProps/core.xml` and every other part kept as it was. Run it from the repository root; it prints file names only, never what it removes:
 
 ```bash
 uv run python -I - tests/fixtures <<'PY'
@@ -9230,37 +11609,69 @@ import sys
 import zipfile
 from pathlib import Path
 
-LOREM = set(
-    "accusantium ad adde adipiscing aliqua amet anim aperiam aute deserunt do dolor dolore "
-    "doloremque duis eaque eiusmod elit enim error esse est et eu excepteur exercitation fugiat "
-    "ictus id in incid incididunt ipsum irure iste labore laboris lau linea lorem magna minim "
-    "mollit natus nisi non nostrud nulla occaecat officia om omnes pariatur perspiciatis proident "
-    "qui quis rem repre sed sint sit solum sunt tempor totam ullamco unde unus ut velit veniam "
-    "voluptat voluptate consectetur cillum culpa cupidatat".split()
-)
-STRUCTURAL = set(
-    "am amp b bpm by c cc ccli chorus cresc d em f g inc intro key license m music publishing "
-    "song st v verse x admin".split()
-)
-unexpected = {}
+TAGS = ("dc:creator", "cp:lastModifiedBy")
 for path in sorted(Path(sys.argv[1]).glob("lorem-sample-*.docx")):
-    xml = zipfile.ZipFile(path).read("word/document.xml").decode("utf-8")
-    words = {w.lower() for w in re.findall(r"[A-Za-z]+", re.sub(r"<[^>]+>", " ", xml))}
-    unexpected[path.name] = sorted(words - LOREM - STRUCTURAL)
-print(unexpected)
-sys.exit(1 if any(unexpected.values()) else 0)
+    with zipfile.ZipFile(path) as source:
+        parts = [(info, source.read(info.filename)) for info in source.infolist()]
+    with zipfile.ZipFile(path, "w") as target:
+        for info, data in parts:
+            if info.filename == "docProps/core.xml":
+                text = data.decode("utf-8")
+                for tag in TAGS:
+                    text = re.sub(rf"<{tag}>.*?</{tag}>|<{tag}\s*/>", "", text, flags=re.DOTALL)
+                data = text.encode("utf-8")
+            target.writestr(info, data)
+    print("rewrote", path.name)
 PY
 ```
 
-Expected output, and exit code 0: `{'lorem-sample-congregation.docx': [], 'lorem-sample-keyed.docx': [], 'lorem-sample-lyrics.docx': [], 'lorem-sample-numbers.docx': []}`. A non-empty list means a word that is not placeholder text: stop, delete that fixture and tell the owner.
+Expected: four lines, `rewrote lorem-sample-congregation.docx`, `rewrote lorem-sample-keyed.docx`, `rewrote lorem-sample-lyrics.docx`, `rewrote lorem-sample-numbers.docx`.
 
-- [ ] **Step 3: Check git does not ignore the fixtures, then commit them**
+Now check that the names are gone. This command prints a message for each tag still present and never prints the tag's content:
 
 ```bash
-git check-ignore -v tests/fixtures/lorem-sample-keyed.docx
+uv run python -I - tests/fixtures <<'PY'
+import sys
+import zipfile
+from pathlib import Path
+
+TAGS = ("dc:creator", "cp:lastModifiedBy")
+still_there = []
+for path in sorted(Path(sys.argv[1]).glob("lorem-sample-*.docx")):
+    core = zipfile.ZipFile(path).read("docProps/core.xml").decode("utf-8")
+    still_there += [f"{path.name} still has {tag}" for tag in TAGS if tag in core]
+print("\n".join(still_there) if still_there else "no creator or last modifier in any fixture")
+sys.exit(1 if still_there else 0)
+PY
 ```
 
-Expected: no output (exit code 1). If it prints a `.gitignore` rule, the exception for `tests/fixtures/**` is missing: add it before going on.
+Expected output, and exit code 0: `no creator or last modifier in any fixture`. If it names a file, the removal did not work for it: delete the four copies, copy them again (Step 1) and fix the script before running it again. Do not go on while any name is in a fixture.
+
+- [ ] **Step 3: Check the copied files with the two song-word checks**
+
+The word check lives in Task 2; do not write a second one here. First the fixture test, which reads every fixture and fails on any word that is not Lorem Ipsum or structural text:
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_fixtures_lorem_only.py --no-testmon -q
+```
+
+Expected: all of that file's tests pass. Then the pre-commit hook, run on the four copies:
+
+```bash
+uv run pre-commit run no-song-words --files tests/fixtures/lorem-sample-numbers.docx tests/fixtures/lorem-sample-keyed.docx tests/fixtures/lorem-sample-lyrics.docx tests/fixtures/lorem-sample-congregation.docx
+```
+
+Expected: `no song words in tracked files....Passed`.
+
+If the fixture test fails, it names a word that is not placeholder text: stop, delete that fixture, tell the owner, and do not commit. If the hook fails with `<file>:<line number>: this line is a line from your song files`, the file holds a real song line: delete that fixture and tell the owner; but first make sure the hook is skipping these samples on purpose, that is, that `.songwords-paths` has the line `!Lorem Ipsum Sample*` and the sample's file name in the songs folder still matches it. If the hook starts with `no-song-words: cannot run`, `.songwords-paths` or one of its folders is missing: ask the controller (Task 2 Step 11), and do not commit without it.
+
+- [ ] **Step 4: Check git does not ignore the fixtures, then commit them**
+
+```bash
+git check-ignore -q tests/fixtures/lorem-sample-keyed.docx; echo "exit $?"
+```
+
+Expected: `exit 1` (the file is not ignored). `exit 0` means git ignores it: the `!/tests/fixtures/**/*.docx` line is missing from `.gitignore` (Task 1 writes it); add it before going on. Do not use `-v` here: for a file that a `!` rule re-includes it prints that rule and exits 0 although nothing is ignored.
 
 ```bash
 git add tests/fixtures/lorem-sample-numbers.docx tests/fixtures/lorem-sample-keyed.docx tests/fixtures/lorem-sample-lyrics.docx tests/fixtures/lorem-sample-congregation.docx
@@ -9270,21 +11681,26 @@ git add tests/fixtures/lorem-sample-numbers.docx tests/fixtures/lorem-sample-key
 git commit -m "test(docx_io): add the four Lorem Ipsum sample files as fixtures"
 ```
 
-- [ ] **Step 4: Write the failing tests for `read_docx`**
+- [ ] **Step 5: Write the failing tests for `read_docx`**
 
 Create `tests/unit/test_docx_io.py`. The hand-built files in these tests use small helpers (`make_docx`, `para`, `run`, `doc_defaults`) that write a minimal zip, so each test shows the XML it reads. Characters that editors and format-on-save hooks mangle (the flat sign) are written with `chr(...)`.
 
 ```python
 """Tests for songsheets.docx_io."""
 
+import contextlib
+import io
+import random
 import re
 import shutil
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from songsheets.docx_io import DocxError, Line, PageSetup, Run, read_docx
+from songsheets.docx_io import DocxError, Line, PageSetup, Run, from_bytes, read_docx
+from songsheets.profile import CHART
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 NAMESPACE = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -9318,6 +11734,89 @@ def doc_defaults(half_points: int) -> str:
         f'<w:sz w:val="{half_points}"/>'
         "</w:rPr></w:rPrDefault></w:docDefaults>"
     )
+
+
+SIZED_STYLES = (
+    doc_defaults(22)
+    + "<w:style w:type='paragraph' w:styleId='Big'><w:rPr><w:sz w:val='26'/></w:rPr></w:style>"
+    + "<w:style w:type='character' w:styleId='Huge'><w:rPr><w:sz w:val='40'/></w:rPr></w:style>"
+)
+
+
+PPR_DEFAULT = (
+    "<w:docDefaults><w:pPrDefault><w:pPr>"
+    '<w:spacing w:after="160" w:line="259" w:lineRule="auto"/>'
+    "</w:pPr></w:pPrDefault></w:docDefaults>"
+)
+STYLE_SPACING = (
+    "<w:style w:type='paragraph' w:default='1' w:styleId='Normal'>"
+    "<w:pPr><w:spacing w:after='0' w:line='300' w:lineRule='auto'/></w:pPr></w:style>"
+    "<w:style w:type='paragraph' w:styleId='Tight'><w:basedOn w:val='Normal'/>"
+    "<w:pPr><w:spacing w:after='20'/></w:pPr></w:style>"
+    "<w:style w:type='paragraph' w:styleId='Child'><w:basedOn w:val='Tight'/></w:style>"
+)
+
+
+def truncated(data: bytes) -> bytes:
+    """Cut a file in half, so the zip's end record is gone."""
+    return data[: len(data) // 2]
+
+
+def with_far_directory_offset(data: bytes) -> bytes:
+    """Point the end record's offset of the central directory 20000 bytes too far."""
+    end = data.rfind(b"PK" + bytes((5, 6)))
+    offset = int.from_bytes(data[end + 16 : end + 20], "little") + 20000
+    return data[: end + 16] + offset.to_bytes(4, "little") + data[end + 20 :]
+
+
+def with_unsupported_method(data: bytes) -> bytes:
+    """Name a compression method that does not exist (99) for word/document.xml."""
+    start = data.rfind(b"word/document.xml") - 46 + 10  # the method field of its directory entry
+    return data[:start] + (99).to_bytes(2, "little") + data[start + 2 :]
+
+
+def with_corrupt_deflate_stream(data: bytes) -> bytes:
+    """Overwrite the start of word/document.xml's compressed bytes with an impossible block."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        header = archive.getinfo("word/document.xml").header_offset
+    name_length = int.from_bytes(data[header + 26 : header + 28], "little")
+    extra_length = int.from_bytes(data[header + 28 : header + 30], "little")
+    start = header + 30 + name_length + extra_length
+    return data[:start] + bytes((255,)) * 16 + data[start + 16 :]
+
+
+class TestPageSetup:
+    """Tests for the page setup defaults."""
+
+    def test_when_a_page_setup_has_no_arguments_it_should_equal_the_chart_profile_page(
+        self,
+    ) -> None:
+        """When a PageSetup is made with no arguments, it should equal the chart profile's page.
+
+        The house page is written once in `songsheets.profile`. This test is the only thing
+        that ties the copy in `docx_io` to it.
+
+        Function under test: :class:`songsheets.docx_io.PageSetup`
+        """
+        # Arrange
+        names = (
+            "page_width",
+            "page_height",
+            "margin_top",
+            "margin_bottom",
+            "margin_left",
+            "margin_right",
+            "columns",
+            "column_gap",
+        )
+
+        # Act
+        page = PageSetup()
+
+        # Assert
+        assert {name: getattr(page, name) for name in names} == {
+            name: getattr(CHART, name) for name in names
+        }
 
 
 class TestReadDocx:
@@ -9424,19 +11923,90 @@ class TestReadDocx:
             footer_distance=720,
         )
 
-    def test_when_the_sample_has_single_line_spacing_read_docx_should_report_it(self) -> None:
-        """When the sample sets single line spacing, read_docx should report 240 and no gap.
+    @pytest.mark.parametrize(
+        ("sample", "spacing_after", "line_spacing"),
+        [
+            ("numbers", 160, 240),
+            ("keyed", 160, 240),
+            ("lyrics", 0, 240),
+            ("congregation", 160, 259),
+        ],
+    )
+    def test_when_a_sample_gets_spacing_from_its_styles_read_docx_should_resolve_it(
+        self, sample: str, spacing_after: int, line_spacing: int
+    ) -> None:
+        """When a sample gets spacing from its styles, read_docx should report what is in force.
+
+        Three samples inherit an 8 pt gap after the paragraph from the document defaults (the
+        congregation sample also inherits 1.08 line spacing); the lyrics sample sets 0 pt after
+        and single spacing in its Normal style.
 
         Function under test: :func:`songsheets.docx_io.read_docx`
         """
         # Arrange
-        path = FIXTURES / "lorem-sample-numbers.docx"
+        path = FIXTURES / f"lorem-sample-{sample}.docx"
 
         # Act
         paragraph = read_docx(path).paragraphs[0]
 
         # Assert
-        assert (paragraph.line_spacing, paragraph.spacing_after) == (240, None)
+        assert (paragraph.spacing_after, paragraph.line_spacing) == (spacing_after, line_spacing)
+
+    @pytest.mark.parametrize(
+        ("styles", "ppr", "expected"),
+        [
+            pytest.param("", "", (0, 240), id="empty styles part"),
+            pytest.param(PPR_DEFAULT, "", (160, 259), id="document defaults"),
+            pytest.param(
+                PPR_DEFAULT + STYLE_SPACING,
+                "",
+                (0, 300),
+                id="default paragraph style over the defaults",
+            ),
+            pytest.param(
+                PPR_DEFAULT + STYLE_SPACING,
+                '<w:pStyle w:val="Tight"/>',
+                (20, 300),
+                id="named style over the default style",
+            ),
+            pytest.param(
+                PPR_DEFAULT + STYLE_SPACING,
+                '<w:pStyle w:val="Child"/>',
+                (20, 300),
+                id="style based on another",
+            ),
+            pytest.param(
+                PPR_DEFAULT + STYLE_SPACING,
+                '<w:pStyle w:val="Tight"/><w:spacing w:after="40"/>',
+                (40, 300),
+                id="own attribute over the style",
+            ),
+            pytest.param(
+                PPR_DEFAULT,
+                '<w:spacing w:line="400" w:lineRule="exact"/>',
+                (160, 259),
+                id="fixed line height is not used",
+            ),
+        ],
+    )
+    def test_when_spacing_is_set_in_several_places_read_docx_should_use_the_nearest(
+        self, tmp_path: Path, styles: str, ppr: str, expected: tuple[int, int]
+    ) -> None:
+        """When spacing is set in several places, read_docx should use the nearest one.
+
+        Order, nearest first: the paragraph itself, its named style and the styles that style
+        is based on, the default paragraph style, the document defaults, then 0 pt and single.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem"), ppr), styles=styles)
+
+        # Act
+        paragraph = read_docx(path).paragraphs[0]
+
+        # Assert
+        assert (paragraph.spacing_after, paragraph.line_spacing) == expected
 
     @pytest.mark.parametrize(
         ("styles", "expected"),
@@ -9486,10 +12056,35 @@ class TestReadDocx:
         # Assert
         assert document.paragraphs[0].lines[0].runs[0].size == 10.0
 
+    def test_when_other_styles_set_a_size_nothing_uses_read_docx_should_ignore_them(
+        self, tmp_path: Path
+    ) -> None:
+        """When styles that no text names set sizes, read_docx should ignore them.
+
+        A default character style and a paragraph style that is not the default set sizes here.
+        Only the document defaults and the default paragraph style give the size of text that
+        names no style, and an unused style is not counted.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        styles = SIZED_STYLES + (
+            "<w:style w:type='character' w:default='1' w:styleId='Plain'>"
+            "<w:rPr><w:sz w:val='44'/></w:rPr></w:style>"
+        )
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem")), styles=styles)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.paragraphs[0].lines[0].runs[0].size == 11.0
+        assert document.left_behind == {}
+
     def test_when_a_run_is_bold_italic_superscript_symbol_read_docx_should_keep_all(
         self, tmp_path: Path
     ) -> None:
-        """When a run is bold, italic, superscript and in Segoe UI Symbol, read_docx keeps all.
+        """When a run is bold, italic, superscript and Segoe UI Symbol, read_docx should keep all.
 
         Function under test: :func:`songsheets.docx_io.read_docx`
         """
@@ -9507,15 +12102,16 @@ class TestReadDocx:
         expected = Run(FLAT, 11.5, bold=True, italic=True, superscript=True, font="Segoe UI Symbol")
         assert runs == (expected,)
 
+    @pytest.mark.parametrize("value", ["0", "false", "off"])
     def test_when_a_toggle_is_switched_off_read_docx_should_read_it_as_off(
-        self, tmp_path: Path
+        self, tmp_path: Path, value: str
     ) -> None:
         """When bold is written as off, read_docx should read the run as not bold.
 
         Function under test: :func:`songsheets.docx_io.read_docx`
         """
         # Arrange
-        path = make_docx(tmp_path / "t.docx", para(run("Lorem", '<w:b w:val="0"/>')))
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem", f'<w:b w:val="{value}"/>')))
 
         # Act
         runs = read_docx(path).paragraphs[0].lines[0].runs
@@ -9621,6 +12217,27 @@ class TestReadDocx:
         assert second.column_break_before is True
         assert [[r.text for r in line.runs] for line in second.lines] == [["Ipsum"]]
 
+    def test_when_two_column_breaks_follow_each_other_read_docx_should_keep_both(
+        self, tmp_path: Path
+    ) -> None:
+        """When two column breaks follow each other, read_docx should keep both.
+
+        The first break starts an empty paragraph, so a whole column is left empty.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        column_break = '<w:r><w:br w:type="column"/></w:r>'
+        path = make_docx(tmp_path / "t.docx", para(column_break + column_break + run("Lorem")))
+
+        # Act
+        first, second = read_docx(path).paragraphs
+
+        # Assert
+        assert (first.column_break_before, second.column_break_before) == (True, True)
+        assert [[r.text for r in line.runs] for line in first.lines] == [[]]
+        assert [[r.text for r in line.runs] for line in second.lines] == [["Lorem"]]
+
     def test_when_paragraph_sets_spacing_read_docx_should_report_after_and_line(
         self, tmp_path: Path
     ) -> None:
@@ -9656,6 +12273,17 @@ class TestReadDocx:
                 "fixed line heights",
             ),
             (para(run("Lorem"), "<w:sectPr/>"), "section breaks"),
+            (para('<w:r><w:sym w:font="Segoe UI Symbol" w:char="266D"/></w:r>'), "symbols"),
+            (para("<w:r><w:noBreakHyphen/></w:r>"), "symbols"),
+            (para("<w:r><w:softHyphen/></w:r>"), "symbols"),
+            (
+                "<w:sdt><w:sdtContent>" + para(run("Lorem")) + "</w:sdtContent></w:sdt>",
+                "content controls",
+            ),
+            (
+                para("<w:sdt><w:sdtContent>" + run("Lorem") + "</w:sdtContent></w:sdt>"),
+                "content controls",
+            ),
         ],
     )
     def test_when_file_holds_something_the_model_cannot_carry_read_docx_should_count_it(
@@ -9673,6 +12301,134 @@ class TestReadDocx:
 
         # Assert
         assert document.left_behind == {key: 1}
+
+    def test_when_the_file_holds_the_same_thing_twice_read_docx_should_count_each(
+        self, tmp_path: Path
+    ) -> None:
+        """When the file holds two pictures, read_docx should count two.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(tmp_path / "t.docx", para("<w:r><w:drawing/></w:r>" * 2))
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.left_behind == {"pictures": 2}
+
+    def test_when_a_paragraph_is_inside_a_content_control_read_docx_should_keep_its_text(
+        self, tmp_path: Path
+    ) -> None:
+        """When a paragraph sits inside a content control, read_docx should keep its text.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        body = "<w:sdt><w:sdtContent>" + para(run("Lorem")) + "</w:sdtContent></w:sdt>"
+        path = make_docx(tmp_path / "t.docx", body + para(run("Ipsum")))
+
+        # Act
+        paragraphs = read_docx(path).paragraphs
+
+        # Assert
+        assert [p.lines[0].runs[0].text for p in paragraphs] == ["Lorem", "Ipsum"]
+
+    @pytest.mark.parametrize(
+        ("body", "styles"),
+        [
+            pytest.param(
+                para(run("Lorem"), '<w:pStyle w:val="Big"/>'), SIZED_STYLES, id="paragraph style"
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:rStyle w:val="Huge"/>')), SIZED_STYLES, id="character style"
+            ),
+            pytest.param(
+                para(run("Lorem")),
+                SIZED_STYLES + "<w:style w:type='paragraph' w:default='1' w:styleId='Normal'>"
+                "<w:basedOn w:val='Big'/></w:style>",
+                id="default style based on a sized style",
+            ),
+        ],
+    )
+    def test_when_text_gets_its_size_from_a_named_style_read_docx_should_count_the_style(
+        self, tmp_path: Path, body: str, styles: str
+    ) -> None:
+        """When text gets its size from a named style, read_docx should count the style.
+
+        The text is read at the file's default size, so the count is the only sign that the
+        size may be wrong.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(tmp_path / "t.docx", body, styles=styles)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.left_behind == {"styles": 1}
+        assert document.paragraphs[0].lines[0].runs[0].size == 11.0
+
+    @pytest.mark.parametrize(
+        "ppr",
+        [
+            pytest.param('<w:pStyle w:val="Normal"/>', id="the default style by name"),
+            pytest.param('<w:pStyle w:val="Plain"/>', id="a style with no size"),
+        ],
+    )
+    def test_when_text_names_a_style_that_sets_no_size_read_docx_should_not_count_it(
+        self, tmp_path: Path, ppr: str
+    ) -> None:
+        """When text names the default style or a style with no size, read_docx should not count it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        styles = (
+            SIZED_STYLES + "<w:style w:type='paragraph' w:default='1' w:styleId='Normal'>"
+            "<w:rPr><w:sz w:val='26'/></w:rPr></w:style>"
+            "<w:style w:type='paragraph' w:styleId='Plain'/>"
+        )
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem"), ppr), styles=styles)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.left_behind == {}
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param("", id="no section properties"),
+            pytest.param("<w:sectPr/>", id="empty section properties"),
+        ],
+    )
+    def test_when_the_file_sets_no_page_read_docx_should_give_words_own_page(
+        self, tmp_path: Path, body: str
+    ) -> None:
+        """When the file sets no page, read_docx should give Word's own page, not the house page.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(tmp_path / "t.docx", para(run("Lorem")) + body)
+
+        # Act
+        page = read_docx(path).page
+
+        # Assert
+        assert page == PageSetup(
+            margin_top=1440,
+            margin_bottom=1440,
+            margin_left=1440,
+            margin_right=1440,
+            columns=1,
+            column_gap=720,
+        )
 
     def test_when_text_sits_inside_a_link_read_docx_should_keep_the_text(
         self, tmp_path: Path
@@ -9695,7 +12451,7 @@ class TestReadDocx:
     def test_when_formatting_is_written_as_none_read_docx_should_not_count_it(
         self, tmp_path: Path
     ) -> None:
-        """When underline, color and highlight are written as none or auto, read_docx ignores them.
+        """When underline, color and highlight are none or auto, read_docx should not count them.
 
         Function under test: :func:`songsheets.docx_io.read_docx`
         """
@@ -9819,17 +12575,78 @@ class TestReadDocx:
         # Act / Assert
         with pytest.raises(DocxError, match=re.escape("Lorem Bodiless.docx")):
             read_docx(path)
+
+    def test_when_document_xml_names_an_unknown_encoding_read_docx_should_raise_naming_the_file(
+        self, tmp_path: Path
+    ) -> None:
+        """When word/document.xml declares an unknown encoding, read_docx should raise naming it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Encoding.docx"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("word/document.xml", '<?xml version="1.0" encoding="UTF-9"?><a/>')
+
+        # Act / Assert
+        with pytest.raises(DocxError, match=re.escape("Lorem Encoding.docx")):
+            read_docx(path)
+
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            truncated,
+            with_far_directory_offset,
+            with_unsupported_method,
+            with_corrupt_deflate_stream,
+        ],
+    )
+    def test_when_a_real_file_is_damaged_read_docx_should_raise_naming_the_file(
+        self, tmp_path: Path, damage: Callable[[bytes], bytes]
+    ) -> None:
+        """When a real sample is damaged in its zip structure, read_docx should raise naming it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Damaged Sample.docx"
+        path.write_bytes(damage((FIXTURES / "lorem-sample-keyed.docx").read_bytes()))
+
+        # Act / Assert
+        with pytest.raises(DocxError, match=re.escape("Lorem Damaged Sample.docx")):
+            read_docx(path)
+
+    def test_when_single_bytes_of_a_file_change_from_bytes_should_only_ever_raise_docx_error(
+        self,
+    ) -> None:
+        """When one byte of a real file is changed, from_bytes should read it or raise DocxError.
+
+        The same 300 changes are tried every run (the seed is fixed). No other exception may
+        escape, because a catalog run reads about 200 files and must report a bad one, not stop.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        original = (FIXTURES / "lorem-sample-keyed.docx").read_bytes()
+        chooser = random.Random(7)
+
+        # Act / Assert
+        for _ in range(300):
+            changed = bytearray(original)
+            changed[chooser.randrange(len(changed))] = chooser.randrange(256)
+            with contextlib.suppress(DocxError):
+                from_bytes(bytes(changed), "Lorem Changed.docx")
 ```
 
-- [ ] **Step 5: Run the tests and see them fail**
+- [ ] **Step 6: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.docx_io'`, and no tests run.
 
-- [ ] **Step 6: Write `src/songsheets/docx_io.py` (the model and the reader)**
+- [ ] **Step 7: Write `src/songsheets/docx_io.py` (the model and the reader)**
 
 ```python
 """Read house-format Word chord charts into paragraphs, lines and formatted runs.
@@ -9845,7 +12662,7 @@ import posixpath
 import zipfile
 import zlib
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -9894,13 +12711,15 @@ class Paragraph:
 
     A column break is only ever the first thing in a paragraph, because LibreOffice ignores
     one in the middle. ``spacing_after`` and ``line_spacing`` are twentieths of a point (a
-    ``line_spacing`` of 240 is single); ``None`` means the file sets none.
+    ``line_spacing`` of 240 is single). A read always gives whole numbers: the spacing really in
+    force, resolved through the paragraph's style and the file's defaults. ``None`` is allowed
+    for a paragraph built in code and is written as 0 pt after and single spacing.
     """
 
     lines: tuple[Line, ...]
     column_break_before: bool = False
-    spacing_after: int | None = None
-    line_spacing: int | None = None
+    spacing_after: int | None = 0
+    line_spacing: int | None = 240
 
 
 @dataclass(frozen=True)
@@ -9956,12 +12775,48 @@ class _Format:
     font: str
 
 
+@dataclass(frozen=True)
+class _SpacingStyles:
+    """The paragraph spacing a file sets outside its paragraphs: defaults and named styles.
+
+    ``after`` and ``line`` are what a paragraph gets when nothing else says (the file's
+    ``w:pPrDefault``, else 0 pt after and single). ``by_style`` holds each paragraph style's own
+    spacing (``None`` for a part it does not set) and ``based_on`` the style each is based on.
+    """
+
+    after: int = 0
+    line: int = 240
+    by_style: dict[str, tuple[int | None, int | None]] = field(default_factory=dict)
+    based_on: dict[str, str] = field(default_factory=dict)
+    default_id: str | None = None
+
+    def resolve(self, style_id: str | None, own: tuple[int | None, int | None]) -> tuple[int, int]:
+        """Return the spacing in force: defaults, then the style chain (base first), then own."""
+        chain: list[str] = []
+        current = style_id or self.default_id
+        while current and current not in chain:
+            chain.append(current)
+            current = self.based_on.get(current)
+        after, line = self.after, self.line
+        for link in reversed(chain):
+            style_after, style_line = self.by_style.get(link, (None, None))
+            after = after if style_after is None else style_after
+            line = line if style_line is None else style_line
+        return (after if own[0] is None else own[0], line if own[1] is None else own[1])
+
+
 @dataclass
 class _Context:
-    """What reading needs from the whole file: its defaults and the running left-behind counts."""
+    """What reading needs from the whole file: its defaults and the running left-behind counts.
+
+    ``sized_styles`` holds the ids of the styles that set a size, apart from the default
+    paragraph style (whose size is already the default). Text that names one of them is counted.
+    """
 
     default_size: float
     default_font: str
+    sized_styles: frozenset[str] = frozenset()
+    spacing: _SpacingStyles = field(default_factory=_SpacingStyles)
     left: Counter[str] = field(default_factory=Counter)
 
     def format_of(self, rpr: ET.Element | None, *, count: bool) -> _Format:
@@ -9981,7 +12836,10 @@ class _Context:
         )
 
     def _count_unsupported(self, rpr: ET.Element) -> None:
-        """Tally underline, color and highlight, which the house format never uses."""
+        """Tally underline, color, highlight and a sized character style (the house never uses)."""
+        style = rpr.find(_W + "rStyle")
+        if style is not None and style.get(_W + "val") in self.sized_styles:
+            self.left["styles"] += 1
         underline = rpr.find(_W + "u")
         if underline is not None and underline.get(_W + "val", "single") != "none":
             self.left["underlined text"] += 1
@@ -10034,24 +12892,83 @@ def _font_name(fonts: ET.Element | None) -> str | None:
     return _FALLBACK_FONT if any(key.endswith("Theme") for key in fonts.attrib) else None
 
 
-def _style_defaults(styles: ET.Element | None) -> tuple[float, str]:
-    """Return the size and font text gets when it names none: defaults, then Normal's."""
+def _spacing_of(ppr: ET.Element | None) -> tuple[int | None, int | None]:
+    """Read the after and line spacing a ``w:pPr`` sets (a fixed line height counts as none)."""
+    spacing = ppr.find(_W + "spacing") if ppr is not None else None
+    line = _int_attr(spacing, "line")
+    if spacing is not None and spacing.get(_W + "lineRule", "auto") != "auto":
+        line = None
+    return _int_attr(spacing, "after"), line
+
+
+def _spacing_styles(styles: ET.Element | None) -> _SpacingStyles:
+    """Read the default paragraph spacing and each paragraph style's spacing from styles.xml."""
+    if styles is None:
+        return _SpacingStyles()
+    after, line = _spacing_of(styles.find(f"{_W}docDefaults/{_W}pPrDefault/{_W}pPr"))
+    by_style: dict[str, tuple[int | None, int | None]] = {}
+    based_on: dict[str, str] = {}
+    default_id: str | None = None
+    for style in styles.iter(_W + "style"):
+        if style.get(_W + "type") != "paragraph":
+            continue
+        style_id = style.get(_W + "styleId", "")
+        by_style[style_id] = _spacing_of(style.find(_W + "pPr"))
+        parent = style.find(_W + "basedOn")
+        if parent is not None:
+            based_on[style_id] = parent.get(_W + "val", "")
+        if style.get(_W + "default") == "1":
+            default_id = style_id
+    return _SpacingStyles(
+        0 if after is None else after, 240 if line is None else line, by_style, based_on, default_id
+    )
+
+
+def _inherits_size(default_id: str | None, based_on: dict[str, str], sized: set[str]) -> bool:
+    """Whether the default paragraph style is based, however far up, on a style with a size."""
+    seen: set[str] = set()
+    parent = based_on.get(default_id or "")
+    while parent and parent not in seen:
+        if parent in sized:
+            return True
+        seen.add(parent)
+        parent = based_on.get(parent)
+    return False
+
+
+def _style_defaults(styles: ET.Element | None) -> tuple[float, str, frozenset[str], bool]:
+    """Return what text with no style of its own gets, and what the reader cannot resolve.
+
+    The size and font are the document defaults, then the default paragraph style's. The third
+    result is the ids of the other styles that set a size, and the fourth says whether the
+    default paragraph style is based on one of them.
+    """
     size, font = _BUILT_IN_SIZE, _FALLBACK_FONT
     if styles is None:
-        return size, font
+        return size, font, frozenset(), False
     defaults = styles.find(f"{_W}docDefaults/{_W}rPrDefault/{_W}rPr")
     sources = [] if defaults is None else [defaults]
+    sized: set[str] = set()
+    based_on: dict[str, str] = {}
+    default_id: str | None = None
     for style in styles.iter(_W + "style"):
+        style_id = style.get(_W + "styleId", "")
+        parent = style.find(_W + "basedOn")
+        if parent is not None:
+            based_on[style_id] = parent.get(_W + "val", "")
+        rpr = style.find(_W + "rPr")
         if style.get(_W + "type") == "paragraph" and style.get(_W + "default") == "1":
-            normal = style.find(_W + "rPr")
-            if normal is not None:
-                sources.append(normal)
+            default_id = style_id
+            if rpr is not None:
+                sources.append(rpr)
+        elif rpr is not None and rpr.find(_W + "sz") is not None:
+            sized.add(style_id)
     for rpr in sources:
         half = _int_attr(rpr.find(_W + "sz"), "val")
         if half:
             size = half / 2
         font = _font_name(rpr.find(_W + "rFonts")) or font
-    return size, font
+    return size, font, frozenset(sized), _inherits_size(default_id, based_on, sized)
 
 
 class _ParagraphReader:
@@ -10076,8 +12993,11 @@ class _ParagraphReader:
         self._runs = []
 
     def column_break(self, fmt: _Format) -> None:
-        """Start a new column here: a break at the very start, or a split of the paragraph."""
-        if not self._lines and not self._runs:
+        """Start a new column here: a break at the very start, or a split of the paragraph.
+
+        A second break in a row splits too, leaving an empty paragraph for the empty column.
+        """
+        if not self._lines and not self._runs and not self._column_first:
             self._column_first = True
             return
         self.end_line(fmt)
@@ -10118,6 +13038,8 @@ def _read_run(run: ET.Element, reader: _ParagraphReader, context: _Context) -> N
                 reader.end_line(fmt)
         elif tag == _W + "tab":
             context.left["tabs"] += 1
+        elif tag in (_W + "sym", _W + "noBreakHyphen", _W + "softHyphen", _W + "ptab"):
+            context.left["symbols"] += 1
         elif tag in (_W + "drawing", _W + "pict", _W + "object", _MC + "AlternateContent"):
             context.left["pictures"] += 1
         elif tag == _W + "commentReference":
@@ -10131,15 +13053,20 @@ def _read_paragraph(paragraph: ET.Element, context: _Context) -> list[Paragraph]
     """Read one ``w:p`` into paragraphs, resolving every size against the file's default."""
     ppr = paragraph.find(_W + "pPr")
     spacing = ppr.find(_W + "spacing") if ppr is not None else None
-    line_spacing = _int_attr(spacing, "line")
     if spacing is not None and spacing.get(_W + "lineRule", "auto") != "auto":
         context.left["fixed line heights"] += 1
-        line_spacing = None
     if ppr is not None and ppr.find(_W + "sectPr") is not None:
         context.left["section breaks"] += 1
+    style = ppr.find(_W + "pStyle") if ppr is not None else None
+    style_id = style.get(_W + "val") if style is not None else None
+    if style_id in context.sized_styles:
+        context.left["styles"] += 1
     for _ in paragraph.iter(_W + "hyperlink"):
         context.left["links"] += 1
-    reader = _ParagraphReader(context, _int_attr(spacing, "after"), line_spacing)
+    for _ in paragraph.iter(_W + "sdt"):
+        context.left["content controls"] += 1
+    after, line_spacing = context.spacing.resolve(style_id, _spacing_of(ppr))
+    reader = _ParagraphReader(context, after, line_spacing)
     for run in _iter_runs(paragraph):
         _read_run(run, reader, context)
     mark = ppr.find(_W + "rPr") if ppr is not None else None
@@ -10150,7 +13077,7 @@ def _read_paragraph(paragraph: ET.Element, context: _Context) -> list[Paragraph]
 def _read_page(sect: ET.Element | None) -> PageSetup:
     """Read the page setup from the body's section properties (Word's defaults if absent)."""
     if sect is None:
-        return PageSetup()
+        sect = ET.Element(_W + "sectPr")
     size, margin, cols = sect.find(_W + "pgSz"), sect.find(_W + "pgMar"), sect.find(_W + "cols")
     return PageSetup(
         page_width=_number(size, "w", 12240),
@@ -10233,28 +13160,57 @@ def from_bytes(data: bytes, name: str = "document") -> Document:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             return _read_archive(archive, name)
-    except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError) as error:
+    except DocxError:
+        raise
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        NotImplementedError,
+        RuntimeError,
+        EOFError,
+        ValueError,  # a wrong offset in the zip's end record
+        LookupError,  # an XML part naming an encoding Python does not know
+        OverflowError,
+    ) as error:
         raise DocxError(f"{name}: not a readable Word file ({error})") from error
+
+
+def _read_blocks(
+    blocks: Iterable[ET.Element], context: _Context, paragraphs: list[Paragraph]
+) -> ET.Element | None:
+    """Read body-level elements into ``paragraphs``; return the section properties, if any.
+
+    A content control is counted and its content is read as if it were not there.
+    """
+    sect: ET.Element | None = None
+    for child in blocks:
+        if child.tag == _W + "p":
+            paragraphs.extend(_read_paragraph(child, context))
+        elif child.tag == _W + "tbl":
+            context.left["tables"] += 1
+        elif child.tag == _W + "sdt":
+            context.left["content controls"] += 1
+            content = child.find(_W + "sdtContent")
+            if content is not None:
+                _read_blocks(content, context, paragraphs)
+        elif child.tag == _W + "sectPr":
+            sect = child
+    return sect
 
 
 def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
     """Read the parts of an opened .docx into a ``Document``."""
     names = archive.namelist()
     styles = _parse_part(archive, "word/styles.xml", name) if "word/styles.xml" in names else None
-    default_size, default_font = _style_defaults(styles)
-    context = _Context(default_size, default_font)
+    default_size, default_font, sized_styles, inherits_size = _style_defaults(styles)
+    context = _Context(default_size, default_font, sized_styles, _spacing_styles(styles))
+    if inherits_size:
+        context.left["styles"] += 1
     body = _parse_part(archive, "word/document.xml", name).find(_W + "body")
     if body is None:
         raise DocxError(f"{name}: word/document.xml has no body")
     paragraphs: list[Paragraph] = []
-    sect: ET.Element | None = None
-    for child in body:
-        if child.tag == _W + "p":
-            paragraphs.extend(_read_paragraph(child, context))
-        elif child.tag == _W + "tbl":
-            context.left["tables"] += 1
-        elif child.tag == _W + "sectPr":
-            sect = child
+    sect = _read_blocks(body, context, paragraphs)
     footer_root = _footer_part(archive, sect, name)
     return Document(
         paragraphs=tuple(paragraphs),
@@ -10276,15 +13232,34 @@ def read_docx(path: Path) -> Document:
     return from_bytes(data, str(path))
 ```
 
-- [ ] **Step 7: Run the tests and see them pass**
+- [ ] **Step 8: Run the tests and see them pass**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
-Expected: `45 passed`.
+Expected: `80 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 8: Run the static checks**
+- [ ] **Step 9: Take `docx_io` off `NOT_YET_WRITTEN`**
+
+`src/songsheets/docx_io.py` now exists, so the fitness test of Task 1 fails until its name is
+removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, delete
+`"docx_io"` from the set in `NOT_YET_WRITTEN`. It is the last name left (Tasks 3, 4, 5, 7 and 9
+removed the others), so the assignment now reads:
+
+```python
+NOT_YET_WRITTEN: frozenset[str] = frozenset()
+```
+
+Then run the fitness tests, with `docx_io`'s imports now checked:
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+```
+
+Expected: they pass. This file is staged in the commit step below.
+
+- [ ] **Step 10: Run the static checks**
 
 ```bash
 uv run ruff format --check src tests
@@ -10298,27 +13273,12 @@ uv run ruff check src tests
 uv run mypy src tests
 ```
 
-Expected: `N files already formatted`, `All checks passed!`, and `Success: no issues found`. Fix anything they report before committing.
+Expected: `N files already formatted`, `All checks passed!`, and `Success: no issues found in N source files`. Fix anything they report before committing (`uv run ruff format tests/fitness/import_rules.py` fixes the formatting of the edit in Step 9).
 
-- [ ] **Before this commit: take `docx_io` off `NOT_YET_WRITTEN`**
-
-`src/songsheets/docx_io.py` now exists, so the fitness test of Task 1 fails until its name is
-removed from the set of modules not yet written. In `tests/fitness/import_rules.py`, change
-the `NOT_YET_WRITTEN` assignment so it reads:
-
-```python
-NOT_YET_WRITTEN: frozenset[str] = frozenset()
-```
-
-Run: `uv run ruff format tests/fitness/import_rules.py` and then
-`uv run pytest tests/fitness -q --no-testmon`
-Expected: PASS, with `docx_io`'s imports now checked. Stage it with this task's
-other files before committing: `git add tests/fitness/import_rules.py`.
-
-- [ ] **Step 9: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
-git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
+git add src/songsheets/docx_io.py tests/unit/test_docx_io.py tests/fitness/import_rules.py
 ```
 
 ```bash
@@ -10337,28 +13297,25 @@ git commit -m "feat(docx_io): read .docx files into paragraphs, lines and format
 **Interfaces:**
 - Consumes (from Task 12, same module): `Document`, `Paragraph`, `Line`, `Run`, `PageSetup`, `Footer`, `DocxError`, `read_docx`, `from_bytes`; the four fixtures in `tests/fixtures/`.
 - Produces (in `songsheets.docx_io`):
-  - `def to_bytes(document: Document) -> bytes`: a complete minimal `.docx` (content types, relationships, `document.xml`, `styles.xml`, `settings.xml`, and `footer1.xml` when `document.footer` is set). The same document always gives the same bytes (fixed zip dates). It raises `DocxError` for run text holding a control character (`\n`, `\t`, `\f` and the rest below U+0020, which XML cannot hold), for a size that is not a positive whole number of half-points, and for a paragraph with no lines. **Nothing in this module writes to a path**: the file-safety layer of a later plan does every write; the tests write `to_bytes` output under `tmp_path` themselves.
+  - `def to_bytes(document: Document) -> bytes`: a complete minimal `.docx` (content types, relationships, `document.xml`, `styles.xml`, `settings.xml`, and `footer1.xml` when `document.footer` is set). The same document always gives the same bytes (fixed zip dates). It raises `DocxError` for run text holding a character XML cannot hold (a control character such as `\n`, `\t` or `\f` and the rest below U+0020, a surrogate, U+FFFE or U+FFFF), for a size that is not a positive, finite, whole number of half-points, and for a paragraph with no lines. **Nothing in this module writes to a path**: the file-safety layer of a later plan does every write; the tests write `to_bytes` output under `tmp_path` themselves.
   - `def split_paragraph(paragraph: Paragraph, line_index: int) -> tuple[Paragraph, Paragraph]`: lines before `line_index` stay in the first paragraph; the rest go to a second paragraph with `column_break_before=True`; both keep the spacing. `line_index` must be at least 1 and less than the line count, else `ValueError`.
   - `def normalize_blank_lines(paragraph: Paragraph) -> Paragraph`: leading and trailing blank lines removed, a run of three or more becomes its first line, one or two in a row kept. A line is blank when its text is empty or only spaces. The paragraph's last line is its paragraph mark (Task 12 model notes): a blank last line stays, and is not counted in the blank run before it.
-- Writing notes: every run is written with direct formatting (font, bold, italic, size, superscript) and `xml:space="preserve"`; each line's break is its own run carrying the break's format; the paragraph mark's format is the last line's break; the footer is one paragraph with a center tab at half the text width, a right tab at the full text width, the centered runs, and a `PAGE` field in `page_number_size`. `styles.xml` holds `default_size` as the document default and a Normal style with no spacing, so a `spacing_after` or `line_spacing` of `None` writes nothing and means 0 pt after, single spacing.
+- Writing notes: every run is written with direct formatting (font, bold, italic, size, superscript) and `xml:space="preserve"`; each line's break is its own run carrying the break's format; the paragraph mark's format is the last line's break; the footer is one paragraph with a center tab at half the text width, a right tab at the full text width, the centered runs, and a `PAGE` field in `page_number_size`. `styles.xml` holds `default_size` as the document default and sets the default paragraph spacing to 0 pt after and single line spacing, so a `spacing_after` or `line_spacing` of `None` writes nothing and means 0 pt after, single spacing.
+- **Paragraph spacing is resolved on read, so a rewrite keeps it.** `read_docx` gives each paragraph the spacing really in force (Task 12 model notes), `to_bytes` writes it as explicit values, and the four samples read back equal after a round trip. Only a `Paragraph` built in code can hold `None`; `to_bytes` writes it as 0 pt after and single spacing (the test `test_when_a_paragraph_sets_no_spacing_to_bytes_should_write_no_gap_and_single_lines` pins that). One limit remains: spacing is resolved through paragraph styles only, so spacing a file sets in a table style or a numbering level is not seen (tables and numbering are counted or ignored anyway).
+- Other limits of the writer: the line breaks and the paragraph mark are always written in Arial, and a run whose font is only a theme font is read with the document's default font. Identical output bytes are promised on one machine and one zlib build only, so later plans compare documents (`from_bytes(to_bytes(document))`), not bytes, across machines. This task adds `math` and `xml.sax.saxutils` to the standard-library imports.
 
-- [ ] **Step 1: Make sure `hypothesis` is installed**
+- [ ] **Step 1: Write the failing tests for `to_bytes` and the round trips**
 
-```bash
-uv run python -c "import hypothesis"
-```
-
-Expected: no output. If it prints `ModuleNotFoundError`, run `uv add --dev hypothesis` and re-run the line above.
-
-- [ ] **Step 2: Write the failing tests for `to_bytes` and the round trips**
-
-In `tests/unit/test_docx_io.py`, replace the whole import block at the top of the file (from `import re` through the `from songsheets.docx_io import ...` line) with:
+In `tests/unit/test_docx_io.py`, replace the whole import block at the top of the file (from `import contextlib` through the `from songsheets.profile import CHART` line) with:
 
 ```python
+import contextlib
 import io
+import random
 import re
 import shutil
 import zipfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -10378,6 +13335,7 @@ from songsheets.docx_io import (
     read_docx,
     to_bytes,
 )
+from songsheets.profile import CHART
 ```
 
 Then append the following to the end of the file (after the last test of `TestReadDocx`). `rewrite_part` is a helper for the two `TestFromBytes` tests that need a changed copy of a file:
@@ -10508,12 +13466,18 @@ class TestToBytes:
         assert again == document
 
     @pytest.mark.parametrize(
-        ("spacing_after", "line_spacing"), [(None, None), (0, 240), (120, None), (None, 276)]
+        ("spacing_after", "line_spacing", "expected"),
+        [
+            (0, 240, (0, 240)),
+            (160, 259, (160, 259)),
+            (120, None, (120, 240)),
+            (None, 276, (0, 276)),
+        ],
     )
     def test_when_a_paragraph_sets_spacing_to_bytes_should_keep_it(
-        self, spacing_after: int | None, line_spacing: int | None
+        self, spacing_after: int | None, line_spacing: int | None, expected: tuple[int, int]
     ) -> None:
-        """When a paragraph sets its spacing, to_bytes should keep it.
+        """When a paragraph sets its spacing, to_bytes should keep it (None means 0 and 240).
 
         Function under test: :func:`songsheets.docx_io.to_bytes`
         """
@@ -10524,7 +13488,7 @@ class TestToBytes:
         again = from_bytes(to_bytes(make_document(paragraph)))
 
         # Assert
-        assert again.paragraphs == (paragraph,)
+        assert (again.paragraphs[0].spacing_after, again.paragraphs[0].line_spacing) == expected
 
     @pytest.mark.parametrize(
         "footer",
@@ -10616,9 +13580,22 @@ class TestToBytes:
         assert again.left_behind == {}
         assert again == document
 
-    @pytest.mark.parametrize("text", ["Lorem\nIpsum", "Lorem\tIpsum", "Lorem\fIpsum", "\x00"])
-    def test_when_run_text_holds_a_control_character_to_bytes_should_raise(self, text: str) -> None:
-        """When run text holds a control character, to_bytes should raise a DocxError.
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Lorem\nIpsum",
+            "Lorem\tIpsum",
+            "Lorem\fIpsum",
+            chr(0),
+            chr(0xD800),
+            chr(0xFFFE),
+            chr(0xFFFF),
+        ],
+    )
+    def test_when_run_text_holds_a_character_xml_cannot_hold_to_bytes_should_raise(
+        self, text: str
+    ) -> None:
+        """When run text holds a character XML cannot hold, to_bytes should raise a DocxError.
 
         Function under test: :func:`songsheets.docx_io.to_bytes`
         """
@@ -10626,10 +13603,10 @@ class TestToBytes:
         document = make_document(single(Line((Run(text, 12.0),), 12.0)))
 
         # Act / Assert
-        with pytest.raises(DocxError, match="control character"):
+        with pytest.raises(DocxError, match="cannot hold"):
             to_bytes(document)
 
-    @pytest.mark.parametrize("size", [10.3, 0.0, -1.0, 0.2])
+    @pytest.mark.parametrize("size", [10.3, 0.0, -1.0, 0.2, float("nan"), float("inf")])
     def test_when_a_size_is_not_a_whole_half_point_to_bytes_should_raise(self, size: float) -> None:
         """When a size is not a positive whole number of half-points, to_bytes should raise.
 
@@ -10641,6 +13618,53 @@ class TestToBytes:
         # Act / Assert
         with pytest.raises(DocxError, match="half-points"):
             to_bytes(document)
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            pytest.param(make_document(single(Line((), 10.3))), id="break size"),
+            pytest.param(
+                Document((single(make_line("Lorem")),), PageSetup(), Footer((), 10.3)),
+                id="page number size",
+            ),
+            pytest.param(
+                Document((single(make_line("Lorem")),), PageSetup(), default_size=10.3),
+                id="default size",
+            ),
+        ],
+    )
+    def test_when_another_size_is_not_a_whole_half_point_to_bytes_should_raise(
+        self, document: Document
+    ) -> None:
+        """When a break, page number or default size is not a whole half-point, to_bytes raises.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange / Act / Assert
+        with pytest.raises(DocxError, match="half-points"):
+            to_bytes(document)
+
+    def test_when_a_paragraph_sets_no_spacing_to_bytes_should_write_no_gap_and_single_lines(
+        self,
+    ) -> None:
+        """When a paragraph sets no spacing, to_bytes should write 0 pt after and single spacing.
+
+        Only a paragraph built in code can hold `None`; a read always gives numbers.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        paragraph = Paragraph((make_line("Lorem"),), spacing_after=None, line_spacing=None)
+
+        # Act
+        data = to_bytes(make_document(paragraph))
+
+        # Assert
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            styles = archive.read("word/styles.xml").decode("utf-8")
+            body = archive.read("word/document.xml").decode("utf-8")
+        assert '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>' in styles
+        assert "<w:spacing" not in body
 
     def test_when_a_paragraph_has_no_lines_to_bytes_should_raise(self) -> None:
         """When a paragraph has no lines, to_bytes should raise a DocxError.
@@ -10654,11 +13678,20 @@ class TestToBytes:
         with pytest.raises(DocxError, match="at least one line"):
             to_bytes(document)
 
-    @given(text=st.text(alphabet=st.characters(exclude_categories=("Cc", "Cs", "Cn")), min_size=1))
+    @given(
+        text=st.text(
+            alphabet=st.characters(
+                min_codepoint=0x20,
+                exclude_categories=["Cs"],
+                exclude_characters=chr(0xFFFE) + chr(0xFFFF),
+            ),
+            min_size=1,
+        )
+    )
     def test_when_run_text_is_any_text_to_bytes_should_read_back_the_same_text(
         self, text: str
     ) -> None:
-        """When run text is any text without control characters, to_bytes should keep it.
+        """When run text holds only characters XML can hold, to_bytes should keep it.
 
         Function under test: :func:`songsheets.docx_io.to_bytes`
         """
@@ -10734,26 +13767,26 @@ class TestFromBytes:
         assert document.footer is None
 ```
 
-- [ ] **Step 3: Run the tests and see them fail**
+- [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'to_bytes' from 'songsheets.docx_io'`, and no tests run.
 
-- [ ] **Step 4: Write `to_bytes`**
+- [ ] **Step 3: Write `to_bytes`**
 
-In `src/songsheets/docx_io.py`, add `import re` after `import posixpath`, and `from xml.sax.saxutils import escape` after `from xml.etree import ElementTree as ET`, so the import block reads:
+In `src/songsheets/docx_io.py`, add `import math` after `import io`, and `from xml.sax.saxutils import escape` after `from xml.etree import ElementTree as ET`, so the import block reads:
 
 ```python
 import io
+import math
 import posixpath
-import re
 import zipfile
 import zlib
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -10770,7 +13803,6 @@ _NAMESPACES = (
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 )
 _XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-_CONTROL_CHARACTERS = re.compile("[\x00-\x1f]")
 _ZIP_DATE = (1980, 1, 1, 0, 0, 0)  # a fixed date, so the same document gives the same bytes
 _HOUSE_FONT = "Arial"
 _NS_PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -10804,10 +13836,9 @@ _SETTINGS = (
 
 def _half_points(size: float) -> int:
     """Convert points to Word's half-points, refusing a size that is not a whole half-point."""
-    half = round(size * 2)
-    if half < 1 or abs(half - size * 2) > 1e-9:
+    if not math.isfinite(size) or size < 0.5 or abs(round(size * 2) - size * 2) > 1e-9:
         raise DocxError(f"size {size} pt is not a positive number of half-points")
-    return half
+    return round(size * 2)
 
 
 def _rpr(
@@ -10826,10 +13857,19 @@ def _rpr(
     return f"<w:rPr>{''.join(parts)}</w:rPr>"
 
 
+def _xml_cannot_hold(character: str) -> bool:
+    """Whether XML 1.0 forbids a character: a control character, a surrogate, U+FFFE or U+FFFF."""
+    code = ord(character)
+    return code < 0x20 or 0xD800 <= code <= 0xDFFF or code in (0xFFFE, 0xFFFF)
+
+
 def _run_xml(run: Run) -> str:
     """Write one run; its text keeps every space and is escaped."""
-    if _CONTROL_CHARACTERS.search(run.text):
-        raise DocxError(f"run text {run.text!r} holds a control character, which XML cannot hold")
+    if any(_xml_cannot_hold(character) for character in run.text):
+        raise DocxError(
+            f"run text {run.text!r} holds a character that XML cannot hold "
+            "(a control character, a surrogate, U+FFFE or U+FFFF)"
+        )
     if not run.text:
         return ""
     rpr = _rpr(
@@ -10924,9 +13964,11 @@ def _document_rels(*, footer: bool) -> str:
 
 
 def to_bytes(document: Document) -> bytes:
-    """Write a complete minimal .docx that LibreOffice and Word open.
+    """Write a complete minimal .docx that LibreOffice opens (Word has not been tried).
 
-    The same document always gives the same bytes. ``left_behind`` is not written.
+    The same document always gives the same bytes on one machine. ``left_behind`` is not
+    written. A paragraph whose ``spacing_after`` or ``line_spacing`` is ``None`` (only possible
+    for one built in code) is written with 0 pt after and single spacing.
     """
     has_footer = document.footer is not None
     body = "".join(_paragraph_xml(paragraph) for paragraph in document.paragraphs)
@@ -10957,15 +13999,15 @@ def to_bytes(document: Document) -> bytes:
     return buffer.getvalue()
 ```
 
-- [ ] **Step 5: Run the tests and see them pass**
+- [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
-Expected: `79 passed`. The round-trip tests read each of the four Lorem samples, write them with `to_bytes`, read the bytes again, and compare the two `Document` values for equality.
+Expected: `123 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure. The round-trip tests read each of the four Lorem samples, write them with `to_bytes`, read the bytes again, and compare the two `Document` values for equality.
 
-- [ ] **Step 6: Run the static checks**
+- [ ] **Step 5: Run the static checks**
 
 ```bash
 uv run ruff format --check src tests
@@ -10981,7 +14023,7 @@ uv run mypy src tests
 
 Expected: formatted, `All checks passed!`, `Success: no issues found`.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
@@ -10991,15 +14033,18 @@ git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
 git commit -m "feat(docx_io): write a document as a minimal .docx with to_bytes"
 ```
 
-- [ ] **Step 8: Write the failing tests for `split_paragraph`**
+- [ ] **Step 7: Write the failing tests for `split_paragraph`**
 
-In `tests/unit/test_docx_io.py`, replace the import block (the lines from `import io` through the closing `)` of the `from songsheets.docx_io import (...)` statement) with:
+In `tests/unit/test_docx_io.py`, replace the import block (the lines from `import contextlib` through the `from songsheets.profile import CHART` line) with:
 
 ```python
+import contextlib
 import io
+import random
 import re
 import shutil
 import zipfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -11020,6 +14065,7 @@ from songsheets.docx_io import (
     split_paragraph,
     to_bytes,
 )
+from songsheets.profile import CHART
 ```
 
 Then append to the end of the file:
@@ -11065,6 +14111,22 @@ class TestSplitParagraph:
         # Assert
         assert (first.column_break_before, second.column_break_before) == (True, True)
 
+    def test_when_the_division_is_before_the_last_line_split_paragraph_should_divide_it(
+        self,
+    ) -> None:
+        """When the division is before the last line, split_paragraph should divide it there.
+
+        Function under test: :func:`songsheets.docx_io.split_paragraph`
+        """
+        # Arrange
+        paragraph = single(make_line("Lorem"), make_line("Ipsum"), make_line())
+
+        # Act
+        first, second = split_paragraph(paragraph, 2)
+
+        # Assert
+        assert (len(first.lines), len(second.lines)) == (2, 1)
+
     @pytest.mark.parametrize("line_index", [-1, 0, 3, 9])
     def test_when_the_line_is_outside_the_paragraph_split_paragraph_should_raise(
         self, line_index: int
@@ -11099,15 +14161,15 @@ class TestSplitParagraph:
         assert again.paragraphs == (first, second)
 ```
 
-- [ ] **Step 9: Run the tests and see them fail**
+- [ ] **Step 8: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'split_paragraph' from 'songsheets.docx_io'`.
 
-- [ ] **Step 10: Write `split_paragraph`**
+- [ ] **Step 9: Write `split_paragraph`**
 
 In `src/songsheets/docx_io.py`, change the line `from dataclasses import dataclass, field` to:
 
@@ -11136,15 +14198,15 @@ def split_paragraph(paragraph: Paragraph, line_index: int) -> tuple[Paragraph, P
     return first, second
 ```
 
-- [ ] **Step 11: Run the tests and see them pass**
+- [ ] **Step 10: Run the tests and see them pass**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
-Expected: `86 passed`.
+Expected: `131 passed`.
 
-- [ ] **Step 12: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
@@ -11154,15 +14216,18 @@ git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
 git commit -m "feat(docx_io): divide a paragraph at a line for a column break"
 ```
 
-- [ ] **Step 13: Write the failing tests for `normalize_blank_lines`**
+- [ ] **Step 12: Write the failing tests for `normalize_blank_lines`**
 
-In `tests/unit/test_docx_io.py`, replace the import block (from `import io` through the closing `)` of the `from songsheets.docx_io import (...)` statement) with:
+In `tests/unit/test_docx_io.py`, replace the import block (from `import contextlib` through the `from songsheets.profile import CHART` line) with:
 
 ```python
+import contextlib
 import io
+import random
 import re
 import shutil
 import zipfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -11184,22 +14249,10 @@ from songsheets.docx_io import (
     split_paragraph,
     to_bytes,
 )
+from songsheets.profile import CHART
 ```
 
-Then insert these two helpers after the `rewrite_part` helper (before `class TestToBytes`):
-
-```python
-def pattern_paragraph(pattern: str) -> Paragraph:
-    """Make a paragraph from a pattern: ``x`` is a text line, ``-`` a blank line."""
-    return single(*(make_line("Lorem" if mark == "x" else "") for mark in pattern))
-
-
-def paragraph_pattern(paragraph: Paragraph) -> str:
-    """Write a paragraph's lines as a pattern: ``x`` is a text line, ``-`` a blank line."""
-    return "".join("x" if line.runs else "-" for line in paragraph.lines)
-```
-
-Then append to the end of the file. In the tests below a pattern such as `x---x-` reads: text line, three blank lines, text line, then the blank last line that is the paragraph mark.
+Then append to the end of the file. In the first test below a pattern such as `x---x-` reads: `x` is a text line and `-` a blank line, so it is a text line, three blank lines, a text line, then the blank last line that is the paragraph mark.
 
 ```python
 class TestNormalizeBlankLines:
@@ -11230,13 +14283,13 @@ class TestNormalizeBlankLines:
         Function under test: :func:`songsheets.docx_io.normalize_blank_lines`
         """
         # Arrange
-        paragraph = pattern_paragraph(pattern)
+        paragraph = single(*(make_line("Lorem" if mark == "x" else "") for mark in pattern))
 
         # Act
         result = normalize_blank_lines(paragraph)
 
         # Assert
-        assert paragraph_pattern(result) == expected
+        assert "".join("x" if line.runs else "-" for line in result.lines) == expected
 
     def test_when_a_run_of_blank_lines_is_cut_normalize_blank_lines_should_keep_the_first(
         self,
@@ -11306,15 +14359,15 @@ class TestNormalizeBlankLines:
         )
 ```
 
-- [ ] **Step 14: Run the tests and see them fail**
+- [ ] **Step 13: Run the tests and see them fail**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'normalize_blank_lines' from 'songsheets.docx_io'`.
 
-- [ ] **Step 15: Write `normalize_blank_lines`**
+- [ ] **Step 14: Write `normalize_blank_lines`**
 
 Append to the end of `src/songsheets/docx_io.py`:
 
@@ -11346,13 +14399,13 @@ def normalize_blank_lines(paragraph: Paragraph) -> Paragraph:
     return replace(paragraph, lines=(*kept, *mark))
 ```
 
-- [ ] **Step 16: Run the tests and the static checks**
+- [ ] **Step 15: Run the tests and the static checks**
 
 ```bash
-uv run pytest tests/unit/test_docx_io.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q
 ```
 
-Expected: `101 passed`.
+Expected: `146 passed`.
 
 ```bash
 uv run ruff format --check src tests
@@ -11368,7 +14421,7 @@ uv run mypy src tests
 
 Expected: formatted, `All checks passed!`, `Success: no issues found`.
 
-- [ ] **Step 17: Commit**
+- [ ] **Step 16: Commit**
 
 ```bash
 git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
@@ -11378,9 +14431,9 @@ git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
 git commit -m "feat(docx_io): remove padding blank lines from a paragraph"
 ```
 
-- [ ] **Step 18: Open `to_bytes` output in LibreOffice (one-time check, nothing to commit)**
+- [ ] **Step 17: Open `to_bytes` output in LibreOffice (one-time check, nothing to commit)**
 
-The round trip proves our reader accepts our writer; this step proves a real word processor accepts it. The script writes two documents to a temporary folder, converts each to PDF with LibreOffice in its own temporary profile, kills the whole process tree if it runs past 2 minutes, and counts the PDF pages. It writes nothing into the repository. The `short` chart has 10 lines, so three of them fit in one column; with column breaks they take column one, column two and page two.
+The round trip proves our reader accepts our writer; this step proves a real word processor accepts it. The script writes three documents to a temporary folder, converts each to PDF with LibreOffice in its own temporary profile, kills the whole process tree if it runs past 2 minutes, and counts the PDF pages. It writes nothing into the repository. The `short` chart has 10 lines, so three of them fit in one column; with column breaks they take column one, column two and page two.
 
 ```bash
 uv run python - <<'PY'
@@ -11451,25 +14504,40 @@ Expected: every command passes. `tests/fitness/import_rules.py` reads
 `NOT_YET_WRITTEN: frozenset[str] = frozenset()`. The `local` tests need
 `SONGSHEETS_RULES_DOC` set to the rules document's path; unset, they fail by design.
 
-This plan was assembled from six separately drafted parts. Before it was committed, the code
-of all thirteen tasks was joined in one scratch project and passed this same gate
-(829 tests on 2026-12-06).
+This plan was assembled from six separately drafted parts and then revised after a review
+(`reviews/2026-12-06-song-sheets-foundation/synthesis.md`). After the revision, the code of
+all thirteen tasks was joined in one scratch project and passed this same gate: every test
+passed (1,319 on 2026-12-06).
 
 ## Notes for the next plan
 
-- `docx_io` writes a paragraph with no spacing set as single spacing with 0 pt after, so the
-  first three Lorem samples lose the 8 pt-after they inherit from Word's default style when
-  rewritten. `compose` must set spacing explicitly for the congregation lyrics sheet, which
-  keeps Word's default (rules document 3.2).
+- `read_docx` resolves paragraph spacing through the paragraph's style, the default style and
+  the document defaults, so a read-then-write keeps the spacing of all four Lorem samples.
+  Only spacing set in table styles or numbering levels is not seen. The numbers and keyed
+  samples inherit 8 pt after the paragraph from Word's default style, where the rules
+  document says 0; `compose` sets spacing explicitly for every sheet it builds.
 - `docx_io` reads back only a footer in its own layout (two tab stops and a page field).
 - In `chordpro`, a `{key}` change sets `Section.key` on the next section only; the code that
-  walks a song carries the key forward.
+  walks a song carries the key forward. `write` always ends lines with `\n`, so the function
+  that writes a song source to disk opens the file with `newline="\n"`. Lines that start
+  with `#` are dropped on read, so a command that edits a source in place (`sheets meta`)
+  must change the named lines of the file's text, not read and write the whole song.
 - `placement` never reports a chord after the last word, since it has no syllable.
 - Arial's bold and regular `W` have the same width, so the bold-font test uses `b`.
+- `profile.PACKET` describes the combined chords file; `compose` decides whether it also
+  serves the combined lyrics file.
+- A test that `profile.ROADMAP_TOKENS` and the `ROAD_MAP_INITIALS` copy in
+  `scripts/check_no_song_words.py` hold the same initials is still to be written.
+- The rules-document test (`local` marker) runs only when someone runs it: the commit gate
+  and CI leave it out, because it needs `SONGSHEETS_RULES_DOC` set on the machine.
+- Chord names the `chords` module still rejects, because their meaning or house styling is
+  not settled: `Cmin`, `Cmin7`, `C-`, `CMaj7`, `C(add9)`, `NC`, `C6/9`, `Cmaj7#11`, `C7#5`,
+  `Caug7`, `C+7`, `Cmmaj7`, `Csus4add9`, `Cmaj11`, `C7sus2`, `Cm7sus4`. The catalog dry run
+  (build-order step 4) shows which of these the charts really use.
 
 ## Resume State
 
-- Last task completed: none (plan written 2026-12-06, not yet started).
+- Last task completed: none (plan written and reviewed 2026-12-06, not yet started).
 - Next task: Task 1.
-- Caveats: the first `uv sync` is a cold run and is done by hand; `.songwords-paths` must be
-  created on this machine before the pre-commit song-word check can pass (Task 2).
+- Caveats: the first `uv sync` is a cold run and is done by hand; Task 2 needs the folders
+  that hold the user's songs and service documents (see Global Constraints) before it can commit.

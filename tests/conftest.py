@@ -1,4 +1,4 @@
-"""Shared pytest setup: the testmon coverage core and the fail-closed collection hook."""
+"""Shared pytest setup: the testmon coverage core and the fail-closed collection checks."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.fitness.fail_closed import FailClosedCollection
+from tests.fitness.fail_closed import FailClosedCollection, unreachable_tests
 
 # pytest-testmon attributes coverage to each test through coverage.py dynamic contexts, which
 # the `sysmon` core (coverage's default on Python 3.14) does not support: testmon then links
@@ -24,8 +24,18 @@ def pytest_configure(config: pytest.Config) -> None:
 
     A module-level `pytest.skip(allow_module_level=True)` or `pytest.importorskip` never
     produces a test report, so the test-run hook in tests/fitness/conftest.py cannot see it.
+    Also abort the run (a usage error) when a fitness test is switched off with `__test__`
+    or sits in a file pytest does not collect: those produce no report at all.
     """
+    fitness = Path(__file__).resolve().parent / "fitness"
     config.pluginmanager.register(
-        FailClosedCollection(Path(__file__).resolve().parent / "fitness", config.rootpath),
+        FailClosedCollection(fitness, config.rootpath),
         name="fitness-fail-closed-collection",
     )
+    # A `__test__` assignment drops tests without a report, so the hooks above never see it.
+    unreachable = unreachable_tests(fitness)
+    if unreachable:
+        raise pytest.UsageError(
+            "A fitness test is switched off or never collected, so its rule would go "
+            "unchecked with the run green:" + "".join(f"\n  {line}" for line in unreachable)
+        )

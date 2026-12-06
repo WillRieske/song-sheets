@@ -18,6 +18,10 @@ cannot carry (a count is also the sign that a size or format may have been read 
 - Named styles: ``styles`` (text that gets its size from a style, directly or through a style
   it is based on, which is read at the file's default size) and ``style formatting`` (bold,
   italic, superscript or a font given by a style, which is read from the run only).
+- Values out of range: ``sizes out of range`` (a ``w:sz`` that is negative or above 3276
+  half-points, Word's largest, read as if not given) and ``page setup out of range`` (a page
+  size, margin, distance, column count or column gap outside its range, read as Word's
+  default). A size of 0 is read as not given and is not counted.
 """
 
 import io
@@ -49,6 +53,12 @@ MAX_PART_BYTES = 8 * 1024 * 1024  # most one XML part may unpack to (a guard aga
 MAX_FILE_BYTES = 32 * 1024 * 1024  # largest .docx read_docx opens
 _OFF_VALUES = ("0", "false", "off")
 _PICTURE_TAGS = (_W + "drawing", _W + "pict", _W + "object", _MC + "AlternateContent")
+# The sane range for what a file may hold. Word's largest text is 1638 pt (3276 half-points);
+# no page, margin or gap is near a million twentieths of a point (694 inches); Word allows 45
+# columns, and 100 leaves room. A value outside its range is read as not given and counted.
+_MAX_HALF_POINTS = 3276
+_MAX_TWIPS = 1_000_000
+_MAX_COLUMNS = 100
 _BUILT_IN_SIZE = 10.0  # Word's size when a file names none anywhere
 _FALLBACK_FONT = "Calibri"  # a run whose font comes from a theme we do not read
 
@@ -177,20 +187,59 @@ class _SpacingStyles:
     by_style: dict[str, tuple[int | None, int | None]] = field(default_factory=dict)
     based_on: dict[str, str] = field(default_factory=dict)
     default_id: str | None = None
+    _cache: dict[str, tuple[int, int]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def resolve(self, style_id: str | None, own: tuple[int | None, int | None]) -> tuple[int, int]:
-        """Return the spacing in force: defaults, then the style chain (base first), then own."""
-        chain: list[str] = []
-        current = style_id or self.default_id
-        while current and current not in chain:
-            chain.append(current)
+        """Return the spacing in force: defaults, then the style chain (base first), then own.
+
+        Each style's result is kept, so a chain of any length is walked once in all. A chain
+        that loops back on itself ends where it started to repeat.
+        """
+        start = style_id or self.default_id
+        after, line = self._resolved(start) if start else (self.after, self.line)
+        return (after if own[0] is None else own[0], line if own[1] is None else own[1])
+
+    def _resolved(self, start: str) -> tuple[int, int]:
+        """Return the spacing a style gives (its chain, base first), filling ``_cache``."""
+        path: list[str] = []
+        position: dict[str, int] = {}
+        current: str | None = start
+        while current and current not in self._cache and current not in position:
+            position[current] = len(path)
+            path.append(current)
             current = self.based_on.get(current)
-        after, line = self.after, self.line
-        for link in reversed(chain):
+        base = (self.after, self.line)
+        if current and current in position:  # the chain loops: its loop is read all around
+            head = path[: position[current]]
+            loop = path[position[current] :]
+            base = self._resolve_loop(loop)
+        elif current:
+            base = self._cache[current]
+            head = path
+        else:
+            head = path
+        for link in reversed(head):
             style_after, style_line = self.by_style.get(link, (None, None))
+            base = (
+                base[0] if style_after is None else style_after,
+                base[1] if style_line is None else style_line,
+            )
+            self._cache[link] = base
+        return self._cache[start]
+
+    def _resolve_loop(self, loop: list[str]) -> tuple[int, int]:
+        """Cache the spacing of each style in a loop; return the first one's."""
+        size = len(loop)
+        after, line = self.after, self.line
+        for index in range(2 * size - 1, -1, -1):  # twice around, so each sees the whole loop
+            style_after, style_line = self.by_style.get(loop[index % size], (None, None))
             after = after if style_after is None else style_after
             line = line if style_line is None else style_line
-        return (after if own[0] is None else own[0], line if own[1] is None else own[1])
+            if index < size:
+                self._cache[loop[index]] = (after, line)
+        return self._cache[loop[0]]
 
 
 @dataclass
@@ -213,7 +262,7 @@ class _Context:
 
     def format_of(self, rpr: ET.Element | None, *, count: bool) -> _Format:
         """Resolve a run's properties; ``count`` also tallies formatting that cannot be kept."""
-        half = _int_attr(rpr.find(_W + "sz"), "val") if rpr is not None else None
+        half = _half_points_of(rpr, self.left) if rpr is not None else None
         font = _font_name(rpr.find(_W + "rFonts")) if rpr is not None else None
         vert = rpr.find(_W + "vertAlign") if rpr is not None else None
         if count and rpr is not None:
@@ -298,6 +347,18 @@ def _int_attr(element: ET.Element | None, name: str) -> int | None:
         return None
 
 
+def _half_points_of(rpr: ET.Element, left: Counter[str]) -> int | None:
+    """Read a run's ``w:sz`` in half-points, or ``None`` if not given, 0 or out of range.
+
+    A size that is negative or above ``_MAX_HALF_POINTS`` is counted under ``sizes out of range``.
+    """
+    half = _int_attr(rpr.find(_W + "sz"), "val")
+    if half is not None and not 0 <= half <= _MAX_HALF_POINTS:
+        left["sizes out of range"] += 1
+        return None
+    return half or None
+
+
 def _number(element: ET.Element | None, name: str, default: int) -> int:
     """Read a ``w:`` attribute as a whole number, or return ``default``."""
     value = _int_attr(element, name)
@@ -367,18 +428,6 @@ def _style_table(styles: ET.Element | None) -> dict[str, _Style]:
     return table
 
 
-def _chain(table: dict[str, _Style], style_id: str, *, own: bool = True) -> Iterator[str]:
-    """Yield a style's id (if ``own``), then the id of each style it is based on, nearest first."""
-    seen: set[str] = set()
-    current: str | None = style_id
-    while current and current not in seen:
-        seen.add(current)
-        if own or current != style_id:
-            yield current
-        style = table.get(current)
-        current = style.based_on if style is not None else None
-
-
 def _spacing_styles(styles: ET.Element | None, table: dict[str, _Style]) -> _SpacingStyles:
     """Read the default paragraph spacing and each paragraph style's spacing from styles.xml."""
     if styles is None:
@@ -399,18 +448,42 @@ def _through_chain(table: dict[str, _Style], own: set[str]) -> tuple[frozenset[s
 
     The first result is the ids of the styles (the default paragraph style apart) that are in
     ``own`` or are based, however far up, on a style in it. The second says whether the default
-    paragraph style is based on a style in ``own``.
+    paragraph style is based on a style in ``own``. Each style is settled once, so the time
+    grows with the number of styles however long the chains are; a chain that loops back on
+    itself is read as far as the loop.
     """
-    reaching = frozenset(
-        i
-        for i, s in table.items()
-        if not s.is_default and any(link in own for link in _chain(table, i))
-    )
+    reaches: dict[str, bool] = {}
+
+    def settle(start: str | None) -> bool:
+        if not start:  # a style with no id cannot be named, so nothing reaches it
+            return False
+        path: list[str] = []
+        position: dict[str, int] = {}
+        current: str | None = start
+        while current and current not in reaches and current not in position:
+            position[current] = len(path)
+            path.append(current)
+            style = table.get(current)
+            current = style.based_on if style is not None else None
+        found = False
+        head = path
+        if current and current in position:  # a loop: every style in it sees all of it
+            head = path[: position[current]]
+            loop = path[position[current] :]
+            found = any(link in own for link in loop)
+            for link in loop:
+                reaches[link] = found
+        elif current:
+            found = reaches[current]
+        for link in reversed(head):
+            found = found or link in own
+            reaches[link] = found
+        return reaches[start]
+
+    reaching = frozenset(i for i, s in table.items() if not s.is_default and settle(i))
     default_id = next((i for i, s in table.items() if s.is_default), None)
-    inherits = default_id is not None and any(
-        link in own for link in _chain(table, default_id, own=False)
-    )
-    return reaching, inherits
+    parent = table[default_id].based_on if default_id is not None else None
+    return reaching, bool(parent) and settle(parent)
 
 
 def _sets_unread_format(rpr: ET.Element | None, *, font: bool) -> bool:
@@ -453,10 +526,13 @@ def _unresolved_styles(
     return sized_styles, default_sized, formatted_styles, default_based or default_own
 
 
-def _style_defaults(styles: ET.Element | None, table: dict[str, _Style]) -> tuple[float, str]:
+def _style_defaults(
+    styles: ET.Element | None, table: dict[str, _Style], left: Counter[str]
+) -> tuple[float, str]:
     """Return the size and font text with no style of its own gets.
 
-    They are the document defaults, then the default paragraph style's own.
+    They are the document defaults, then the default paragraph style's own. A size out of
+    range is counted in ``left``.
     """
     size, font = _BUILT_IN_SIZE, _FALLBACK_FONT
     if styles is None:
@@ -465,7 +541,7 @@ def _style_defaults(styles: ET.Element | None, table: dict[str, _Style]) -> tupl
     sources = [] if defaults is None else [defaults]
     sources += [s.rpr for s in table.values() if s.is_default and s.rpr is not None]
     for rpr in sources:
-        half = _int_attr(rpr.find(_W + "sz"), "val")
+        half = _half_points_of(rpr, left)
         if half:
             size = half / 2
         font = _font_name(rpr.find(_W + "rFonts")) or font
@@ -589,22 +665,43 @@ def _read_paragraph(paragraph: ET.Element, context: _Context) -> list[Paragraph]
     return reader.paragraphs
 
 
-def _read_page(sect: ET.Element | None) -> PageSetup:
-    """Read the page setup from the body's section properties (Word's defaults if absent)."""
+def _page_value(
+    element: ET.Element | None, name: str, default: int, left: Counter[str], *, low: int, high: int
+) -> int:
+    """Read a page value, or ``default`` (counted if it was given) when outside ``low..high``."""
+    value = _int_attr(element, name)
+    if value is None:
+        return default
+    if not low <= value <= high:
+        left["page setup out of range"] += 1
+        return default
+    return value
+
+
+def _read_page(sect: ET.Element | None, left: Counter[str]) -> PageSetup:
+    """Read the page setup from the body's section properties (Word's defaults if absent).
+
+    A value outside its range (a page size or column count below 1, a negative margin, distance
+    or gap, or any above the maximum) is read as Word's default and counted in ``left``.
+    """
     if sect is None:
         sect = ET.Element(_W + "sectPr")
     size, margin, cols = sect.find(_W + "pgSz"), sect.find(_W + "pgMar"), sect.find(_W + "cols")
+
+    def twips(element: ET.Element | None, name: str, default: int, low: int = 0) -> int:
+        return _page_value(element, name, default, left, low=low, high=_MAX_TWIPS)
+
     return PageSetup(
-        page_width=_number(size, "w", 12240),
-        page_height=_number(size, "h", 15840),
-        margin_top=_number(margin, "top", 1440),
-        margin_bottom=_number(margin, "bottom", 1440),
-        margin_left=_number(margin, "left", 1440),
-        margin_right=_number(margin, "right", 1440),
-        columns=_number(cols, "num", 1),
-        column_gap=_number(cols, "space", 720),
-        header_distance=_number(margin, "header", 720),
-        footer_distance=_number(margin, "footer", 720),
+        page_width=twips(size, "w", 12240, 1),
+        page_height=twips(size, "h", 15840, 1),
+        margin_top=twips(margin, "top", 1440),
+        margin_bottom=twips(margin, "bottom", 1440),
+        margin_left=twips(margin, "left", 1440),
+        margin_right=twips(margin, "right", 1440),
+        columns=_page_value(cols, "num", 1, left, low=1, high=_MAX_COLUMNS),
+        column_gap=twips(cols, "space", 720),
+        header_distance=twips(margin, "header", 720),
+        footer_distance=twips(margin, "footer", 720),
     )
 
 
@@ -732,12 +829,14 @@ def _refuse_doctype(data: bytes, part: str, name: str) -> None:
 
 
 # What the zip and zlib libraries raise for a damaged or unsupported zip. RuntimeError is for an
-# encrypted member (it is also the base of RecursionError, which ``from_bytes`` handles apart);
-# ValueError is a wrong offset in the end record.
+# encrypted member and (as its subclass NotImplementedError) an unsupported compression method;
+# it is also the base of RecursionError, which ``from_bytes`` handles apart. ValueError is a
+# wrong offset in the end record. EOFError (a stream that ends early) and OverflowError (an
+# oversized offset or length) are kept as a guard: no input that reaches them has been found,
+# so no test pins them.
 _ZIP_ERRORS = (
     zipfile.BadZipFile,
     zlib.error,
-    NotImplementedError,
     RuntimeError,
     EOFError,
     ValueError,
@@ -814,8 +913,10 @@ def from_bytes(data: bytes, name: str = "document") -> Document:
     unpacks to more than ``MAX_PART_BYTES`` (8 MiB), which guards against a zip bomb). Not
     checked: that ``data`` is ``bytes`` (anything else fails inside ``zipfile``), the size of
     the file itself (``read_docx`` checks that), or that its parts follow the Word schema
-    beyond the elements this module reads. A bug in this module is not turned into a
-    ``DocxError``: only the zip, zlib and XML libraries' own errors and a stack overflow are.
+    beyond the elements this module reads. A size or page value outside its sane range is
+    read as not given and counted (see the module docstring), never raised.
+    A bug in this module is not turned into a ``DocxError``: only the zip, zlib and XML
+    libraries' own errors and a stack overflow are.
     """
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
@@ -856,7 +957,8 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
     names = archive.namelist()
     styles = _parse_part(archive, "word/styles.xml", name) if "word/styles.xml" in names else None
     table = _style_table(styles)
-    default_size, default_font = _style_defaults(styles, table)
+    left: Counter[str] = Counter()
+    default_size, default_font = _style_defaults(styles, table, left)
     sized_styles, inherits_size, formatted_styles, default_formatted = _unresolved_styles(table)
     context = _Context(
         default_size=default_size,
@@ -864,6 +966,7 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
         sized_styles=sized_styles,
         formatted_styles=formatted_styles,
         spacing=_spacing_styles(styles, table),
+        left=left,
     )
     if inherits_size:
         context.left["styles"] += 1
@@ -877,7 +980,7 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
     footer_root = _footer_part(archive, sect, name, context)
     return Document(
         paragraphs=tuple(paragraphs),
-        page=_read_page(sect),
+        page=_read_page(sect, context.left),
         footer=_read_footer(footer_root, context) if footer_root is not None else None,
         default_size=default_size,
         left_behind=dict(context.left),
@@ -1005,13 +1108,13 @@ def _paragraph_xml(paragraph: Paragraph) -> str:
     spacing = f"<w:spacing{attributes}/>" if attributes else ""
     *breaking, last = paragraph.lines
     mark = _rpr(last.break_size, bold=last.break_bold, italic=last.break_italic)
-    body = '<w:r><w:br w:type="column"/></w:r>' if paragraph.column_break_before else ""
-    for line in breaking:
-        body += "".join(_run_xml(run) for run in line.runs)
+    pieces = ['<w:r><w:br w:type="column"/></w:r>'] if paragraph.column_break_before else []
+    for line in breaking:  # pieces are joined once: a string grown line by line is quadratic
+        pieces.extend(_run_xml(run) for run in line.runs)
         line_break = _rpr(line.break_size, bold=line.break_bold, italic=line.break_italic)
-        body += f"<w:r>{line_break}<w:br/></w:r>"
-    body += "".join(_run_xml(run) for run in last.runs)
-    return f"<w:p><w:pPr>{spacing}{mark}</w:pPr>{body}</w:p>"
+        pieces.append(f"<w:r>{line_break}<w:br/></w:r>")
+    pieces.extend(_run_xml(run) for run in last.runs)
+    return f"<w:p><w:pPr>{spacing}{mark}</w:pPr>{''.join(pieces)}</w:p>"
 
 
 def _section_xml(page: PageSetup, *, footer: bool) -> str:
@@ -1036,15 +1139,18 @@ def _footer_xml(footer: Footer, page: PageSetup) -> str:
         f'<w:tab w:val="right" w:pos="{width}"/></w:tabs>'
     )
     mark_size = footer.page_number_size or (footer.center[0].size if footer.center else 12.0)
-    body = "<w:r><w:tab/></w:r>" + "".join(_run_xml(run) for run in footer.center)
+    pieces = ["<w:r><w:tab/></w:r>", *(_run_xml(run) for run in footer.center)]
     if footer.page_number_size is not None:
         rpr = _rpr(footer.page_number_size, bold=False, italic=False)
-        body += "<w:r><w:tab/></w:r>"
-        body += f'<w:r>{rpr}<w:fldChar w:fldCharType="begin"/></w:r>'
-        body += f'<w:r>{rpr}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
-        body += f'<w:r>{rpr}<w:fldChar w:fldCharType="separate"/></w:r>'
-        body += f"<w:r>{rpr}<w:t>1</w:t></w:r>"
-        body += f'<w:r>{rpr}<w:fldChar w:fldCharType="end"/></w:r>'
+        pieces += [
+            "<w:r><w:tab/></w:r>",
+            f'<w:r>{rpr}<w:fldChar w:fldCharType="begin"/></w:r>',
+            f'<w:r>{rpr}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>',
+            f'<w:r>{rpr}<w:fldChar w:fldCharType="separate"/></w:r>',
+            f"<w:r>{rpr}<w:t>1</w:t></w:r>",
+            f'<w:r>{rpr}<w:fldChar w:fldCharType="end"/></w:r>',
+        ]
+    body = "".join(pieces)
     mark = _rpr(mark_size, bold=False, italic=False)
     spacing = '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>'
     return (

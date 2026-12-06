@@ -3,6 +3,7 @@
 import io
 import random
 import shutil
+import time
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -126,6 +127,42 @@ def with_corrupt_deflate_stream(data: bytes) -> bytes:
     extra_length = int.from_bytes(data[header + 28 : header + 30], "little")
     start = header + 30 + name_length + extra_length
     return data[:start] + bytes((255,)) * 16 + data[start + 16 :]
+
+
+def with_encrypted_member(data: bytes) -> bytes:
+    """Set the "encrypted" flag (bit 0) on word/document.xml, in its local and central headers."""
+    name = b"word/document.xml"
+    local = data.index(b"PK\x03\x04")
+    while data[local + 30 : local + 30 + len(name)] != name:
+        local = data.index(b"PK\x03\x04", local + 1)
+    central = data.index(b"PK\x01\x02")
+    while data[central + 46 : central + 46 + len(name)] != name:
+        central = data.index(b"PK\x01\x02", central + 1)
+    changed = bytearray(data)
+    changed[local + 6] |= 1
+    changed[central + 8] |= 1
+    return bytes(changed)
+
+
+def chart_bytes(body: str, *, styles: str | None = None, section: str = "") -> bytes:
+    """Make the bytes of a minimal .docx from ``body`` and ``section`` (XML) and optional styles."""
+    document = f"<w:document {NAMESPACE}><w:body>{body}{section}</w:body></w:document>"
+    parts = {"word/document.xml": document}
+    if styles is not None:
+        parts["word/styles.xml"] = f"<w:styles {NAMESPACE}>{styles}</w:styles>"
+    return zip_bytes(parts)
+
+
+def style_chain(length: int, last: str) -> str:
+    """Make ``length`` paragraph styles, each based on the next; the last one holds ``last``."""
+    styles = []
+    for index in range(length):
+        parent = f"<w:basedOn w:val='S{index + 1}'/>" if index + 1 < length else ""
+        content = last if index + 1 == length else ""
+        styles.append(
+            f"<w:style w:type='paragraph' w:styleId='S{index}'>{parent}{content}</w:style>"
+        )
+    return "".join(styles)
 
 
 def read_or_error(data: bytes) -> Document | DocxError:
@@ -564,6 +601,23 @@ class TestReadDocx:
         assert (first.runs[0].text, first.break_size, first.break_bold) == ("Lorem", 14.0, True)
         assert lines[1].runs[0].text == "Ipsum"
 
+    def test_when_a_carriage_return_sits_inside_a_run_read_docx_should_end_the_line(
+        self, tmp_path: Path
+    ) -> None:
+        """When a run holds a carriage return, read_docx should end the line there.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        content = "<w:r><w:t>Lorem</w:t><w:cr/><w:t>Ipsum</w:t></w:r>"
+        path = make_docx(tmp_path / "t.docx", para(content))
+
+        # Act
+        lines = read_docx(path).paragraphs[0].lines
+
+        # Assert
+        assert texts(lines) == [["Lorem"], ["Ipsum"]]
+
     def test_when_a_break_run_has_no_properties_read_docx_should_size_it_from_the_default(
         self, tmp_path: Path
     ) -> None:
@@ -649,6 +703,16 @@ class TestReadDocx:
         ("body", "key"),
         [
             (para("<w:r><w:drawing/></w:r>"), "pictures"),
+            (para("<w:r><w:pict/></w:r>"), "pictures"),
+            (para("<w:r><w:object/></w:r>"), "pictures"),
+            (
+                para(
+                    "<w:r><mc:AlternateContent "
+                    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"/></w:r>'
+                ),
+                "pictures",
+            ),
+            (para("<w:r><w:ptab/></w:r>"), "symbols"),
             (para('<w:r><w:commentReference w:id="0"/></w:r>'), "comments"),
             (para(run("Lorem", '<w:highlight w:val="yellow"/>')), "highlights"),
             (para(run("Lorem", '<w:u w:val="single"/>')), "underlined text"),
@@ -906,6 +970,7 @@ class TestReadDocx:
             pytest.param("", '<w:strike w:val="false"/>', id="strikethrough turned off"),
             pytest.param("", '<w:vertAlign w:val="baseline"/>', id="baseline"),
             pytest.param("", '<w:caps w:val="off"/>', id="capitals turned off"),
+            pytest.param("", '<w:color w:val="000000"/>', id="black text"),
         ],
     )
     def test_when_formatting_is_set_to_its_default_read_docx_should_not_count_it(
@@ -1079,6 +1144,11 @@ class TestReadDocx:
                 "not a readable Word file (",
                 id="corrupt compressed data",
             ),
+            pytest.param(
+                with_encrypted_member(KEYED),
+                "not a readable Word file (",
+                id="encrypted member",
+            ),
         ],
     )
     def test_when_file_cannot_be_read_as_word_read_docx_should_raise_naming_the_file(
@@ -1125,6 +1195,47 @@ class TestReadDocx:
 
         # Assert
         assert str(caught.value) == expected
+
+    def test_when_a_part_is_read_from_the_zip_read_docx_should_ask_for_no_more_than_the_cap(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a part is read, read_docx should never ask the zip for more than cap + 1 bytes.
+
+        A read of the whole stream would unpack a zip bomb in memory before the size is compared.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        monkeypatch.setattr(docx_io, "MAX_PART_BYTES", 100)
+        path = make_docx(tmp_path / "Lorem Bomb.docx", para(run("Lorem " * 100)))
+        asked: list[int | None] = []
+        real_open = zipfile.ZipFile.open
+
+        class Recording:
+            def __init__(self, stream: object) -> None:
+                self._stream = stream
+
+            def __enter__(self) -> "Recording":
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                self._stream.close()  # type: ignore[attr-defined]
+
+            def read(self, size: int | None = None) -> bytes:
+                asked.append(size)
+                data: bytes = self._stream.read(size)  # type: ignore[attr-defined]
+                return data
+
+        monkeypatch.setattr(
+            zipfile.ZipFile, "open", lambda self, *a, **k: Recording(real_open(self, *a, **k))
+        )
+
+        # Act
+        with pytest.raises(DocxError):
+            read_docx(path)
+
+        # Assert
+        assert asked == [101]
 
     def test_when_the_file_is_larger_than_the_cap_read_docx_should_raise_naming_the_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1315,6 +1426,24 @@ class TestReadDocxFooter:
         assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=None)
         assert document.left_behind == {"fields": 1}
 
+    @pytest.mark.parametrize("target", ["../word/footer1.xml", "./footer1.xml"])
+    def test_when_the_footer_target_needs_tidying_read_docx_should_still_find_the_footer(
+        self, tmp_path: Path, target: str
+    ) -> None:
+        """When the footer target has a ``./`` or ``../word/`` step, read_docx should find it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_footer_docx(tmp_path, FOOTER_TEXT, target=target)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=None)
+        assert document.left_behind == {}
+
     @pytest.mark.parametrize(
         ("target", "mode", "with_part"),
         [
@@ -1323,6 +1452,9 @@ class TestReadDocxFooter:
             pytest.param("../../footer1.xml", "", True, id="target outside the file"),
             pytest.param(
                 "https://example.test/f.xml", ' TargetMode="External"', True, id="external"
+            ),
+            pytest.param(
+                "footer1.xml", ' TargetMode="External"', True, id="external named like a part"
             ),
         ],
     )
@@ -1467,6 +1599,221 @@ class TestFromBytes:
 
         # Assert
         assert str(caught.value).startswith(expected_start)
+
+    @pytest.mark.parametrize(
+        ("styles", "style_id", "count"),
+        [
+            pytest.param(
+                "<w:style w:type='paragraph' w:styleId='A'><w:basedOn w:val='B'/></w:style>"
+                "<w:style w:type='paragraph' w:styleId='B'><w:basedOn w:val='A'/>"
+                "<w:rPr><w:sz w:val='40'/></w:rPr></w:style>",
+                "A",
+                1,
+                id="two styles based on each other",
+            ),
+            pytest.param(
+                "<w:style w:type='paragraph' w:styleId='A'><w:basedOn w:val='A'/>"
+                "<w:rPr><w:sz w:val='40'/></w:rPr></w:style>",
+                "A",
+                1,
+                id="a style based on itself",
+            ),
+            pytest.param(
+                "<w:style w:type='paragraph' w:default='1' w:styleId='N'><w:basedOn w:val='A'/>"
+                "</w:style>"
+                "<w:style w:type='paragraph' w:styleId='A'><w:basedOn w:val='N'/>"
+                "<w:rPr><w:sz w:val='40'/></w:rPr></w:style>",
+                "A",
+                2,  # the default style inherits the size, and the paragraph names a sized style
+                id="a loop through the default style",
+            ),
+        ],
+    )
+    def test_when_styles_are_based_on_each_other_in_a_loop_from_bytes_should_read_and_count(
+        self, styles: str, style_id: str, count: int
+    ) -> None:
+        """When a style chain loops back on itself, from_bytes should finish and count the style.
+
+        A loop must not hang the read; the loop's sized style is still seen from every style in it.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        body = para(run("Lorem"), f'<w:pStyle w:val="{style_id}"/>')
+        data = chart_bytes(body, styles=styles)
+
+        # Act
+        document = from_bytes(data)
+
+        # Assert
+        assert document.left_behind == {"styles": count}
+
+    def test_when_the_spacing_style_chain_loops_from_bytes_should_give_each_style_the_loop(
+        self,
+    ) -> None:
+        """When styles based on each other in a loop set spacing, each gets the nearest setting.
+
+        Style A sets 100 after and B sets line 300, so a paragraph in A gets both, and a paragraph
+        in B gets B's line and (round the loop) A's after.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        styles = (
+            "<w:style w:type='paragraph' w:styleId='A'><w:basedOn w:val='B'/>"
+            "<w:pPr><w:spacing w:after='100'/></w:pPr></w:style>"
+            "<w:style w:type='paragraph' w:styleId='B'><w:basedOn w:val='A'/>"
+            "<w:pPr><w:spacing w:line='300'/></w:pPr></w:style>"
+        )
+        body = para(run("Lorem"), '<w:pStyle w:val="A"/>') + para(
+            run("Ipsum"), '<w:pStyle w:val="B"/>'
+        )
+
+        # Act
+        first, second = from_bytes(chart_bytes(body, styles=styles)).paragraphs
+
+        # Assert
+        assert [(p.spacing_after, p.line_spacing) for p in (first, second)] == [
+            (100, 300),
+            (100, 300),
+        ]
+
+    def test_when_a_style_chain_is_20000_deep_from_bytes_should_read_it_in_linear_time(
+        self,
+    ) -> None:
+        """When a style chain is 20,000 styles deep, from_bytes should read it quickly.
+
+        The chain ends in a sized style and one that sets spacing, and 200 paragraphs name styles
+        along it. Reading used to grow with the square of the chain (minutes). The budget is
+        generous, for a slow runner, and far below that.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        last = "<w:rPr><w:sz w:val='40'/></w:rPr><w:pPr><w:spacing w:after='77'/></w:pPr>"
+        body = "".join(
+            para(run("Lorem"), f'<w:pStyle w:val="S{index * 100}"/>') for index in range(200)
+        )
+        data = chart_bytes(body, styles=style_chain(20_000, last))
+        started = time.perf_counter()
+
+        # Act
+        document = from_bytes(data)
+
+        # Assert
+        assert time.perf_counter() - started < 5.0
+        assert document.left_behind == {"styles": 200}
+        assert {p.spacing_after for p in document.paragraphs} == {77}
+
+    @pytest.mark.parametrize(
+        ("body", "styles", "section"),
+        [
+            pytest.param(
+                para(run("Lorem", f'<w:sz w:val="{"9" * 400}"/>')), None, "", id="huge run size"
+            ),
+            pytest.param(
+                para(run("Lorem"), f'<w:rPr><w:sz w:val="{"9" * 400}"/></w:rPr>'),
+                None,
+                "",
+                id="huge paragraph mark size",
+            ),
+            pytest.param(
+                para(run("Lorem")),
+                f'<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="{"9" * 400}"/></w:rPr>'
+                "</w:rPrDefault></w:docDefaults>",
+                "",
+                id="huge default size",
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:sz w:val="-24"/>')), None, "", id="negative run size"
+            ),
+            pytest.param(
+                para(run("Lorem", '<w:sz w:val="3277"/>')), None, "", id="size past the maximum"
+            ),
+        ],
+    )
+    def test_when_a_size_is_out_of_range_from_bytes_should_read_the_default_and_count_it(
+        self, body: str, styles: str | None, section: str
+    ) -> None:
+        """When a ``w:sz`` is negative or past the maximum, from_bytes should count it as not given.
+
+        The text keeps the default size, ``sizes out of range`` counts the value, and the
+        document can be written back.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        data = chart_bytes(body, styles=styles, section=section)
+
+        # Act
+        document = from_bytes(data)
+
+        # Assert
+        assert document.left_behind == {"sizes out of range": 1}
+        assert {run.size for p in document.paragraphs for ln in p.lines for run in ln.runs} == {
+            document.default_size
+        }
+        assert from_bytes(to_bytes(document)) == document
+
+    def test_when_a_size_is_the_largest_word_allows_from_bytes_should_read_it_uncounted(
+        self,
+    ) -> None:
+        """When a ``w:sz`` is 3276 (1638 pt), from_bytes should read it and count nothing.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        data = chart_bytes(para(run("Lorem", '<w:sz w:val="3276"/>')))
+
+        # Act
+        document = from_bytes(data)
+
+        # Assert
+        assert document.paragraphs[0].lines[0].runs[0].size == 1638.0
+        assert document.left_behind == {}
+
+    @pytest.mark.parametrize(
+        ("section", "expected"),
+        [
+            pytest.param('<w:cols w:num="0"/>', {"columns": 1}, id="no columns"),
+            pytest.param('<w:cols w:num="101"/>', {"columns": 1}, id="too many columns"),
+            pytest.param('<w:cols w:num="2" w:space="-5"/>', {"column_gap": 720}, id="gap"),
+            pytest.param(
+                '<w:pgSz w:w="-100" w:h="0"/>',
+                {"page_width": 12240, "page_height": 15840},
+                id="page",
+            ),
+            pytest.param(
+                '<w:pgMar w:top="-1" w:header="-1"/>',
+                {"margin_top": 1440, "header_distance": 720},
+                id="margins",
+            ),
+            pytest.param(
+                '<w:pgSz w:w="99999999999999999999"/>', {"page_width": 12240}, id="huge page"
+            ),
+        ],
+    )
+    def test_when_a_page_value_is_out_of_range_from_bytes_should_use_the_default_and_count_it(
+        self, section: str, expected: dict[str, int]
+    ) -> None:
+        """When a page or column value is not positive or too large, from_bytes should default it.
+
+        Each value out of range is counted under ``page setup out of range``, and the document
+        can be written back.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        data = chart_bytes(para(run("Lorem")), section=f"<w:sectPr>{section}</w:sectPr>")
+
+        # Act
+        document = from_bytes(data)
+
+        # Assert
+        assert document.left_behind == {"page setup out of range": len(expected)}
+        for name, value in expected.items():
+            assert getattr(document.page, name) == value
+        to_bytes(document)
 
     @pytest.mark.parametrize("part", ["word/document.xml", "word/styles.xml"])
     @pytest.mark.parametrize(
@@ -2233,6 +2580,27 @@ class TestToBytes:
 
         # Assert
         assert result == (Run(text="Lorem", size=12.0),)
+
+    def test_when_a_paragraph_has_100000_lines_to_bytes_should_write_it_in_linear_time(
+        self,
+    ) -> None:
+        """When one paragraph holds 100,000 lines, to_bytes should write it quickly.
+
+        Building the paragraph by growing one string took half a minute; the budget is generous,
+        for a slow runner, and far below that.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        document = make_document(single(*[make_line() for _ in range(100_000)]))
+        started = time.perf_counter()
+
+        # Act
+        data = to_bytes(document)
+
+        # Assert
+        assert time.perf_counter() - started < 10.0
+        assert data[:2] == b"PK"
 
 
 class TestSplitParagraph:

@@ -152,7 +152,7 @@ def make_document(*paragraphs: Paragraph, footer: Footer | None = None) -> Docum
     return Document(paragraphs=paragraphs, page=PageSetup(), footer=footer)
 
 
-def rewrite_part(data: bytes, part: str, text: str) -> bytes:
+def rewrite_part(data: bytes, part: str, text: str | bytes) -> bytes:
     """Copy a .docx held in ``data``, replacing the text of one part."""
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
@@ -1133,6 +1133,45 @@ class TestFromBytes:
             changed = bytearray(KEYED)
             changed[chooser.randrange(len(changed))] = chooser.randrange(256)
             changed_files.append(bytes(changed))
+
+        # Act
+        outcomes = [read_or_error(data) for data in changed_files]
+
+        # Assert
+        assert len(outcomes) == 300
+        assert all(isinstance(outcome, Document | DocxError) for outcome in outcomes)
+
+    def test_when_single_bytes_of_the_xml_parts_change_from_bytes_should_only_ever_raise_docx_error(
+        self,
+    ) -> None:
+        """When the unpacked XML of a real file is damaged, from_bytes should read it or raise.
+
+        The zip is rebuilt around each damaged part, so the damage reaches the XML layer and the
+        walk over unexpected shapes, which a change to the compressed bytes never does. Three
+        kinds of damage are tried 300 times in all (the seed is fixed): one byte replaced, a
+        few bytes cut out, and one markup character inserted. Only ``Document | DocxError`` may
+        come back.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        chooser = random.Random(11)
+        with zipfile.ZipFile(io.BytesIO(KEYED)) as archive:
+            sources = {
+                part: archive.read(part) for part in ("word/document.xml", "word/styles.xml")
+            }
+        changed_files = []
+        for turn in range(300):
+            part = chooser.choice(sorted(sources))
+            xml = bytearray(sources[part])
+            at = chooser.randrange(len(xml))
+            if turn % 3 == 0:
+                xml[at] = chooser.randrange(256)
+            elif turn % 3 == 1:
+                del xml[at : at + chooser.randrange(1, 12)]
+            else:
+                xml[at:at] = chooser.choice(b"<>\"'/&= ").to_bytes(1, "big")
+            changed_files.append(rewrite_part(KEYED, part, bytes(xml)))
 
         # Act
         outcomes = [read_or_error(data) for data in changed_files]

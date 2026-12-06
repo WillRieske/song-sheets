@@ -565,8 +565,27 @@ def _refuse_doctype(data: bytes, part: str, name: str) -> None:
             f"{name}: {part} holds a DOCTYPE or entity declaration, which a Word file never "
             "has, so it was not read"
         ) from None
-    except expat.ExpatError:
+    except (expat.ExpatError, LookupError, ValueError):
         pass  # not well-formed: ElementTree reports it next, in this module's wording
+
+
+# What the zip and zlib libraries raise for a damaged or unsupported zip. RuntimeError is for an
+# encrypted member (it is also the base of RecursionError, which ``from_bytes`` handles apart);
+# ValueError is a wrong offset in the end record.
+_ZIP_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    NotImplementedError,
+    RuntimeError,
+    EOFError,
+    ValueError,
+    OverflowError,
+)
+
+
+def _unreadable(name: str, cause: object) -> DocxError:
+    """Make the error for a file that is not a readable Word file."""
+    return DocxError(f"{name}: not a readable Word file ({cause})")
 
 
 def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
@@ -576,6 +595,8 @@ def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
             data = stream.read(MAX_PART_BYTES + 1)
     except KeyError:
         raise DocxError(f"{name}: the file has no {part}, so it is not a Word document") from None
+    except _ZIP_ERRORS as error:
+        raise _unreadable(name, error) from error
     if len(data) > MAX_PART_BYTES:
         raise DocxError(
             f"{name}: {part} is larger than {MAX_PART_BYTES} bytes when unpacked, "
@@ -586,6 +607,8 @@ def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
         return ET.fromstring(data)
     except ET.ParseError as error:
         raise DocxError(f"{name}: {part} is damaged ({error})") from error
+    except (LookupError, ValueError) as error:  # LookupError: an encoding Python does not know
+        raise _unreadable(name, error) from error
 
 
 def _footer_part(archive: zipfile.ZipFile, sect: ET.Element | None, name: str) -> ET.Element | None:
@@ -613,27 +636,22 @@ def from_bytes(data: bytes, name: str = "document") -> Document:
 
     Raises ``DocxError`` for anything that is not a readable Word file (not a zip, a damaged
     zip or XML part, no ``word/document.xml``, no body, an XML part that declares a DOCTYPE or
-    an entity, which Word never writes, or an XML part that unpacks to more than
-    ``MAX_PART_BYTES`` (8 MiB), which guards against a zip bomb). Not checked: that ``data`` is
-    ``bytes`` (anything else fails inside ``zipfile``), the size of the file itself (``read_docx``
-    checks that), or that its parts follow the Word schema beyond the elements this module reads.
+    an entity, which Word never writes, elements nested thousands deep, or an XML part that
+    unpacks to more than ``MAX_PART_BYTES`` (8 MiB), which guards against a zip bomb). Not
+    checked: that ``data`` is ``bytes`` (anything else fails inside ``zipfile``), the size of
+    the file itself (``read_docx`` checks that), or that its parts follow the Word schema
+    beyond the elements this module reads. A bug in this module is not turned into a
+    ``DocxError``: only the zip, zlib and XML libraries' own errors and a stack overflow are.
     """
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except _ZIP_ERRORS as error:
+        raise _unreadable(name, error) from error
+    with archive:
+        try:
             return _read_archive(archive, name)
-    except DocxError:
-        raise
-    except (
-        zipfile.BadZipFile,
-        zlib.error,
-        NotImplementedError,
-        RuntimeError,
-        EOFError,
-        ValueError,  # a wrong offset in the zip's end record
-        LookupError,  # an XML part naming an encoding Python does not know
-        OverflowError,
-    ) as error:
-        raise DocxError(f"{name}: not a readable Word file ({error})") from error
+        except RecursionError as error:
+            raise _unreadable(name, "its elements are nested too deeply") from error
 
 
 def _read_blocks(

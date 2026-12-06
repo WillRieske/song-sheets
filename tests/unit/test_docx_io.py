@@ -1763,6 +1763,28 @@ class TestToBytes:
         assert {info.date_time for info in infos} == {(1980, 1, 1, 0, 0, 0)}
         assert {info.compress_type for info in infos} == {zipfile.ZIP_DEFLATED}
 
+    def test_when_a_document_is_written_to_bytes_should_give_the_same_container_everywhere(
+        self,
+    ) -> None:
+        """When a document is written, to_bytes should record the same zip origin on every OS.
+
+        ``zipfile`` would otherwise record the host system and file mode of the machine that
+        wrote the file, so Windows and Linux would give different bytes.
+
+        Function under test: :func:`songsheets.docx_io.to_bytes`
+        """
+        # Arrange
+        footer = Footer(center=(Run(text="Lorem", size=6.0),), page_number_size=12.0)
+        document = make_document(single(make_line("Lorem")), footer=footer)
+
+        # Act
+        with zipfile.ZipFile(io.BytesIO(to_bytes(document))) as archive:
+            infos = archive.infolist()
+
+        # Assert
+        assert {info.create_system for info in infos} == {3}
+        assert {info.external_attr for info in infos} == {0o100644 << 16}
+
     @pytest.mark.parametrize("with_footer", [False, True], ids=["no footer", "footer"])
     def test_when_a_document_is_written_to_bytes_should_give_a_valid_word_package(
         self, with_footer: bool

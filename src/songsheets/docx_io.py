@@ -734,6 +734,8 @@ def read_docx(path: Path) -> Document:
 _NAMESPACES = f'xmlns:w="{_URI_W}" xmlns:r="{_URI_R}"'
 _XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 _ZIP_DATE = (1980, 1, 1, 0, 0, 0)  # a fixed date, so the same document gives the same bytes
+_ZIP_SYSTEM = 3  # "Unix": zipfile would record 0 on Windows, so pin it
+_ZIP_FILE_MODE = (0o100_644) << 16  # a regular file, rw-r--r--, as the zip stores it
 _HOUSE_FONT = "Arial"
 _WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml"
 
@@ -902,10 +904,12 @@ def _document_rels(*, footer: bool) -> str:
 def to_bytes(document: Document) -> bytes:
     """Write a complete minimal .docx that LibreOffice opens (Word has not been tried).
 
-    The same document always gives the same bytes on one machine and one zlib build, so
-    compare documents (``from_bytes(to_bytes(document))``) across machines. ``left_behind`` is
-    not written. A paragraph whose ``spacing_after`` or ``line_spacing`` is ``None`` (only
-    possible for one built in code) is written with 0 pt after and single spacing. A footer
+    The zip's dates, host system and file mode are fixed, so the same document gives the same
+    bytes on every operating system for one zlib build. Another zlib build may compress
+    differently, so compare documents (``from_bytes(to_bytes(document))``) across machines.
+    ``left_behind`` is not written. A paragraph whose ``spacing_after`` or ``line_spacing`` is
+    ``None`` (only possible for one built in code) is written with 0 pt after and single
+    spacing. A footer
     with no text and no page number (``Footer(center=(), page_number_size=None)``) is written
     but reads back as ``footer=None``, so that document does not round-trip equal. Nothing
     here writes to a path; the caller saves the bytes.
@@ -942,6 +946,8 @@ def to_bytes(document: Document) -> bytes:
         for name, text in parts:
             info = zipfile.ZipInfo(name, date_time=_ZIP_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = _ZIP_SYSTEM
+            info.external_attr = _ZIP_FILE_MODE
             archive.writestr(info, text.encode("utf-8"))
     return buffer.getvalue()
 

@@ -7293,7 +7293,7 @@ Then check it landed: `git log -1 --oneline`.
 - A directive the module does not know (`{capo: 2}`, `{album: x}`, `{x_other: 1}`, `{meta: album x}`) is an `Extra`: its text exactly as written and `position`, the number of body items before it. It is written just before `body[position]`, or after the last item when `position == len(body)`. An unknown directive inside a section is not an error: it is a `DIRECTIVE` line kept in place in that section's `lines`.
 - Section kinds: `{start_of_verse}` is `VERSE` except that a label whose first word is `Reading` makes it `READING` and one whose first word is `Refrain` makes it `CHORUS` (case, digits, a trailing `*` and anything in parentheses do not count, so `Reading 2` and `Reading (Lorem 2)` are readings; `Readings` is a verse); `{start_of_chorus}` is `CHORUS`; `{start_of_bridge}` is `BRIDGE`. One function, `_kind_of`, decides this from the directive word and the label; `read` calls it, and so does `write` in Task 8. A bare `{start_of_chorus}` is labeled `Chorus`, a bare bridge `Bridge`, a bare verse `Verse`. A chord inside a `READING` section is an error naming the line. So is text after a directive's closing brace (`{capo: 2} # lorem`, `{title: L}{key: G}`).
 
-- [ ] **Step 1: Write the first failing tests (header directives, unknown directives, encoding)**
+- [x] **Step 1: Write the first failing tests (header directives, unknown directives, encoding)**
 
 Create `tests/unit/test_chordpro.py`:
 
@@ -7469,13 +7469,13 @@ class TestRead:
             read(text)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: collection error, `ModuleNotFoundError: No module named 'songsheets.chordpro'`.
 
-- [ ] **Step 3: Write the model and a `read` that handles the header**
+- [x] **Step 3: Write the model and a `read` that handles the header**
 
 Create `src/songsheets/chordpro.py`. At this step `_content_line` is a stub that keeps a line as plain words; the next two cycles replace the stub and the `_Parser` class.
 
@@ -7717,13 +7717,13 @@ def read(text: str) -> Song:
     return parser.finish()
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 16 passed. testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Take `chordpro` off `NOT_YET_WRITTEN` and run the fitness tests**
+- [x] **Step 5: Take `chordpro` off `NOT_YET_WRITTEN` and run the fitness tests**
 
 `src/songsheets/chordpro.py` now exists, so the fitness test of Task 1 fails until the module's
 name is removed from the set of modules not yet written. In `tests/fitness/import_rules.py`,
@@ -7738,7 +7738,7 @@ Run: `uv run ruff format tests/fitness/import_rules.py` and then
 
 Expected: PASS, with `chordpro`'s imports now checked (it imports only the standard library).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py tests/fitness/import_rules.py
@@ -7748,7 +7748,7 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py tests/fitness/imp
 git commit -m "feat(chordpro): add the song model and read the header directives"
 ```
 
-- [ ] **Step 7: Write the failing tests for sections, labels and key changes**
+- [x] **Step 7: Write the failing tests for sections, labels and key changes**
 
 In `tests/unit/test_chordpro.py`, replace everything above the `_cho` helper (the module docstring and the imports) with:
 
@@ -7947,13 +7947,13 @@ class TestReadSections:
             read(text)
 ```
 
-- [ ] **Step 8: Run the tests and see them fail**
+- [x] **Step 8: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 31 failed, 17 passed. The section tests fail because `{start_of_verse}` and the other section directives are still read as unknown directives and the lines between them as body lines.
 
-- [ ] **Step 9: Read sections, labels and key changes**
+- [x] **Step 9: Read sections, labels and key changes**
 
 In `src/songsheets/chordpro.py`, replace the whole `_Parser` class (from `class _Parser:` down to, but not including, `def read(`) with the block below. It adds the section constants and helpers above the class, and the open-section handling, the key-change rule and the closing checks inside it.
 
@@ -8135,13 +8135,13 @@ class _Parser:
             self.fields[field] = value
 ```
 
-- [ ] **Step 10: Run the tests and see them pass**
+- [x] **Step 10: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 48 passed.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -8151,7 +8151,7 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 git commit -m "feat(chordpro): read sections, labels and key changes"
 ```
 
-- [ ] **Step 12: Write the failing tests for chords, annotations, lead-ins, chord-only lines and comments**
+- [x] **Step 12: Write the failing tests for chords, annotations, lead-ins, chord-only lines and comments**
 
 In `tests/unit/test_chordpro.py`, replace the module docstring and imports above `_cho` with:
 
@@ -8382,13 +8382,13 @@ class TestReadLines:
         assert with_cr == read(plain)
 ```
 
-- [ ] **Step 13: Run the tests and see them fail**
+- [x] **Step 13: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 17 failed, 51 passed. The failures are the lyric lines and the reading and bracket tests: `[G]` is still part of the words.
 
-- [ ] **Step 14: Read chords, annotations, lead-ins and chord-only lines**
+- [x] **Step 14: Read chords, annotations, lead-ins and chord-only lines**
 
 In `src/songsheets/chordpro.py`, replace the `_content_line` stub (from `def _content_line` down to, but not including, the line that starts `_DIRECTIVE_WORDS`) with the block below. It adds the bracket splitter and the real `_content_line`.
 
@@ -8449,13 +8449,13 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
     return Line(kind=LineKind.LYRIC, lyric=lyric, chords=marks, lead_in=lead_in)
 ```
 
-- [ ] **Step 15: Run the tests and see them pass**
+- [x] **Step 15: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q`
 
 Expected: 68 passed.
 
-- [ ] **Step 16: Run the type check and the linter**
+- [x] **Step 16: Run the type check and the linter**
 
 Run: `uv run mypy src/songsheets/chordpro.py tests/unit/test_chordpro.py`
 
@@ -8469,7 +8469,7 @@ Run: `uv run ruff format --check src/songsheets/chordpro.py tests/unit/test_chor
 
 Expected: `2 files already formatted`.
 
-- [ ] **Step 17: Commit**
+- [x] **Step 17: Commit**
 
 ```bash
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
@@ -8478,6 +8478,8 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 ```bash
 git commit -m "feat(chordpro): read chords, annotations, lead-in chords and chord-only lines"
 ```
+
+> **As built (`1160648`):** diverged — tests use strict Arrange/Act/Assert and assert on the caught message; `Song` is built from the fields dict, and `{meta: ccli}` with no number is a line-numbered error (one added test row); reason: review minors fixed, no ruling needed.
 
 ### Task 8: ChordPro `write`, round trips, `read_file` and the sample file
 
@@ -14617,6 +14619,7 @@ passed (1,319 on 2026-12-06).
 | 4 | `baa4286` | tests restructured into strict Arrange/Act/Assert; non-finite sizes are rejected, the character-map offset is range-checked, and the damaged-font paths (missing table, no format 4, bad offset) have tests; reason: review minors fixed, no ruling needed. |
 | 5 | `148b782` | tests restructured into strict Arrange/Act/Assert, with the rejection test asserting the specific message per case and the key docstring saying 13 accepted names; reason: review minors fixed, no ruling needed. |
 | 6 | `f883d5b` | four typeset tests got explicit Arrange/Act/Assert sections, and the small words are defined once with the token pattern built from them; the dim and aug small-word guess is still open (confirm against a house chart); reason: review minors fixed, no ruling needed. |
+| 7 | `1160648` | tests use strict Arrange/Act/Assert and assert on the caught message; `Song` is built from the fields dict, and `{meta: ccli}` with no number is a line-numbered error (one added test row); reason: review minors fixed, no ruling needed. |
 
 ## Resume State
 

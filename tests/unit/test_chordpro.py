@@ -1172,3 +1172,59 @@ class TestReadFile:
 
         # Assert
         assert re.search(r"Lorem\.cho: not UTF-8 text", str(caught.value))
+
+
+_FIXTURE = Path(__file__).parent.parent / "fixtures" / "lorem_ipsum_sample.cho"
+
+
+class TestSampleFile:
+    """Tests for the Lorem Ipsum sample source in the fixtures folder."""
+
+    def test_sample_file_reads_as_the_spec_example(self) -> None:
+        """When the sample source is read, read_file should give the parts of the spec's example.
+
+        Function under test: :func:`songsheets.chordpro.read_file`
+        """
+        # Arrange
+        path = _FIXTURE
+
+        # Act
+        song = read_file(path)
+
+        # Assert
+        sections = [item for item in song.body if isinstance(item, Section)]
+        verse = sections[0]
+        assert (song.title, song.ccli, song.key, song.roadmap) == (
+            "Lorem Ipsum Dolor Sit",
+            "0000000",
+            "G",
+            "I-V1-C-V1-B-C",
+        )
+        assert song.extras == (Extra(text="{capo: 2}", position=0),)
+        assert song.body[0] == Line(kind=LineKind.COMMENT, text="intro: [G] [C] [D] x2")
+        assert [(s.kind, s.label, s.key) for s in sections] == [
+            (SectionKind.VERSE, "Verse 1", None),
+            (SectionKind.CHORUS, "Chorus", None),
+            (SectionKind.BRIDGE, "Bridge", None),
+            (SectionKind.CHORUS, "Chorus 2", "A"),
+        ]
+        assert verse.lines[0] == Line(kind=LineKind.COMMENT, text="lorem solum")
+        assert len(verse.lines) == 9
+        assert verse.lines[2].lead_in == ChordMark(0, "A7/C#")
+        assert verse.lines[3].chords[-1] == ChordMark(33, "cresc.", annotation=True)
+        assert sections[1].lines[1] == Line(kind=LineKind.CHORDS_ONLY, tokens=("A", "E", "|", "F"))
+
+    def test_sample_file_is_what_write_produces(self) -> None:
+        """When the sample source is read and written, write should give the file's text back.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        text = _FIXTURE.read_text(encoding="utf-8")
+        song = read_file(_FIXTURE)
+
+        # Act
+        written = write(song)
+
+        # Assert
+        assert written == text

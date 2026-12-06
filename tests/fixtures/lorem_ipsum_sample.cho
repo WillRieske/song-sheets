@@ -1,0 +1,37 @@
+{title: Lorem Ipsum Dolor Sit}
+{composer: Consectetur Adipiscing, Tempor Incididunt}
+{copyright: 0000 Lorem Ipsum Publishing}
+{meta: ccli 0000000}
+{key: G}
+{tempo: 60}
+{time: 4/4}
+{x_roadmap: I-V1-C-V1-B-C}
+{capo: 2}
+
+{comment_italic: intro: [G] [C] [D] x2}
+
+{start_of_verse: Verse 1}
+{comment_italic: lorem solum}
+[G]Lorem ipsum dolor [G/B]sit am[C]et
+[A7/C#] Consectetur adipiscing [D]elit
+[C]Sed do [D]eiusmod tempor [G]incididunt [*cresc.]
+Ut labore et dolore magna aliqua
+[Em]Ut enim ad [C]minim veniam
+[G]Quis nostrud exercitation [D]ullamco
+[C]Laboris nisi ut [D]aliquip ex [G]ea commodo
+[C]Duis aute irure [D]dolor in [G]reprehenderit [*} last time x3]
+{end_of_verse}
+
+{start_of_chorus}
+[C]Dolor [D]sit amet [Em]lorem
+[A] [E] | [F]
+{end_of_chorus}
+
+{start_of_bridge}
+[Am]Excepteur sint [F]occaecat
+{end_of_bridge}
+
+{key: A}
+{start_of_chorus: Chorus 2}
+[D]Dolor [E]sit amet [F#m]lorem
+{end_of_chorus}

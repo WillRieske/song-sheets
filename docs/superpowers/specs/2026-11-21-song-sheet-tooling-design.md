@@ -272,7 +272,9 @@ hyphen with a space on each side is such a spread: import removes it and joins t
 and reports each word it joined. A hyphen with no spaces (`lorem-ipsum`) is part of the
 word and is kept. The song
 source holds the plain word with chords inside it, `Is[Em]ra[F#m]el`, and the build decides
-how to show crowded chords (decision D24).
+how to show crowded chords (decision D24): a chord sheet gets spaced hyphens where its chords
+need them; a lyrics sheet, either kind, and the combined lyrics file always print the whole
+word, `Israel`, since they are projected and have no chords to make room for.
 
 **What the file must not hold:** hymnal numbers and service keys (they belong to a church or
 a Sunday, in the service description), and anything only one program understands except as an
@@ -592,8 +594,9 @@ These were worked out and confirmed during the session.
    a chord exactly between two letters goes to the earlier one
    (`build_songs.spaced` does this). A chord past the end of the words keeps its distance
    from the last letter, in whole spaces.
-9. Crowded chords inside one word, as in `Is[Em]ra[F#m]el`, are handled as decision D24
-   says.
+9. Crowded chords inside one word, as in `Is[Em]ra[F#m]el`, get spaced hyphens in chord
+   sheets where the chords would otherwise move more than 0.8 pt, and never in lyrics sheets
+   (decision D24).
 10. **Packed lines, chord sheets only** (rules document 2.9, user rule of 2026-12-05). Charts
    and combined chords files may space words unevenly to keep lines few; lyrics sheets and
    the combined lyrics file never do, since they are projected. When a chord is too wide to
@@ -911,17 +914,20 @@ into the app's private copy of Windows. winget's `Vromans.ChordPro` is older (6.
 | B. One per song; arrangements as sections inside one file | One file to find. ChordPro has no standard way to mark alternatives, so other apps would print them all. |
 | C. One per arrangement, marked in the file name: `<Song Title> (blues).cho` | Visible in the folder without opening the file. Collides with the 13 song folders whose names end in parentheses and with variant notes in chart names (first written this way; changed by the 2026-12-05 review). |
 
-### D24. Crowded chords inside one word
+### D24. Crowded chords inside one word (decided 2026-12-05: A, chord sheets only)
 
 Old charts spread such words with spaced hyphens: `Is - ra - el`. Today's builder pushes the
 chords right instead; on 2026-12-05 that moved three chords in "O Come O Come Emmanuel" about
-5 pt off their syllables. Between words the question is settled: chord sheets spread the
-lyric (section 5, rule 10). That rule allows unusual spacing in chord sheets, which fits
-option A here too, but it was given for gaps between words, so this stays open.
+5 pt off their syllables. Between words, chord sheets spread the lyric (section 5, rule 10).
+
+The user chose A, with one condition: the hyphens never reach a lyrics sheet (slide or
+congregation) or the combined lyrics file, which always print the whole word. Hyphens are
+worked out per sheet, at build, from that sheet's chord widths, so a numbers chart may need
+fewer than the letter chart of the same song.
 
 | Option | Leads to |
 |---|---|
-| **A. The build adds spaced hyphens where chords inside a word would otherwise move more than 0.8 pt, as the old charts did (recommended)** | Chords stay over their syllables. The word looks broken on the chart, as it always has. |
+| **A. The build adds spaced hyphens where chords inside a word would otherwise move more than 0.8 pt, as the old charts did (chosen; chord sheets only)** | Chords stay over their syllables. The word looks broken on the chart, as it always has. |
 | B. Push chords right and report it | Words stay whole. Chords drift off their syllables by up to a chord's width. |
 | C. Keep the hyphens in the song source | Old charts round-trip exactly. Other apps print the hyphens, and the lyrics sheet must strip them. |
 
@@ -1126,6 +1132,8 @@ All at 12 pt.
 | Chords typed one space apart past the end of the words | kept together as a run, one space apart |
 | Any uncrowded layout (property test) | every chord within 0.8 pt of its wanted position; positions strictly increase; no two chords closer than 2 spaces, except inside a run past the words or on a chord-only line, where they are 1 space apart |
 | Two chords inside one word that would move more than 0.8 pt (decision D24, option A) | spaced hyphens added to the word on the chart; each chord within 0.8 pt of its syllable; the song source is unchanged |
+| The same song built as a slide lyrics sheet, a congregation lyrics sheet, and in a combined lyrics file | the word printed whole (`Lorem` for `Lo[..]rem`), no hyphens and no extra spaces, in all three |
+| The same song as a numbers chart and as a letter chart | hyphens decided separately for each from its own chord widths; a word may be hyphenated in one and whole in the other |
 | Gap wanted 5.5 pt | 1 whole space + one 8 pt space (5.56 pt). The closest whole count, 2, overshoots by 1.17 pt, so adding to it cannot work |
 | The same layout with every size multiplied by 14/12 | every position multiplied by 14/12, to within 0.1 pt plus 0.07 pt for each fine space before the chord; a 2 pt fine space becomes 2.5 pt |
 | A superscript `7` at 12 pt | 4.34 pt wide (0.556 of the size, times 65%), to within 0.01 pt |
@@ -1168,6 +1176,7 @@ All at 12 pt.
 | A sheet whose CCLI line ends `CCLI License # 00000`, and one ending `CCLI License: #99999` with `profile` holding 00000 | both sources hold no license number; the second is reported as a different license |
 | House numbers chart imported (Lorem Ipsum sample `- #`) with reference key G | letters in G at the letters the numbers sat over; label cues become `{comment_italic}`; chord-line cues become annotations |
 | Old chart with `Is - ra - el` | song source holds `Is[..]ra[..]el` with no hyphens; each chord on the same syllable |
+| Old lyrics sheet with `lo - rem` copied from a chart | song source holds `lorem`; reported as a joined word, as for charts |
 | Chords-over-words text in short fragments, with `--words` from a lyrics sheet of longer lines (the Emmanuel shape) | each chord on the letter it was typed over; a chord typed past a fragment's end lands on the next fragment's first letter, or after the last word if the fragment ends the line |
 | Chords-over-words text whose words do not match the lyrics sheet | rejected, naming the first line that differs |
 | Lyrics sheet imported with no chords (blocks: verse, bold chorus, verse, `(Chorus x2)`) | each plain block becomes its own verse-kind section, numbered in order, and is reported as a guess; the bold block is `{start_of_chorus}`; the order and repeats become `{x_roadmap: V1-C-V2-CC}` |
@@ -1387,4 +1396,4 @@ day at the user's request; the others have not been made.
 | 3A items 4 and 7 | Reading headings (`CTW:`, `Benediction:`) and other items (`Prayer`, `Sermon`) are separate kinds | One kind, the service section: a bold heading that may carry a note (presenter, sermon text) and a reading | none |
 | 3A item 9 | Close up a spacer or the space between paragraphs when a song is a line or two too long | Also: start a section's text on its heading's line, and remove the small blank lines at the edges of a song's chart | none |
 | 3.1 item 5 | A repeat marker for the chorus: `(Chorus)`, `(Chorus x2)`, `(x2)` | The same for any section sung again: `(Verse 1)`, `(Bridge x2)` | none |
-| 2.9 (new), 2.3 chord line item 5, 2.3 lyric line item 2 | (nothing) | Packed lines in chord sheets: spread words, chords one space apart, two short phrases per line; never in lyrics sheets | none: user rule, made 2026-12-05 |
+| 2.9 (new), 2.3 chord line item 5, 2.3 lyric line item 2 | (nothing) | Packed lines in chord sheets: spread words, chords one space apart, two short phrases per line, spaced hyphens inside a crowded word; never in lyrics sheets | user rule and D24, made 2026-12-05 |

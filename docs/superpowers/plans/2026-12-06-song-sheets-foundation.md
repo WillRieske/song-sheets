@@ -5830,7 +5830,7 @@ git commit -m "feat(metrics): measure text widths from the Arial and Segoe UI Sy
   - `def check_key(key: str) -> str`: returns a key in `KEYS`; a minor key raises with `write its relative major <X> instead`; a major key spelled another way (`C#`, `Cb`) raises with `is spelled <X> here`; anything else raises with `not a major key`.
   - `def to_numbers(chord: Chord, key: str) -> Chord`, `def to_letters(chord: Chord, key: str) -> Chord`, `def transpose(chord: Chord, from_key: str, to_key: str) -> Chord`. The degree comes from the letter name and the accidental from the pitch difference; a note that would need a double sharp or flat raises (`D#` in Gb, `#7` in F#). Quality digits are never transposed.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_chords.py`. The helpers `_pitch` and `_spellable` work out independently which spellings a key can number, so the property tests draw only chords that must round-trip; `test_numbers_every_pitch_in_some_spelling` checks that this still covers all 12 pitches in every key.
 
@@ -6499,13 +6499,13 @@ class TestTranspose:
             transpose(chord, from_key, to_key)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
 Expected: collection fails with `ModuleNotFoundError: No module named 'songsheets.chords'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/chords.py`:
 
@@ -6809,13 +6809,13 @@ def _note(degree: str, key: str) -> str:
     return letter + _ACCIDENTAL[offset]
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords.py -q`
 
 Expected: `609 passed`. Testmon is on: an immediate re-run with nothing changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Take `chords` off `NOT_YET_WRITTEN` and run the fitness tests**
+- [x] **Step 5: Take `chords` off `NOT_YET_WRITTEN` and run the fitness tests**
 
 `src/songsheets/chords.py` now exists, so the fitness test of Task 1 fails until the module's
 name is removed from the set of modules not yet written. In `tests/fitness/import_rules.py`,
@@ -6830,21 +6830,23 @@ Run: `uv run ruff format tests/fitness/import_rules.py` and then
 
 Expected: PASS, with `chords`'s imports now checked.
 
-- [ ] **Step 6: Run the linters and type checker**
+- [x] **Step 6: Run the linters and type checker**
 
 Run: `uv run ruff check src/songsheets/chords.py tests/unit/test_chords.py tests/fitness/import_rules.py; uv run ruff format --check src/songsheets/chords.py tests/unit/test_chords.py tests/fitness/import_rules.py; uv run mypy src/songsheets/chords.py tests/unit/test_chords.py`
 
 Expected: `All checks passed!`, `3 files already formatted`, `Success: no issues found in 2 source files`.
 
-- [ ] **Step 7: Stage the files**
+- [x] **Step 7: Stage the files**
 
 Run: `git add src/songsheets/chords.py tests/unit/test_chords.py tests/fitness/import_rules.py`
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 Run: `git commit -m "feat(chords): parse chord names and convert letters to numbers keeping spelling"`
 
 Then check it landed: `git log -1 --oneline`.
+
+> **As built (`148b782`):** diverged — tests restructured into strict Arrange/Act/Assert, with the rejection test asserting the specific message per case and the key docstring saying 13 accepted names; reason: review minors fixed, no ruling needed.
 
 ### Task 6: Chord typesetting
 
@@ -14611,6 +14613,7 @@ passed (1,319 on 2026-12-06).
 | 2 | `476c0cf` | the sample cue names the Chorus, not Verse 1, as the section whose last line it cites (the original wording equals a line in the user's song files); unlisted song-file kinds fail closed (counted by suffix, `IGNORED_KINDS` for images, audio and video), `.md` is read as text, shared regexes live once in the script, `main` fails on a non-file argument; reason: review findings, the user's rulings 2026-12-06 (also approved `!` lines for unreadable kinds and the rules document in `.songwords-paths`). |
 | 3 | `fc5a251` | the rules-document test helpers fail with clear messages (short table rows), the road-map test counts only list-position mentions and fails on a repeated initial with a different meaning, and `_pt` accepts a bare leading number because the document's size tables write some sizes without `pt`; test layout tidied to Arrange/Act/Assert; reason: review findings, no ruling needed. |
 | 4 | `baa4286` | tests restructured into strict Arrange/Act/Assert; non-finite sizes are rejected, the character-map offset is range-checked, and the damaged-font paths (missing table, no format 4, bad offset) have tests; reason: review minors fixed, no ruling needed. |
+| 5 | `148b782` | tests restructured into strict Arrange/Act/Assert, with the rejection test asserting the specific message per case and the key docstring saying 13 accepted names; reason: review minors fixed, no ruling needed. |
 
 ## Resume State
 

@@ -1023,6 +1023,46 @@ class TestReadDocx:
         # Assert
         assert str(caught.value) == expected
 
+    def test_when_the_file_is_larger_than_the_cap_read_docx_should_raise_naming_the_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file itself is larger than the cap, read_docx should refuse it unread.
+
+        The cap is lowered for the test, so a small file stands in for a huge one.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        monkeypatch.setattr(docx_io, "MAX_FILE_BYTES", 100)
+        path = make_docx(tmp_path / "Lorem Huge.docx", para(run("Lorem " * 100)))
+        expected = f"{path}: the file is larger than 100 bytes, so it was not read"
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            read_docx(path)
+
+        # Assert
+        assert str(caught.value) == expected
+
+    def test_when_the_caps_are_read_docx_should_leave_room_over_every_real_part(self) -> None:
+        """When the caps are set, they should be far above the four real samples.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        largest = 0
+        for sample in FIXTURES.glob("lorem-sample-*.docx"):
+            with zipfile.ZipFile(sample) as archive:
+                largest = max(largest, *(info.file_size for info in archive.infolist()))
+
+        # Act
+        part_cap = docx_io.MAX_PART_BYTES
+
+        # Assert
+        assert part_cap == 8 * 1024 * 1024
+        assert part_cap >= 100 * largest
+        assert docx_io.MAX_FILE_BYTES == 32 * 1024 * 1024
+
     def test_when_the_file_has_a_footer_read_docx_should_read_its_text_and_page_number_size(
         self, tmp_path: Path
     ) -> None:
@@ -1124,6 +1164,76 @@ class TestFromBytes:
 
         # Assert
         assert str(caught.value).startswith(expected_start)
+
+    @pytest.mark.parametrize("part", ["word/document.xml", "word/styles.xml"])
+    @pytest.mark.parametrize(
+        "doctype",
+        [
+            pytest.param(
+                "<!DOCTYPE w:document ["
+                + "".join(
+                    f'<!ENTITY e{n} "{f"&e{n - 1};" * 10 if n else "lorem"}">' for n in range(9)
+                )
+                + "]>",
+                id="billion laughs",
+            ),
+            pytest.param(
+                '<!DOCTYPE w:document [<!ENTITY big "' + "lorem" * 2000 + '">]>',
+                id="quadratic blowup",
+            ),
+            pytest.param(
+                '<!DOCTYPE w:document [<!ENTITY ext SYSTEM "file:///lorem/ipsum.txt">]>',
+                id="external entity",
+            ),
+            pytest.param("<!DOCTYPE w:document>", id="doctype alone"),
+        ],
+    )
+    def test_when_a_part_declares_a_doctype_from_bytes_should_refuse_it_before_parsing(
+        self, doctype: str, part: str
+    ) -> None:
+        """When a part holds a DOCTYPE or entity declaration, from_bytes should raise DocxError.
+
+        Word never writes one, and refusing it does not depend on the installed XML library's
+        own limits.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        parts = {
+            "word/document.xml": f"<w:document {NAMESPACE}><w:body/></w:document>",
+            "word/styles.xml": f"<w:styles {NAMESPACE}/>",
+        }
+        parts[part] = doctype + parts[part].replace("w:document>", "w:document>&e8;&big;&ext;", 1)
+        expected = f"Lorem Bomb.docx: {part} holds a DOCTYPE or entity declaration"
+
+        # Act
+        with pytest.raises(DocxError) as caught:
+            from_bytes(zip_bytes(parts), "Lorem Bomb.docx")
+
+        # Assert
+        assert str(caught.value).startswith(expected)
+
+    @pytest.mark.parametrize("tag", ["hyperlink", "sdt"])
+    def test_when_the_xml_is_nested_very_deeply_from_bytes_should_raise_docx_error(
+        self, tag: str
+    ) -> None:
+        """When elements are nested thousands deep, from_bytes should raise DocxError.
+
+        The reader recurses through links and content controls, so this runs it out of stack.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        depth = 5000
+        nested = f"{f'<w:{tag}>' * depth}{run('Lorem')}{f'</w:{tag}>' * depth}"
+        document = f"<w:document {NAMESPACE}><w:body><w:p>{nested}</w:p></w:body></w:document>"
+        data = zip_bytes({"word/document.xml": document})
+
+        # Act
+        outcome = read_or_error(data)
+
+        # Assert
+        assert isinstance(outcome, DocxError)
 
     def test_when_the_footer_is_named_by_an_absolute_target_from_bytes_should_find_it(self) -> None:
         """When the footer relationship has an absolute target, from_bytes should find the footer.

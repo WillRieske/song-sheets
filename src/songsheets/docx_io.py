@@ -16,6 +16,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 from xml.sax.saxutils import escape
 
 # Each namespace address is written once; the reader uses it as a tag prefix (in braces) and
@@ -27,7 +28,11 @@ _W = "{" + _URI_W + "}"
 _R = "{" + _URI_R + "}"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _PACKAGE_REL = "{" + _URI_PACKAGE_REL + "}"
-MAX_PART_BYTES = 64 * 1024 * 1024  # most one XML part may unpack to (a guard against zip bombs)
+# A real chart's parts are 6 to 30 KB, and reading cost grows with the element count: a 4 MiB part
+# of empty paragraphs took 9 s and a 2 MiB one 112 MB, so 8 MiB is still hundreds of times a real
+# part while keeping a bomb to seconds, not minutes.
+MAX_PART_BYTES = 8 * 1024 * 1024  # most one XML part may unpack to (a guard against zip bombs)
+MAX_FILE_BYTES = 32 * 1024 * 1024  # largest .docx read_docx opens
 _OFF_VALUES = ("0", "false", "off")
 _BUILT_IN_SIZE = 10.0  # Word's size when a file names none anywhere
 _FALLBACK_FONT = "Calibri"  # a run whose font comes from a theme we do not read
@@ -535,6 +540,35 @@ def _read_footer(footer: ET.Element, context: _Context) -> Footer | None:
     )
 
 
+class _DoctypeFound(Exception):
+    """Raised by the pre-scan parser the moment a DOCTYPE or entity declaration starts."""
+
+
+def _refuse_doctype(data: bytes, part: str, name: str) -> None:
+    """Raise a ``DocxError`` if an XML part declares a DOCTYPE or an entity.
+
+    Word never writes either, and entity declarations are how XML bombs and external entities
+    work. The part is scanned by expat itself, which stops at the declaration, so the check
+    holds for any encoding and does not rely on the installed library's own limits.
+    """
+
+    def found(*_: object) -> None:
+        raise _DoctypeFound
+
+    scanner = expat.ParserCreate()
+    scanner.StartDoctypeDeclHandler = found
+    scanner.EntityDeclHandler = found
+    try:
+        scanner.Parse(data, True)
+    except _DoctypeFound:
+        raise DocxError(
+            f"{name}: {part} holds a DOCTYPE or entity declaration, which a Word file never "
+            "has, so it was not read"
+        ) from None
+    except expat.ExpatError:
+        pass  # not well-formed: ElementTree reports it next, in this module's wording
+
+
 def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
     """Read one XML part of the file, or raise a ``DocxError`` naming the file."""
     try:
@@ -547,6 +581,7 @@ def _parse_part(archive: zipfile.ZipFile, part: str, name: str) -> ET.Element:
             f"{name}: {part} is larger than {MAX_PART_BYTES} bytes when unpacked, "
             "so it was not read"
         )
+    _refuse_doctype(data, part, name)
     try:
         return ET.fromstring(data)
     except ET.ParseError as error:
@@ -577,10 +612,11 @@ def from_bytes(data: bytes, name: str = "document") -> Document:
     """Read a Word document held in memory; ``name`` is what an error message calls it.
 
     Raises ``DocxError`` for anything that is not a readable Word file (not a zip, a damaged
-    zip or XML part, no ``word/document.xml``, no body, or an XML part that unpacks to more
-    than ``MAX_PART_BYTES`` (64 MiB), which guards against a zip bomb). Not checked: that
-    ``data`` is ``bytes`` (anything else fails inside ``zipfile``), the size of the file itself,
-    or that its parts follow the Word schema beyond the elements this module reads.
+    zip or XML part, no ``word/document.xml``, no body, an XML part that declares a DOCTYPE or
+    an entity, which Word never writes, or an XML part that unpacks to more than
+    ``MAX_PART_BYTES`` (8 MiB), which guards against a zip bomb). Not checked: that ``data`` is
+    ``bytes`` (anything else fails inside ``zipfile``), the size of the file itself (``read_docx``
+    checks that), or that its parts follow the Word schema beyond the elements this module reads.
     """
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -657,13 +693,18 @@ def read_docx(path: Path) -> Document:
     """Read a .docx file; any letter case of the file type is accepted.
 
     Raises ``DocxError`` (naming the file) when the file type is not ``.docx``, the file
-    cannot be read, or it is not a readable Word file (see ``from_bytes``, which also gives
-    the 64 MiB cap on each unpacked part). Not checked: that
+    cannot be read, is larger than ``MAX_FILE_BYTES`` (32 MiB, refused before it is read), or
+    it is not a readable Word file (see ``from_bytes``, which also gives the 8 MiB cap on each
+    unpacked part). Not checked: that
     ``path`` is a ``Path`` (a ``str`` has no ``suffix`` and fails with ``AttributeError``).
     """
     if path.suffix.lower() != ".docx":
         raise DocxError(f"{path}: not a .docx file")
     try:
+        if path.stat().st_size > MAX_FILE_BYTES:
+            raise DocxError(
+                f"{path}: the file is larger than {MAX_FILE_BYTES} bytes, so it was not read"
+            )
         data = path.read_bytes()
     except OSError as error:
         raise DocxError(f"{path}: cannot be read ({error})") from error

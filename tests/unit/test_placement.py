@@ -4,9 +4,14 @@ All widths are in millipoints. The 12 pt widths are Arial's: a space is 3336, a 
 at s pt is 278 x s, and a spaced hyphen ` - ` is 10668. The lines are Lorem Ipsum.
 """
 
-import pytest
+import re
 
-from songsheets.placement import Gap, Widths, fill_gap
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from songsheets.placement import ChordSpot, Gap, LineSpec, Widths, fill_gap, layout_line
+from songsheets.profile import ALLOWANCE
 
 _FINE = ((2, 556), (4, 1112), (6, 1668), (8, 2224), (10, 2780))
 """Bold fine spaces at 2 to 10 pt, the same at every body size."""
@@ -205,3 +210,536 @@ class TestFillGap:
 
         # Assert
         assert actual == expected
+
+
+ROOMY = 1_000_000
+"""A column wide enough for any test line."""
+
+FULL = 65_340
+"""A column exactly as wide as `lorem ipsum` at 12 pt."""
+
+
+def _at(size_pt: int, at_12pt: int) -> int:
+    """Return a 12 pt width scaled to ``size_pt``, in whole millipoints."""
+    return at_12pt * size_pt // 12
+
+
+def _next_word(gap_wanted: int, *, column: int = ROOMY, size_pt: int = 12) -> LineSpec:
+    """Return `lorem ipsum`, its second chord wanted ``gap_wanted`` after the first ends.
+
+    At 12 pt `lorem` is 30000 wide, a space 3336 and `ipsum` 32004; `ipsum` starts at 33336.
+    The first chord is on `lorem`, the second (9336 wide) on `ipsum`.
+    """
+    return LineSpec(
+        lyric="lorem ipsum",
+        chords=(
+            ChordSpot(width=_at(size_pt, 33336 - gap_wanted), offset=0, word=0),
+            ChordSpot(width=_at(size_pt, 9336), offset=_at(size_pt, 33336), word=1),
+        ),
+        word_starts=(0, 6),
+        lyric_width=_at(size_pt, 65340),
+        space_lyric=_at(size_pt, 3336),
+        column=column,
+    )
+
+
+def _same_word(gap_wanted: int, *, column: int = ROOMY, size_pt: int = 12) -> LineSpec:
+    """Return `lo[..]rem ipsum`, its second chord wanted ``gap_wanted`` after the first ends.
+
+    Both chords are over `lorem`: the first on `lo`, the second (9336 wide) on `rem`, which
+    starts at character 2 and, at 12 pt, 9336 from the line start.
+    """
+    return LineSpec(
+        lyric="lorem ipsum",
+        chords=(
+            ChordSpot(width=_at(size_pt, 9336 - gap_wanted), offset=0, word=0),
+            ChordSpot(width=_at(size_pt, 9336), offset=_at(size_pt, 9336), word=0, break_at=2),
+        ),
+        word_starts=(0, 6),
+        lyric_width=_at(size_pt, 65340),
+        space_lyric=_at(size_pt, 3336),
+        column=column,
+    )
+
+
+def _two_words(chords: tuple[ChordSpot, ...]) -> LineSpec:
+    """Return `lorem ipsum` at 12 pt carrying ``chords``, for the input-validation tests."""
+    return LineSpec(
+        lyric="lorem ipsum",
+        chords=chords,
+        word_starts=(0, 6),
+        lyric_width=65340,
+        space_lyric=3336,
+        column=ROOMY,
+    )
+
+
+class TestLineSpec:
+    """Tests of :class:`songsheets.placement.LineSpec`."""
+
+    @pytest.mark.parametrize(
+        ("space_lyric", "chords", "message"),
+        [
+            pytest.param(0, (), "space_lyric must be positive, got 0", id="zero space"),
+            pytest.param(-3336, (), "space_lyric must be positive, got -3336", id="negative space"),
+            pytest.param(
+                3336,
+                (ChordSpot(width=9336, offset=0, word=2),),
+                "chord 1 word 2 is out of range for 2 words",
+                id="word past the last",
+            ),
+            pytest.param(
+                3336,
+                (ChordSpot(width=9336, offset=0, word=0), ChordSpot(9336, 0, -1)),
+                "chord 2 word -1 is out of range for 2 words",
+                id="negative word",
+            ),
+            pytest.param(
+                3336,
+                (ChordSpot(width=9336, offset=0, word=0, break_at=12),),
+                "chord 1 break_at 12 is outside the lyric of 11 characters",
+                id="break past the lyric",
+            ),
+            pytest.param(
+                3336,
+                (ChordSpot(width=9336, offset=0, word=0, break_at=-1),),
+                "chord 1 break_at -1 is outside the lyric of 11 characters",
+                id="negative break",
+            ),
+        ],
+    )
+    def test_rejects_bad_input(
+        self, space_lyric: int, chords: tuple[ChordSpot, ...], message: str
+    ) -> None:
+        """When the space width or a chord's word or break is bad, LineSpec should refuse it.
+
+        Function under test: :class:`songsheets.placement.LineSpec`
+        """
+        # Arrange
+        # (the parameters are the Arrange)
+
+        # Act
+        with pytest.raises(ValueError, match=r"space_lyric|chord") as caught:
+            LineSpec(
+                lyric="lorem ipsum",
+                chords=chords,
+                word_starts=(0, 6),
+                lyric_width=65340,
+                space_lyric=space_lyric,
+                column=ROOMY,
+            )
+
+        # Assert
+        assert str(caught.value) == message
+
+    def test_accepts_chord_after_the_words(self) -> None:
+        """When a chord has no word and a break at the lyric's end, LineSpec should accept it.
+
+        Function under test: :class:`songsheets.placement.LineSpec`
+        """
+        # Arrange
+        chords = (ChordSpot(width=9336, offset=68676, word=None, break_at=11),)
+
+        # Act
+        spec = _two_words(chords)
+
+        # Assert
+        assert spec.chords == chords
+
+
+class TestLayoutLine:
+    """Tests of :func:`songsheets.placement.layout_line`."""
+
+    def test_first_chord_at_start(self) -> None:
+        """When the only chord is on the first letter, layout_line should put no space before it.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _two_words((ChordSpot(width=9336, offset=0, word=0),))
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.chords[0].gap == Gap(0, None)
+        assert layout.chords[0].position == 0
+
+    @pytest.mark.parametrize(
+        ("gap_wanted", "column", "lyric", "gap", "miss"),
+        [
+            pytest.param(5000, ROOMY, "lorem ipsum", Gap(1, 6), 4, id="5.0 pt, room"),
+            pytest.param(5000, FULL, "lorem ipsum", Gap(1, 6), 4, id="5.0 pt, full line"),
+            pytest.param(500, ROOMY, "lorem  ipsum", Gap(1, None), -500, id="0.5 pt: spread 1"),
+            pytest.param(1000, ROOMY, "lorem  ipsum", Gap(1, 4), 112, id="1.0 pt: spread + 4 pt"),
+            pytest.param(-5000, ROOMY, "lorem    ipsum", Gap(1, 6), -4, id="-5.0 pt: spread 3"),
+            pytest.param(8000, ROOMY, "lorem ipsum", Gap(2, 4), -216, id="8.0 pt: uncrowded"),
+        ],
+    )
+    def test_next_word(self, gap_wanted: int, column: int, lyric: str, gap: Gap, miss: int) -> None:
+        """When the second chord is on the next word, layout_line should spread only if needed.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _next_word(gap_wanted, column=column)
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == lyric
+        assert layout.chords[1].gap == gap
+        assert layout.chords[1].miss == miss
+        assert layout.reports == ()
+
+    def test_next_word_full_line(self) -> None:
+        """When a spread would not fit the column, layout_line should tighten and report.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _next_word(500, column=FULL)
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == "lorem ipsum"
+        assert layout.chords[1].gap == Gap(1, None)
+        assert layout.chords[1].miss == 2836
+        assert layout.reports == ('Chord 2 on "lorem ipsum" sits 2.84 pt past its syllable',)
+
+    @given(gap_wanted=st.integers(min_value=-20_000, max_value=2_500))
+    def test_after_any_spread(self, gap_wanted: int) -> None:
+        """When a gap from -20 to 2.5 pt is spread, layout_line should add the fewest spaces.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # (the drawn gap_wanted is the Arrange)
+        spec = _next_word(gap_wanted)
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        # The first chord ends at 33336 - gap_wanted; `ipsum` starts at 33336 plus the spread.
+        added = layout.lyric.count(" ") - 1
+        second = layout.chords[1]
+        assert second.gap.spaces == 1
+        assert abs(second.miss) <= ALLOWANCE
+        assert 33336 - gap_wanted + 3336 - (33336 + added * 3336) <= ALLOWANCE
+        assert added == 0 or 33336 - gap_wanted + 3336 - (33336 + (added - 1) * 3336) > ALLOWANCE
+
+    @pytest.mark.parametrize(
+        ("gap_wanted", "lyric", "gap", "miss"),
+        [
+            pytest.param(5000, "lorem ipsum", Gap(1, 6), 4, id="5.0 pt: tighten, 5.00 pt"),
+            pytest.param(3500, "lorem ipsum", Gap(1, None), -164, id="3.5 pt: 1 space"),
+            pytest.param(4000, "lorem ipsum", Gap(1, None), -664, id="4.0 pt: 1 space"),
+            pytest.param(2000, "lo - rem ipsum", Gap(4, None), 676, id="2.0 pt: hyphen"),
+            pytest.param(-9000, "lo -  rem ipsum", Gap(1, 6), 0, id="-9.0 pt: padded hyphen"),
+            pytest.param(-12000, "lo  -  rem ipsum", Gap(1, 8), 220, id="-12.0 pt: padded both"),
+        ],
+    )
+    def test_same_word(self, gap_wanted: int, lyric: str, gap: Gap, miss: int) -> None:
+        """When both chords are inside one word, layout_line should hyphenate only as last resort.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _same_word(gap_wanted)
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == lyric
+        assert layout.chords[0].miss == 0
+        assert layout.chords[1].gap == gap
+        assert layout.chords[1].miss == miss
+        assert layout.reports == ()
+
+    @pytest.mark.parametrize(
+        ("gap_wanted", "past"),
+        [
+            pytest.param(2000, "1.34", id="2.0 pt"),
+            pytest.param(-9000, "12.34", id="-9.0 pt"),
+            pytest.param(2001, "1.34", id="2.001 pt: 1.335 pt past rounds up"),
+        ],
+    )
+    def test_same_word_full_line(self, gap_wanted: int, past: str) -> None:
+        """When a hyphen would not fit the column, layout_line should use one space and report.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _same_word(gap_wanted, column=FULL)
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == "lorem ipsum"
+        assert layout.chords[1].gap == Gap(1, None)
+        assert layout.reports == (f'Chord 2 on "lorem ipsum" sits {past} pt past its syllable',)
+
+    def test_letter_and_number_chords(self) -> None:
+        """When the same word has wide or narrow chords, layout_line should decide hyphens apart.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        letter_chart = _same_word(2000)
+        numbers_chart = _same_word(4000)
+
+        # Act
+        letters = layout_line(letter_chart, widths_at(12))
+        numbers = layout_line(numbers_chart, widths_at(12))
+
+        # Assert
+        assert letters.lyric == "lo - rem ipsum"
+        assert numbers.lyric == "lorem ipsum"
+
+    def test_packed_chart_line(self) -> None:
+        """When `Fmaj7` is too wide to end before the next word, layout_line should spread.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = LineSpec(
+            lyric="lorem, ipsum",
+            chords=(
+                ChordSpot(width=32345, offset=9336, word=0, break_at=2),
+                ChordSpot(width=13673, offset=36672, word=1),
+            ),
+            word_starts=(0, 7),
+            lyric_width=68676,
+            space_lyric=3336,
+            column=ROOMY,
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == "lorem,    ipsum"
+        assert layout.chords[1].gap == Gap(1, 4)
+        assert layout.chords[1].miss == 121
+        assert layout.reports == ()
+        assert layout.width == 78684
+
+    def test_room_with_every_spread(self) -> None:
+        """When each spread fits alone but not both, layout_line should use neither.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = LineSpec(
+            lyric="lorem ipsum dolor",
+            chords=(
+                ChordSpot(width=32836, offset=0, word=0),
+                ChordSpot(width=35340, offset=33336, word=1),
+                ChordSpot(width=9336, offset=68676, word=2),
+            ),
+            word_starts=(0, 6, 12),
+            lyric_width=95352,
+            space_lyric=3336,
+            column=100_000,
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == "lorem ipsum dolor"
+        assert layout.reports == (
+            'Chord 2 on "lorem ipsum ..." sits 2.84 pt past its syllable',
+            'Chord 3 on "lorem ipsum ..." sits 6.17 pt past its syllable',
+        )
+
+    @pytest.mark.parametrize(
+        ("spec", "lyric", "positions"),
+        [
+            pytest.param(
+                LineSpec(
+                    lyric="lorem ipsum dolor",
+                    chords=(
+                        ChordSpot(width=32836, offset=0, word=0),
+                        ChordSpot(width=35340, offset=33336, word=1),
+                        ChordSpot(width=9336, offset=68676, word=2),
+                    ),
+                    word_starts=(0, 6, 12),
+                    lyric_width=95352,
+                    space_lyric=3336,
+                    column=ROOMY,
+                ),
+                "lorem  ipsum  dolor",
+                (0, 36172, 74848),
+                id="two spreads",
+            ),
+            pytest.param(
+                LineSpec(
+                    lyric="lorem ipsum",
+                    chords=(
+                        ChordSpot(width=9000, offset=0, word=0),
+                        ChordSpot(width=12000, offset=9336, word=0, break_at=2),
+                        ChordSpot(width=9336, offset=20000, word=0, break_at=4),
+                    ),
+                    word_starts=(0, 6),
+                    lyric_width=65340,
+                    space_lyric=3336,
+                    column=ROOMY,
+                ),
+                "lo - re - m ipsum",
+                (0, 20120, 42128),
+                id="two hyphens",
+            ),
+        ],
+    )
+    def test_two_fixes(self, spec: LineSpec, lyric: str, positions: tuple[int, ...]) -> None:
+        """When two chords on one line are crowded, layout_line should keep both fixes.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # (the parameters are the Arrange)
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert layout.lyric == lyric
+        assert tuple(placed.position for placed in layout.chords) == positions
+        assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
+        assert layout.reports == ()
+
+    @pytest.mark.parametrize(
+        ("column", "has_room", "lyric"),
+        [
+            pytest.param(FULL, True, "lorem  ipsum", id="forced room on a full line"),
+            pytest.param(ROOMY, False, "lorem ipsum", id="forced no room on a roomy line"),
+        ],
+    )
+    def test_has_room(self, column: int, has_room: bool, lyric: str) -> None:
+        """When the caller decides the room, layout_line should follow it, not the column.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _next_word(500, column=column)
+
+        # Act
+        layout = layout_line(spec, widths_at(12), has_room=has_room)
+
+        # Assert
+        assert layout.lyric == lyric
+
+    @given(
+        steps=st.lists(
+            st.tuples(st.integers(0, 50_000), st.integers(1_000, 40_000)), min_size=1, max_size=8
+        )
+    )
+    def test_any_uncrowded_layout(self, steps: list[tuple[int, int]]) -> None:
+        """When no chord is crowded, layout_line should place each one two spaces or more apart.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # The drawn steps are the Arrange: each chord starts room for two spaces after the last.
+        chords: list[ChordSpot] = []
+        offset = 0
+        for index, (extra, width) in enumerate(steps):
+            if index == 0:
+                offset = extra
+            else:
+                offset += chords[-1].width + ALLOWANCE + 2 * 3336 + extra
+            chords.append(ChordSpot(width=width, offset=offset, word=index))
+        spec = LineSpec(
+            lyric=" ".join(["lorem"] * len(steps)),
+            chords=tuple(chords),
+            word_starts=tuple(6 * index for index in range(len(steps))),
+            lyric_width=offset + 30000,
+            space_lyric=3336,
+            column=ROOMY,
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        positions = [placed.position for placed in layout.chords]
+        assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
+        assert positions == sorted(set(positions))
+        assert all(placed.gap.spaces >= 2 for placed in layout.chords[1:])
+        assert layout.lyric == spec.lyric
+        assert layout.reports == ()
+
+    @given(
+        spots=st.lists(
+            st.tuples(st.integers(0, 3), st.integers(0, 4), st.integers(1_000, 40_000)),
+            min_size=1,
+            max_size=8,
+            unique_by=lambda spot: spot[:2],
+        )
+    )
+    def test_any_line(self, spots: list[tuple[int, int, int]]) -> None:
+        """When any line has room, layout_line should keep chords a space apart and words whole.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        # The drawn spots are the Arrange: four words of five letters, each letter 6000 wide,
+        # with chords on any letters.
+        chords = tuple(
+            ChordSpot(
+                width=width,
+                offset=word * 33336 + letter * 6000,
+                word=word,
+                break_at=word * 6 + letter if letter else None,
+            )
+            for word, letter, width in sorted(spots)
+        )
+        spec = LineSpec(
+            lyric="lorem lorem lorem lorem",
+            chords=chords,
+            word_starts=(0, 6, 12, 18),
+            lyric_width=130008,
+            space_lyric=3336,
+            column=ROOMY,
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        ends = [
+            placed.position + chord.width
+            for chord, placed in zip(chords, layout.chords, strict=True)
+        ]
+        starts = [placed.position for placed in layout.chords[1:]]
+        assert all(start >= end + 3336 for end, start in zip(ends, starts, strict=False))
+        assert all(abs(placed.miss) <= ALLOWANCE for placed in layout.chords)
+        assert layout.reports == ()
+        assert " ".join(re.sub(r" *- *", "", layout.lyric).split()) == spec.lyric
+
+    def test_past_the_words(self) -> None:
+        """When a chord is 3 spaces past the words, layout_line should keep that distance.
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _two_words(
+            (
+                ChordSpot(width=9336, offset=33336, word=1),
+                ChordSpot(width=9336, offset=65340 + 3 * 3336, word=None),
+            )
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        assert abs(layout.chords[1].position - (65340 + 3 * 3336)) <= ALLOWANCE
+        assert layout.reports == ()

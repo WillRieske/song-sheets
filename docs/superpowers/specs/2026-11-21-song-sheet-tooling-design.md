@@ -1,6 +1,6 @@
 # Song sheet tooling: design spec
 
-**Status:** draft; decisions in section 9 not yet approved
+**Status:** approved
 
 ## Summary
 
@@ -29,8 +29,8 @@ test that these song sources are valid ChordPro (section 10.1). The toolkit itse
 use it (decided 2026-12-05, decision D22): it cannot write Word files, and every sheet that
 is printed is a Word file built by this toolkit's own code.
 
-Nothing here is built yet. Section 9 lists every decision that is still open, with the options
-and what each one leads to, so they can be approved later in one pass. Section 10.1 records
+Nothing here is built yet. Section 9 records every decision, with the options considered
+and what each one leads to; all were approved on 2026-12-05. Section 10.1 records
 what the ChordPro program actually does with our files (probes run 2026-12-05).
 
 ## Key terms
@@ -715,10 +715,10 @@ Renderers, from this session's experience:
 | A chord-position check showed a 295 pt shift that wasn't there | `verify_pdf.py` paired a chord line at a column's bottom with the next column's top line | `check` pairs lines within one column and page only |
 | Old shortcuts point at a Google Drive path that no longer exists | Song folders moved out of an old Google Drive folder, which no longer exists (2019 service shortcuts) | Shortcuts are made fresh for each service; never copied from an old one |
 
-## 9. Open decisions
+## 9. Decisions
 
-Nothing below is approved unless its heading says decided. Each open one has a
-recommendation; the other options stay available.
+All 28 are decided (approved by the user on 2026-12-05). Each keeps its table of options and
+what each one leads to, as the record of what was chosen and why.
 
 ### D1. What is the master copy of a song? (decided 2026-12-05: A, as a ChordPro file)
 
@@ -734,35 +734,35 @@ lost hand edits turn out to be a real problem.
 | B. The numbers chart .docx stays the master | No new file type and hand edits keep working. Every build re-reads positions from spaces, so errors compound, and cues or line cuts for large print have nowhere to live. |
 | C. Both: source file, with "re-import from the .docx" when the .docx is newer | Most forgiving. More code, and a real risk of the two disagreeing. |
 
-### D2. Where does the code live?
+### D2. Where does the code live? (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. New git repository `C:\dev\song-sheets` (recommended)** | Tests, history and the commit gate apply. Skills in `~/.claude/skills` call it by path. |
+| **A. New git repository `C:\dev\song-sheets` (chosen)** | Tests, history and the commit gate apply. Skills in `~/.claude/skills` call it by path. |
 | B. Inside `~/.claude` | One place for skills and code, but mixes a real program into the config repository. |
 | C. Inside the Songs folder | Travels with the charts, but that folder is not under version control and syncs elsewhere. |
 
-### D3. How are .docx files written?
+### D3. How are .docx files written? (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Own minimal writer over the standard library (recommended)** | What the prototypes do. Full control of runs and breaks, no dependencies, about 150 lines to maintain. |
+| **A. Own minimal writer over the standard library (chosen)** | What the prototypes do. Full control of runs and breaks, no dependencies, about 150 lines to maintain. |
 | B. `python-docx` | Less code for reading. It hides run boundaries, which this format depends on. |
 | C. `docx` for Node | Another language in the project for no gain. |
 
-### D4. Which program checks the output?
+### D4. Which program checks the output? (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. LibreOffice, with Word as an optional second opinion (recommended)** | Reliable today. Small differences from OnlyOffice in line breaks stay unmeasured. |
+| **A. LibreOffice, with Word as an optional second opinion (chosen)** | Reliable today. Small differences from OnlyOffice in line breaks stay unmeasured. |
 | B. Make OnlyOffice's converter work | Checks match what the user sees. Unknown effort; it failed once. |
 | C. Word only | Most faithful to the original files, but it hung three times. |
 
-### D5. How are songs pushed to the top of a column?
+### D5. How are songs pushed to the top of a column? (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Column breaks (recommended)** | Holds in every program. Differs from the blank-line edits made by hand on 2026-11-21; a later hand edit above a break does not disturb it. |
+| **A. Column breaks (chosen)** | Holds in every program. Differs from the blank-line edits made by hand on 2026-11-21; a later hand edit above a break does not disturb it. |
 | B. Blank lines, as edited by hand | Matches current habit and is easy to nudge. Breaks when anything above changes or another program measures a line differently. |
 | C. Column breaks for songs, blank lines only for lining up two key columns | Each tool where it is strongest. Two mechanisms to explain. |
 
@@ -792,11 +792,11 @@ The 146 and 8 are from the 2026-11-21 survey. A recount on 2026-12-05 found 107 
 `PPT lyrics.docx`, 197 with "ppt lyrics" in any case or file type, and 32 named
 `- lyrics.docx` (new slide sheets included). The decision does not depend on the numbers.
 
-### D8. What does "reformat a chart" do to the original?
+### D8. What does "reformat a chart" do to the original? (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Write a new file beside it; keep the original (recommended)** | Safe. Folders gain a file per reformat until the old one is removed by hand. |
+| **A. Write a new file beside it; keep the original (chosen)** | Safe. Folders gain a file per reformat until the old one is removed by hand. |
 | B. Replace in place after a dated backup | Tidy folders. One wrong run changes a file the band may be using. |
 | C. Replace in place, no backup | What was done once this session on request, with the only backup in a temporary folder. Not recommended as a default. |
 
@@ -827,7 +827,7 @@ CCLI line is not forgotten.
 | B. Refuse to build until supplied | Nothing incomplete is ever printed. Slower when details are simply unknown. |
 | **C. Leave the line out, and say so to the user in chat (chosen)** | Clean page. The reminder is in the chat, not on the sheet. |
 
-### D11. Where large print line cuts come from
+### D11. Where large print line cuts come from (decided 2026-12-05: A)
 
 The 2026-12-05 review changed the recommendation from B to A. The one large print build so
 far used five column-start breaks and no hand-chosen line cuts, so there is no case yet
@@ -836,15 +836,15 @@ B can be added when a real line cuts badly.
 
 | Option | Leads to |
 |---|---|
-| **A. Always automatic; a bad cut is fixed by hand in the large print file (recommended)** | No work and nothing new in the song source. A hand fix is not remembered at the next build, though `build` reports that the existing file differs. |
+| **A. Always automatic; a bad cut is fixed by hand in the large print file (chosen)** | No work and nothing new in the song source. A hand fix is not remembered at the next build, though `build` reports that the existing file differs. |
 | B. Automatic, overridden by an `{x_lp_break}` in the source | Good defaults, fixable once and remembered. One more directive, and it must fail loudly when its words no longer match a line. |
 | C. Always by hand | Best phrasing. Every wide line needs a decision before the first large print build. |
 
-### D12. Layout of a song that changes key
+### D12. Layout of a song that changes key (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Old key in column one, new key in column two, sections lined up, when it fits one page (recommended)** | What was liked this session. Leaves white space under the shorter column. |
+| **A. Old key in column one, new key in column two, sections lined up, when it fits one page (chosen)** | What was liked this session. Leaves white space under the shorter column. |
 | B. Straight down the page with a `modulate` cue | Most compact. The key change is easier to miss. |
 
 In a combined file the song always runs straight down, as was done on 2026-11-21.
@@ -896,47 +896,47 @@ order (section 11, step 9), after the dry run and a few weeks of per-song import
 | **A. Keep `m-d-yy chords.docx` (chosen)** | Matches every existing service folder. Does not sort by date. |
 | B. `yyyy-mm-dd chords.docx` | Sorts correctly and matches the folder name. Differs from the older folders. |
 
-### D17. What happens to the prototype scripts
+### D17. What happens to the prototype scripts (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Keep as reference until the library replaces them, then delete (recommended)** | Working logic stays available. Two files hold typed song words and Scripture and must stay out of git. |
+| **A. Keep as reference until the library replaces them, then delete (chosen)** | Working logic stays available. Two files hold typed song words and Scripture and must stay out of git. |
 | B. Delete now | Nothing with song words lingers. The working logic must be rewritten from this spec alone. |
 
-### D18. How a reading's text is found in the notes file
+### D18. How a reading's text is found in the notes file (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Claude picks the paragraphs each week and records their numbers, with a hash of their text, in the service description (recommended)** | Works with notes written any way. Not fully automatic: each service needs that step. If the notes file is edited, the hash no longer matches and `service` stops until the step is re-done, so the wrong passage is never used. |
+| **A. Claude picks the paragraphs each week and records their numbers, with a hash of their text, in the service description (chosen)** | Works with notes written any way. Not fully automatic: each service needs that step. If the notes file is edited, the hash no longer matches and `service` stops until the step is re-done, so the wrong passage is never used. |
 | B. A marker convention in the notes file (for example a line starting `Reading:` before each one) | Fully automatic and repeatable. Requires writing notes to the convention every week. |
 | C. Readings go in their own small file per service | Cleanest input. One more file to keep, and the text is typed or pasted twice. |
 
-### D19. Python version and project setup
+### D19. Python version and project setup (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. Follow `development-methodology.md` as written: Python 3.12, `uv`, `src/` layout, ruff, mypy strict, pytest, pre-commit, `gate.json` (recommended)** | Same gates as the other projects. Needs 3.12 installed through `uv`; this machine's default Python is 3.14. |
+| **A. Follow `development-methodology.md` as written: Python 3.12, `uv`, `src/` layout, ruff, mypy strict, pytest, pre-commit, `gate.json` (chosen)** | Same gates as the other projects. Needs 3.12 installed through `uv`; this machine's default Python is 3.14. |
 | B. Same toolchain on Python 3.14 | No extra install. Departs from the methodology's pinned version. |
 | C. Plain scripts, no gates | Fastest start. Repeats this session's problems. |
 
-### D20. Reference key for a song imported from a numbers chart
+### D20. Reference key for a song imported from a numbers chart (decided 2026-12-05: A)
 
 A numbers chart has no key, but a song source holds letters.
 
 | Option | Leads to |
 |---|---|
-| **A. The key of the folder's plain keyed chart (the most recently saved if several), else C (recommended)** | Opening the source in another app shows a key the band has used. Every numbers chart rebuilds the same, since numbers are relative. Variant charts are not used: a name like `Eb (C capo 3)` does not say which of its two keys the chords are written in. |
+| **A. The key of the folder's plain keyed chart (the most recently saved if several), else C (chosen)** | Opening the source in another app shows a key the band has used. Every numbers chart rebuilds the same, since numbers are relative. Variant charts are not used: a name like `Eb (C capo 3)` does not say which of its two keys the chords are written in. |
 | B. Always C | Simple and predictable. Other apps show most songs in a key nobody plays. |
 | C. Store numbers in the source; ChordPro's Nashville mode | No reference key needed. The ChordPro program then turns transposing off for that song, and most other apps cannot show it in letters. |
 
-### D21. Song sources that already exist
+### D21. Song sources that already exist (decided 2026-12-05: A)
 
 `In Christ Alone/In Christ Alone.cho` (2021) has the words but no chords, and an identical
 `In Christ Alone - Copy.cho` sits beside it.
 
 | Option | Leads to |
 |---|---|
-| **A. Leave both; the catalog conversion lists them; chords are added by hand or by importing the numbers chart to a new name for a person to merge (recommended)** | Nothing the user wrote is touched. One song needs a manual step. |
+| **A. Leave both; the catalog conversion lists them; chords are added by hand or by importing the numbers chart to a new name for a person to merge (chosen)** | Nothing the user wrote is touched. One song needs a manual step. |
 | B. Merge the numbers chart's chords into the existing file | Done in one pass. The tool edits a user file, which section 7.2 forbids without a flag. |
 
 ### D22. The ChordPro program (decided 2026-12-05: C, not used)
@@ -960,11 +960,11 @@ It installs from the Windows installer on the project's GitHub releases page, in
 works from the Claude desktop app's shell; only per-user installs under AppData are redirected
 into the app's private copy of Windows. winget's `Vromans.ChordPro` is older (6.70).
 
-### D23. Song sources: one file per song, or per arrangement
+### D23. Song sources: one file per song, or per arrangement (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. One per arrangement: `<folder name>.cho`, plus a second file holding `{x_arrangement: blues}` for a different arrangement; key, size and dropped sections are build options (recommended)** | Few files, and the file name is never parsed, so a folder such as `Forever (Johnson)` cannot be taken for an arrangement of `Forever`. |
+| **A. One per arrangement: `<folder name>.cho`, plus a second file holding `{x_arrangement: blues}` for a different arrangement; key, size and dropped sections are build options (chosen)** | Few files, and the file name is never parsed, so a folder such as `Forever (Johnson)` cannot be taken for an arrangement of `Forever`. |
 | B. One per song; arrangements as sections inside one file | One file to find. ChordPro has no standard way to mark alternatives, so other apps would print them all. |
 | C. One per arrangement, marked in the file name: `<Song Title> (blues).cho` | Visible in the folder without opening the file. Collides with the 13 song folders whose names end in parentheses and with variant notes in chart names (first written this way; changed by the 2026-12-05 review). |
 
@@ -985,7 +985,7 @@ fewer than the letter chart of the same song.
 | B. Push chords right and report it | Words stay whole. Chords drift off their syllables by up to a chord's width. |
 | C. Keep the hyphens in the song source | Old charts round-trip exactly. Other apps print the hyphens, and the lyrics sheet must strip them. |
 
-### D25. How a hand-edited chart is recognized
+### D25. How a hand-edited chart is recognized (decided 2026-12-05: A)
 
 Added by the 2026-12-05 review. Comparing file times cannot work, because every build makes
 the chart newer than its source. A hash stored in each built file was tried on paper and
@@ -995,7 +995,7 @@ what OnlyOffice does to a hidden property on save, which was never tested.
 
 | Option | Leads to |
 |---|---|
-| **A. Compare at build: when the file `build` would write already exists, say how the two differ (recommended)** | Nothing stored anywhere, and it works on charts made before the toolkit. A hand edit is noticed when that song is next built, not before; there is no one command that lists every edited chart. |
+| **A. Compare at build: when the file `build` would write already exists, say how the two differ (chosen)** | Nothing stored anywhere, and it works on charts made before the toolkit. A hand edit is noticed when that song is next built, not before; there is no one command that lists every edited chart. |
 | B. A hash stored inside each built file, and a `stale` command that lists files whose content no longer matches | One command lists every edited chart. The holes above. |
 | C. File times only | Simplest. Lists every folder after every build, so the list is noise. |
 
@@ -1009,11 +1009,11 @@ what OnlyOffice does to a hidden property on save, which was never tested.
 | A. Not song folders; never looked inside; listed in the catalog report | Predictable lookup. A mashup's charts get no song source until a person moves the mashup to its own song folder. |
 | **B. A subfolder whose name starts with `mashup` is a song folder of its own; other subfolders are not (chosen)** | Mashups get sources and can be built and put in a service. Song lookup has one more level. The rule rests on the naming habit of the four mashup folders there today; one named differently is passed over, and the catalog report shows it. |
 
-### D27. Naming a section whose label repeats
+### D27. Naming a section whose label repeats (decided 2026-12-05: A)
 
 | Option | Leads to |
 |---|---|
-| **A. A count on the later ones: `Chorus#2`; a bare name is the first; a name that matches nothing is an error (recommended)** | Every section can be named exactly. `--skip Chorus` on a key-change chart drops only the first chorus, which may surprise. The count is by position, so it shifts if an earlier chorus is added or removed; `build` prints what it dropped. Labels repeat in only 15 of 652 existing files. |
+| **A. A count on the later ones: `Chorus#2`; a bare name is the first; a name that matches nothing is an error (chosen)** | Every section can be named exactly. `--skip Chorus` on a key-change chart drops only the first chorus, which may surprise. The count is by position, so it shifts if an earlier chorus is added or removed; `build` prints what it dropped. Labels repeat in only 15 of 652 existing files. |
 | B. A bare name means every section with that label | `--skip Chorus` drops them all, which is what "no chorus" usually means. No way to drop one of two. |
 | C. Labels must be unique in a source; the importer renames a repeat to `Chorus (A)` | Nothing new to learn in the commands. The printed label changes from what the rules document says. |
 

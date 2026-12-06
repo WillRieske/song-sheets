@@ -10209,7 +10209,7 @@ lyric with its spreads and spaced hyphens taken out is the lyric as given.
     (Task 11 adds `indent` and `run_gaps`)
   - `def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None) -> LineLayout`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_placement.py`, replace the import block
 
@@ -10689,7 +10689,7 @@ class TestLayoutLine:
         assert layout.reports == ()
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
@@ -10698,7 +10698,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placem
 Expected: a collection error, `ImportError: cannot import name 'ChordSpot' from
 'songsheets.placement'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Replace the whole of `src/songsheets/placement.py` with:
 
@@ -10937,7 +10937,7 @@ def _points(millipoints: int) -> str:
     return f"{sign}{hundredths // 100}.{hundredths % 100:02d}"
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
@@ -10950,7 +10950,7 @@ Expected: `48 passed`; ruff `All checks passed!` and `2 files already formatted`
 `Success: no issues found in 2 source files`. testmon is on: an immediate re-run with nothing
 changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/placement.py tests/unit/test_placement.py
@@ -10961,6 +10961,8 @@ git commit -m "feat(placement): lay out lyric lines with spreads, tightening and
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`34ebced`):** diverged — `LineSpec` validates its inputs (non-positive `space_lyric`, chord `word` out of range, `break_at` outside the lyric) with message-asserting tests; the miss report says "short of" for a negative miss; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed.
 
 ### Task 11: Lead-in chords, chords past the words, chord-only lines and large print
 
@@ -14626,6 +14628,7 @@ passed (1,319 on 2026-12-06).
 | 7 | `1160648` | tests use strict Arrange/Act/Assert and assert on the caught message; `Song` is built from the fields dict, and `{meta: ccli}` with no number is a line-numbered error (one added test row); reason: review minors fixed, no ruling needed. |
 | 8 | `42bbb7d` | the property strategy is named `_drawn_sections` (the plan's `_sections` collided with a helper), tests use strict Arrange/Act/Assert, `write` also raises for a line break in a header value, section key, unknown directive, comment or chord-only token, and a second property test covers awkward lyric lines; reason: review minors fixed, no ruling needed. |
 | 9 | `e91de9f` | tests use strict Arrange/Act/Assert; `Widths` rejects non-positive widths, an unknown fine size is a clear `ValueError`, and each candidate's width is computed once, with a tie-break test; reason: review minors fixed, no ruling needed. |
+| 10 | `34ebced` | `LineSpec` validates its inputs (non-positive `space_lyric`, chord `word` out of range, `break_at` outside the lyric) with message-asserting tests; the miss report says "short of" for a negative miss; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
 
 ## Resume State
 

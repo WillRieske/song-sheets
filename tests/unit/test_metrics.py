@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import copy
+import math
 import pickle
+import struct
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -16,6 +19,44 @@ from songsheets.metrics import (
     space_width,
     text_width,
 )
+
+
+@pytest.fixture
+def fresh_font_cache() -> Iterator[None]:
+    """Empty the font cache before and after a test, so cache counts do not depend on others."""
+    metrics._load_font.cache_clear()
+    yield
+    metrics._load_font.cache_clear()
+
+
+def _tiny_font(
+    *,
+    tables: list[str] | None = None,
+    subtable_format: int = 4,
+    subtable_offset: int = 12,
+) -> bytes:
+    """Build a minimal TrueType byte string with just enough structure for the parser.
+
+    ``tables`` names the tables to include (default all four needed); the character map has one
+    Windows Unicode record pointing at ``subtable_offset`` of the given ``subtable_format``.
+    """
+    names = tables if tables is not None else ["head", "hhea", "hmtx", "cmap"]
+    bodies = {
+        "head": bytes(18) + struct.pack(">H", 2048) + bytes(34),
+        "hhea": bytes(34) + struct.pack(">H", 1),
+        "hmtx": struct.pack(">Hh", 569, 0),
+        "cmap": struct.pack(">HHHHI", 0, 1, 3, 1, subtable_offset)
+        + struct.pack(">H", subtable_format)
+        + bytes(20),
+    }
+    directory = b""
+    body = b""
+    start = 12 + 16 * len(names)
+    for name in names:
+        directory += struct.pack(">4sIII", name.encode("ascii"), 0, start + len(body), 0)
+        body += bodies[name]
+    header = b"\x00\x01\x00\x00" + struct.pack(">HHHH", len(names), 0, 0, 0)
+    return header + directory + body
 
 
 class TestTextWidth:
@@ -232,9 +273,9 @@ class TestTextWidth:
         assert message.isascii()
         assert "U+1D12B" in message
 
-    @pytest.mark.parametrize("size", [0, -12])
-    def test_size_must_be_positive(self, size: float) -> None:
-        """When the size is zero or negative, text_width should raise ValueError.
+    @pytest.mark.parametrize("size", [0, -12, math.nan, math.inf, -math.inf])
+    def test_size_must_be_positive_and_finite(self, size: float) -> None:
+        """When the size is zero, negative or not finite, text_width should raise ValueError.
 
         Function under test: :func:`songsheets.metrics.text_width`
         """
@@ -265,9 +306,16 @@ class TestTextWidth:
         # Assert
         assert metrics.FONT_DIR_ENV in str(raised.value)
 
-    @pytest.mark.parametrize("content", [b"", b"\x00\x01\x00\x00\x00", b"not a font at all"])
+    @pytest.mark.parametrize(
+        ("content", "reason"),
+        [
+            (b"", "is not a TrueType font file"),
+            (b"\x00\x01\x00\x00\x00", "is cut short or damaged"),
+            (b"not a font at all", "is not a TrueType font file"),
+        ],
+    )
     def test_corrupt_font_file_is_a_clear_error(
-        self, content: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, content: bytes, reason: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """When a font file is empty, cut short or no font, text_width should raise FontFileError.
 
@@ -282,19 +330,80 @@ class TestTextWidth:
             text_width("a", 12)
 
         # Assert
-        assert not isinstance(raised.value, FileNotFoundError)
+        assert reason in str(raised.value)
 
-    def test_fonts_are_loaded_once(self) -> None:
+    @pytest.mark.parametrize(
+        ("tables", "reason"),
+        [
+            ([], "has no 'head' table"),
+            (["head", "hhea", "hmtx"], "has no 'cmap' table"),
+        ],
+    )
+    def test_font_without_a_needed_table_is_a_clear_error(
+        self, tables: list[str], reason: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a font lacks a needed table, text_width should raise FontFileError naming it.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        (tmp_path / Face.REGULAR.value).write_bytes(_tiny_font(tables=tables))
+        monkeypatch.setenv(metrics.FONT_DIR_ENV, str(tmp_path))
+
+        # Act
+        with pytest.raises(FontFileError, match=r"arial\.ttf") as raised:
+            text_width("a", 12)
+
+        # Assert
+        assert reason in str(raised.value)
+
+    def test_font_without_a_format_4_character_map_is_a_clear_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the character map is not format 4, text_width should raise FontFileError.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        (tmp_path / Face.REGULAR.value).write_bytes(_tiny_font(subtable_format=6))
+        monkeypatch.setenv(metrics.FONT_DIR_ENV, str(tmp_path))
+
+        # Act
+        with pytest.raises(FontFileError, match=r"arial\.ttf") as raised:
+            text_width("a", 12)
+
+        # Assert
+        assert "format 4 character map" in str(raised.value)
+
+    def test_character_map_offset_outside_the_file_is_a_clear_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the character map's offset is past the end, text_width should raise FontFileError.
+
+        Function under test: :func:`songsheets.metrics.text_width`
+        """
+        # Arrange
+        (tmp_path / Face.REGULAR.value).write_bytes(_tiny_font(subtable_offset=100_000))
+        monkeypatch.setenv(metrics.FONT_DIR_ENV, str(tmp_path))
+
+        # Act
+        with pytest.raises(FontFileError, match=r"arial\.ttf") as raised:
+            text_width("a", 12)
+
+        # Assert
+        assert "lies outside the file" in str(raised.value)
+
+    def test_fonts_are_loaded_once(self, fresh_font_cache: None) -> None:
         """When the same face is measured twice, text_width should read its file once.
 
         Function under test: :func:`songsheets.metrics.text_width`
         """
         # Arrange
-        metrics._load_font.cache_clear()
+        texts = ("a", "b")
 
         # Act
-        text_width("a", 12, Face.ITALIC)
-        text_width("b", 12, Face.ITALIC)
+        for text in texts:
+            text_width(text, 12, Face.ITALIC)
 
         # Assert
         assert metrics._load_font.cache_info().misses == 1

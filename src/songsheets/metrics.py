@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import enum
 import functools
+import math
 import os
 import struct
 from pathlib import Path
@@ -121,6 +122,8 @@ def _parse_widths(data: bytes, path: Path) -> dict[int, int]:
         platform, encoding, offset = struct.unpack_from(">HHI", data, cmap + 4 + 8 * index)
         if (platform, encoding) == (3, 1):
             subtable = cmap + offset
+    if subtable >= 0 and subtable + 6 > len(data):
+        raise FontFileError(f"{path} is damaged: its character map lies outside the file")
     if subtable < 0 or struct.unpack_from(">H", data, subtable)[0] != 4:
         raise FontFileError(f"{path} has no Windows Unicode format 4 character map")
     (segment_bytes,) = struct.unpack_from(">H", data, subtable + 6)
@@ -164,21 +167,22 @@ def text_width(
     (``SUPERSCRIPT_WIDTH_PERCENT``).
 
     Raises:
-        ValueError: ``size_pt`` is not positive.
+        ValueError: ``size_pt`` is not positive and finite.
         UnknownCharacterError: a character is in neither font.
         FontFileError: a font file is missing or unreadable.
 
     """
-    if size_pt <= 0:
-        raise ValueError(f"size must be positive, got {size_pt}")
+    if not (math.isfinite(size_pt) and size_pt > 0):
+        raise ValueError(f"size must be positive and finite, got {size_pt}")
     size_millipoints = round(size_pt * 1000)
     percent = SUPERSCRIPT_WIDTH_PERCENT if superscript else 100
-    primary = _load_font(_font_dir() / face.value)
+    font_dir = _font_dir()
+    primary = _load_font(font_dir / face.value)
     total = 0
     for char in text:
         permille = primary.get(ord(char))
         if permille is None:
-            permille = _load_font(_font_dir() / SYMBOL_FONT_FILE).get(ord(char))
+            permille = _load_font(font_dir / SYMBOL_FONT_FILE).get(ord(char))
         if permille is None:
             raise UnknownCharacterError(char)
         total += _scaled(permille, size_millipoints, percent)

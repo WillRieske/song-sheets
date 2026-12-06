@@ -286,7 +286,7 @@ A Python package with these modules. Each exists in prototype form.
 | Module | Job | Prototype |
 |---|---|---|
 | `metrics` | Arial character widths read from the font files | `build_samples.load_widths` |
-| `chords` | Parse a chord name; letters to numbers and back in any of the 12 major keys, keeping the written spelling; typesetting rules (superscripts, small words, flats) | `songkit.to_number`, `to_letters`, `build_1206.transpose` (partial, see below) |
+| `chords` | Parse a chord name; letters to numbers and back in any of the 12 major keys, keeping the written spelling; typesetting rules (superscripts, small words, flats) | `songkit.to_number`, `to_letters`, `build_1206.transpose` (partial, see below); `build_1205b.to_number` takes the degree from the letter name, so it keeps the written spelling (`A7/C#` in C is `6⁷/#1`) |
 | `chordpro` | Read and write ChordPro: directives, sections, chords at letter positions, annotations, the `x_` directives of section 4.1. Writing then reading gives the same song back | none |
 | `placement` | Turn "chord at this syllable" into spaces, with fine spaces and a minimum gap | `build_nbtb.gap_runs`, `songkit.chord_line` |
 | `profile` | The sizes and page setup for regular, large print, lyrics, combined files, and the CCLI license number | hard-coded constants today |
@@ -553,7 +553,8 @@ These were worked out and confirmed during the session.
    typed one space apart after the last word, chords and bar lines are one space apart. In a
    song source such a run is written with single spaces, `[A] [E] | [D]`. The second
    exception is not in the rules document, whose 2.3 item 5 puts every chord after the last
-   word two spaces from the one before; decision D28.
+   word two spaces from the one before; decision D28. A third exception is a packed line
+   (rule 10), where two chords on different words may be one space apart.
 4. Changing key or symbol format changes widths, so every chord line is laid out again from
    positions, never by replacing text.
 5. Scaling every character by the same factor keeps alignment, so large print reuses the
@@ -577,6 +578,17 @@ These were worked out and confirmed during the session.
    from the last letter, in whole spaces.
 9. Crowded chords inside one word, as in `Is[Em]ra[F#m]el`, are handled as decision D24
    says.
+10. **Packed lines, chord sheets only** (rules document 2.9, user rule of 2026-12-05). Charts
+   and combined chords files may space words unevenly to keep lines few; lyrics sheets and
+   the combined lyrics file never do, since they are projected. When a chord is too wide to
+   fit before the next chord's syllable on a later word, the build spreads the lyric rather
+   than pushing that chord or cutting the line: it adds regular spaces after the word before
+   the crowded syllable until the next chord, one space after the first, lands within 0.8 pt
+   of its syllable. Two short phrases may share one line, as the lyrics sheet's lines already
+   do. The song source holds plain words with single spaces; spreading happens only at
+   build. The model is the Emmanuel section of the 2026-12-06 chords file, spaced by hand:
+   `Fmaj7 G7` one space apart over `Emmanuel,` plus ten spaces and `Emmanuel`. The
+   prototype `build_1205b.py` instead cut such lines in two, which this rule replaces.
 
 ## 6. Checking and verification
 
@@ -887,7 +899,9 @@ into the app's private copy of Windows. winget's `Vromans.ChordPro` is older (6.
 
 Old charts spread such words with spaced hyphens: `Is - ra - el`. Today's builder pushes the
 chords right instead; on 2026-12-05 that moved three chords in "O Come O Come Emmanuel" about
-5 pt off their syllables.
+5 pt off their syllables. Between words the question is settled: chord sheets spread the
+lyric (section 5, rule 10). That rule allows unusual spacing in chord sheets, which fits
+option A here too, but it was given for gaps between words, so this stays open.
 
 | Option | Leads to |
 |---|---|
@@ -1088,8 +1102,10 @@ All at 12 pt.
 | Gap wanted 10.0 pt | 3 whole spaces (10.01 pt); no fine space |
 | Gap wanted 5.0 pt | 1 whole space + one 6 pt space (5.00 pt). Whole spaces alone would be 1.66 pt off |
 | Gap wanted 4.0 pt | 1 whole space (3.34 pt); 0.66 pt off is inside the 0.8 pt allowance, so no fine space |
-| Second chord wanted 2 pt after the first ends | 2 whole spaces; reported as crowded with how far it moved |
-| Chord wanted left of where the previous chord ends | same: 2 whole spaces, reported |
+| Second chord wanted 2 pt after the first ends, inside the same word | 2 whole spaces; reported as crowded with how far it moved (or hyphens, decision D24) |
+| Chord wanted left of where the previous chord ends, inside the same word | same: 2 whole spaces, reported |
+| Chart: `Fmaj7` on `Emmanuel,` and `G7` on the next word, `Emmanuel` (Lorem Ipsum equivalent) | the lyric gets regular spaces after the comma; `G7` one space after `Fmaj7` and within 0.8 pt of its syllable; one lyric line, not two; nothing reported (section 5, rule 10) |
+| The same song built as a lyrics sheet | single spaces between words; no spreading |
 | Chord past the end of the words by 3 fixed-width columns | placed 3 spaces after the width of the words |
 | Chords typed one space apart past the end of the words | kept together as a run, one space apart |
 | Any uncrowded layout (property test) | every chord within 0.8 pt of its wanted position; positions strictly increase; no two chords closer than 2 spaces, except inside a run past the words or on a chord-only line, where they are 1 space apart |
@@ -1327,9 +1343,10 @@ Notes on these:
 
 ## 13. Changes the rules document needs
 
-This design disagrees with, or adds to, the rules document in eight places. D15 makes the rules document
+This design disagrees with, or adds to, the rules document in nine places. D15 makes the rules document
 final, so each needs an edit there, approved with the decision it belongs to. The 2.3
-item 5 edit was made on 2026-12-05 with decision D28; the others have not been made.
+item 5 edit was made on 2026-12-05 with decision D28, and the packed-lines edit (2.9) the same
+day at the user's request; the others have not been made.
 
 | Rules document | Now says | Needs to say | Decision |
 |---|---|---|---|
@@ -1341,3 +1358,4 @@ item 5 edit was made on 2026-12-05 with decision D28; the others have not been m
 | 3A items 4 and 7 | Reading headings (`CTW:`, `Benediction:`) and other items (`Prayer`, `Sermon`) are separate kinds | One kind, the service section: a bold heading that may carry a note (presenter, sermon text) and a reading | none |
 | 3A item 9 | Close up a spacer or the space between paragraphs when a song is a line or two too long | Also: start a section's text on its heading's line, and remove the small blank lines at the edges of a song's chart | none |
 | 3.1 item 5 | A repeat marker for the chorus: `(Chorus)`, `(Chorus x2)`, `(x2)` | The same for any section sung again: `(Verse 1)`, `(Bridge x2)` | none |
+| 2.9 (new), 2.3 chord line item 5, 2.3 lyric line item 2 | (nothing) | Packed lines in chord sheets: spread words, chords one space apart, two short phrases per line; never in lyrics sheets | none: user rule, made 2026-12-05 |

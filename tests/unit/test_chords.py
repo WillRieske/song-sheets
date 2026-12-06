@@ -1057,7 +1057,7 @@ class TestTypeset:
     def test_styles_qualities_the_table_leaves_out(
         self, chord: Chord, expected: tuple[Piece, ...]
     ) -> None:
-        """When given no chord, m7b5, dim7, 7sus4 or two flats, typeset should style each run.
+        """When given a quality or bass the table omits, typeset should style each run.
 
         Function under test: :func:`songsheets.chords.typeset`
         """

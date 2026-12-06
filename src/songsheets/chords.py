@@ -325,8 +325,8 @@ class Piece:
     symbol_font: bool = False
 
 
-_QUALITY_TOKEN = re.compile(r"sus|maj|add|dim|aug|m|[#b]|\d+")
-_SMALL_WORDS = frozenset({"sus", "maj", "add", "dim", "aug"})
+_SMALL_WORDS = ("sus", "maj", "add", "dim", "aug")
+_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+"]))
 
 
 def typeset(chord: Chord) -> tuple[Piece, ...]:

@@ -153,9 +153,60 @@ def _match_directive(number: int, stripped: str) -> re.Match[str]:
     raise ChordProError(f"line {number}: text after the closing brace")
 
 
+_TOKEN = re.compile(r"\[[^\]]*\]|\|")
+
+
+def _split_marks(number: int, raw: str) -> tuple[str, tuple[ChordMark, ...]]:
+    """Split a line into its words and the chords and annotations placed over them."""
+    lyric: list[str] = []
+    marks: list[ChordMark] = []
+    position = 0
+    while position < len(raw):
+        if raw[position] != "[":
+            lyric.append(raw[position])
+            position += 1
+            continue
+        end = raw.find("]", position + 1)
+        if end == -1:
+            raise ChordProError(f"line {number}: '[' has no closing ']'")
+        inner = raw[position + 1 : end]
+        if not inner or "[" in inner:
+            raise ChordProError(f"line {number}: empty or nested brackets")
+        if inner.startswith("*"):
+            marks.append(ChordMark(len(lyric), inner[1:], annotation=True))
+        else:
+            marks.append(ChordMark(len(lyric), inner))
+        position = end + 1
+    return "".join(lyric), tuple(marks)
+
+
 def _content_line(number: int, raw: str, *, reading: bool) -> Line:
-    """Turn one line of words into a ``Line`` (chords are not read yet)."""
-    return Line(kind=LineKind.LYRIC, lyric=raw)
+    """Turn one line of words and chords into a ``Line``.
+
+    A line of only chords, annotations and bars is a chord-only line. A chord at the very start
+    followed by a space and words is a lead-in chord. A chord in a ``Reading`` section is an error.
+    """
+    lyric, marks = _split_marks(number, raw)
+    if reading and any(not mark.annotation for mark in marks):
+        raise ChordProError(f"line {number}: a Reading section carries no chords")
+    if lyric.strip(" |") == "" and (marks or "|" in lyric):
+        tokens = tuple(
+            "|" if found.group(0) == "|" else found.group(0)[1:-1] for found in _TOKEN.finditer(raw)
+        )
+        return Line(kind=LineKind.CHORDS_ONLY, tokens=tokens)
+    lead_in = None
+    first = marks[0] if marks else None
+    if (
+        first is not None
+        and not first.annotation
+        and first.index == 0
+        and lyric.startswith(" ")
+        and all(mark.index >= 1 for mark in marks[1:])
+    ):
+        lead_in = first
+        lyric = lyric[1:]
+        marks = tuple(ChordMark(mark.index - 1, mark.text, mark.annotation) for mark in marks[1:])
+    return Line(kind=LineKind.LYRIC, lyric=lyric, chords=marks, lead_in=lead_in)
 
 
 _DIRECTIVE_WORDS = ("verse", "chorus", "bridge")

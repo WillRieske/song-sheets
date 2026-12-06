@@ -5,6 +5,7 @@ import re
 import pytest
 
 from songsheets.chordpro import (
+    ChordMark,
     ChordProError,
     Extra,
     Line,
@@ -392,3 +393,244 @@ class TestReadSections:
 
         # Assert
         assert re.search(message, str(caught.value))
+
+
+def _only_line(*text_lines: str) -> Line:
+    """Read the lines inside one verse and return the single line of the section."""
+    song = read(_cho("{start_of_verse: Verse 1}", *text_lines, "{end_of_verse}"))
+    (section,) = _sections(song)
+    (line,) = section.lines
+    return line
+
+
+class TestReadLines:
+    """Tests for reading chords, annotations, lead-ins, chord-only lines and comments."""
+
+    def test_chords_sit_at_character_positions(self) -> None:
+        """When chords are inside the words, read should place each at its letter.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[G]Lorem ipsum dolor [G/B]sit am[C]et"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line == Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum dolor sit amet",
+            chords=(ChordMark(0, "G"), ChordMark(18, "G/B"), ChordMark(24, "C")),
+        )
+
+    def test_annotation_is_a_mark_with_the_flag(self) -> None:
+        """When a bracket starts with a star, read should give an annotation mark.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[C]Dolor [D]sit amet [G]lorem [*cresc.]"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert (line.lyric, line.chords[-1]) == (
+            "Dolor sit amet lorem ",
+            ChordMark(21, "cresc.", annotation=True),
+        )
+
+    def test_repeat_brace_annotation_keeps_its_brace(self) -> None:
+        """When an annotation is ``[*} last time x3]``, read should keep the brace in its text.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[C]Lorem ipsum [*} last time x3]"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line.chords == (ChordMark(0, "C"), ChordMark(12, "} last time x3", annotation=True))
+
+    def test_lead_in_chord_is_split_off(self) -> None:
+        """When a chord at the start is followed by a space, read should make it the lead-in.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[A7/C#] Lorem [D]ipsum"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line == Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum",
+            chords=(ChordMark(6, "D"),),
+            lead_in=ChordMark(0, "A7/C#"),
+        )
+
+    def test_lead_in_then_a_chord_on_the_first_letter(self) -> None:
+        """When a lead-in is followed by a chord on the first letter, read should keep both.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[A7/C#] [D]Lorem ipsum"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line == Line(
+            kind=LineKind.LYRIC,
+            lyric="Lorem ipsum",
+            chords=(ChordMark(0, "D"),),
+            lead_in=ChordMark(0, "A7/C#"),
+        )
+
+    def test_two_chords_with_no_space_between_have_no_lead_in(self) -> None:
+        """When two chords touch at the start of a line, read should split off no lead-in.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[A][B] Lorem"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert (line.lead_in, line.chords) == (None, (ChordMark(0, "A"), ChordMark(0, "B")))
+
+    @pytest.mark.parametrize("written", ["[A]Lorem ipsum", "[*cresc.] Lorem ipsum"])
+    def test_no_lead_in_without_the_space_or_for_an_annotation(self, written: str) -> None:
+        """When the start mark has no space after it or is an annotation, read should not split it.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        # (the written line comes from the parametrize table)
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert (line.lead_in, line.chords[0].index) == (None, 0)
+
+    @pytest.mark.parametrize(
+        ("written", "tokens"),
+        [
+            ("[A] [E] | [F]", ("A", "E", "|", "F")),
+            ("[A][E]|[F]", ("A", "E", "|", "F")),
+            ("| [G] [*cresc.] |", ("|", "G", "*cresc.", "|")),
+            ("[G]", ("G",)),
+        ],
+    )
+    def test_chord_only_line(self, written: str, tokens: tuple[str, ...]) -> None:
+        """When a line holds only chords and bars, read should give a chord-only line.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        # (the written line and the expected tokens come from the parametrize table)
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line == Line(kind=LineKind.CHORDS_ONLY, tokens=tokens)
+
+    def test_trailing_spaces_are_not_kept(self) -> None:
+        """When a lyric line ends in spaces, read should not keep them in the lyric.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "[G]Lorem ipsum   "
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line.lyric == "Lorem ipsum"
+
+    def test_comment_keeps_bracketed_chords_raw(self) -> None:
+        """When a comment holds bracketed chords, read should keep its text raw.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        written = "{ci: intro: [G] [C] [D] x2}"
+
+        # Act
+        line = _only_line(written)
+
+        # Assert
+        assert line == Line(kind=LineKind.COMMENT, text="intro: [G] [C] [D] x2")
+
+    @pytest.mark.parametrize("written", ["Lorem [G ipsum", "Lorem [] ipsum", "Lorem [G[C]] ipsum"])
+    def test_bad_brackets_name_the_line(self, written: str) -> None:
+        """When a bracket has no end, is empty or is nested, read should raise naming the line.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{start_of_verse: Verse 1}", written, "{end_of_verse}")
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read(text)
+
+        # Assert
+        assert re.search("line 2: ", str(caught.value))
+
+    def test_chord_in_a_reading_is_an_error(self) -> None:
+        """When a Reading section holds a chord, read should raise naming the line.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{start_of_verse: Reading}", "Lorem [G]ipsum", "{end_of_verse}")
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read(text)
+
+        # Assert
+        assert re.search("line 2: a Reading section carries no chords", str(caught.value))
+
+    def test_plain_text_in_a_reading_is_kept(self) -> None:
+        """When a Reading section holds plain text, read should keep it as lyric lines.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{start_of_verse: Reading}", "Lorem ipsum dolor", "{end_of_verse}")
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert [section.lines for section in _sections(song)] == [
+            (Line(kind=LineKind.LYRIC, lyric="Lorem ipsum dolor"),)
+        ]
+
+    def test_byte_order_mark_and_line_endings_do_not_reach_a_label_or_chord(self) -> None:
+        """When a source has a byte order mark and CRLF or CR endings, read should not keep them.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        plain = _cho("{title: Lorem}", "{start_of_verse: Verse 1}", "[G]Lorem", "{end_of_verse}")
+
+        # Act
+        with_bom_and_crlf = read(chr(0xFEFF) + plain.replace("\n", "\r\n"))
+        with_cr = read(plain.replace("\n", "\r"))
+
+        # Assert
+        assert (with_bom_and_crlf, with_cr) == (read(plain), read(plain))

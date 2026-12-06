@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    # Windows only, as designed (spec section 10): font widths come from C:\Windows\Fonts,
+    # Windows only, as designed (spec section 10): font widths come from %SystemRoot%\Fonts,
     # and the rendering tests need LibreOffice and Ghostscript.
     runs-on: windows-latest
     # A hung LibreOffice or choco install must not hold a runner for the default six hours.
@@ -46,9 +46,9 @@ jobs:
           $gs = Get-Command gswin64c -ErrorAction Stop
           & $gs.Source --version
           if ($LASTEXITCODE -ne 0) { throw "gswin64c failed" }
-          # The five fonts metrics reads (Task 4).
+          # The five fonts metrics reads (Task 4), from the folder it defaults to.
           foreach ($font in "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf", "seguisym.ttf") {
-            if (-not (Test-Path "C:\Windows\Fonts\$font")) { throw "$font is missing" }
+            if (-not (Test-Path "$env:SystemRoot\Fonts\$font")) { throw "$font is missing" }
           }
       - run: uv sync --frozen
       - name: Lint

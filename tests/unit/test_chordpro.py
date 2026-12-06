@@ -1,6 +1,7 @@
 """Unit tests for songsheets.chordpro (Lorem Ipsum examples only)."""
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,7 @@ from songsheets.chordpro import (
     SectionKind,
     Song,
     read,
+    read_file,
     write,
 )
 
@@ -1113,3 +1115,60 @@ class TestWriteLyricLines:
 
         # Assert
         assert re.search(message, str(caught.value))
+
+
+class TestReadFile:
+    """Tests for reading a source from a file."""
+
+    def test_utf8_with_byte_order_mark_and_windows_line_endings(self, tmp_path: Path) -> None:
+        """When a file has a byte order mark and CRLF endings, read_file should read it cleanly.
+
+        Function under test: :func:`songsheets.chordpro.read_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem.cho"
+        path.write_bytes(
+            b"\xef\xbb\xbf{title: Lorem}\r\n{start_of_verse: Verse 1}\r\n"
+            b"[G]Lorem ipsum\r\n{end_of_verse}\r\n"
+        )
+
+        # Act
+        song = read_file(path)
+
+        # Assert
+        assert song.title == "Lorem"
+        section = song.body[0]
+        assert isinstance(section, Section)
+        assert section.lines[0].lyric == "Lorem ipsum"
+
+    def test_non_ascii_text_is_read_as_utf8(self, tmp_path: Path) -> None:
+        """When a file holds non-ASCII text, read_file should read it as UTF-8.
+
+        Function under test: :func:`songsheets.chordpro.read_file`
+        """
+        # Arrange
+        accented = chr(0xE9)
+        path = tmp_path / "Lorem.cho"
+        path.write_bytes(f"{{title: Lorem {accented}ipsum}}\n".encode())
+
+        # Act
+        song = read_file(path)
+
+        # Assert
+        assert song.title == f"Lorem {accented}ipsum"
+
+    def test_text_that_is_not_utf8_is_an_error(self, tmp_path: Path) -> None:
+        """When a file is not UTF-8 text, read_file should raise an error naming the file.
+
+        Function under test: :func:`songsheets.chordpro.read_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem.cho"
+        path.write_bytes("{title: Lorem}".encode("utf-16"))
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read_file(path)
+
+        # Assert
+        assert re.search(r"Lorem\.cho: not UTF-8 text", str(caught.value))

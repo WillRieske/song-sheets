@@ -14,6 +14,7 @@ written back in the house form: see ``write``.
 import enum
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 
@@ -524,3 +525,12 @@ def write(song: Song) -> str:
             block = _section_lines(song, item) if isinstance(item, Section) else [_line_text(item)]
             out.extend(["", *block] if out else block)
     return "\n".join(out) + "\n" if out else ""
+
+
+def read_file(path: Path) -> Song:
+    """Read a ChordPro file: UTF-8, with or without a byte order mark, any line endings."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ChordProError(f"{path.name}: not UTF-8 text") from error
+    return read(text)

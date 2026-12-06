@@ -11025,7 +11025,7 @@ print laid out again at 14 pt with the same functions).
     `has_room=None`, a result wider than `spec.column` means the line is to be cut (rule 6):
     lay it out again with `has_room=True` and cut that layout.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_placement.py`, replace the import block
 
@@ -11293,7 +11293,7 @@ class TestLayoutChordOnly:
         assert [gap.width(widths) for gap in gaps[1:]] == [3336, 3336, 3336]
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
@@ -11302,7 +11302,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placem
 Expected: a collection error, `ImportError: cannot import name 'layout_chord_only' from
 'songsheets.placement'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Replace the whole of `src/songsheets/placement.py` with:
 
@@ -11598,7 +11598,7 @@ def _points(millipoints: int) -> str:
     return f"{sign}{hundredths // 100}.{hundredths % 100:02d}"
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_placement.py -q
@@ -11611,7 +11611,7 @@ Expected: `68 passed`; ruff `All checks passed!` and `2 files already formatted`
 `Success: no issues found in 2 source files`. testmon is on: an immediate re-run with nothing
 changed selects no tests, which is not a failure.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/placement.py tests/unit/test_placement.py
@@ -11624,6 +11624,8 @@ git commit -m "feat(placement): add lead-in chords, trailing runs and chord-only
 Then check it landed: `git log --oneline -1` shows the message above.
 
 ---
+
+> **As built (`970e3f5`):** diverged — the lead-in indent search is bounded (the plan's `while True` could loop forever) and raises a clear `ValueError` when no indent fits; non-positive `lead_in`, `trailing_run` and `chord_widths` items are rejected via one shared helper; `layout_chord_only` documents that it ignores `widths`; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed.
 
 ### Task 12: The document model and `read_docx`
 
@@ -14629,6 +14631,7 @@ passed (1,319 on 2026-12-06).
 | 8 | `42bbb7d` | the property strategy is named `_drawn_sections` (the plan's `_sections` collided with a helper), tests use strict Arrange/Act/Assert, `write` also raises for a line break in a header value, section key, unknown directive, comment or chord-only token, and a second property test covers awkward lyric lines; reason: review minors fixed, no ruling needed. |
 | 9 | `e91de9f` | tests use strict Arrange/Act/Assert; `Widths` rejects non-positive widths, an unknown fine size is a clear `ValueError`, and each candidate's width is computed once, with a tie-break test; reason: review minors fixed, no ruling needed. |
 | 10 | `34ebced` | `LineSpec` validates its inputs (non-positive `space_lyric`, chord `word` out of range, `break_at` outside the lyric) with message-asserting tests; the miss report says "short of" for a negative miss; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
+| 11 | `970e3f5` | the lead-in indent search is bounded (the plan's `while True` could loop forever) and raises a clear `ValueError` when no indent fits; non-positive `lead_in`, `trailing_run` and `chord_widths` items are rejected via one shared helper; `layout_chord_only` documents that it ignores `widths`; tests use strict Arrange/Act/Assert; reason: review findings, no ruling needed. |
 
 ## Resume State
 

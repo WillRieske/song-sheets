@@ -271,6 +271,40 @@ class TestForeignWords:
         # Assert
         assert found == [(1, "THE"), (1, "GOD")]
 
+    def test_a_repeated_road_map_initial_is_structure_and_other_repeats_are_not(
+        self, tmp_path: Path
+    ) -> None:
+        """When a `.docx` holds `CC` and `BBB`, they pass; a repeat of another capital is named.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "bad.docx"
+        write_docx(path, ["CC BBB ZZ CB lorem"])
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == [(1, "ZZ"), (1, "CB")]
+
+    def test_a_repeat_mark_in_a_chord_line_or_after_a_lyric_is_not_a_word(
+        self, tmp_path: Path
+    ) -> None:
+        """When a `.cho` holds `(2x)`, `(x2)` or `2x` marks, foreign_words should not name them.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        path = tmp_path / "ok.cho"
+        path.write_text("[G]Lorem ipsum (2x)\n[C]Dolor amet (x2) 2x\n", encoding="utf-8")
+
+        # Act
+        found = foreign_words(path, load_lorem_words())
+
+        # Assert
+        assert found == []
+
     def test_a_docx_header_comment_and_title_are_checked(self, tmp_path: Path) -> None:
         """When a `.docx` holds words outside its body, foreign_words should name them.
 

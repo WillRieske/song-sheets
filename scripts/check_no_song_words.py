@@ -23,6 +23,9 @@ excerpt of fewer than `WINDOW_WORDS` words of a longer line is not found; a hyph
 a word breaks the run. The check guards against accidental copies: a deliberately disguised
 copy (look-alike letters, base64, a double-escaped entity) is not found.
 
+The hook runs at commit and at push: a commit made elsewhere (a cherry-pick, a merge, another
+clone) never ran the commit stage, and is still checked before it leaves the machine.
+
 The check never prints a matching word. It prints the checked file's name and the line
 number, and counts. It cannot run in CI, which has no copy of the user's files; CI checks the
 fixtures against a fixed Lorem Ipsum word list instead (tests/fitness/test_fixtures_lorem_only.py).
@@ -62,6 +65,7 @@ __all__ = [
     "MAX_DOCX_BYTES",
     "MAX_PART_BYTES",
     "MAX_UNREADABLE",
+    "MEDIA_KINDS",
     "MIN_WORDS",
     "PATHS_FILE_NAME",
     "READ_ERRORS",
@@ -135,6 +139,10 @@ IGNORED_KINDS = frozenset(
         ".lnk", ".db", ".tmp",
     }
 )  # fmt: skip
+# The part of IGNORED_KINDS that is a picture, sound or video: a checked file of one of these
+# kinds is not read (it cannot carry readable text, and a commit of one would otherwise always
+# fail). A checked file of any other binary kind (`.pdf`, `.doc`) still fails.
+MEDIA_KINDS = IGNORED_KINDS - {".lnk", ".db", ".tmp"}
 # The road map initials of the spec's road map table (verse, chorus, prechorus, bridge,
 # ending, outro, intro, reading). Task 3 defines the same initials in
 # songsheets.profile.ROADMAP_TOKENS; this script cannot import the package, so it holds a
@@ -166,6 +174,11 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 # text, field code text, deleted field code text, and the `m:t` and `a:t` of equations and
 # drawings. Their text joins the paragraph that holds them.
 _RUN_TEXT = frozenset({"t", "delText", "instrText", "delInstrText"})
+# The attributes of a `.docx` element that hold text a reader may see or a program may show: a
+# field code, a picture's description and title, a drop-down entry, a link's tooltip. The `val`
+# of a form field's default, help and status text is read too.
+_TEXT_ATTRIBUTES = frozenset({"instr", "descr", "title", "displayText", "tooltip"})
+_TEXT_VALUE_ELEMENTS = frozenset({"default", "helpText", "statusText"})
 # A docProps value that is a number, a date or a flag, or one of the stock names Word writes
 # (`Application`, `Template`, the `Title` heading of `HeadingPairs`). It holds no song words
 # and would only add noise.
@@ -226,7 +239,8 @@ _CHORD_NAME = re.compile(
     rf"(?:/(?:[A-G][{_ACCIDENTAL}]?|[{_ACCIDENTAL}]?[1-9]))?"  # bass note
     r"|N\.?C\.?"  # no chord
 )
-BAR_OR_REPEAT = re.compile(r"\|\|?|/|[xX]\d+")
+# A bar line, a slash, or a repeat mark: `x2`, `2x`, `(2x)`, `(x2)` (a count of one or two digits).
+BAR_OR_REPEAT = re.compile(r"\|\|?|/|\(?[xX]?\d{1,2}[xX]?\)?")
 # One initial, or the same initial repeated (`CC` is the chorus twice), then an optional number.
 _ROAD_MAP_TOKEN = "(?:" + "|".join(f"{letter}+" for letter in ROAD_MAP_INITIALS) + r")\d*"
 _ROAD_MAP_START = re.compile(rf"\s*{_ROAD_MAP_TOKEN}(?:\s*-\s*{_ROAD_MAP_TOKEN})+(?=\s|$)")
@@ -357,10 +371,11 @@ def _part_lines(root: ElementTree.Element, *, metadata: bool) -> list[str]:
     """Return the text lines of one XML part: one per paragraph, line break and loose text.
 
     The text of a run element (`w:t`, `w:delText`, `w:instrText`, `m:t`, `a:t`) joins the
-    paragraph (`p`, in any namespace) that holds it; a tab becomes a space, a non-breaking
-    hyphen a hyphen, a line break splits the paragraph. Any other element's text, and text
-    between elements, is a line of its own; with `metadata` set, a value that is only a
-    number, a date or a flag (or Word's own name) is dropped.
+    paragraph (`p`, in any namespace) that holds it; a tab (or positional tab) becomes a
+    space, a non-breaking hyphen a hyphen, a line break splits the paragraph. Any other
+    element's text, text after an element, and the text attributes (`_TEXT_ATTRIBUTES`) are
+    lines of their own, in document order; with `metadata` set, a value that is only a number,
+    a date or a flag (or Word's own name) is dropped.
     """
     lines: list[str] = []
     paragraphs: list[list[str]] = []
@@ -370,6 +385,11 @@ def _part_lines(root: ElementTree.Element, *, metadata: bool) -> list[str]:
         if stripped and not (metadata and _MACHINE_VALUE.fullmatch(stripped)):
             lines.append(stripped)
 
+    def loose_value(text: str) -> None:
+        # An attribute's value is dropped when it is a number or a flag, in any part.
+        if not _MACHINE_VALUE.fullmatch(text.strip()):
+            loose(text)
+
     # An explicit stack, not recursion: a deeply nested part must not exhaust the call stack.
     stack: list[tuple[ElementTree.Element, bool]] = [(root, False)]
     while stack:
@@ -378,8 +398,14 @@ def _part_lines(root: ElementTree.Element, *, metadata: bool) -> list[str]:
         if leaving:
             if name == "p":
                 lines.extend("".join(paragraphs.pop()).split("\n"))
+            loose(element.tail)  # after the element's own content, in document order
             continue
-        loose(element.tail)
+        for key, value in element.attrib.items():
+            attribute = _local_name(key)
+            if attribute in _TEXT_ATTRIBUTES or (
+                attribute == "val" and name in _TEXT_VALUE_ELEMENTS
+            ):
+                loose_value(value)
         if name == "p":
             paragraphs.append([])
         if name in _RUN_TEXT:
@@ -387,7 +413,7 @@ def _part_lines(root: ElementTree.Element, *, metadata: bool) -> list[str]:
                 paragraphs[-1].append(element.text or "")
             else:
                 loose(element.text)
-        elif name == "tab" and paragraphs:
+        elif name in ("tab", "ptab") and paragraphs:
             paragraphs[-1].append(" ")
         elif name == "noBreakHyphen" and paragraphs:
             paragraphs[-1].append("-")
@@ -456,6 +482,28 @@ def docx_paragraphs(path: Path) -> list[str]:
     return lines
 
 
+def _decode_8bit(data: bytes) -> str:
+    """Decode `data` as UTF-8, or as Windows-1252 where its bytes are not UTF-8.
+
+    A file whose non-ASCII bytes mostly fail UTF-8 is Windows-1252 as a whole. A file that is
+    mostly UTF-8 with a stray byte or two keeps its UTF-8 text, and only each stray byte is
+    read as Windows-1252, so one bad byte cannot turn every accent and curly apostrophe
+    into mojibake. Raises `UnicodeDecodeError` for a byte Windows-1252 does not define.
+    """
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    text = data.decode("utf-8-sig", errors="surrogateescape")
+    stray = len(_STRAY_BYTE.findall(text))
+    non_ascii = sum(byte > 0x7F for byte in data)
+    if stray * 2 > non_ascii:
+        return data.decode("cp1252")
+    return _STRAY_BYTE.sub(
+        lambda match: bytes([ord(match.group()) - 0xDC00]).decode("cp1252"), text
+    )
+
+
 def read_text(path: Path) -> str:
     """Return the text of `path`: UTF-32 or UTF-16 with a byte order mark, UTF-8, or Windows-1252.
 
@@ -471,15 +519,14 @@ def read_text(path: Path) -> str:
     elif bytes(1) in data or data.startswith(_BINARY_MAGIC):
         raise UncheckableFileError(f"{path.name} is not text")
     else:
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("cp1252")
+        text = _decode_8bit(data)
     if "\x00" in text:
         raise UncheckableFileError(f"{path.name} is not text")
     return text
 
 
+# A byte that is not UTF-8, as `errors="surrogateescape"` leaves it in decoded text.
+_STRAY_BYTE = re.compile("[" + chr(0xDC80) + "-" + chr(0xDCFF) + "]")
 # The longest bracket text with no space that `replace_brackets(any_chord=True)` drops.
 _MAX_CHORD_LENGTH = 16
 
@@ -553,22 +600,26 @@ def _is_skipped(name: str, skip_names: Sequence[str]) -> bool:
     return any(fnmatchcase(name.lower(), pattern.lower()) for pattern in skip_names)
 
 
+def _is_link(path: Path) -> bool:
+    """Return True when `path` is a symbolic link or a Windows directory junction."""
+    return path.is_symlink() or path.is_junction()
+
+
 def _files_under(
     folder: Path, errors: list[OSError], links: list[Path], skip_names: Sequence[str] = ()
 ) -> Iterator[Path]:
     """Yield every file under `folder` in name order.
 
-    Each folder that cannot be listed adds its error to `errors`, and each symbolic link to a
-    folder (which `os.walk` lists but does not enter) adds its path to `links`, unless its name
-    matches a pattern in `skip_names`.
+    Each folder that cannot be listed adds its error to `errors`. Each symbolic link or
+    Windows directory junction to a folder is not entered (`os.walk` would enter a junction,
+    and follow a junction loop to a path too long to open); it adds its path to `links`,
+    unless its name matches a pattern in `skip_names`.
     """
     for parent, folders, files in os.walk(folder, onerror=errors.append):
         folders.sort()
-        links.extend(
-            Path(parent) / name
-            for name in folders
-            if (Path(parent) / name).is_symlink() and not _is_skipped(name, skip_names)
-        )
+        linked = [name for name in folders if _is_link(Path(parent) / name)]
+        links.extend(Path(parent) / name for name in linked if not _is_skipped(name, skip_names))
+        folders[:] = [name for name in folders if name not in linked]
         for name in sorted(files):
             yield Path(parent) / name
 
@@ -726,9 +777,9 @@ def _setup_problems(found: SongLines, paths_file: Path) -> list[str]:
         for folder in found.empty_folders
     ]
     problems.extend(
-        f"The folder {folder} could not be listed or is a symbolic link to a folder, so the "
-        f"songs in it are not protected. Fix it, or skip it by name with a `!` line in "
-        f"{paths_file} (a symbolic link only)."
+        f"The folder {folder} could not be listed or is a symbolic link or junction to a "
+        f"folder, so the songs in it are not protected. Fix it, or skip it by name with a `!` "
+        f"line in {paths_file} (a symbolic link or junction only)."
         for folder in found.bad_folders
     )
     if found.unsupported:
@@ -812,6 +863,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not path.is_file():
             print(f"{path}: is not a file, so it was not checked", file=sys.stderr)
             failed = True
+            continue
+        if path.suffix.lower() in MEDIA_KINDS:
             continue
         try:
             lines = read_lines(path)

@@ -623,6 +623,16 @@ These were worked out and confirmed during the session.
    build. The model is the Emmanuel section of the 2026-12-06 chords file, spaced by hand:
    `Fmaj7 G7` one space apart over `Emmanuel,` plus ten spaces and `Emmanuel`. The
    prototype `build_1205b.py` instead cut such lines in two, which this rule replaces.
+11. **Lead-in chords, chord sheets only** (rules document 2.3, lyric line item 4, user rule
+   of 2026-12-05). A chord that sounds just before a line's first word is sung starts that
+   line, and the lyric is indented with regular spaces (two in the model) so the chord sits
+   ahead of the first word; later chords on the line keep their syllables. In the song source
+   it is written at the start of the line, before a space: `[A7/C#] His name is called
+   Emmanuel`. Importing a chart line that starts with a chord over the indent writes it that
+   way; a chord after the last word of a line stays where it is unless the source moves it.
+   Lyrics sheets drop the chord with the rest and never indent. The model is the last line
+   of Emmanuel in the 2026-12-06 chords file: `A7/C#` (in G, `E7/G#`) moved there from the
+   end of `God with us, Revealed in us`.
 
 ## 6. Checking and verification
 
@@ -1166,6 +1176,9 @@ All at 12 pt.
 | The same, on a line already as wide as the column | one whole space between the chords; the chord is reported with how far it sits from its syllable |
 | Chart: `Fmaj7` on `Emmanuel,` and `G7` on the next word, `Emmanuel` (Lorem Ipsum equivalent) | the lyric gets regular spaces after the comma; `G7` one space after `Fmaj7` and within 0.8 pt of its syllable; one lyric line, not two; nothing reported (section 5, rule 10) |
 | The same song built as a lyrics sheet | single spaces between words; no spreading |
+| Chart: a lead-in chord `[A7/C#] Lorem ipsum` (section 5, rule 11) | the chord at the left edge; the lyric indented by regular spaces so its first letter is after the chord's start; every later chord within 0.8 pt of its syllable |
+| The same line in a lyrics sheet | `Lorem ipsum` at the left edge, no indent |
+| Old chart whose line starts with a chord over two spaces of indent | song source holds `[A7/C#] Lorem ipsum`; built again, the chart matches within 0.8 pt |
 | Chord past the end of the words by 3 fixed-width columns | placed 3 spaces after the width of the words |
 | Chords typed one space apart past the end of the words | kept together as a run, one space apart |
 | Any uncrowded layout (property test) | every chord within 0.8 pt of its wanted position; positions strictly increase; no two chords closer than 1 whole space; closer than 2 spaces only in a tight spot, a packed line, a run past the words or a chord-only line |

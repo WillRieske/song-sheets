@@ -3,6 +3,7 @@
 import io
 import random
 import shutil
+import threading
 import time
 import zipfile
 from dataclasses import replace
@@ -142,6 +143,26 @@ def with_encrypted_member(data: bytes) -> bytes:
     changed[local + 6] |= 1
     changed[central + 8] |= 1
     return bytes(changed)
+
+
+def read_within(data: bytes, seconds: float = 5.0) -> Document:
+    """Read ``data`` in a daemon thread; fail the test (not hang) if it takes over ``seconds``."""
+    outcome: list[Document] = []
+    errors: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            outcome.append(from_bytes(data))
+        except BaseException as error:  # handed back to the test thread
+            errors.append(error)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    assert not thread.is_alive(), f"from_bytes did not finish within {seconds} s (a loop?)"
+    if errors:
+        raise errors[0]
+    return outcome[0]
 
 
 def chart_bytes(body: str, *, styles: str | None = None, section: str = "") -> bytes:
@@ -1643,7 +1664,7 @@ class TestFromBytes:
         data = chart_bytes(body, styles=styles)
 
         # Act
-        document = from_bytes(data)
+        document = read_within(data)
 
         # Assert
         assert document.left_behind == {"styles": count}
@@ -1670,7 +1691,7 @@ class TestFromBytes:
         )
 
         # Act
-        first, second = from_bytes(chart_bytes(body, styles=styles)).paragraphs
+        first, second = read_within(chart_bytes(body, styles=styles)).paragraphs
 
         # Assert
         assert [(p.spacing_after, p.line_spacing) for p in (first, second)] == [

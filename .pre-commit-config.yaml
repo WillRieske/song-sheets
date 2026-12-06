@@ -41,6 +41,17 @@ repos:
         entry: uv run lint-imports
         language: system
         pass_filenames: false
+      # Spec sections 7.1 and 12.4: fails when a staged file of any kind, or the commit
+      # message, holds a line of four or more words from the user's own song and service
+      # folders (listed in the untracked .songwords-paths file; see
+      # scripts/check_no_song_words.py). It never prints the words, only file and line
+      # number. `verbose` shows its notes (song files it could not read) when it passes too.
+      - id: no-song-words
+        name: no song words in tracked files
+        entry: uv run python scripts/check_no_song_words.py
+        language: system
+        stages: [pre-commit, commit-msg]
+        verbose: true
       - id: gitleaks
         name: gitleaks (staged changes)
         entry: gitleaks git --pre-commit --staged --redact --no-banner

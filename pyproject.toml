@@ -39,7 +39,7 @@ ignore = ["D401", "D203", "D213"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 # Tests of scripts/ import them as top-level modules (they put scripts/ on sys.path at
 # run time, which mypy cannot see).
 mypy_path = ["scripts"]

@@ -1,0 +1,23 @@
+{title: Lorem Ipsum Dolor Sit}
+{composer: Consectetur Adipiscing, Tempor Incididunt}
+{copyright: 0000 Lorem Ipsum Publishing}
+{meta: ccli 0000000}
+{key: G}
+{tempo: 60}
+{x_roadmap: I-V1-C-V1-C}
+
+{comment_italic: intro: last line of Chorus}
+
+{start_of_verse: Verse 1}
+{comment_italic: lorem solum}
+[G]Lorem ipsum dolor [G/B]sit am[C]et
+[C]Dolor [D]sit amet [G]lorem [*cresc.]
+{end_of_verse}
+
+{start_of_chorus}
+[C]Dolor [D]sit amet [Em]lorem
+{end_of_chorus}
+
+{start_of_verse: Interlude}
+[G] [D] | [C]
+{end_of_verse}

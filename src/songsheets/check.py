@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from songsheets import profile
-from songsheets.docx_io import Run
+from songsheets.docx_io import Document, PageSetup, Run
 from songsheets.profile import SheetProfile
 
 
@@ -219,3 +219,115 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
     if sheet.blank_slide_note_pt is not None:
         formats.add(Format(sheet.blank_slide_note_pt, italic=True))
     return frozenset(formats)
+
+
+# ---------- the file as a whole ----------
+
+_PAGE_FIELDS = (
+    ("page_width", "page width"),
+    ("page_height", "page height"),
+    ("margin_top", "top margin"),
+    ("margin_bottom", "bottom margin"),
+    ("margin_left", "left margin"),
+    ("margin_right", "right margin"),
+    ("columns", "column count"),
+    ("column_gap", "column gap"),
+)
+
+_LEFT_BEHIND_RULES: dict[str, str] = {
+    "tabs": "6.4",
+    "tables": "6.4",
+    "page breaks": "6.4",
+    "section breaks": "6.1",
+    "sizes out of range": "6.3",
+    "page setup out of range": "6.2",
+    "underlined text": "1.3 item 2",
+    "colored text": "1.3 item 2",
+    "highlights": "1.3 item 2",
+    "capitals": "1.3 item 2",
+    "strikethrough": "1.3 item 2",
+    "subscript": "1.3 item 2",
+    "hidden text": "1.3 item 2",
+    "alignment": "1.2 item 2",
+    "indents": "1.2 item 2",
+    "space before": "1.2 item 2",
+    "fixed line heights": "1.2 item 2",
+}
+"""The rules item each ``Document.left_behind`` key breaks; any other key breaks 1.2 item 3."""
+
+
+def _inches(twips: int) -> str:
+    """Write a length in twentieths of a point as inches, ``0.2 in (288)``."""
+    return f"{twips / 1440:g} in ({twips})"
+
+
+def check_page(page: PageSetup, kind: Kind) -> list[Finding]:
+    """Compare the page size, margins and columns with the kind's profile (rules 6, item 2).
+
+    A combined chords file has the packet's page (rules 3A item 1) and a combined lyrics file
+    its own (3A item 11).
+    """
+    wanted = kind.profile
+    findings: list[Finding] = []
+    for field, words in _PAGE_FIELDS:
+        found, expected = getattr(page, field), getattr(wanted, field)
+        if found == expected:
+            continue
+        if field == "columns":
+            message = f"{found} columns; the rules say {expected}"
+        else:
+            message = f"{words} is {_inches(found)}; the rules say {_inches(expected)}"
+        findings.append(Finding("6.2", "page setup", message))
+    return findings
+
+
+def check_footer(document: Document, kind: Kind) -> list[Finding]:
+    """Check the footer: none on a single sheet (1.1), the license line on a combined file (1.5).
+
+    The license number itself is never printed.
+    """
+    footer = document.footer
+    if not kind.is_combined:
+        if footer is None:
+            return []
+        return [Finding("1.1", "footer", "a single sheet has no footer")]
+    if footer is None:
+        return [Finding("1.5 item 4", "footer", "a combined file needs the license footer")]
+    findings: list[Finding] = []
+    wanted = kind.profile
+    text = "".join(run.text for run in footer.center).strip()
+    if not text.startswith("CCLI License #"):
+        findings.append(
+            Finding("1.5 item 4", "footer", "the footer does not start 'CCLI License #'")
+        )
+    sizes = {run.size for run in footer.center}
+    if sizes and sizes != {wanted.footer_license_pt}:
+        found = ", ".join(f"{size:g}" for size in sorted(sizes))
+        findings.append(
+            Finding(
+                "1.5 item 4",
+                "footer",
+                f"the license text is {found} pt; the rules say {wanted.footer_license_pt:g} pt",
+            )
+        )
+    if footer.page_number_size is None:
+        findings.append(Finding("1.5 item 4", "footer", "the footer has no page number"))
+    elif footer.page_number_size != wanted.footer_page_number_pt:
+        findings.append(
+            Finding(
+                "1.5 item 4",
+                "footer",
+                f"the page number is {footer.page_number_size:g} pt; "
+                f"the rules say {wanted.footer_page_number_pt:g} pt",
+            )
+        )
+    return findings
+
+
+def check_left_behind(document: Document) -> list[Finding]:
+    """Report everything ``docx_io`` counted that the house format never uses, one per key."""
+    return [
+        Finding(_LEFT_BEHIND_RULES.get(key, "1.2 item 3"), "file", f"the file holds {count} {key}")
+        for key, count in sorted(document.left_behind.items())
+        if count
+    ]

@@ -1843,7 +1843,7 @@ fails loudly with its line number.
   - `def parse_txtwrite(text: str) -> tuple[Page, ...]`
   - constant `UNIT_MILLIPOINTS = 10`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_render_positions.py`:
 
@@ -2013,12 +2013,12 @@ class TestParseTxtwrite:
         assert what in str(caught.value)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.positions'`.
 
-- [ ] **Step 3: Write `positions.py`**
+- [x] **Step 3: Write `positions.py`**
 
 Create `src/songsheets/render/positions.py`:
 
@@ -2143,12 +2143,12 @@ from .positions import Char, Page
 
 and add `"Char"` and `"Page"` to `__all__`, keeping it sorted.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
 Expected: PASS (17 tests).
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -2159,7 +2159,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/render/positions.py src/songsheets/render/__init__.py tests/unit/test_render_positions.py
@@ -2168,6 +2168,8 @@ git add src/songsheets/render/positions.py src/songsheets/render/__init__.py tes
 ```bash
 git commit -m "feat(render): read character positions from Ghostscript text output"
 ```
+
+> **As built (`cd9372b`):** diverged — `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff.
 
 ---
 
@@ -4347,6 +4349,7 @@ process that was running before the run started is the user's; leave it.
 | Task | SHA | Divergence |
 |---|---|---|
 | 2 | `db85cd8` | `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. |
+| 3 | `cd9372b` | `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff. |
 
 ## Resume State
 

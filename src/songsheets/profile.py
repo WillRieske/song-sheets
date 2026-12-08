@@ -276,6 +276,32 @@ PACKET_LARGE_PRINT = SheetProfile(
 )
 """A large print packet (rules document 3A item 10): packet page, large print sizes."""
 
+PACKET_LYRICS = SheetProfile(
+    name="packet-lyrics",
+    title_pt=14,
+    title_break_pt=14,
+    authors_pt=10,
+    authors_break_pt=10,
+    body_pt=14,
+    repeat_marker_pt=12,
+    repeat_marker_break_pt=7,
+    blank_slide_note_pt=12,
+    spacer_pt=7,
+    ccli_pt=6,
+    footer_license_pt=6,
+    footer_page_number_pt=12,
+    page_width=_LETTER_WIDTH,
+    page_height=_LETTER_HEIGHT,
+    margin_top=432,
+    margin_bottom=432,
+    margin_left=288,
+    margin_right=288,
+    columns=2,
+    column_gap=144,
+)
+"""A combined lyrics file (rules document 3A item 11): each song's slide lyrics sizes, on a
+page of its own (top and bottom 0.3 in, sides 0.2 in) with the 1.5 footer."""
+
 
 def ccli_license() -> str:
     """Return the church's CCLI license number, printed once per page in a combined file's footer.

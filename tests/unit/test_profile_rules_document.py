@@ -15,6 +15,7 @@ from songsheets.profile import (
     CHART_LARGE_PRINT,
     CONGREGATION_LYRICS,
     PACKET,
+    PACKET_LYRICS,
     SLIDE_LYRICS,
     SheetProfile,
 )
@@ -315,6 +316,32 @@ class TestPageValues:
             (PACKET.margin_top, PACKET.margin_left, PACKET.margin_right, PACKET.margin_bottom),
             PACKET.column_gap,
             PACKET.columns,
+        )
+
+        # Assert
+        assert found == ((top, left, right, bottom), round(float(gap.group(1)) * 1440), 2)
+
+    def test_packet_lyrics_page_item(self) -> None:
+        """When rules document 3A item 11 is read, PACKET_LYRICS should hold its page.
+
+        Function under test: :data:`songsheets.profile.PACKET_LYRICS`
+        """
+        # Arrange
+        text = _flat("3A")
+        item = text[text.index("Combined lyrics file") :]
+        margins = _search(
+            r"margins top ([\d.]+) in, left ([\d.]+) in, right ([\d.]+) in, bottom ([\d.]+) in",
+            item,
+        )
+        gap = _search(r"two columns with a ([\d.]+) in gap", item)
+        top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
+        sheet = PACKET_LYRICS
+
+        # Act
+        found = (
+            (sheet.margin_top, sheet.margin_left, sheet.margin_right, sheet.margin_bottom),
+            sheet.column_gap,
+            sheet.columns,
         )
 
         # Assert

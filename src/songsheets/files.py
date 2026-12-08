@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -61,6 +62,20 @@ scanner, the search indexer or cloud sync holding it for a moment)."""
 
 RENAME_WAIT: float = 0.5
 """Seconds to wait between those tries: four waits, about 2 seconds in all."""
+
+NEW_NOTE: str = "new"
+"""The note ``build`` adds to a taken name when it proposes another one:
+``<Song> - G (new).docx``."""
+
+_WINDOWS_DEVICE_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{number}" for number in range(1, 10)}
+    | {f"LPT{number}" for number in range(1, 10)}
+)
+"""Names Windows keeps for devices, whatever ending follows them."""
+
+_NOT_IN_A_WINDOWS_NAME = frozenset('<>:"|?*')
+"""Characters Windows does not allow in a file name (slashes are checked first, as folders)."""
 
 
 class FileSafetyError(Exception):
@@ -455,3 +470,119 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             "unchanged, and the backup just made was removed."
         ) from error
     return backup.path
+
+
+class AsNameError(FileSafetyError):
+    """The name given to ``--as`` was refused; nothing was written."""
+
+
+@dataclass(frozen=True)
+class ProposedName:
+    """The name ``build`` proposes when the usual name is taken, and what to warn with it.
+
+    ``warning`` is None for the plain ``(new)`` name. From ``(new 2)`` on it is a sentence,
+    ready to print after the name, that says how many ``(new)`` copies of the file the
+    folder already holds and asks the user to tidy up their names. It names only files.
+    """
+
+    name: str
+    warning: str | None
+
+
+def _as_name_problem(name: str, suffix: str) -> str | None:
+    """Return why ``name`` cannot be an ``--as`` name ending in ``suffix``, or None."""
+    if "/" in name or "\\" in name:
+        return "give a file name only, without a folder"
+    if not name.lower().endswith(suffix.lower()) or len(name) <= len(suffix):
+        return f"the name must end in {suffix}"
+    if any(ord(character) < 32 or character in _NOT_IN_A_WINDOWS_NAME for character in name):
+        return (
+            "the name holds a character Windows does not allow "
+            '(< > : " | ? * or a control character)'
+        )
+    if name != name.strip():
+        return "the name starts or ends with a space"
+    if name.startswith(LOCK_PREFIX):
+        return "names starting .~lock. are lock files"
+    if name.startswith(WORD_LOCK_PREFIX):
+        return f"names starting {WORD_LOCK_PREFIX} are Word's lock files"
+    if name.startswith(TEMP_PREFIX):
+        return f"names starting {TEMP_PREFIX} are kept for temporary files"
+    if name.split(".")[0].rstrip().upper() in _WINDOWS_DEVICE_NAMES:
+        return "the name is one Windows keeps for a device"
+    return None
+
+
+def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
+    """Return the path ``--as <name>`` names in ``folder``, or refuse the name.
+
+    The name must be a bare file name (no folder), end in ``suffix`` (``.docx`` for
+    ``build``, ``.cho`` for ``import``; letter case ignored), be a name Windows can hold
+    unchanged, and not exist in ``folder``. ``--as`` never replaces a file, with or without
+    ``--overwrite``.
+
+    Raises:
+        AsNameError: the name is refused; the message starts ``--as`` and says why.
+
+    """
+    problem = _as_name_problem(name, suffix)
+    if problem is not None:
+        raise AsNameError(f"--as {name!r}: {problem}")
+    target = folder / name
+    if target.exists():
+        raise AsNameError(
+            f"--as {name!r}: {name} already exists in {folder.name}; --as never replaces a "
+            "file, even with --overwrite"
+        )
+    return target
+
+
+def _count_new_copies(target: Path) -> int:
+    """Count the files beside ``target`` named ``<stem> (new)`` or ``<stem> (new <number>)``.
+
+    The ending must be ``target``'s; letter case is ignored, as Windows ignores it.
+
+    Raises:
+        OSError: the folder cannot be listed.
+
+    """
+    pattern = re.compile(
+        rf"{re.escape(target.stem)} \({re.escape(NEW_NOTE)}(?: [0-9]+)?\)"
+        rf"{re.escape(target.suffix)}",
+        re.IGNORECASE,
+    )
+    return sum(1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name))
+
+
+def _new_copies_warning(target: Path, copies: int) -> str:
+    """Return the warning printed with a proposed ``(new 2)`` or higher name."""
+    if copies == 1:
+        counted = f"1 ({NEW_NOTE}) copy of {target.name} already exists"
+    else:
+        counted = f"{copies} ({NEW_NOTE}) copies of {target.name} already exist"
+    return f"{counted} in this folder; consider tidying up the file names."
+
+
+def proposed_name(target: Path) -> ProposedName:
+    """Return the name ``build`` proposes when ``target`` is taken, with any warning.
+
+    The usual name with a space and ``(new)`` before the file type,
+    ``<Song> - G (new).docx``. If that is taken too, ``(new 2)``, ``(new 3)`` and on: the
+    first name not in the folder, so ``--as`` accepts it. From ``(new 2)`` on, the result
+    also carries a warning naming how many ``(new)`` copies of ``target`` the folder holds
+    (:class:`ProposedName`).
+
+    Raises:
+        FileSafetyError: :data:`MAX_NAME_TRIES` names are all taken.
+        OSError: the folder cannot be listed.
+
+    """
+    for count in range(1, MAX_NAME_TRIES + 1):
+        note = NEW_NOTE if count == 1 else f"{NEW_NOTE} {count}"
+        name = f"{target.stem} ({note}){target.suffix}"
+        if not (target.parent / name).exists():
+            warning = None if count == 1 else _new_copies_warning(target, _count_new_copies(target))
+            return ProposedName(name=name, warning=warning)
+    raise FileSafetyError(
+        f"no free name for a new copy of {target.name}: {MAX_NAME_TRIES} names are taken"
+    )

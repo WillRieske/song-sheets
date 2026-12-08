@@ -23,18 +23,22 @@ from songsheets.files import (
     LOCK_SUFFIX,
     TEMP_PREFIX,
     TEMP_SUFFIX,
+    AsNameError,
     BackupError,
     FileLockedError,
     FileSafetyError,
     LockFile,
+    ProposedName,
     TargetExistsError,
     WriteError,
     backup_names,
+    check_as_name,
     ensure_unlocked,
     find_lock,
     lock_message,
     lock_path,
     make_backup,
+    proposed_name,
     replace_with_backup,
     write_new,
 )
@@ -1081,3 +1085,197 @@ class TestReplaceWithBackup:
 
         # Assert
         assert _names(tmp_path) == []
+
+
+class TestCheckAsName:
+    """Tests of :func:`songsheets.files.check_as_name`."""
+
+    @pytest.mark.parametrize(
+        ("name", "suffix"),
+        [
+            ("Lorem Ipsum - G (new).docx", ".docx"),
+            ("Lorem Ipsum - G alt.DOCX", ".docx"),
+            ("Lorem Ipsum (second).cho", ".cho"),
+        ],
+    )
+    def test_a_free_bare_name(self, tmp_path: Path, name: str, suffix: str) -> None:
+        """When the name is bare, ends right and is free, check_as_name should return its path.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        assert check_as_name(name, folder=tmp_path, suffix=suffix) == tmp_path / name
+
+    @pytest.mark.parametrize(
+        ("name", "message"),
+        [
+            pytest.param("Lorem/Lorem Ipsum.docx", "without a folder", id="forward slash"),
+            pytest.param("Lorem\\Lorem Ipsum.docx", "without a folder", id="backslash"),
+            pytest.param("..\\Lorem Ipsum.docx", "without a folder", id="parent folder"),
+            pytest.param("C:Lorem Ipsum.docx", "Windows does not allow", id="drive"),
+            pytest.param("Lorem Ipsum.doc", "must end in .docx", id="other ending"),
+            pytest.param("Lorem Ipsum.docx.txt", "must end in .docx", id="ending not last"),
+            pytest.param(".docx", "must end in .docx", id="ending only"),
+            pytest.param("", "must end in .docx", id="empty"),
+            pytest.param("Lorem Ipsum.docx ", "must end in .docx", id="trailing space"),
+            pytest.param(" Lorem Ipsum.docx", "a space", id="leading space"),
+            pytest.param("Lorem?.docx", "Windows does not allow", id="question mark"),
+            pytest.param("Lorem\tIpsum.docx", "Windows does not allow", id="control"),
+            pytest.param("CON.docx", "a device", id="device name"),
+            pytest.param("com1.docx", "a device", id="device name in lower case"),
+            pytest.param("~songsheets-lorem.docx", "temporary", id="temporary prefix"),
+            pytest.param(".~lock.Lorem.docx", "lock", id="lock prefix"),
+            pytest.param("~$Lorem.docx", "lock", id="Word lock prefix"),
+        ],
+    )
+    def test_a_bad_name_is_refused(self, tmp_path: Path, name: str, message: str) -> None:
+        """When the name is not a bare, valid file name, check_as_name should refuse it.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        # Act
+        with pytest.raises(AsNameError) as caught:
+            check_as_name(name, folder=tmp_path, suffix=".docx")
+
+        # Assert
+        assert str(caught.value).startswith("--as ")
+        assert message in str(caught.value)
+        assert _names(tmp_path) == []
+
+    @pytest.mark.parametrize("name", ["Lorem Ipsum - G (new).docx", "lorem ipsum - g (new).docx"])
+    def test_an_existing_name_is_refused(self, tmp_path: Path, name: str) -> None:
+        """When the name exists, in any letter case, check_as_name should refuse it.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        # Arrange
+        existing = tmp_path / "Lorem Ipsum - G (new).docx"
+        existing.write_bytes(b"lorem ipsum")
+
+        # Act
+        with pytest.raises(AsNameError, match="already exists") as caught:
+            check_as_name(name, folder=tmp_path, suffix=".docx")
+
+        # Assert
+        assert "even with --overwrite" in str(caught.value)
+        assert existing.read_bytes() == b"lorem ipsum"
+
+
+class TestProposedName:
+    """Tests of :func:`songsheets.files.proposed_name`."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("Lorem Ipsum - G.docx", "Lorem Ipsum - G (new).docx"),
+            ("Lorem Ipsum - G (blues).docx", "Lorem Ipsum - G (blues) (new).docx"),
+            ("Lorem Ipsum - lyrics.docx", "Lorem Ipsum - lyrics (new).docx"),
+        ],
+    )
+    def test_the_usual_name_with_new(self, tmp_path: Path, name: str, expected: str) -> None:
+        """When the name is taken, proposed_name should add `` (new)``, with no warning.
+
+        Function under test: :func:`songsheets.files.proposed_name`
+        """
+        # Arrange
+        target = tmp_path / name
+        target.write_bytes(b"lorem ipsum")
+
+        # Act
+        proposed = proposed_name(target)
+
+        # Assert
+        assert proposed == ProposedName(name=expected, warning=None)
+
+    @pytest.mark.parametrize(
+        ("existing", "expected_name", "expected_warning"),
+        [
+            pytest.param(
+                ["Lorem Ipsum - G (new 2).docx"],
+                "Lorem Ipsum - G (new).docx",
+                None,
+                id="(new) free",
+            ),
+            pytest.param(
+                ["Lorem Ipsum - G (new).docx"],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="(new 2)",
+            ),
+            pytest.param(
+                ["Lorem Ipsum - G (new).docx", "Lorem Ipsum - G (new 2).docx"],
+                "Lorem Ipsum - G (new 3).docx",
+                "2 (new) copies of Lorem Ipsum - G.docx already exist in this folder; "
+                "consider tidying up the file names.",
+                id="(new 3)",
+            ),
+            pytest.param(
+                [
+                    "Lorem Ipsum - G (new).docx",
+                    "Lorem Ipsum - G (new 2).docx",
+                    "Lorem Ipsum - G (new 4).docx",
+                ],
+                "Lorem Ipsum - G (new 3).docx",
+                "3 (new) copies of Lorem Ipsum - G.docx already exist in this folder; "
+                "consider tidying up the file names.",
+                id="a gap",
+            ),
+            pytest.param(
+                ["Lorem Ipsum - G (NEW).docx"],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="other letter case",
+            ),
+            pytest.param(
+                [
+                    "Lorem Ipsum - G (new).docx",
+                    "Lorem Ipsum - # (new).docx",
+                    "Lorem Ipsum - G (new) alt.docx",
+                ],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="other files not counted",
+            ),
+        ],
+    )
+    def test_other_new_copies(
+        self,
+        tmp_path: Path,
+        existing: list[str],
+        expected_name: str,
+        expected_warning: str | None,
+    ) -> None:
+        """When (new) copies exist, proposed_name should take the first free name and warn.
+
+        The warning comes from ``(new 2)`` on and counts every ``(new)`` copy of the file.
+
+        Function under test: :func:`songsheets.files.proposed_name`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        for name in [target.name, *existing]:
+            (tmp_path / name).write_bytes(b"lorem ipsum")
+
+        # Act
+        proposed = proposed_name(target)
+
+        # Assert
+        assert proposed == ProposedName(name=expected_name, warning=expected_warning)
+
+    def test_the_proposed_name_passes_as(self, tmp_path: Path) -> None:
+        """When the proposed name is given to ``--as``, check_as_name should accept it.
+
+        Function under test: :func:`songsheets.files.proposed_name`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+        (tmp_path / "Lorem Ipsum - G (new).docx").write_bytes(b"lorem ipsum")
+
+        # Act
+        proposed = proposed_name(target).name
+
+        # Assert
+        assert check_as_name(proposed, folder=tmp_path, suffix=".docx") == tmp_path / proposed

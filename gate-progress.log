@@ -15,3 +15,4 @@ e813156 plan complete: full gate 1393 passed
 d600868 task 1: notes 35 + docx_io 249 + fitness = 438 passed
 1d36f69 task 2: test_notes 66 + fitness 154 passed
 ac61c5f task 3: test_cli + fitness 173 passed
+9f49e9b task 4: paragraphs + cli 34 passed; fitness 185 passed

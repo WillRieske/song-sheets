@@ -2079,7 +2079,7 @@ Task 1's hashes, is:
   - The output the `service-files` skill copies from: rows `<n>  <two words>  @<hash>`, and
     for a range the one line `paragraphs <range> @<hash>`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_command_paragraphs.py`:
 
@@ -2429,7 +2429,7 @@ class TestMain:
         assert capsys.readouterr().out == "1  # Lorem    @5e5e\n2  Dolor sit  @522a\n"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py -q --no-testmon
@@ -2438,7 +2438,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_comman
 Expected: a collection error, `ModuleNotFoundError: No module named
 'songsheets.commands.paragraphs'`.
 
-- [ ] **Step 3: Write the command**
+- [x] **Step 3: Write the command**
 
 Create `src/songsheets/commands/paragraphs.py`:
 
@@ -2553,7 +2553,7 @@ COMMAND = Command(
 )
 ```
 
-- [ ] **Step 4: Register the command in `cli` (shared file)**
+- [x] **Step 4: Register the command in `cli` (shared file)**
 
 In `src/songsheets/cli.py`, change the import line and the `COMMANDS` line to these two
 lines:
@@ -2577,7 +2577,7 @@ from songsheets.commands import Command, CommandError, check, paragraphs
 COMMANDS: tuple[Command, ...] = (check.COMMAND, paragraphs.COMMAND)
 ```
 
-- [ ] **Step 5: Run the tests and checks and see them pass**
+- [x] **Step 5: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py tests/unit/test_cli.py -q --no-testmon
@@ -2594,7 +2594,7 @@ Expected: `34 passed`; ruff `All checks passed!` and `4 files already formatted`
 `commands/check.py`); `Contracts: 2 kept, 0 broken.`; every fitness test passes; the help
 starts `usage: sheets paragraphs [-h] <notes file> [<paragraphs>]`.
 
-- [ ] **Step 6: Say in the README that the command exists (shared file)**
+- [x] **Step 6: Say in the README that the command exists (shared file)**
 
 In `README.md`, add this section directly above `## Rules the toolkit keeps`. If the rule
 checker plan already added the section (the same heading, the same sentence and the same
@@ -2620,7 +2620,7 @@ uv run pre-commit run markdownlint-cli2 --files README.md
 
 Expected: `Passed`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/commands/paragraphs.py tests/unit/test_command_paragraphs.py src/songsheets/cli.py README.md
@@ -2631,6 +2631,8 @@ git commit -m "feat(paragraphs): add sheets paragraphs"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`9f49e9b`):** matches plan.
 
 ## After the last task
 

@@ -78,6 +78,7 @@ root_package = "songsheets"
 name = "The pure modules form layers and never import upward"
 type = "layers"
 layers = [
+    "songsheets.notes",
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
     "songsheets.chords",
     "songsheets.metrics",

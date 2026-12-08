@@ -1651,7 +1651,7 @@ two letters is a spaced hyphen; the CCLI line is never cleaned (Task 4 reads it 
   - `clean_lyric(raw: str) -> CleanLyric`
   - `CURLY_APOSTROPHE = chr(0x2019)`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_lyric.py`:
 
@@ -1731,7 +1731,7 @@ class TestCleanLyric:
         assert clean.index[len(raw)] == len(clean.text)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyric.py -q --no-testmon
@@ -1739,7 +1739,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.lyric'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/lyric.py`:
 
@@ -1807,7 +1807,7 @@ def clean_lyric(raw: str) -> CleanLyric:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyric.py -q --no-testmon
@@ -1819,7 +1819,7 @@ uv run lint-imports
 
 Expected: `11 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/lyric.py tests/unit/test_importers_lyric.py
@@ -1830,6 +1830,8 @@ git commit -m "feat(importers): clean lyric lines for a song source"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`adc48ec`):** matches plan.
 
 ### Task 7: Measured lines from a Word file or a text file
 

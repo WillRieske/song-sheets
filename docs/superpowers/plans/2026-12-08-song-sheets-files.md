@@ -2328,7 +2328,7 @@ source, are the commands' checks: this module cannot know either.
   - `def check_as_name(name: str, *, folder: Path, suffix: str) -> Path`
   - `def proposed_name(target: Path) -> ProposedName`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -2533,12 +2533,12 @@ class TestProposedName:
         assert check_as_name(proposed, folder=tmp_path, suffix=".docx") == tmp_path / proposed
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'AsNameError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
 
@@ -2693,7 +2693,7 @@ def proposed_name(target: Path) -> ProposedName:
     )
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (59 earlier and 32 new).
@@ -2701,7 +2701,7 @@ Expected: all passed (59 earlier and 32 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy; uv run lint-imports`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -2710,6 +2710,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): check --as names and propose a (new) name"
 ```
+
+> **As built (`420af84`):** matches plan.
 
 ---
 

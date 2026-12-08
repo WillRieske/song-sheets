@@ -2671,7 +2671,7 @@ The layout `shortcut_bytes` writes (all numbers little-endian):
     points_at: str | None = None`
   - `def judge_shortcut(path: Path, target: Path) -> ShortcutJudgment`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_service_shortcuts.py`:
 
@@ -2968,7 +2968,7 @@ class TestJudgeShortcut:
         assert judgment == ShortcutJudgment(ShortcutState.DIFFERENT)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q --no-testmon
@@ -2977,7 +2977,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 Expected: a collection error,
 `ModuleNotFoundError: No module named 'songsheets.service.shortcuts'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/shortcuts.py`:
 
@@ -3217,7 +3217,7 @@ def judge_shortcut(path: Path, target: Path) -> ShortcutJudgment:
     return ShortcutJudgment(ShortcutState.DIFFERENT, points_at)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q --no-testmon
@@ -3232,7 +3232,7 @@ each); ruff `All checks passed!` and `6 files already formatted`; mypy
 `Success: no issues found`; the fitness tests pass (`ctypes`, `struct` and `enum` are
 standard library).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/shortcuts.py tests/unit/test_service_shortcuts.py
@@ -3243,6 +3243,8 @@ git commit -m "feat(service): make and read song folder shortcuts"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`6002a23`):** diverged — after review, `shortcut_bytes` raises `ValueError` for an item list of 64 KiB or more, `read_shortcut_target` falls back to the ANSI path when the wide-path offset is 0, `judge_shortcut` documents that it lets `OSError` propagate (unchanged behavior), and six tests were added (26, not 20); reason: per-task review Minor findings.
 
 ### Task 5: Resolving a service, the combined file names and the planned shortcuts
 
@@ -3768,6 +3770,7 @@ that opens an arrangement's version subfolder, with one test in Task 5.)
 | Task | SHA | Divergence |
 |---|---|---|
 | 2 | `91cc327` | after review, numbers (date, capo, hymnal, skip last) take ASCII digits only, lines split on line feeds only (not `splitlines`), a leading byte order mark is dropped in `parse_description`, and an empty option (`song Lorem \|`, `\| \|`) is the fault `an empty option after \|`; 67 tests, not 57; reason: per-task review Minor findings, fixed under the rule to fix Minors too. |
+| 4 | `6002a23` | after review, `shortcut_bytes` raises `ValueError` for an item list of 64 KiB or more, `read_shortcut_target` falls back to the ANSI path when the wide-path offset is 0, `judge_shortcut` documents that it lets `OSError` propagate (unchanged behavior), and six tests were added (26, not 20); reason: per-task review Minor findings. |
 
 ## Resume State
 

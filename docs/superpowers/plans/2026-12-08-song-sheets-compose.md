@@ -832,7 +832,7 @@ chords, capitals and punctuation ignored.
     fixture `lorem_license`, which sets `SONGSHEETS_CCLI_LICENSE` to it (Tasks 4, 6, 7 and
     8 use it through `pytestmark = pytest.mark.usefixtures("lorem_license")`)
 
-- [ ] **Step 1: Write the test helpers**
+- [x] **Step 1: Write the test helpers**
 
 Create `tests/compose_helpers.py`:
 
@@ -929,7 +929,7 @@ def chord_starts(line: Line) -> list[tuple[str, int]]:
     return items
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_compose_sections.py`:
 
@@ -1206,12 +1206,12 @@ class TestHasChords:
         assert has_chords(song) is expected
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.sections'`.
 
-- [ ] **Step 4: Write `sections.py`**
+- [x] **Step 4: Write `sections.py`**
 
 Create `src/songsheets/compose/sections.py`:
 
@@ -1377,17 +1377,17 @@ def has_chords(song: Song) -> bool:
     )
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q --no-testmon`
 Expected: PASS (25 tests).
 
-- [ ] **Step 6: Lint and type-check**
+- [x] **Step 6: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/compose/sections.py tests/compose_helpers.py tests/unit/test_compose_sections.py
@@ -1396,6 +1396,8 @@ git add src/songsheets/compose/sections.py tests/compose_helpers.py tests/unit/t
 ```bash
 git commit -m "feat(compose): name, skip, key and group a song's sections"
 ```
+
+> **As built (`1fe5c46`):** matches plan.
 
 ---
 

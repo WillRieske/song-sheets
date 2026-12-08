@@ -41,9 +41,11 @@ The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraph
   Ipsum.
 - **No personal details in the repository.** A pre-commit check rejects any staged file or
   commit message holding a term from `.private-terms` (untracked: names, user name, church
-  names, license numbers) or a home folder path naming a user (`C:/Users/<name>`). It runs
-  again at push, on the pushed files and commit messages. CI checks every tracked file for
-  home folder paths.
+  names, license numbers) or a home folder path naming a user (`C:/Users/<name>`), in a
+  file's contents or its name. At push it checks every commit the remote does not have yet,
+  on any local branch or tag: each commit's message, author and committer, and every file
+  it adds or changes. A first push to an empty remote checks the whole history, which takes
+  a few minutes. CI checks every tracked file for home folder paths.
 - **The user's files are never overwritten without asking.** Nothing replaces or edits a
   user's file unless `--overwrite` is given. Even then, a dated backup is made first.
 - **No Word documents in git.** `*.docx`, `*.pdf` and `*.lnk` are ignored. The only

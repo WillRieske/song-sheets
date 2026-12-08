@@ -976,8 +976,11 @@ Renderers, from this session's experience:
 - No tracked file or commit message holds the user's name, user name, church names, license
   numbers or a home folder path naming a user. Paths in docs use placeholders
   (`<Songs folder>`); the CCLI license number is a local setting (section 10).
-- `scripts/check_no_private_terms.py` enforces this at commit, on the commit message and at
-  push, against the untracked `.private-terms` list. CI checks every tracked file for home
+- `scripts/check_no_private_terms.py` enforces this against the untracked `.private-terms`
+  list, in file contents and file names: at commit on the staged files and the message, and
+  at push on every commit the remote lacks (on any local branch or tag), with its message,
+  author, committer and every file it adds or changes, so a term added and then removed
+  still stops the push. CI checks every tracked file for home
   folder paths (`tests/fitness/test_no_home_paths.py`), which needs no list.
 
 ### 7.2 Files

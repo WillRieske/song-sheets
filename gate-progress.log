@@ -17,3 +17,4 @@ e813156 plan complete: full gate 1393 passed
 59aef3c compose task 3: test_compose_roadmap 53 passed
 6ce09f9 compose task 4: test_compose_header 23 passed
 837cf8e compose task 5: test_compose_chordline 25 passed
+abdd0f6 compose task 6: test_compose_chart 34 passed

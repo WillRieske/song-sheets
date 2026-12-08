@@ -3750,7 +3750,7 @@ run and were not run themselves.
   - `numbers_chart(song, *, skip=(), key_change_columns=True) -> Built`
   - `keyed_chart(song, keys: tuple[str, ...], *, skip=(), key_change_columns=True) -> Built`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_chart.py`:
 
@@ -4196,12 +4196,12 @@ def _x(lyric: str, index: int) -> int:
     return run_width(Run(lyric[:index], 12)) if index else 0
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.chart'`.
 
-- [ ] **Step 3: Write `chart.py`**
+- [x] **Step 3: Write `chart.py`**
 
 Create `src/songsheets/compose/chart.py`:
 
@@ -4558,17 +4558,17 @@ def _line(
     return []
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: PASS (34 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/chart.py tests/unit/test_compose_chart.py
@@ -4577,6 +4577,8 @@ git add src/songsheets/compose/chart.py tests/unit/test_compose_chart.py
 ```bash
 git commit -m "feat(compose): build numbers and keyed charts, key changes included"
 ```
+
+> **As built (`abdd0f6`):** matches plan.
 
 ---
 

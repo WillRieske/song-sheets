@@ -2927,7 +2927,7 @@ past the words. An annotation past the words is a cue on the lyric line instead 
   - `note_line(text, spelling, sheet, labels, where) -> Line`
   - `cue_line(text, sheet) -> Line`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_chordline.py`:
 
@@ -3364,12 +3364,12 @@ class TestCueLine:
         assert line == Line((Run("piano only", 11, bold=True, italic=True),), 12)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.chordline'`.
 
-- [ ] **Step 3: Write `chordline.py`**
+- [x] **Step 3: Write `chordline.py`**
 
 Create `src/songsheets/compose/chordline.py`:
 
@@ -3697,17 +3697,17 @@ def cue_line(text: str, sheet: SheetProfile) -> Line:
     return line_of(cue_runs(text, _cue_size(sheet)), sheet.body_pt)
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
 Expected: PASS (25 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/chordline.py tests/unit/test_compose_chordline.py
@@ -3716,6 +3716,8 @@ git add src/songsheets/compose/chordline.py tests/unit/test_compose_chordline.py
 ```bash
 git commit -m "feat(compose): spell, measure and place a chart's chord lines"
 ```
+
+> **As built (`837cf8e`):** matches plan.
 
 ---
 

@@ -344,6 +344,31 @@ class TestParseDescription:
                 "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note: lorem'",
                 id="a note on a bare reading",
             ),
+            pytest.param(
+                ["song Ipsum | key G | capo " + "\u0663"],
+                "line 3: capo takes a fret from 1 to 11, not '\u0663'",
+                id="capo in Arabic-Indic digits",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | hymnal 1" + "\u0663"],
+                "line 3: hymnal takes a number, not '1\u0663'",
+                id="hymnal in Arabic-Indic digits",
+            ),
+            pytest.param(
+                ["song Ipsum |"],
+                "line 3: an empty option after |",
+                id="a trailing separator",
+            ),
+            pytest.param(
+                ["song Ipsum | | key G"],
+                "line 3: an empty option after |",
+                id="an empty option between separators",
+            ),
+            pytest.param(
+                ["item Prayer |"],
+                "line 3: an empty option after |",
+                id="a trailing separator on an item",
+            ),
         ],
     )
     def test_faulty_line(self, lines: list[str], expected: str) -> None:
@@ -544,6 +569,19 @@ class TestParseDescription:
                 "line 2: lyrics-file: has no value",
                 id="empty lyrics-file",
             ),
+            pytest.param(
+                "date: 2026-01-0" + "\u0663" + "\nsong Lorem | key G\n",
+                "line 1: date: takes a date written 2026-01-04, not '2026-01-0\u0663'",
+                id="a date in Arabic-Indic digits",
+            ),
+            pytest.param(
+                "date: 2026-01-04\nlyrics-file: skip last "
+                + "\u0663"
+                + " songs\nsong Lorem | key G\n",
+                "line 2: lyrics-file: takes none or skip last N songs, not "
+                "'skip last \u0663 songs'",
+                id="skip last in Arabic-Indic digits",
+            ),
         ],
     )
     def test_faulty_whole(self, text: str, expected: str) -> None:
@@ -558,6 +596,43 @@ class TestParseDescription:
 
         # Assert
         assert problems == (expected,)
+
+    @pytest.mark.parametrize(
+        "separator",
+        [
+            pytest.param("\r" + "\n", id="CRLF"),
+            pytest.param("\n", id="LF"),
+        ],
+    )
+    def test_line_numbers_follow_the_editor(self, separator: str) -> None:
+        """When a line holds a form feed, parse_description should count lines as an editor.
+
+        The text is tried with LF and with CRLF line ends.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = separator.join(["date: 2026-01-04", "item Lorem" + "\x0c" + "Ipsum", "song Ipsum"])
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: song has no key option (key D, or key D,E for a key change)",)
+
+    def test_leading_byte_order_mark_is_dropped(self) -> None:
+        """When the text starts with a byte order mark, parse_description should ignore it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "\ufeff" + with_lines()
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.date == date(2026, 1, 4)
 
     def test_every_fault_is_reported(self) -> None:
         """When several lines are faulty, parse_description should report each one.

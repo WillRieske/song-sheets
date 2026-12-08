@@ -28,15 +28,16 @@ _COLON_OPTIONS = ("note:", "chart:", "text:")
 _SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "hymnal")
 _ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
 _READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
-_SEPARATOR = " | "
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # [0-9], not \d: \d also matches other scripts' digits, which the paragraphs plan's
-# notes.parse_range refuses, so both read a range by one rule.
+# notes.parse_range refuses, so both read a range by one rule; every number here is read so.
 _PARAGRAPHS = re.compile(r"(?P<first>[0-9]+)(?:-(?P<last>[0-9]+))?(?:\s+@(?P<hash>\S*))?")
 _HASH = re.compile(r"[0-9a-fA-F]{4}")
-_SKIP_LAST = re.compile(r"skip last (?P<count>\d+) songs?")
-_CAPO_WORD = re.compile(r"\bcapo\b\s*(?P<count>\d+)?", re.IGNORECASE)
+_SKIP_LAST = re.compile(r"skip last (?P<count>[0-9]+) songs?")
+_CAPO_WORD = re.compile(r"\bcapo\b\s*(?P<count>[0-9]+)?", re.IGNORECASE)
 _LOWEST_CAPO, _HIGHEST_CAPO = 1, 11
+# A separator is " |" before a space or the line's end, so a trailing "|" is seen as one.
+_SEPARATOR_AT = re.compile(r" \|(?= |$)")
 _TRANSLATIONS = (
     "ESV",
     "CSB",
@@ -85,7 +86,7 @@ def parse_description(text: str) -> Service:
 
     """
     reader = _Reader()
-    for number, raw in enumerate(text.splitlines(), start=1):
+    for number, raw in enumerate(text.removeprefix("\ufeff").split("\n"), start=1):
         line = raw.strip()
         if not line:
             continue
@@ -101,7 +102,7 @@ def parse_description(text: str) -> Service:
                 "song, item, reading or lyrics-file:",
             )
             continue
-        parts = [part.strip() for part in rest.split(_SEPARATOR)]
+        parts = [part.strip() for part in _SEPARATOR_AT.split(rest)]
         if kind == "song":
             _song(reader, number, parts)
         else:
@@ -148,6 +149,10 @@ def _options(
     options: dict[str, str] = {}
     ok = True
     for part in parts:
+        if not part:
+            reader.fail(number, "an empty option after |")
+            ok = False
+            continue
         colon = next((name for name in _COLON_OPTIONS if part.startswith(name)), None)
         if colon is not None:
             name, value = colon, part[len(colon) :].strip()
@@ -185,7 +190,7 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
     keys = _keys(reader, number, options.get("key"))
     capo = _capo(reader, number, options.get("capo"))
     hymnal = options.get("hymnal")
-    if hymnal is not None and not hymnal.isdecimal():
+    if hymnal is not None and not (hymnal.isascii() and hymnal.isdecimal()):
         reader.fail(number, f"hymnal takes a number, not {hymnal!r}")
     skip = tuple(part.strip() for part in options.get("skip", "").split(",") if part.strip())
     if "skip" in options and len(skip) != len(options["skip"].split(",")):
@@ -236,7 +241,8 @@ def _capo(reader: _Reader, number: int, value: str | None) -> int | None:
     """Return a ``capo`` option's fret, recording a fault for one that is not 1 to 11."""
     if value is None:
         return None
-    if not value.isdecimal() or not _LOWEST_CAPO <= int(value) <= _HIGHEST_CAPO:
+    digits = value.isascii() and value.isdecimal()
+    if not digits or not _LOWEST_CAPO <= int(value) <= _HIGHEST_CAPO:
         reader.fail(
             number, f"capo takes a fret from {_LOWEST_CAPO} to {_HIGHEST_CAPO}, not {value!r}"
         )

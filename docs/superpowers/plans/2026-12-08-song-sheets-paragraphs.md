@@ -1592,7 +1592,7 @@ words of a line of song words or Scripture.
     `def main(argv: Sequence[str] | None = None) -> int`
   - The console script `sheets = "songsheets.cli:main"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_cli.py`:
 
@@ -1792,7 +1792,7 @@ class TestMain:
         assert finished.stdout.startswith("usage: sheets ")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q --no-testmon
@@ -1802,7 +1802,7 @@ Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.
 the rule checker plan's Task 9 already ran on this branch, the files exist and the tests pass
 already; go on.
 
-- [ ] **Step 3: Write the `commands` package**
+- [x] **Step 3: Write the `commands` package**
 
 First check whether the rule checker plan's Task 9 already wrote the two files:
 
@@ -1860,7 +1860,7 @@ class Command:
     run: Callable[[argparse.Namespace], int]
 ```
 
-- [ ] **Step 4: Write `cli`**
+- [x] **Step 4: Write `cli`**
 
 Create `src/songsheets/cli.py`:
 
@@ -1946,7 +1946,7 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-- [ ] **Step 5: Add the console script and the layers (shared files)**
+- [x] **Step 5: Add the console script and the layers (shared files)**
 
 These edits touch files other wave-1 plans also edit; keep them to exactly these lines. If
 `[project.scripts]` already exists with `sheets = "songsheets.cli:main"` (the rule checker
@@ -2011,7 +2011,7 @@ Expected: `git diff --stat uv.lock` prints nothing (a console script is not part
 `uv run sheets --help` prints `usage: sheets [-h] <command> ...` and an empty `commands:`
 list (or one listing `check`, when the rule checker plan ran first).
 
-- [ ] **Step 6: Run the tests and checks and see them pass**
+- [x] **Step 6: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q --no-testmon
@@ -2027,7 +2027,7 @@ Expected: `11 passed`; ruff `All checks passed!` and `4 files already formatted`
 `commands/check.py` is there); `Contracts: 2 kept, 0 broken.`; every fitness test passes,
 with `cli` and `commands` now checked.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_cli.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -2038,6 +2038,8 @@ git commit -m "feat(cli): add the sheets command line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ac61c5f`):** matches plan.
 
 ### Task 4: `sheets paragraphs`
 

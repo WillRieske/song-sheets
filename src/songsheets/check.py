@@ -593,3 +593,145 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
                 numbered,
             )
     return tallies.findings()
+
+
+# ---------- paragraphs and column breaks (rules 6, items 1 and 4) ----------
+
+
+def _modulates(lines: Sequence[NumberedLine]) -> bool:
+    """Whether the first label line among ``lines`` carries a key change cue.
+
+    A keyed chart's cue names the new key (``modulate to A``); a numbers chart's names the
+    distance (``modulate up a whole step``, ``modulate down 5 half steps``), as the compose
+    plan's decision 6 builds it (the user's answer of 2026-12-08).
+    """
+    for numbered in lines:
+        line = numbered.line
+        if _is_bold_line(line) and is_label(_plain_text(line)):
+            return _cue_text(line).lower().startswith(_KEY_CHANGE_CUES)
+    return False
+
+
+_KEY_CHANGE_CUES = ("modulate to ", "modulate up ", "modulate down ")
+"""How a key change cue starts on a keyed chart and on a numbers chart."""
+
+
+def check_paragraphs(
+    document: Document, lines: Sequence[NumberedLine], kind: Kind
+) -> list[Finding]:
+    """Check that a single sheet is one paragraph with no column break (rules 6, items 1, 4).
+
+    ``docx_io`` reads a column break as the start of a new paragraph, so a paragraph that
+    starts with one is counted as a column break, not as a paragraph. A chart may have one
+    column break when the first label after it carries a ``modulate to`` cue (rules 2.4 item
+    1b). A combined file is not checked here.
+    """
+    if kind.is_combined:
+        return []
+    findings: list[Finding] = []
+    plain = [p for i, p in enumerate(document.paragraphs) if i == 0 or not p.column_break_before]
+    if len(plain) > 1:
+        findings.append(
+            Finding("6.1", "file", f"{len(plain)} paragraphs; a single sheet is one paragraph")
+        )
+    breaks = [i for i, p in enumerate(document.paragraphs) if p.column_break_before]
+    for index in breaks:
+        after = [numbered for numbered in lines if numbered.paragraph == index]
+        where = _where(after[0]) if after else "end of file"
+        if kind.is_chart and len(breaks) == 1 and _modulates(after):
+            continue
+        if kind.is_chart:
+            message = "a column break with no 'modulate to' cue on the section after it"
+        else:
+            message = "a column break"
+        findings.append(Finding("6.4", where, message))
+    return findings
+
+
+_SPACE_AFTER = 160
+"""A combined file's space after each paragraph, 8 pt (rules 3A item 2), in twips."""
+_SINGLE_SPACING = 240
+
+
+def check_paragraph_spacing(
+    document: Document, lines: Sequence[NumberedLine], kind: Kind
+) -> list[Finding]:
+    """Check a combined file's paragraphs are single spaced with 8 pt after (rules 3A item 2).
+
+    Less than 8 pt after, down to 0 pt, passes too: rules 3A item 9 lets the space between
+    paragraphs be closed up to fit a column (the user's answer of 2026-12-08). A single chart
+    or lyrics sheet is not checked: its one paragraph's space after has no visible effect,
+    and the house samples carry Word's default 8 pt. Each kind of break is one finding,
+    naming the first line of its first paragraph.
+    """
+    if not kind.is_combined:
+        return []
+    firsts: dict[int, NumberedLine] = {}
+    for numbered in lines:
+        firsts.setdefault(numbered.paragraph, numbered)
+    tallies = _Tallies()
+    for index, paragraph in enumerate(document.paragraphs):
+        first = firsts.get(index)
+        if first is None:
+            continue
+        after = paragraph.spacing_after or 0
+        spacing = paragraph.line_spacing or _SINGLE_SPACING
+        if after > _SPACE_AFTER:
+            tallies.add("3A item 2", f"{after / 20:g} pt after a paragraph, more than 8 pt", first)
+        if spacing != _SINGLE_SPACING:
+            ratio = round(spacing / _SINGLE_SPACING, 2)
+            tallies.add("3A item 2", f"line spacing {ratio:g}, not single", first)
+    return tallies.findings()
+
+
+# ---------- line structure (rules 6, items 5 to 7) ----------
+
+
+def _aligning_lines(document: Document, lines: Sequence[NumberedLine]) -> set[int]:
+    """Return the numbers of the lines exempt from the spacer rules on a key-change chart.
+
+    They are the line a column break ends, and the empty lines at the top of the new column
+    before its first label, which line it up with the first column (rules 2.4 item 1c).
+    """
+    exempt: set[int] = set()
+    starts = {i for i, p in enumerate(document.paragraphs) if p.column_break_before}
+    for position, numbered in enumerate(lines):
+        following = lines[position + 1] if position + 1 < len(lines) else None
+        if following is not None and following.paragraph in starts - {numbered.paragraph}:
+            exempt.add(numbered.number)
+    for index in starts:
+        for numbered in (n for n in lines if n.paragraph == index):
+            if not _is_empty(numbered.line):
+                break
+            exempt.add(numbered.number)
+    return exempt
+
+
+def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
+    """Check empty lines: each one's break is the spacer size (rules 6 item 5), never two in a row.
+
+    Two empty lines in a row break rules 1.4 item 1. Lines that line up a key-change chart's
+    second column are exempt. A combined file is not checked: its column fitting uses small
+    blank lines (rules 3A item 9).
+    """
+    if kind.is_combined:
+        return []
+    spacer = kind.profile.spacer_pt
+    exempt = _aligning_lines(document, lines)
+    tallies = _Tallies()
+    previous_empty = False
+    for numbered in lines:
+        line = numbered.line
+        if numbered.number in exempt or not _is_empty(line):
+            previous_empty = False
+            continue
+        if line.break_size != spacer:
+            tallies.add(
+                "6.5",
+                f"an empty line whose break is {line.break_size:g} pt, not {spacer:g} pt",
+                numbered,
+            )
+        if previous_empty:
+            tallies.add("1.4 item 1", "two empty lines in a row", numbered)
+        previous_empty = True
+    return tallies.findings()

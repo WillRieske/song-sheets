@@ -5,6 +5,8 @@ Every document here is Lorem Ipsum, built in code or read from the four fixture 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from songsheets import profile
@@ -18,7 +20,10 @@ from songsheets.check import (
     check_footer,
     check_left_behind,
     check_page,
+    check_paragraph_spacing,
+    check_paragraphs,
     check_runs,
+    check_spacers,
     is_chord_only,
     is_label,
     kind_from_name,
@@ -100,6 +105,22 @@ def chart(*body: Line) -> Document:
 def rules(findings: list[Finding]) -> set[str]:
     """Return the rules items the findings name."""
     return {finding.rule for finding in findings}
+
+
+MODULATE = line(
+    run("Chorus  ", bold=True), run("modulate to A", 11, bold=True, italic=True), break_bold=True
+)
+
+
+def spaced(doc: Document, after: int | None, line_spacing: int | None = 240) -> Document:
+    """Return ``doc`` with every paragraph's space after and line spacing set (twips)."""
+    return replace(
+        doc,
+        paragraphs=tuple(
+            replace(paragraph, spacing_after=after, line_spacing=line_spacing)
+            for paragraph in doc.paragraphs
+        ),
+    )
 
 
 class TestKindFromName:
@@ -891,3 +912,306 @@ class TestCheckRuns:
 
         # Assert
         assert [finding.message for finding in findings] == ["text in Calibri, not Arial"]
+
+
+class TestCheckParagraphs:
+    """Tests of :func:`songsheets.check.check_paragraphs`."""
+
+    def test_one_paragraph(self) -> None:
+        """When a single sheet is one paragraph, check_paragraphs should report nothing.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_two_paragraphs(self) -> None:
+        """When a single chart has two paragraphs, check_paragraphs should report rule 6.1.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document((TITLE, AUTHORS, ROAD_MAP, SPACER), (VERSE, CHORDS, LYRIC, CCLI, MARK))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [Finding("6.1", "file", "2 paragraphs; a single sheet is one paragraph")]
+
+    def test_key_change_column_break(self) -> None:
+        """When a chart's one column break comes before a modulate cue, it should pass.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (SPACER, MODULATE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEY_CHANGE)
+
+        # Assert
+        assert findings == []
+
+    def test_column_break_without_cue(self) -> None:
+        """When a chart's column break has no modulate cue after it, it should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (VERSE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "6.4",
+                "line 8 (Verse 1)",
+                "a column break with no 'modulate to' cue on the section after it",
+            )
+        ]
+
+    def test_two_column_breaks_on_a_chart(self) -> None:
+        """When a chart has two column breaks, check_paragraphs should report both.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (MODULATE, CHORDS, LYRIC),
+            (MODULATE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEY_CHANGE)
+
+        # Assert
+        assert [finding.rule for finding in findings] == ["6.4", "6.4"]
+
+    def test_column_break_on_a_lyrics_sheet(self) -> None:
+        """When a lyrics sheet has a column break, check_paragraphs should report it.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document((TITLE, LYRIC), (LYRIC, CCLI), breaks=(False, True))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), SLIDE)
+
+        # Assert
+        assert findings == [Finding("6.4", "line 3 (Lorem ipsum)", "a column break")]
+
+    def test_combined_file(self) -> None:
+        """When a combined file has many paragraphs and column breaks, nothing is reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document((LYRIC,), (VERSE,), (LYRIC,), breaks=(False, False, True))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert findings == []
+
+
+class TestCheckParagraphSpacing:
+    """Tests of :func:`songsheets.check.check_paragraph_spacing`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "after", "line_spacing", "expected"),
+        [
+            pytest.param(COMBINED, 160, 240, [], id="chords file, house spacing"),
+            pytest.param(COMBINED_LYRICS, 160, 240, [], id="lyrics file, house spacing"),
+            pytest.param(COMBINED, 0, 240, [], id="a gap closed up to fit a column"),
+            pytest.param(COMBINED, 80, 240, [], id="a gap closed up part way"),
+            pytest.param(
+                COMBINED, 240, 240, ["12 pt after a paragraph, more than 8 pt"], id="12 pt after"
+            ),
+            pytest.param(
+                COMBINED, 170, 240, ["8.5 pt after a paragraph, more than 8 pt"], id="8.5 pt"
+            ),
+            pytest.param(
+                COMBINED_LYRICS, 160, 259, ["line spacing 1.08, not single"], id="1.08 lines"
+            ),
+        ],
+    )
+    def test_combined_files(
+        self, kind: Kind, after: int, line_spacing: int, expected: list[str]
+    ) -> None:
+        """When a combined file's paragraphs are spaced, only 3A item 2 breaks are reported.
+
+        Function under test: :func:`songsheets.check.check_paragraph_spacing`
+        """
+        # Arrange
+        doc = spaced(document((LYRIC,), (VERSE, LYRIC)), after, line_spacing)
+
+        # Act
+        findings = check_paragraph_spacing(doc, numbered_lines(doc), kind)
+
+        # Assert
+        assert [finding.message for finding in findings] == expected
+        assert rules(findings) <= {"3A item 2"}
+
+    def test_one_finding_names_the_first_paragraph(self) -> None:
+        """When two paragraphs break the rule alike, it should be reported once, naming the first.
+
+        Function under test: :func:`songsheets.check.check_paragraph_spacing`
+        """
+        # Arrange
+        doc = spaced(document((LYRIC,), (VERSE, LYRIC)), 240)
+
+        # Act
+        findings = check_paragraph_spacing(doc, numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "3A item 2",
+                "line 1 (Lorem ipsum) and 1 more",
+                "12 pt after a paragraph, more than 8 pt",
+            )
+        ]
+
+    @pytest.mark.parametrize("kind", [NUMBERS, KEYED, LARGE_KEYED, SLIDE, CONGREGATION])
+    def test_single_sheets_are_not_checked(self, kind: Kind) -> None:
+        """When a single sheet has Word's 8 pt after and 1.08 lines, nothing should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraph_spacing`
+        """
+        # Arrange
+        doc = spaced(chart(VERSE, CHORDS, LYRIC), 160, 259)
+
+        # Act
+        findings = check_paragraph_spacing(doc, numbered_lines(doc), kind)
+
+        # Assert
+        assert findings == []
+
+
+class TestCheckSpacers:
+    """Tests of :func:`songsheets.check.check_spacers`."""
+
+    def test_clean_chart(self) -> None:
+        """When every empty line is a 7 pt spacer, check_spacers should report nothing.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC, SPACER, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_full_size_blank_line(self) -> None:
+        """When an empty line's break is 12 pt, check_spacers should report rule 6.5.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC, line(), VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("6.5", "line 8", "an empty line whose break is 12 pt, not 7 pt")
+        ]
+
+    def test_two_spacers_in_a_row(self) -> None:
+        """When two spacers are in a row, check_spacers should report rule 1.4 item 1.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC, SPACER, SPACER, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [Finding("1.4 item 1", "line 9", "two empty lines in a row")]
+
+    def test_large_print_spacer(self) -> None:
+        """When a large print chart's spacer is 7 pt, check_spacers should want 8 pt.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), LARGE_KEYED)
+
+        # Assert
+        assert {finding.message for finding in findings} == {
+            "an empty line whose break is 7 pt, not 8 pt"
+        }
+
+    def test_key_change_lining_up_lines(self) -> None:
+        """When column two starts with lining-up empty lines, check_spacers should allow them.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        column_two = (
+            line(break_size=16),
+            line(break_size=10),
+            line(),
+            SPACER,
+            MODULATE,
+            CHORDS,
+            LYRIC,
+            SPACER,
+            CCLI,
+            MARK,
+        )
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC, line()),
+            column_two,
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), KEY_CHANGE)
+
+        # Assert
+        assert findings == []
+
+    def test_combined_file(self) -> None:
+        """When a combined file has small blank lines, check_spacers should report nothing.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        doc = document((LYRIC, line(break_size=3), line(break_size=3), LYRIC))
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert findings == []

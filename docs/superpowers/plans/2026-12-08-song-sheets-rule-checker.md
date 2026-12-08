@@ -2568,7 +2568,7 @@ spacing).
   - `def check_paragraph_spacing(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
   - `def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, add `check_paragraph_spacing,`, `check_paragraphs,` and
 `check_spacers,` to the names imported from `songsheets.check`, keeping them in the order
@@ -2901,7 +2901,7 @@ class TestCheckSpacers:
         assert findings == []
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -2909,7 +2909,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_paragraph_spacing'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, add after `check_runs`:
 
@@ -3056,7 +3056,7 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
     return tallies.findings()
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -3064,7 +3064,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -3074,7 +3074,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -3085,6 +3085,8 @@ git commit -m "feat(check): check paragraphs, their spacing, column breaks and s
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`f7838de`):** matches plan.
 
 ### Task 6: First and last lines, labels and chord lines
 

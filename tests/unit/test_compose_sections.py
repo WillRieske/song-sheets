@@ -1,0 +1,270 @@
+"""Unit tests for :mod:`songsheets.compose.sections` (spec 4.1, 4.3, D27)."""
+
+import pytest
+
+from songsheets.compose.model import ComposeError
+from songsheets.compose.sections import (
+    check_repeated_labels,
+    dropped_notes,
+    groups,
+    has_chords,
+    lyric_words,
+    removed_groups,
+    section_keys,
+    section_names,
+    skipped_sections,
+    words_key,
+)
+from songsheets.compose.sections import sections as sections_of
+from tests.compose_helpers import song_of
+
+KEY_CHANGE = song_of(
+    "{title: Lorem}",
+    "{key: G}",
+    "{start_of_verse: Verse 1}",
+    "[G]Lorem ipsum [C]dolor",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Dolor sit [D]amet",
+    "{end_of_chorus}",
+    "{start_of_bridge}",
+    "[Em]Excepteur sint",
+    "{end_of_bridge}",
+    "{key: A}",
+    "{start_of_chorus}",
+    "[D]Dolor, sit [E]Amet!",
+    "{end_of_chorus}",
+)
+"""Verse 1, Chorus, Bridge, then Chorus again in A with the same words."""
+
+
+class TestSectionNames:
+    """Tests of :func:`songsheets.compose.sections.section_names`."""
+
+    def test_a_repeated_label_is_counted(self) -> None:
+        """When a label comes twice, section_names should name the second Chorus#2.
+
+        Function under test: :func:`songsheets.compose.sections.section_names`
+        """
+        # Arrange & Act
+        names = section_names(KEY_CHANGE)
+
+        # Assert
+        assert names == ("Verse 1", "Chorus", "Bridge", "Chorus#2")
+
+
+class TestSkippedSections:
+    """Tests of :func:`songsheets.compose.sections.skipped_sections`."""
+
+    @pytest.mark.parametrize(
+        ("skip", "expected"),
+        [
+            pytest.param(("Chorus",), {1}, id="a bare name is the first"),
+            pytest.param(("Chorus", "Chorus#2"), {1, 3}, id="both copies"),
+            pytest.param(("Bridge",), {2}, id="bridge"),
+            pytest.param((), set(), id="nothing"),
+        ],
+    )
+    def test_names_choose_positions(self, skip: tuple[str, ...], expected: set[int]) -> None:
+        """When sections are named, skipped_sections should give their positions.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange & Act
+        found = skipped_sections(KEY_CHANGE, skip)
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize("name", ["bridge", "Tag", "Chorus#3"])
+    def test_a_name_that_matches_nothing_lists_the_sections(self, name: str) -> None:
+        """When a name matches no section, skipped_sections should name it and list them all.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="Verse 1, Chorus, Bridge, Chorus#2") as caught:
+            skipped_sections(KEY_CHANGE, (name,))
+        assert f"--skip {name}" in str(caught.value)
+
+    def test_skipping_every_section_leaves_nothing_to_build(self) -> None:
+        """When every section is named, skipped_sections should refuse.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange
+        every = ("Verse 1", "Chorus", "Bridge", "Chorus#2")
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="nothing left to build"):
+            skipped_sections(KEY_CHANGE, every)
+
+
+class TestDroppedNotes:
+    """Tests of :func:`songsheets.compose.sections.dropped_notes`."""
+
+    def test_each_dropped_section_is_named_with_two_words(self) -> None:
+        """When sections are dropped, dropped_notes should name each with its first two words.
+
+        Function under test: :func:`songsheets.compose.sections.dropped_notes`
+        """
+        # Arrange & Act
+        notes = dropped_notes(KEY_CHANGE, frozenset({2, 3}))
+
+        # Assert
+        assert notes == ["dropped Bridge: Excepteur sint", "dropped Chorus#2: Dolor, sit ..."]
+
+
+class TestLyricWords:
+    """Tests of :func:`songsheets.compose.sections.lyric_words`."""
+
+    def test_bars_and_extra_spaces_go(self) -> None:
+        """When a lyric holds bars and runs of spaces, lyric_words should keep single words.
+
+        Function under test: :func:`songsheets.compose.sections.lyric_words`
+        """
+        # Arrange
+        line = sections_of(
+            song_of("{start_of_verse: V}", "[G]Lorem  ipsum [A] | [D]", "{end_of_verse}")
+        )[0].lines[0]
+
+        # Act
+        words = lyric_words(line)
+
+        # Assert
+        assert words == "Lorem ipsum"
+
+
+class TestWordsKey:
+    """Tests of :func:`songsheets.compose.sections.words_key`."""
+
+    def test_chords_capitals_and_punctuation_are_ignored(self) -> None:
+        """When two choruses differ only in chords, capitals and commas, words_key should match.
+
+        Function under test: :func:`songsheets.compose.sections.words_key`
+        """
+        # Arrange
+        found = sections_of(KEY_CHANGE)
+
+        # Act & Assert
+        assert words_key(found[1]) == words_key(found[3]) == "dolor sit amet"
+
+
+class TestGroups:
+    """Tests of :func:`songsheets.compose.sections.groups`."""
+
+    def test_a_chorus_written_again_in_a_new_key_is_one_section(self) -> None:
+        """When the chorus is written twice with the same words, groups should join them.
+
+        Function under test: :func:`songsheets.compose.sections.groups`
+        """
+        # Arrange & Act
+        found = groups(KEY_CHANGE)
+
+        # Assert
+        assert found == (0, 1, 2, 1)
+
+
+class TestRemovedGroups:
+    """Tests of :func:`songsheets.compose.sections.removed_groups`."""
+
+    @pytest.mark.parametrize(
+        ("skipped", "expected"),
+        [
+            pytest.param({1}, set(), id="one copy skipped: the chorus stays"),
+            pytest.param({1, 3}, {1}, id="both copies skipped: the chorus goes"),
+            pytest.param({2}, {2}, id="the bridge"),
+        ],
+    )
+    def test_a_group_goes_only_when_every_copy_is_skipped(
+        self, skipped: set[int], expected: set[int]
+    ) -> None:
+        """When copies are skipped, removed_groups should remove a group only when all are.
+
+        Function under test: :func:`songsheets.compose.sections.removed_groups`
+        """
+        # Arrange & Act
+        found = removed_groups(KEY_CHANGE, frozenset(skipped))
+
+        # Assert
+        assert found == expected
+
+
+DIFFERENT_CHORUSES = song_of(
+    "{start_of_chorus}",
+    "Dolor sit amet",
+    "{end_of_chorus}",
+    "{start_of_chorus}",
+    "Dolor sit lorem",
+    "{end_of_chorus}",
+)
+"""Two sections labeled Chorus whose words differ."""
+
+
+class TestCheckRepeatedLabels:
+    """Tests of :func:`songsheets.compose.sections.check_repeated_labels`."""
+
+    def test_one_label_with_different_words_is_refused(self) -> None:
+        """When two choruses differ in words, check_repeated_labels should ask for Chorus 2.
+
+        Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="label the second one Chorus 2"):
+            check_repeated_labels(DIFFERENT_CHORUSES, frozenset())
+
+    def test_skipping_one_of_them_ends_the_conflict(self) -> None:
+        """When one of the two is skipped, check_repeated_labels should accept the song.
+
+        Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
+        """
+        # Arrange & Act & Assert
+        check_repeated_labels(DIFFERENT_CHORUSES, frozenset({1}))
+
+    def test_the_same_words_are_accepted(self) -> None:
+        """When the copies have the same words, check_repeated_labels should accept them.
+
+        Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
+        """
+        # Arrange & Act & Assert
+        check_repeated_labels(KEY_CHANGE, frozenset())
+
+
+class TestSectionKeys:
+    """Tests of :func:`songsheets.compose.sections.section_keys`."""
+
+    def test_a_key_change_holds_until_the_end(self) -> None:
+        """When the key changes before a section, section_keys should give it the new key.
+
+        Function under test: :func:`songsheets.compose.sections.section_keys`
+        """
+        # Arrange & Act
+        keys = section_keys(KEY_CHANGE)
+
+        # Assert
+        assert keys == ("G", "G", "G", "A")
+
+
+class TestHasChords:
+    """Tests of :func:`songsheets.compose.sections.has_chords`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("[G]Lorem ipsum", True, id="a chord over words"),
+            pytest.param("[G] Lorem ipsum", True, id="a lead-in chord"),
+            pytest.param("[G] [C] | [D]", True, id="a chord-only line"),
+            pytest.param("Lorem [*cresc.]ipsum", False, id="an annotation only"),
+            pytest.param("Lorem ipsum", False, id="words only"),
+        ],
+    )
+    def test_chords_are_found(self, text: str, expected: bool) -> None:
+        """When a section holds a line, has_chords should say whether it carries a chord.
+
+        Function under test: :func:`songsheets.compose.sections.has_chords`
+        """
+        # Arrange
+        song = song_of("{start_of_verse: Verse 1}", text, "{end_of_verse}")
+
+        # Act & Assert
+        assert has_chords(song) is expected

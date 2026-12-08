@@ -17,6 +17,8 @@ from songsheets.check import (
     Kind,
     Sheet,
     allowed_formats,
+    check_chart_lines,
+    check_ends,
     check_footer,
     check_left_behind,
     check_page,
@@ -1212,6 +1214,217 @@ class TestCheckSpacers:
 
         # Act
         findings = check_spacers(doc, numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert findings == []
+
+
+class TestCheckEnds:
+    """Tests of :func:`songsheets.check.check_ends`."""
+
+    def test_title_and_ccli(self) -> None:
+        """When the first line is the title and the last with text the CCLI line, nothing.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_no_title_no_ccli(self) -> None:
+        """When the first line is a lyric and the last a lyric, check_ends should say both.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = document((LYRIC, VERSE, LYRIC, SPACER, MARK))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("6.6", "line 1 (Lorem ipsum)", "the first line is not the title (bold 16 pt)"),
+            Finding(
+                "6.6", "line 3 (Lorem ipsum)", "the last line with text does not start with CCLI"
+            ),
+        ]
+
+    def test_lyrics_title_size(self) -> None:
+        """When a lyrics sheet's title is 16 pt, check_ends should want 14 pt.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = document((TITLE, LYRIC, CCLI))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), SLIDE)
+
+        # Assert
+        assert [finding.message for finding in findings] == [
+            "the first line is not the title (bold 14 pt)"
+        ]
+
+    def test_empty_document(self) -> None:
+        """When a file has no lines, check_ends should report both ends against the file.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Act
+        findings = check_ends([], KEYED)
+
+        # Assert
+        assert [finding.where for finding in findings] == ["file", "file"]
+
+    def test_combined_file(self) -> None:
+        """When a combined file starts with its date, check_ends should report nothing.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = document((LYRIC, LYRIC))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert findings == []
+
+
+class TestCheckChartLines:
+    """Tests of :func:`songsheets.check.check_chart_lines`."""
+
+    def test_clean_chart(self) -> None:
+        """When every chord line has a lyric under it, check_chart_lines should report nothing.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC, CHORDS, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_chord_line_without_lyric(self) -> None:
+        """When a spaced chord line is followed by a spacer, rule 6.7 should be reported.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC, CHORDS)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("6.7", "line 8 (G C)", "a chord line with no lyric line under it")
+        ]
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param((VERSE, line(run("A E | D", bold=True))), id="intro: alone"),
+            pytest.param(
+                (VERSE, CHORDS, LYRIC, line(run("A E | D", bold=True))), id="under a lyric"
+            ),
+        ],
+    )
+    def test_chord_only_line(self, body: tuple[Line, ...]) -> None:
+        """When a chord-only line stands alone or under a lyric, nothing should be reported.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(*body)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize(("label", "expected"), [("Turn", 1), ("Refrain", 0), ("Reading", 0)])
+    def test_labels(self, label: str, expected: int) -> None:
+        """When a label is not in the rules document's list, it should be reported.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(line(run(label, bold=True), break_bold=True), LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert len(findings) == expected
+        assert all(finding.rule == "2.3 label line item 1" for finding in findings)
+
+    def test_words_before_the_first_label(self) -> None:
+        """When lyric lines come before the first section label, it should be reported once.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(CHORDS, LYRIC, LYRIC, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("2.3", "line 6 (Lorem ipsum)", "words before the first section label")
+        ]
+
+    def test_a_note_and_chords_before_the_first_label(self) -> None:
+        """When only an intro note and a chord-only line come before the label, nothing is wrong.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        intro = line(run("intro:", 11, bold=True, italic=True), run("  A E | D", bold=True))
+        doc = chart(intro, line(run("A E | D", bold=True)), SPACER, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_note_with_chords(self) -> None:
+        """When an outro note carries its chords, check_chart_lines should not want a lyric.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        note = line(run("outro:", bold=True, italic=True), run("  A E | D", bold=True))
+        doc = chart(VERSE, CHORDS, LYRIC, SPACER, note)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_lyrics_sheet_is_not_checked(self) -> None:
+        """When a lyrics sheet has bold chorus lines, check_chart_lines should report nothing.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = document((TITLE, SPACER, line(run("Lorem ipsum", 14, bold=True)), SPACER, CCLI))
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), SLIDE)
 
         # Assert
         assert findings == []

@@ -735,3 +735,81 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
             tallies.add("1.4 item 1", "two empty lines in a row", numbered)
         previous_empty = True
     return tallies.findings()
+
+
+def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
+    """Check the first line is the title and the last line with text the CCLI line (rules 6.6).
+
+    The title is every worded run bold at the profile's title size. A combined file is not
+    checked: it starts with the date (rules 3A item 3).
+    """
+    if kind.is_combined:
+        return []
+    findings: list[Finding] = []
+    title = Format(kind.profile.title_pt, bold=True)
+    first = lines[0] if lines else None
+    worded = _worded(first.line.runs) if first is not None else []
+    if first is None or not worded or any(Format.of(run) != title for run in worded):
+        where = _where(first) if first is not None else "file"
+        findings.append(
+            Finding("6.6", where, f"the first line is not the title ({title.describe()})")
+        )
+    last = next((n for n in reversed(lines) if not _is_empty(n.line)), None)
+    if last is None or not _is_ccli(last.line):
+        where = _where(last) if last is not None else "file"
+        findings.append(Finding("6.6", where, "the last line with text does not start with CCLI"))
+    return findings
+
+
+def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
+    """Check a chart's labels (rules 2.3 label line item 1) and chord lines (rules 6 item 7).
+
+    A bold line shaped like a label must be one of the rules document's labels, with or
+    without a number. Every other bold line, apart from the header and a note (rules 2.7), is
+    a chord line; it must be followed by a regular line (a lyric line), unless it is spaced as
+    a chord-only line (one space between chords and bars, rules 2.4 item 3), which may stand
+    alone or sit under a lyric line. A lyric line before the first label is reported once:
+    every section of a chart is labeled (the user's answer of 2026-12-08). Sizes are not
+    judged here; ``check_runs`` does that.
+    """
+    if not kind.is_chart:
+        return []
+    findings: list[Finding] = []
+    header = _header_numbers(lines)
+    labeled = False
+    words_before: NumberedLine | None = None
+    for position, numbered in enumerate(lines):
+        line = numbered.line
+        if numbered.number in header:
+            continue
+        unlabeled_words = not labeled and _is_regular_line(line) and not _is_ccli(line)
+        if unlabeled_words and words_before is None:
+            words_before = numbered
+        if not _is_bold_line(line) or _is_note(line):
+            continue
+        text = _plain_text(line)
+        if is_label(text):
+            labeled = True
+            continue
+        if looks_like_label(text):
+            labeled = True
+            findings.append(
+                Finding(
+                    "2.3 label line item 1",
+                    _where(numbered),
+                    "a label that is not one of the rules document's labels",
+                )
+            )
+            continue
+        if is_chord_only(text):
+            continue
+        following = lines[position + 1].line if position + 1 < len(lines) else None
+        if following is None or not _is_regular_line(following):
+            findings.append(
+                Finding("6.7", _where(numbered), "a chord line with no lyric line under it")
+            )
+    if words_before is not None:
+        findings.append(
+            Finding("2.3", _where(words_before), "words before the first section label")
+        )
+    return findings

@@ -16,11 +16,12 @@ import ctypes
 import logging
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -226,7 +227,7 @@ def run_limited(
             job.add(process.pid)
         except OSError as error:
             process.kill()
-            process.communicate()
+            _drain(process)
             raise RenderFailedError(
                 program, None, f"could not be put in a job object, so it was stopped: {error}"
             ) from error
@@ -234,8 +235,7 @@ def run_limited(
             out, err = process.communicate(timeout=timeout_s)
         except subprocess.TimeoutExpired:
             job.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.communicate(timeout=_KILL_WAIT_S)
+            _drain(process)
             _log.warning("program-timed-out", extra={"program": program, "timeout_s": timeout_s})
             raise RenderTimeoutError(program, timeout_s) from None
     finally:
@@ -252,6 +252,25 @@ def run_limited(
     return Finished(stdout, stderr, seconds)
 
 
+def _drain(process: subprocess.Popen[bytes]) -> None:
+    """Collect a stopped process's output for a bounded time, then close its pipes."""
+    try:
+        process.communicate(timeout=_KILL_WAIT_S)
+    except subprocess.TimeoutExpired:
+        for pipe in (process.stdout, process.stderr):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
+
+
+def _clear_read_only_and_retry(
+    function: Callable[[str], object], path: str, _error: object
+) -> None:
+    """Handle an `rmtree` failure: clear a read-only attribute and try the removal again."""
+    Path(path).chmod(stat.S_IWRITE)
+    function(path)
+
+
 def _remove_folder(folder: Path, *, quiet: bool) -> None:
     """Remove ``folder``, retrying for a few seconds while Windows still holds a file open.
 
@@ -261,7 +280,7 @@ def _remove_folder(folder: Path, *, quiet: bool) -> None:
     deadline = time.monotonic() + _REMOVE_RETRY_S
     while True:
         try:
-            shutil.rmtree(folder)
+            shutil.rmtree(folder, onexc=_clear_read_only_and_retry)
             return
         except FileNotFoundError:
             return
@@ -336,9 +355,13 @@ def terminate_process(pid: int, image_name: str, *, grace_s: float = 0.0) -> boo
     try:
         if _image_name(handle).lower() != image_name.lower():
             return False
-        if _kernel32.WaitForSingleObject(handle, int(grace_s * 1000)) == _WAIT_OBJECT_0:
+        if _kernel32.WaitForSingleObject(handle, int(max(grace_s, 0.0) * 1000)) == _WAIT_OBJECT_0:
             return False
         if not _kernel32.TerminateProcess(handle, 1):
+            _log.warning(
+                "process-terminate-failed",
+                extra={"pid": pid, "image_name": image_name, "error": ctypes.get_last_error()},
+            )
             return False
         _kernel32.WaitForSingleObject(handle, int(_KILL_WAIT_S * 1000))
         return True

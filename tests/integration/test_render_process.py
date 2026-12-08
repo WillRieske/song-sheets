@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 import pytest
 
 from songsheets.render.errors import RenderFailedError, RenderTimeoutError
 from songsheets.render.process import (
     copy_to_new_file,
+    output_tail,
     pid_alive,
     run_limited,
     terminate_process,
@@ -150,8 +154,27 @@ class TestRunLimited:
 
         Function under test: :func:`songsheets.render.process.run_limited`
         """
+        # Arrange
+        args = _sleeper()
+
+        # Act & Assert
         with pytest.raises(ValueError, match="timeout_s"):
-            run_limited("Stand-in", _sleeper(), timeout_s=timeout_s)
+            run_limited("Stand-in", args, timeout_s=timeout_s)
+
+    def test_the_program_runs_in_the_given_folder(self, tmp_path: Path) -> None:
+        """When cwd is given, run_limited should start the program in that folder.
+
+        Function under test: :func:`songsheets.render.process.run_limited`
+        """
+        # Arrange
+        script = "import os; print(os.getcwd())"
+        args = [sys.executable, "-c", script]
+
+        # Act
+        finished = run_limited("Stand-in", args, timeout_s=60, cwd=tmp_path)
+
+        # Assert
+        assert Path(finished.stdout.strip()).resolve() == tmp_path.resolve()
 
     def test_temp_dir_becomes_the_programs_temporary_folder(self, tmp_path: Path) -> None:
         """When temp_dir is given, run_limited should set the program's TMP and TEMP to it.
@@ -229,6 +252,20 @@ class TestWorkFolder:
         # Assert
         assert not folder.exists()
 
+    def test_a_read_only_file_is_removed_too(self) -> None:
+        """When the folder holds a read-only file, work_folder should still remove it.
+
+        Function under test: :func:`songsheets.render.process.work_folder`
+        """
+        # Arrange & Act
+        with work_folder() as folder:
+            locked = folder / "lorem.txt"
+            locked.write_text("lorem", encoding="ascii")
+            locked.chmod(stat.S_IREAD)
+
+        # Assert
+        assert not folder.exists()
+
     def test_the_folder_is_removed_when_the_block_raises(self) -> None:
         """When the block raises, work_folder should still remove the folder.
 
@@ -241,6 +278,36 @@ class TestWorkFolder:
 
         # Assert
         assert not folder.exists()
+
+
+class TestOutputTail:
+    """Tests of output_tail."""
+
+    def test_only_the_last_twenty_non_blank_lines_are_kept(self) -> None:
+        """When more than 20 lines were printed, output_tail should keep the last 20.
+
+        Function under test: :func:`songsheets.render.process.output_tail`
+        """
+        # Arrange
+        stdout = "\n\n".join(f"line {number}" for number in range(25))
+
+        # Act
+        tail = output_tail(stdout, "")
+
+        # Assert
+        assert tail == " | ".join(f"line {number}" for number in range(5, 25))
+
+    @pytest.mark.parametrize(("stdout", "stderr"), [("", ""), ("  \n\n", "\t\n")])
+    def test_no_output_is_said_so(self, stdout: str, stderr: str) -> None:
+        """When nothing but blanks was printed, output_tail should return "no output".
+
+        Function under test: :func:`songsheets.render.process.output_tail`
+        """
+        # Act
+        tail = output_tail(stdout, stderr)
+
+        # Assert
+        assert tail == "no output"
 
 
 class TestCopyToNewFile:
@@ -261,6 +328,31 @@ class TestCopyToNewFile:
 
         # Assert
         assert dest.read_bytes() == b"lorem ipsum"
+
+    def test_a_failed_copy_leaves_no_partial_target(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the copy fails partway, copy_to_new_file should remove the partial target.
+
+        Function under test: :func:`songsheets.render.process.copy_to_new_file`
+        """
+        # Arrange
+        source = tmp_path / "a.bin"
+        source.write_bytes(b"lorem ipsum")
+        dest = tmp_path / "b.bin"
+
+        def fail_partway(reader: object, writer: BinaryIO) -> None:
+            writer.write(b"lorem")
+            raise OSError("disk full")
+
+        monkeypatch.setattr(shutil, "copyfileobj", fail_partway)
+
+        # Act
+        with pytest.raises(OSError, match="disk full"):
+            copy_to_new_file(source, dest)
+
+        # Assert
+        assert not dest.exists()
 
     def test_an_existing_target_is_refused_and_kept(self, tmp_path: Path) -> None:
         """When the target exists, copy_to_new_file should raise and leave it unchanged.
@@ -289,7 +381,14 @@ class TestPidAlive:
 
         Function under test: :func:`songsheets.render.process.pid_alive`
         """
-        assert pid_alive(os.getpid())
+        # Arrange
+        pid = os.getpid()
+
+        # Act
+        alive = pid_alive(pid)
+
+        # Assert
+        assert alive
 
     def test_a_finished_process_is_not_alive(self) -> None:
         """When a process has exited, pid_alive should say it is not alive.
@@ -360,6 +459,24 @@ class TestTerminateProcess:
             # Assert
             assert not stopped
             assert not pid_alive(pid)
+
+    def test_a_negative_grace_does_not_wait(self, tmp_path: Path) -> None:
+        """When the grace is negative, terminate_process should act at once, not wait forever.
+
+        Function under test: :func:`songsheets.render.process.terminate_process`
+        """
+        # Arrange
+        pid_file = tmp_path / "sleeper.pid"
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
+            pid = wait_for_pid(pid_file)
+            started = time.monotonic()
+
+            # Act
+            stopped = terminate_process(pid, "python.exe", grace_s=-1)
+
+            # Assert
+            assert stopped
+            assert time.monotonic() - started < 30
 
     def test_a_finished_process_is_not_stopped(self) -> None:
         """When the process has already exited, terminate_process should return False.

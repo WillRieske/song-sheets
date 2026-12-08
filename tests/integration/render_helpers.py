@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import os
-import signal
 import subprocess
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
-from songsheets.render.process import Job, pid_alive
+from songsheets.render.process import Job, pid_alive, terminate_process
 
 __all__ = [
     "FAKE_WORD",
@@ -54,13 +52,11 @@ def wait_for_gone(pid: int, timeout_s: float = 10.0) -> bool:
 def stop_if_running(pid_file: Path) -> None:
     """Clean up: end the stand-in whose id is in ``pid_file``, if there is one and it runs.
 
-    On Windows ``os.kill`` with SIGTERM calls TerminateProcess.
+    The process is stopped only if it runs ``python.exe``, so a process id that Windows has
+    reused for another program is never touched.
     """
     with contextlib.suppress(FileNotFoundError, ValueError):
-        pid = int(pid_file.read_text(encoding="ascii"))
-        if pid_alive(pid):
-            with contextlib.suppress(OSError):
-                os.kill(pid, signal.SIGTERM)
+        terminate_process(int(pid_file.read_text(encoding="ascii")), "python.exe")
 
 
 @contextlib.contextmanager
@@ -72,7 +68,11 @@ def contained(args: Sequence[str]) -> Iterator[subprocess.Popen[bytes]]:
     ends them too, so a ten-minute stand-in never outlives the test run.
     """
     job = Job()
-    process = subprocess.Popen(list(args))
+    try:
+        process = subprocess.Popen(list(args))
+    except BaseException:
+        job.close()
+        raise
     try:
         job.add(process.pid)
         yield process

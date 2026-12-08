@@ -2636,7 +2636,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## After the last task
 
-- [ ] Run the whole gate once, each line as `.claude/gate.json` lists it:
+- [x] Run the whole gate once, each line as `.claude/gate.json` lists it:
 
 ```bash
 uv run ruff format --check .
@@ -2652,7 +2652,7 @@ Expected: every line passes. The `local` line needs the user's own settings
 (`SONGSHEETS_RULES_DOC`) and fails, never skips, without them; this plan adds no `local`
 test.
 
-- [ ] Try it once by hand on Lorem notes files in a new temporary folder (never on the
+- [x] Try it once by hand on Lorem notes files in a new temporary folder (never on the
   user's own files, and never in the repository, so nothing is left to commit):
 
 ```bash
@@ -2718,10 +2718,8 @@ No open questions remain.
 
 ## Resume State
 
-- **Last task completed:** none; no task started.
-- **Commit SHA at start:** the `main` commit this plan is executed from.
-- **Checkboxes:** all unchecked.
-- **Next task:** Task 1, Step 1.
-- **Caveats:** the shared-file steps (Task 1 Steps 1 to 4 and 9, Task 3 Steps 3 and 5,
-  Task 4 Steps 4 and 6) may conflict with sibling wave-1 plans; see "For sibling plans"
-  before resolving one. Task 1 makes two commits (`docx_io`, then `notes`).
+- Last completed task: Task 4: `sheets paragraphs`
+- Commit SHA: 48d39ef
+- Checkboxes: 31/31 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none. Final gate at 48d39ef: ruff format/check, lint-imports (2 kept), mypy clean; pytest not-local 1986 passed, fitness 162 passed, local 51 passed. scripts/plan_end_gate.py does not exist in this repo, so the plan's "After the last task" gate served as the plan-boundary backstop. The hand try matched the expected output.

@@ -28,12 +28,13 @@ shortcut needs), pytest, ruff, mypy (strict), import-linter.
   the lower layers `profile`, `chords` and `chordpro`, which the import rules check (Task 1).
 - **Running tests.** This machine lets one heavy test run happen at a time, so every command
   that runs tests is written
-  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
-  pytest command is blocked by a hook). Inside a task, run only that task's test files, never
-  the whole suite; the whole suite runs once, in "After the last task". testmon is on by
-  default: an immediate re-run with nothing changed selects no tests, which is not a
-  failure. A wait on the machine-wide lock can be long, so run the command in the background
-  when a tool call has a time limit. `pre-commit`, ruff, mypy and `lint-imports` commands
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q --no-testmon`
+  (an unwrapped pytest command is blocked by a hook). `--no-testmon` is always passed:
+  `pyproject.toml` turns testmon on by default, and a run with it may select fewer tests than
+  the files named, so its pass would not prove the task's tests pass. Inside a task, run only
+  that task's test files, never the whole suite; the whole suite runs once, in "After the
+  last task". A wait on the machine-wide lock can be long, so run the command in the
+  background when a tool call has a time limit. `pre-commit`, ruff, mypy and `lint-imports` commands
   need no wrapper.
 - **No song words and no Scripture text** in any file of the repository: code, tests,
   fixtures, commit messages. Tests use Lorem Ipsum only (spec section 7.1). Song names in
@@ -100,10 +101,15 @@ sibling plan, and no sibling needs to land first.
 
 What sibling and later plans take from this one, so they can be written against it now:
 
-- **`compose`** builds the combined files from `ResolvedService` (Task 5): `items` in
-  service order (each a `ResolvedSong` or a `ServiceSection`), `songs`, `lyrics_songs`, and
-  per song `entry.chart_keys`, `entry.capo_cue`, `entry.note`, `entry.skip`,
-  `entry.hymnal`, `source` and `chart`. `Service.warnings` are for the command to print.
+- **The combined-file builder** (a later plan in build step 5, spec section 11; the wave-1
+  `compose` plan leaves the combined files out and builds single-song charts only) builds the
+  combined files from `ResolvedService` (Task 5): `items` in service order (each a
+  `ResolvedSong` or a `ServiceSection`), `songs`, `lyrics_songs`, and per song
+  `entry.chart_keys`, `entry.capo_cue`, `entry.note`, `entry.skip`, `entry.hymnal`, `source`
+  and `chart`. For each song it calls the wave-1 `compose` plan's
+  `keyed_chart(song, entry.chart_keys, skip=entry.skip, key_change_columns=False)` and
+  `ccli_line(song, with_license=False)`, which take exactly these types (`tuple[str, ...]`
+  keys and skip names). `Service.warnings` are for the command to print.
 - **The `sheets service` command** (a later plan) runs, in order: `read_description` (Task 2),
   `resolve` (Task 5), a check of each `Reading.paragraphs` against the notes file, then
   `combined_file_names` and `planned_shortcuts` (Task 5). For each `PlannedShortcut` it calls
@@ -114,9 +120,12 @@ What sibling and later plans take from this one, so they can be written against 
   `numbered_paragraphs(read_docx(path))` for the paragraphs, `pick(paragraphs,
   ParagraphRange(p.first, p.last))` for the texts (an error past the end), and
   `reading_hash(texts)` compared with `p.hash`, where `p` is a `Paragraphs` of this plan.
-  This plan does not import `notes`, so either can land first.
-- **`files`** writes the shortcut bytes. The interface this plan expects:
-  `write_new(target: Path, data: bytes)` and `replace_with_backup(target, data)`.
+  `reading_hash` gives four lowercase hexadecimal digits, and this plan keeps `p.hash` in
+  lowercase, so the two compare directly. This plan does not import `notes`, so either can
+  land first.
+- **`files`** writes the shortcut bytes. The interface this plan expects, as the `files`
+  plan defines it: `write_new(target: Path, data: bytes) -> None` and
+  `replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None`.
 
 ## Shared files
 
@@ -129,10 +138,14 @@ sibling plans also edit, each in its own step:
 
 When merging with a sibling that also adds modules, keep every sibling's module. `service`
 imports `profile`, `chords` and `chordpro`, and nothing else in the package, so it may share
-an entry with any module that neither imports it nor is imported by it (`notes`, `files`,
-`render`, `importers`). It must sit **below** `compose` and any command module, which import
-it. Its row in `TestAllowedInternal` lists every module in the layers below its own entry.
-This plan does not touch `profile.py`, `cli.py` or `README.md`.
+an entry with any module that neither imports it nor is imported by it (`notes`, `check`,
+`files`, `render`, `importers`). It must sit **below** `compose` and any command module
+(`commands`, `cli`), which import it or will. Every module's row in `TestAllowedInternal`
+lists every module in the entries below its own, so two independent modules stacked as two
+entries would each change the upper one's row: join independent modules in one entry
+instead. When `compose` sits in an entry above `service`'s, `compose`'s row gains
+`"service"` (Task 1, Steps 5 and 6 say how). This plan does not touch `profile.py`, `cli.py`
+or `README.md`.
 
 ## Design decisions this plan makes
 
@@ -430,7 +443,7 @@ class TestServiceLyricsSongs:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py -q --no-testmon
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.service'`.
@@ -616,7 +629,7 @@ class Service:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py -q --no-testmon
 uv run ruff check src/songsheets/service tests/unit/test_service_model.py
 uv run ruff format --check src/songsheets/service tests/unit/test_service_model.py
 uv run mypy
@@ -644,10 +657,20 @@ layers = [
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
 ```
 
-If a sibling has already added an entry above the `chordpro` entry for a module that neither
-imports `service` nor is imported by it (`songsheets.notes`, for example), add `service` to
-that entry instead: `"songsheets.notes | songsheets.service"`. If a sibling added
-`songsheets.files` (or another module) to the `chordpro` entry, leave it there.
+If siblings have already added entries above the `chordpro` entry, look at the entry
+directly above it:
+
+- It holds only modules that neither import `service` nor are imported by it
+  (`songsheets.notes`, `songsheets.check`): add `service` to that entry instead of a new
+  one, `"songsheets.notes | songsheets.service"`. A separate entry would put `service` in
+  the layers below `notes`, and `notes`'s `TestAllowedInternal` row would then be wrong.
+- It holds `songsheets.compose`, a command module (`songsheets.commands`, `songsheets.cli`)
+  or any module that imports `service`: keep it where it is and put `"songsheets.service",`
+  as a new entry directly above the `chordpro` entry, below it. Step 6 then adds
+  `"service"` to the rows of every module in the entries above.
+
+If a sibling added `songsheets.files` or `songsheets.render` to the `chordpro` entry, leave
+it there.
 
 - [ ] **Step 6: Add `service` to the import-rule fitness tests (shared file)**
 
@@ -683,8 +706,14 @@ This edit may conflict with sibling plans too; keep every sibling's module when 
    ```
 
    The set is every module in the layers below `service`'s entry: if a sibling added a
-   module to one of those layers (`files` in the `chordpro` entry, for example), add its
-   name to the set too.
+   module to one of those layers (`files` or `render` in the `chordpro` entry, for
+   example), add its name to the set too.
+
+3. If Step 5 put `service` in an entry of its own below a sibling's entry (`compose`, for
+   example), add `"service"` to the expected set of each row for a module in the entries
+   above it. With `compose` directly above, its row becomes
+   `("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "service"})`.
+   If Step 5 joined `service` to a sibling's entry instead, no other row changes.
 
 Run:
 
@@ -1000,12 +1029,14 @@ class TestParseDescription:
             ),
             pytest.param(
                 ["lyrics-file: skip last 9 songs"],
-                "line 3: lyrics-file: skip last 9 songs, but the service has 1 songs",
+                "line 3: lyrics-file: skip last N songs takes N from 1 to 1, the number of "
+                "songs; not 9",
                 id="skip more songs than there are",
             ),
             pytest.param(
                 ["lyrics-file: skip last 0 songs"],
-                "line 3: lyrics-file: skip last 0 songs, but the service has 1 songs",
+                "line 3: lyrics-file: skip last N songs takes N from 1 to 1, the number of "
+                "songs; not 0",
                 id="skip none",
             ),
             pytest.param(
@@ -1241,10 +1272,17 @@ class TestParseDescription:
                 "line 1: date: has no value",
                 id="empty date",
             ),
+            pytest.param(
+                "date: 2026-01-04\nlyrics-file:\nsong Lorem | key G\n",
+                "line 2: lyrics-file: has no value",
+                id="empty lyrics-file",
+            ),
         ],
     )
     def test_faulty_whole(self, text: str, expected: str) -> None:
         """When the whole description is faulty, parse_description should say what is wrong.
+
+        Each fault is reported once: an empty date: line is not also a missing one.
 
         Function under test: :func:`songsheets.service.description.parse_description`
         """
@@ -1252,7 +1290,7 @@ class TestParseDescription:
         problems = problems_of(text)
 
         # Assert
-        assert expected in problems
+        assert problems == (expected,)
 
     def test_every_fault_is_reported(self) -> None:
         """When several lines are faulty, parse_description should report each one.
@@ -1322,7 +1360,7 @@ class TestReadDescription:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_description.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_description.py -q --no-testmon
 ```
 
 Expected: a collection error,
@@ -1445,10 +1483,10 @@ def _header(reader: _Reader, number: int, name: str, value: str) -> None:
     if name in reader.headers:
         reader.fail(number, f"a second {name} line; the first is line {reader.headers[name][0]}")
         return
+    # Kept even when empty, so the line is not also reported as missing.
+    reader.headers[name] = (number, value)
     if not value:
         reader.fail(number, f"{name} has no value")
-        return
-    reader.headers[name] = (number, value)
 
 
 def _options(
@@ -1668,6 +1706,8 @@ def _date(reader: _Reader) -> date | None:
         reader.problems.append("the description has no date: line (date: 2026-01-04)")
         return None
     number, value = reader.headers["date:"]
+    if not value:
+        return None  # already reported as having no value
     if _DATE.fullmatch(value) is not None:
         try:
             return date.fromisoformat(value)
@@ -1682,6 +1722,8 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
     if "lyrics-file:" not in reader.headers:
         return True, 0
     number, value = reader.headers["lyrics-file:"]
+    if not value:
+        return True, 0  # already reported as having no value
     if value == "none":
         return False, 0
     match = _SKIP_LAST.fullmatch(value)
@@ -1692,7 +1734,8 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
     if not 1 <= count <= reader.song_count:
         reader.fail(
             number,
-            f"lyrics-file: skip last {count} songs, but the service has {reader.song_count} songs",
+            f"lyrics-file: skip last N songs takes N from 1 to {reader.song_count}, the number "
+            f"of songs; not {count}",
         )
         return True, 0
     return True, count
@@ -1701,13 +1744,13 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_description.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_description.py -q --no-testmon
 uv run ruff check src/songsheets/service tests/unit/test_service_description.py
 uv run ruff format --check src/songsheets/service tests/unit/test_service_description.py
 uv run mypy
 ```
 
-Expected: `50 passed`; ruff `All checks passed!` and
+Expected: `51 passed`; ruff `All checks passed!` and
 `4 files already formatted`; mypy `Success: no issues found`.
 
 - [ ] **Step 5: Commit**
@@ -1733,7 +1776,8 @@ another song folder. A container folder is never a song; a folder whose name sta
 
 Rows covered: a name that matches no folder, and one that matches two (both listed); `Lorem`
 and `Lorem (Ipsum)` are two songs; `build Psalms` and `build "Christmas songs"` are "no such
-song"; a `mashup-` folder inside its song folder and directly inside a container; `LOREM
+song"; a `mashup-` folder inside its song folder and directly inside a container; a folder
+inside a mashup folder is no song; one mashup name in two song folders lists both; `LOREM
 IPSUM` finds `Lorem Ipsum`; `Lorem, Ipsum`, `Lorem's Ipsum` and an accented name; a song
 with no source ("no song source; import one first"); `--arrangement blues` finds the file
 holding `{x_arrangement: blues}` whatever its name, and with no such file lists the
@@ -1795,12 +1839,14 @@ OTHER_FOLDERS = (
     "Dolor Sit/Lorem version",
     "Dolor Sit/_backups",
     "Dolor Sit/mashup- Lorem + Ipsum/mashup- Inner",
+    "Christmas songs/mashup- Lorem + Dolor/mashup- Deeper",
     "Christmas songs/__Old",
     "__About, Other/Template",
     "__About, Other/Sed Do",
 )
 """Folders that are not song folders: a version subfolder, a never-read folder, a mashup
-inside a mashup, and folders whose names start with ``__``."""
+inside a mashup (one inside a song folder's mashup, one inside a mashup that sits directly
+in a container), and folders whose names start with ``__``."""
 
 
 def write_source(folder: Path, name: str | None = None, arrangement: str | None = None) -> Path:
@@ -1836,6 +1882,7 @@ folder for each test.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -1947,6 +1994,7 @@ class TestFindSongFolder:
             pytest.param("Lorem version", id="a version subfolder"),
             pytest.param("_backups", id="a never-read folder"),
             pytest.param("mashup- Inner", id="a mashup inside a mashup"),
+            pytest.param("mashup- Deeper", id="a mashup inside a container's mashup"),
             pytest.param("Template", id="inside a __ folder"),
             pytest.param("Sed Do", id="another folder inside a __ folder"),
             pytest.param("__Old", id="a __ folder in a container"),
@@ -1960,7 +2008,7 @@ class TestFindSongFolder:
         Function under test: :func:`songsheets.service.songs.find_song_folder`
         """
         # Arrange & Act & Assert
-        with pytest.raises(SongLookupError, match=rf"^no such song: '{name}'"):
+        with pytest.raises(SongLookupError, match=rf"^no such song: '{re.escape(name)}'"):
             find_song_folder(songs, name)
 
     def test_two_places(self, songs: Path) -> None:
@@ -1974,6 +2022,24 @@ class TestFindSongFolder:
 
         # Assert
         assert str(caught.value) == ("the song 'twice' is in 2 places: Psalms\\Twice; Twice")
+
+    def test_one_mashup_in_two_song_folders(self, songs: Path) -> None:
+        """When two song folders hold a mashup of one name, find_song_folder should list both.
+
+        Function under test: :func:`songsheets.service.songs.find_song_folder`
+        """
+        # Arrange
+        (songs / "Lorem" / "mashup- Lorem + Ipsum").mkdir()
+
+        # Act
+        with pytest.raises(SongLookupError) as caught:
+            find_song_folder(songs, "mashup- Lorem + Ipsum")
+
+        # Assert
+        assert str(caught.value) == (
+            "the song 'mashup- Lorem + Ipsum' is in 2 places: "
+            "Dolor Sit\\mashup- Lorem + Ipsum; Lorem\\mashup- Lorem + Ipsum"
+        )
 
     def test_a_container_inside_a_container_is_a_song(self, tmp_path: Path) -> None:
         """When a container folder holds a folder named like a container, it is a song.
@@ -2161,7 +2227,7 @@ class TestFindVariantChart:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.service.songs'`.
@@ -2218,7 +2284,8 @@ def song_folders(songs_root: Path, *, mashups: bool = True) -> Iterator[Path]:
 
     That is each folder directly in it, other than a container folder and a folder whose
     name starts with ``__``; each such folder directly in a container folder; and, when
-    ``mashups`` is true, each mashup folder directly in one of those.
+    ``mashups`` is true, each mashup folder directly in one of those that is not itself a
+    mashup (mashups do not nest).
     """
     containers = {_fold(name) for name in CONTAINER_FOLDERS}
     for top in _folders(songs_root):
@@ -2231,7 +2298,7 @@ def song_folders(songs_root: Path, *, mashups: bool = True) -> Iterator[Path]:
         )
         for song in inner:
             yield song
-            if mashups:
+            if mashups and not _is_mashup(song):
                 yield from (sub for sub in _folders(song) if _is_mashup(sub))
 
 
@@ -2346,14 +2413,14 @@ def find_variant_chart(folder: Path, variant: str) -> Path:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon
 uv run ruff check src/songsheets/service tests/service_tree.py tests/unit/test_service_songs.py
 uv run ruff format --check src/songsheets/service tests/service_tree.py tests/unit/test_service_songs.py
 uv run mypy
 uv run lint-imports
 ```
 
-Expected: `40 passed`; ruff `All checks passed!` and `6 files already formatted`;
+Expected: `42 passed`; ruff `All checks passed!` and `6 files already formatted`;
 mypy `Success: no issues found`; `Contracts: 2 kept, 0 broken.` (`songs` imports `chordpro`
 and `profile`, both lower layers).
 
@@ -2489,7 +2556,11 @@ class TestShortcutName:
 
         Function under test: :func:`songsheets.service.shortcuts.shortcut_name`
         """
-        assert shortcut_name(number, folder_name) == expected
+        # Arrange & Act
+        name = shortcut_name(number, folder_name)
+
+        # Assert
+        assert name == expected
 
 
 class TestShortcutBytes:
@@ -2562,13 +2633,23 @@ class TestShortcutBytes:
 class TestReadShortcutTarget:
     """Tests of :func:`songsheets.service.shortcuts.read_shortcut_target`."""
 
-    def test_a_shortcut_windows_made(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "relative",
+        [
+            pytest.param("Songs/Lorem Ipsum", id="plain"),
+            pytest.param("Songs/L" + chr(0xF6) + "rem (Ipsum)", id="an accent"),
+        ],
+    )
+    def test_a_shortcut_windows_made(self, tmp_path: Path, relative: str) -> None:
         """When Windows made the shortcut, read_shortcut_target should give its folder.
+
+        Windows may write the path as ANSI text only, so the accented name checks that
+        reading too.
 
         Function under test: :func:`songsheets.service.shortcuts.read_shortcut_target`
         """
         # Arrange
-        target = folder(tmp_path, "Songs/Lorem Ipsum")
+        target = folder(tmp_path, relative)
         link = tmp_path / "old.lnk"
         powershell(_MAKE_SHORTCUT, SONGSHEETS_LNK=str(link), SONGSHEETS_TARGET=str(target))
 
@@ -2697,7 +2778,7 @@ class TestJudgeShortcut:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q --no-testmon
 ```
 
 Expected: a collection error,
@@ -2946,14 +3027,14 @@ def judge_shortcut(path: Path, target: Path) -> ShortcutJudgment:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q --no-testmon
 uv run ruff check src/songsheets/service tests/unit/test_service_shortcuts.py
 uv run ruff format --check src/songsheets/service tests/unit/test_service_shortcuts.py
 uv run mypy
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon
 ```
 
-Expected: `19 passed` (the tests that start PowerShell take about a second
+Expected: `20 passed` (the tests that start PowerShell take about a second
 each); ruff `All checks passed!` and `6 files already formatted`; mypy
 `Success: no issues found`; the fitness tests pass (`ctypes`, `struct` and `enum` are
 standard library).
@@ -3228,7 +3309,7 @@ class TestPlannedShortcuts:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q --no-testmon
 ```
 
 Expected: a collection error,
@@ -3389,7 +3470,7 @@ def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q --no-testmon
 uv run ruff check src/songsheets/service tests/unit/test_service_resolve.py
 uv run ruff format --check src/songsheets/service tests/unit/test_service_resolve.py
 uv run mypy
@@ -3424,9 +3505,10 @@ uv run mypy
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -q -m "not local"
 ```
 
-Expected: every command passes. The five test files of this plan add 148 tests.
+Expected: every command passes. The five test files of this plan add 152 tests.
 The code of all five tasks was joined in one scratch copy of `main` on 2026-12-08 and passed
-ruff, mypy, `lint-imports`, the fitness tests and these 148 tests.
+ruff, mypy, `lint-imports`, the fitness tests and these tests; after the plan's review the
+same day, the revised code passed again, all 152 tests included.
 
 ## Spec coverage
 
@@ -3455,4 +3537,6 @@ ruff, mypy, `lint-imports`, the fitness tests and these 148 tests.
 - Checkboxes: 0/28 ticked
 - Next task: Task 1: The service data and the package's place in the import rules
 - Known-failing tests / caveats: none. The shared-file steps (Task 1, Steps 5 and 6) may
-  conflict with sibling wave-1 plans; merge by keeping every module (see "Shared files").
+  conflict with sibling wave-1 plans; merge by keeping every module, with `service` below
+  `compose` and joined to an independent sibling's entry where one sits directly above the
+  `chordpro` entry (see "Shared files" and Task 1, Steps 5 and 6).

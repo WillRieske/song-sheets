@@ -17,7 +17,9 @@ paragraph's text is normalized, the hash, and how a range such as `4-6` is read 
 A new `songsheets.cli` module is the `sheets` program: it builds an `argparse` parser from a
 list of `Command` objects and dispatches to the one named. Each command lives in its own
 module in a new `songsheets.commands` package; `commands/paragraphs.py` is the first. The
-notes file is read with the existing `docx_io.read_docx`.
+notes file is read by `notes.read_notes`: a `.docx` through the existing `docx_io.read_docx`
+with a new opt-in keyword, `tab_text=" "`, so a tab inside a reading reads as a space
+(`docx_io`'s default is unchanged); a `.txt` or `.md` file as UTF-8 plain text.
 
 **Tech Stack:** Python 3.12, `uv`, the standard library only (`argparse`, `hashlib`, `re`),
 pytest with hypothesis, ruff, mypy (strict), import-linter.
@@ -29,11 +31,11 @@ pytest with hypothesis, ruff, mypy (strict), import-linter.
   layers contract in `pyproject.toml` and `tests/fitness/test_pure_imports.py` enforce.
 - **Running tests.** This machine lets one heavy test run happen at a time, so every command
   that runs tests is written
-  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
-  pytest command is blocked by a hook). Inside a task, run only that task's test files and
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q --no-testmon`
+  (an unwrapped pytest command is blocked by a hook; `--no-testmon` makes every named test
+  run, so a pass count is trustworthy). Inside a task, run only that task's test files and
   `tests/fitness`, never the whole suite; the whole suite runs once, in "After the last
-  task". testmon is on by default: an immediate re-run with nothing changed selects no tests,
-  which is not a failure. A wait on the machine-wide lock can be long, so run the command in
+  task". A wait on the machine-wide lock can be long, so run the command in
   the background when a tool call has a time limit. ruff, mypy, `lint-imports` and
   `pre-commit` commands need no wrapper.
 - **No song words and no Scripture text** in any file of the repository: code, tests,
@@ -61,8 +63,13 @@ pytest with hypothesis, ruff, mypy (strict), import-linter.
 
 In this plan:
 
-- `songsheets.notes`: numbering a notes file's paragraphs, the four-digit hash, reading and
-  checking a paragraph range, and the service description's `paragraphs ... @....` option.
+- `songsheets.notes`: reading a notes file (`.docx`, `.txt` or `.md`), numbering its
+  paragraphs, the four-digit hash, reading and checking a paragraph range, and the service
+  description's `paragraphs ... @....` option.
+- `docx_io.read_docx(path, *, tab_text="")` and `from_bytes(..., *, tab_text="")`: an opt-in
+  keyword that reads a tab in run text as `tab_text` instead of dropping it. The tab is still
+  counted under `tabs` in `left_behind`, and the default (`""`) keeps today's behavior for
+  every other reader (Task 1, Steps 1 to 4).
 - The `sheets` command line: the `[project.scripts]` entry, `songsheets.cli` and the
   `songsheets.commands` package, built so later commands are one module and one line each.
 - `sheets paragraphs <notes file>` and `sheets paragraphs <notes file> <range>`.
@@ -79,14 +86,17 @@ Out of this plan:
   `meta`).
 - The `service-files` skill (section 4.6), which runs `sheets paragraphs` and copies from its
   output. Skills are build step 9. This plan fixes the output it will copy from.
-- Notes files that are not `.docx`.
+- Notes files of any kind other than `.docx`, `.txt` and `.md` (`.doc`, `.rtf`, `.odt`):
+  `read_notes` refuses them with an error naming the kinds it reads.
 
 ## Dependencies
 
 This plan assumes only what is on `main` today: `songsheets.docx_io` (`read_docx`,
-`DocxError`, `Document`, `Paragraph`, `Line`, `Run`, `PageSetup`) and the test helpers in
-`tests/docx_helpers.py` (`write_docx`, `word_part`). It needs nothing from the other wave-1
-plans.
+`from_bytes`, `DocxError`, `Document`, `Paragraph`, `Line`, `Run`, `PageSetup`) and the test
+helpers in `tests/docx_helpers.py` (`write_docx`, `word_part`). It needs nothing from the
+other wave-1 plans. It edits `src/songsheets/docx_io.py` and `tests/unit/test_docx_io.py`
+(Task 1, Steps 1 to 4), adding one keyword whose default keeps every existing caller's
+result unchanged.
 
 ## For sibling plans
 
@@ -97,22 +107,32 @@ Six other plans for wave 1 are being written at the same time (`files`, `render`
   and the `songsheets.commands` package (Task 3). The rule checker plan (`sheets check`) may
   also need the entry point. **Whichever of the two runs second adds a subcommand instead of
   creating the entry point**: a module `src/songsheets/commands/<name>.py` exposing
-  `COMMAND = Command(...)`, one import in `cli.py` and one entry in `cli.COMMANDS`. If the
-  rule checker plan ran first and made its own `cli.py`, merge the two: keep one parser, one
-  `CommandError` and the conventions in `songsheets/commands/__init__.py`.
-- **The `service` plan** should number paragraphs and check a reading with this plan's
-  `songsheets.notes`, so `sheets paragraphs` and `sheets service` can never disagree:
-  `numbered_paragraphs(read_docx(path))` for the paragraphs, `parse_range` for the
-  `paragraphs 4-6` part, `pick` for the texts (it raises `NotesError` past the end) and
-  `reading_hash(texts)` to compare with the `@3f9a` part. Its module goes in a layer above
-  `songsheets.notes`. If the `service` plan runs first and defines its own hashing, the
-  second to run moves it into `songsheets.notes`.
+  `COMMAND = Command(...)`, one import in `cli.py` and one entry in `cli.COMMANDS`, the
+  commands in alphabetical order. The rule checker plan's Task 9 Step 3b writes
+  `commands/__init__.py` and `cli.py` with the same text as Task 3 here (only its import line
+  and `COMMANDS` line name `check`), so Task 3 Step 3 checks for them first and keeps them.
+- **The `service` plan** checks a reading with this plan's `songsheets.notes`, so
+  `sheets paragraphs` and `sheets service` can never disagree. The interface it should use:
+  `read_notes(path).paragraphs` for the numbered paragraphs (`read_notes` reads `.docx`,
+  `.txt` and `.md`, reads a tab as a space, and raises `NotesError` naming the file for any
+  file it cannot read), `pick(paragraphs, ParagraphRange(first, last))` for the texts (it
+  raises `NotesError` past the end) and `reading_hash(texts)` to compare with the `@3f9a`
+  part (both are lowercase hexadecimal). It must not call `numbered_paragraphs(read_docx(path))`
+  itself: that drops tabs and reads only `.docx`, so its hashes would differ from the ones
+  `sheets paragraphs` prints. The `service` plan parses `paragraphs 4-6 @3f9a` itself;
+  `parse_range` is there if it prefers one rule for both (this plan accepts the digits 0 to 9
+  only). The module that calls `read_notes` goes in a layer above `songsheets.notes`.
 - **Shared files that may conflict.** `pyproject.toml` (the layers contract and
   `[project.scripts]`), `tests/fitness/test_pure_imports.py` (the set of module names and the
-  `allowed_internal` rows), `src/songsheets/cli.py` (the `COMMANDS` line) and `README.md`.
-  Each edit is its own small step below. When merging with a sibling plan that also adds
-  modules, keep both plans' layer lines (every module's layer must sit above the layers it
-  imports) and both plans' names in the fitness test. No task here edits `profile.py`.
+  `allowed_internal` rows), `src/songsheets/cli.py` (the `COMMANDS` line),
+  `src/songsheets/docx_io.py` and `tests/unit/test_docx_io.py` (the `tab_text` keyword and
+  its test; no other wave-1 plan edits them) and `README.md`. Each edit is its own small step
+  below. When merging with a sibling plan that also adds modules, keep both plans' layer
+  lines (every module's layer must sit above the layers it imports; `songsheets.cli` and
+  `songsheets.commands` stay the two highest) and both plans' names in the fitness test. Each
+  `TestAllowedInternal` row lists every module in a lower layer, so with sibling modules on
+  the branch the rows below gain their names: the failing test's message gives the exact set
+  `allowed_internal` returns. No task here edits `profile.py`.
 
 ## Design decisions this plan makes
 
@@ -123,9 +143,23 @@ The spec leaves these open; each is the simplest reading that keeps `sheets para
   breaks in Word) are joined by a line feed before normalizing, so the lines of one paragraph
   hash as one paragraph with spaces between them. A column break in the middle of a Word
   paragraph divides it in two, because `docx_io` does. A page break does not.
+- **A tab reads as a space** (the user's answer, 2026-12-08: a real notes file has tabs
+  inside a reading). `read_notes` calls `read_docx(path, tab_text=" ")`; `docx_io`'s default
+  still drops a tab, so charts and the rule checker see no change, and the tab is still
+  counted under `tabs`.
+- **Text files.** A `.txt` or `.md` notes file is read as UTF-8 (a byte order mark is
+  allowed); a file that is not UTF-8 is an error naming it. A paragraph is a run of lines
+  that are not blank; blank lines (empty or only white space) separate paragraphs and take no
+  number, so the numbering matches what a reader sees. The lines of one paragraph are joined
+  with a space and normalized as a `.docx` paragraph is, so a reading hashes the same however
+  it is wrapped, and the same as the same text in a `.docx`. **Markdown is read as plain
+  text:** `#`, `*` and other markup are kept as typed, so a heading line followed by a blank
+  line is a paragraph of its own and its first word shown is `#`. This keeps the reader
+  simple and the hash stable. Any other suffix is an error naming the kinds read.
 - **Text `docx_io` does not read is never numbered:** tables, text boxes, footnotes,
   comments. The command prints a note on standard error when the file holds tables or
-  pictures and text boxes, so a reading inside one is not silently missing.
+  pictures and text boxes, so a reading inside one is not silently missing. The user
+  answered (2026-12-08) that readings are never kept in tables; the note stays as a guard.
 - **Ranges** are written with the digits 0 to 9 and one hyphen, no spaces: `4`, `4-6`.
   `4-4` is read as `4`, and the line printed is `paragraphs 4 @....`.
 - **Output.** The list is one row per paragraph, `<number>  <first two words>  @<hash>`, with
@@ -142,7 +176,9 @@ The spec leaves these open; each is the simplest reading that keeps `sheets para
 
 | File | Responsibility | Task |
 |---|---|---|
-| `src/songsheets/notes.py` (create) | Numbered paragraphs, normalizing, the hash, ranges, the service option | 1, 2 |
+| `src/songsheets/docx_io.py` (edit, shared) | The opt-in `tab_text` keyword of `read_docx` and `from_bytes` | 1 |
+| `tests/unit/test_docx_io.py` (edit, shared) | One test of `tab_text`: dropped by default, read when given, counted both ways | 1 |
+| `src/songsheets/notes.py` (create) | Reading a notes file (`.docx`, `.txt`, `.md`), numbered paragraphs, normalizing, the hash, ranges, the service option | 1, 2 |
 | `tests/unit/test_notes.py` (create) | Unit tests of `notes` | 1, 2 |
 | `src/songsheets/commands/__init__.py` (create) | `Command`, `CommandError` and the conventions every command keeps | 3 |
 | `src/songsheets/cli.py` (create in 3, edit in 4) | The `sheets` program: parser, dispatch, errors, `main` | 3, 4 |
@@ -159,8 +195,9 @@ How the pieces fit:
 ```text
 sheets (console script) -> cli.main -> cli.run(argv, COMMANDS)
   -> argparse picks a Command -> commands.paragraphs._run(args)
-     -> docx_io.read_docx(path) -> Document
-     -> notes.numbered_paragraphs(document) -> ("Lorem ipsum ...", ...)
+     -> notes.read_notes(path) -> NotesFile(paragraphs, left_behind)
+          .docx: docx_io.read_docx(path, tab_text=" ") -> notes.numbered_paragraphs
+          .txt / .md: UTF-8 text -> notes.text_paragraphs
      -> notes.rows(...) -> formatted rows      (no range)
      -> notes.service_option(..., parse_range("2-3")) -> "paragraphs 2-3 @8bad"
 ```
@@ -186,8 +223,14 @@ Spec section 4.4 and decision D18. The hashes in the tests were worked out once 
 rule fails the tests. For example `reading_hash(["Lorem ipsum", "Dolor sit"])` hashes
 `Lorem ipsum` + line feed + `Dolor sit`, whose SHA-256 starts `61e9`.
 
+Steps 1 to 4 first give `docx_io` the opt-in `tab_text` keyword and commit it on its own,
+because `docx_io.py` is a shared file and no hash in this plan may be computed from a tab
+dropped. Steps 5 to 10 write `notes`.
+
 **Files:**
 
+- Modify: `src/songsheets/docx_io.py` (shared; Steps 1 to 4 only)
+- Modify: `tests/unit/test_docx_io.py` (shared; one test added)
 - Create: `src/songsheets/notes.py`
 - Test: `tests/unit/test_notes.py` (create)
 - Modify: `pyproject.toml` (layers contract; shared, see "For sibling plans")
@@ -195,20 +238,156 @@ rule fails the tests. For example `reading_hash(["Lorem ipsum", "Dolor sit"])` h
 
 **Interfaces:**
 
-- Consumes: `songsheets.docx_io.Document` (`paragraphs: tuple[Paragraph, ...]`),
-  `Paragraph` (`lines: tuple[Line, ...]`), `Line` (`runs: tuple[Run, ...]`), `Run` (`text: str`).
-- Produces:
+- Consumes: `songsheets.docx_io.Document` (`paragraphs: tuple[Paragraph, ...]`,
+  `left_behind: dict[str, int]`), `Paragraph` (`lines: tuple[Line, ...]`), `Line`
+  (`runs: tuple[Run, ...]`), `Run` (`text: str`), `DocxError`.
+- Produces in `songsheets.docx_io` (Steps 1 to 4):
+  - `def read_docx(path: Path, *, tab_text: str = "") -> Document`
+  - `def from_bytes(data: bytes, name: str = "document", *, tab_text: str = "") -> Document`
+  - A tab in a run's text is read as `tab_text` (dropped by default, as today) and counted
+    under `left_behind["tabs"]` either way.
+- Produces in `songsheets.notes` (Steps 5 to 10):
   - `HASH_DIGITS: int = 4`
+  - `NOTES_SUFFIXES: tuple[str, ...] = (".docx", ".md", ".txt")`
   - `class NotesError(ValueError)`
   - `@dataclass(frozen=True) class ParagraphRow: number: int; first_words: str; hash: str`
+  - `@dataclass(frozen=True) class NotesFile: paragraphs: tuple[str, ...];
+    left_behind: dict[str, int] = {}` (what `read_docx` skipped; always empty for text)
   - `def normalize(text: str) -> str`
   - `def paragraph_text(paragraph: Paragraph) -> str`
   - `def numbered_paragraphs(document: Document) -> tuple[str, ...]` (paragraph 1 at index 0)
+  - `def text_paragraphs(text: str) -> tuple[str, ...]` (plain text; markup kept)
+  - `def read_notes(path: Path) -> NotesFile` (raises `NotesError` naming the file)
   - `def first_words(text: str, count: int = 2) -> str`
   - `def reading_hash(texts: Sequence[str]) -> str` (raises `NotesError` when empty)
   - `def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1: Write the failing `docx_io` test (shared file)**
+
+In `tests/unit/test_docx_io.py`, add this test at the end of `class TestReadDocx`, directly
+above the module-level `def make_footer_docx(` (it uses the file's own `make_docx`, `para`
+and `texts` helpers):
+
+```python
+    @pytest.mark.parametrize(
+        ("tab_text", "expected"),
+        [
+            pytest.param(None, "Loremipsum", id="dropped by default"),
+            pytest.param(" ", "Lorem ipsum", id="read as the text given"),
+        ],
+    )
+    def test_when_a_run_holds_a_tab_read_docx_should_drop_it_unless_tab_text_is_given(
+        self, tmp_path: Path, tab_text: str | None, expected: str
+    ) -> None:
+        """When a run holds a tab, read_docx should read it as tab_text, and count it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(
+            tmp_path / "t.docx", para("<w:r><w:t>Lorem</w:t><w:tab/><w:t>ipsum</w:t></w:r>")
+        )
+
+        # Act
+        document = read_docx(path) if tab_text is None else read_docx(path, tab_text=tab_text)
+
+        # Assert
+        assert texts(document.paragraphs[0].lines) == [[expected]]
+        assert document.left_behind == {"tabs": 1}
+```
+
+- [ ] **Step 2: Run it and see it fail**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q --no-testmon
+```
+
+Expected: one failure, `read as the text given`, with
+`TypeError: read_docx() got an unexpected keyword argument 'tab_text'`; every other test
+passes.
+
+- [ ] **Step 3: Add the `tab_text` keyword to `docx_io` (shared file)**
+
+Five small edits to `src/songsheets/docx_io.py`; nothing else in the file changes.
+
+1. In the module docstring, add this paragraph after the one that ends
+   `A size of 0 is read as not given and is not counted.`:
+
+   ```text
+   A tab in a run's text is dropped and counted under ``tabs``. A reader that needs the gap
+   (``notes``, where a reading may hold a tab) passes ``tab_text=" "`` to ``read_docx`` or
+   ``from_bytes``; the tab is then read as that text and still counted.
+   ```
+
+2. In `class _Context`, add a last field after `left: Counter[str] = ...`:
+
+   ```python
+       tab_text: str = ""
+   ```
+
+   and add this sentence at the end of the class docstring:
+
+   ```text
+   A tab in a run is read as ``tab_text`` (nothing, by default).
+   ```
+
+3. In `_read_run`, replace
+
+   ```python
+           elif tag == _W + "tab":
+               context.left["tabs"] += 1
+   ```
+
+   with
+
+   ```python
+           elif tag == _W + "tab":
+               context.left["tabs"] += 1
+               text += context.tab_text
+   ```
+
+4. Give `_read_archive` the keyword and pass it to `_Context`: its signature becomes
+   `def _read_archive(archive: zipfile.ZipFile, name: str, *, tab_text: str = "") -> Document:`
+   and its `_Context(...)` call gains the argument `tab_text=tab_text,` after `left=left,`.
+
+5. Give `from_bytes` and `read_docx` the keyword and pass it down:
+   - `def from_bytes(data: bytes, name: str = "document", *, tab_text: str = "") -> Document:`,
+     its call becomes `return _read_archive(archive, name, tab_text=tab_text)`, and its
+     docstring's first paragraph ends with the sentence below.
+   - `def read_docx(path: Path, *, tab_text: str = "") -> Document:`, its last line becomes
+     `return from_bytes(data, str(path), tab_text=tab_text)`, and its docstring's first
+     paragraph ends with the same sentence.
+
+   ```text
+   A tab in run text is read as ``tab_text`` (dropped by default) and counted under
+   ``tabs`` either way.
+   ```
+
+- [ ] **Step 4: Run the tests and checks, then commit**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q --no-testmon
+uv run ruff check src/songsheets/docx_io.py tests/unit/test_docx_io.py
+uv run ruff format --check src/songsheets/docx_io.py tests/unit/test_docx_io.py
+uv run mypy src/songsheets/docx_io.py tests/unit/test_docx_io.py
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+```
+
+Expected: every test passes, the two new cases included; ruff `All checks passed!` and
+`2 files already formatted`; mypy `Success: no issues found in 2 source files`; every fitness
+test passes.
+
+```bash
+git add src/songsheets/docx_io.py tests/unit/test_docx_io.py
+```
+
+```bash
+git commit -m "feat(docx_io): read a tab as given text when asked, still counting it"
+```
+
+Then check it landed: `git log --oneline -1` shows the message above.
+
+- [ ] **Step 5: Write the failing `notes` tests**
 
 Create `tests/unit/test_notes.py`:
 
@@ -220,6 +399,8 @@ SHA-256 of the normalized text, worked out once with :mod:`hashlib` and written 
 constant, so a change to the hashing rule fails these tests.
 """
 
+from pathlib import Path
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -228,14 +409,18 @@ from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run
 from songsheets.notes import (
     HASH_DIGITS,
     NotesError,
+    NotesFile,
     ParagraphRow,
     first_words,
     normalize,
     numbered_paragraphs,
     paragraph_text,
+    read_notes,
     reading_hash,
     rows,
+    text_paragraphs,
 )
+from tests.docx_helpers import word_part, write_docx
 
 SIX = (
     "Lorem ipsum dolor sit amet.",
@@ -341,6 +526,128 @@ class TestNumberedParagraphs:
         assert numbered_paragraphs(document(paragraph(" "), paragraph(""))) == ()
 
 
+class TestTextParagraphs:
+    """Tests of :func:`songsheets.notes.text_paragraphs`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("Lorem ipsum\n\nDolor sit\n", ("Lorem ipsum", "Dolor sit"), id="a blank"),
+            pytest.param("Lorem ipsum\ndolor  sit\n", ("Lorem ipsum dolor sit",), id="wrapped"),
+            pytest.param("\n \n\tLorem\n\n \t\n\nIpsum", ("Lorem", "Ipsum"), id="many blanks"),
+            pytest.param("# Lorem\n\n*Ipsum* dolor\n", ("# Lorem", "*Ipsum* dolor"), id="markup"),
+            pytest.param("", (), id="empty"),
+        ],
+    )
+    def test_blank_lines_separate_paragraphs(self, text: str, expected: tuple[str, ...]) -> None:
+        """When text has blank lines, text_paragraphs should split there and join the rest.
+
+        Function under test: :func:`songsheets.notes.text_paragraphs`
+        """
+        assert text_paragraphs(text) == expected
+
+
+class TestReadNotes:
+    """Tests of :func:`songsheets.notes.read_notes`."""
+
+    def test_a_tab_in_a_word_file_reads_as_a_space(self, tmp_path: Path) -> None:
+        """When a .docx paragraph holds a tab, read_notes should read a space and keep the count.
+
+        Function under test: :func:`songsheets.notes.read_notes`
+        """
+        # Arrange
+        path = tmp_path / "tab.docx"
+        body = "<w:p><w:r><w:t>Lorem</w:t><w:tab/><w:t>ipsum</w:t></w:r></w:p>"
+        write_docx(
+            path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
+        )
+
+        # Act
+        notes = read_notes(path)
+
+        # Assert
+        assert notes == NotesFile(("Lorem ipsum",), {"tabs": 1})
+
+    def test_markdown_is_read_as_plain_text(self, tmp_path: Path) -> None:
+        """When a .md file has a heading and a wrapped paragraph, read_notes should keep markup.
+
+        Function under test: :func:`songsheets.notes.read_notes`
+        """
+        # Arrange
+        path = tmp_path / "lorem.md"
+        path.write_text(
+            "# Lorem ipsum\n\nDolor sit amet,\nconsectetur elit.\n\n\nSed do eiusmod.\n",
+            encoding="utf-8",
+        )
+
+        # Act
+        notes = read_notes(path)
+
+        # Assert
+        expected = ("# Lorem ipsum", "Dolor sit amet, consectetur elit.", "Sed do eiusmod.")
+        assert notes == NotesFile(expected)
+
+    def test_a_text_file_hashes_as_the_same_text_in_a_word_file(self, tmp_path: Path) -> None:
+        """When a .txt holds a .docx's paragraphs wrapped, read_notes should give the same hash.
+
+        Function under test: :func:`songsheets.notes.read_notes`
+        """
+        # Arrange
+        text_file = tmp_path / "lorem.txt"
+        text_file.write_text("Lorem ipsum\ndolor sit amet.\n\n" + SIX[1] + "\n", encoding="utf-8")
+        word_file = tmp_path / "lorem.docx"
+        write_docx(word_file, [SIX[0], "", SIX[1]])
+
+        # Act
+        from_text = read_notes(text_file).paragraphs
+        from_word = read_notes(word_file).paragraphs
+
+        # Assert
+        assert from_text == from_word == SIX[:2]
+        assert reading_hash(from_text) == reading_hash(from_word)
+
+    def test_a_byte_order_mark_is_not_text(self, tmp_path: Path) -> None:
+        """When a .txt file starts with a byte order mark, read_notes should leave it out.
+
+        Function under test: :func:`songsheets.notes.read_notes`
+        """
+        # Arrange
+        path = tmp_path / "lorem.txt"
+        path.write_bytes(b"\xef\xbb\xbfLorem ipsum\r\n")
+
+        # Act
+        notes = read_notes(path)
+
+        # Assert
+        assert notes == NotesFile(("Lorem ipsum",))
+
+    @pytest.mark.parametrize(
+        ("name", "data", "message"),
+        [
+            pytest.param("lorem.txt", b"Lorem \xff ipsum\n", "not UTF-8 text", id="not UTF-8"),
+            pytest.param("lorem.rtf", b"Lorem\n", "is .docx, .md or .txt", id="another kind"),
+            pytest.param("missing.txt", None, "cannot be read", id="no text file"),
+            pytest.param("missing.docx", None, "cannot be read", id="no Word file"),
+        ],
+    )
+    def test_a_file_that_cannot_be_read_raises_naming_it(
+        self, tmp_path: Path, name: str, data: bytes | None, message: str
+    ) -> None:
+        """When a notes file cannot be read, read_notes should raise NotesError naming it.
+
+        Function under test: :func:`songsheets.notes.read_notes`
+        """
+        # Arrange
+        path = tmp_path / name
+        if data is not None:
+            path.write_bytes(data)
+
+        # Act & Assert
+        with pytest.raises(NotesError, match=message) as raised:
+            read_notes(path)
+        assert str(path) in str(raised.value)
+
+
 class TestFirstWords:
     """Tests of :func:`songsheets.notes.first_words`."""
 
@@ -438,15 +745,15 @@ class TestRows:
         assert all(len(row.first_words.split()) == 2 for row in found)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [ ] **Step 6: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.notes'`.
 
-- [ ] **Step 3: Write the implementation**
+- [ ] **Step 7: Write the implementation**
 
 Create `src/songsheets/notes.py`:
 
@@ -456,13 +763,16 @@ Create `src/songsheets/notes.py`:
 Spec section 4.4 and decision D18. A service description points at a reading by paragraph
 numbers and a hash of their text, `paragraphs 4-6 @3f9a`, so a notes file edited after the line
 was written is caught instead of printing the wrong passage. `sheets paragraphs` and the
-`service` module both number paragraphs with `numbered_paragraphs`, so they always agree.
+`service` module both read a notes file with `read_notes`, so they always agree.
 
-A **paragraph** is a paragraph of the file that is not empty or only white space, numbered
-from 1 in the order they appear. It is a paragraph as `docx_io` reads it: its lines (ended by
-manual line breaks) are joined by a line feed, and a column break in the middle of a Word
-paragraph divides it in two. Text in tables, text boxes, footnotes and comments is not read,
-so it is never numbered.
+A notes file is a `.docx`, `.txt` or `.md` file. A **paragraph** is a paragraph of the file
+that is not empty or only white space, numbered from 1 in the order they appear. In a `.docx`
+it is a paragraph as `docx_io` reads it: its lines (ended by manual line breaks) are joined by
+a line feed, a tab reads as a space, and a column break in the middle of a Word paragraph
+divides it in two. Text in tables, text boxes, footnotes and comments is not read, so it is
+never numbered. In a `.txt` or `.md` file (UTF-8) it is a run of lines that are not blank,
+joined by a space; blank lines separate paragraphs. Markdown is read as plain text: its
+markup is kept as typed.
 
 The hash is the first four hexadecimal digits of the SHA-256 of the named paragraphs' text:
 each paragraph trimmed, every run of white space turned into one space, the paragraphs joined
@@ -472,16 +782,20 @@ first two words of a paragraph (spec rule 7.1).
 
 import hashlib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from songsheets.docx_io import Document, Paragraph
+from songsheets.docx_io import Document, DocxError, Paragraph, read_docx
 
 HASH_DIGITS = 4
 """How many hexadecimal digits of the SHA-256 a service description keeps."""
 
+NOTES_SUFFIXES = (".docx", ".md", ".txt")
+"""The kinds of notes file ``read_notes`` reads."""
+
 
 class NotesError(ValueError):
-    """A paragraph number or range that is badly written or does not fit the file."""
+    """A notes file that cannot be read, or a paragraph range that is bad or does not fit it."""
 
 
 @dataclass(frozen=True)
@@ -491,6 +805,18 @@ class ParagraphRow:
     number: int
     first_words: str
     hash: str
+
+
+@dataclass(frozen=True)
+class NotesFile:
+    """A notes file's numbered paragraphs (paragraph 1 at index 0), normalized.
+
+    ``left_behind`` is what ``read_docx`` counted and did not read (tables, pictures, ...);
+    it is always empty for a text file.
+    """
+
+    paragraphs: tuple[str, ...]
+    left_behind: dict[str, int] = field(default_factory=dict)
 
 
 def normalize(text: str) -> str:
@@ -514,6 +840,50 @@ def numbered_paragraphs(document: Document) -> tuple[str, ...]:
     """
     texts = (paragraph_text(paragraph) for paragraph in document.paragraphs)
     return tuple(text for text in texts if text)
+
+
+def text_paragraphs(text: str) -> tuple[str, ...]:
+    """Return the paragraphs of plain text, normalized: runs of lines that are not blank.
+
+    Blank lines (empty or only white space) separate paragraphs and take no number; the
+    lines of one paragraph are joined by a space. Markup (Markdown's ``#`` or ``*``) is kept
+    as typed, so a heading line with a blank line after it is a paragraph of its own.
+    """
+    paragraphs: list[str] = []
+    lines: list[str] = []
+    for line in [*text.splitlines(), ""]:
+        if line.strip():
+            lines.append(line)
+        elif lines:
+            paragraphs.append(normalize(" ".join(lines)))
+            lines = []
+    return tuple(paragraphs)
+
+
+def read_notes(path: Path) -> NotesFile:
+    """Read a notes file (``.docx``, ``.txt`` or ``.md``) into its numbered paragraphs.
+
+    A ``.docx`` is read by ``read_docx`` with each tab read as a space, so a reading typed
+    with a tab keeps the gap. A ``.txt`` or ``.md`` file is read as UTF-8 (a byte order mark
+    is allowed) by ``text_paragraphs``. Raises ``NotesError`` naming the file for another
+    kind of file, a file that cannot be read, and text that is not UTF-8.
+    """
+    suffix = path.suffix.lower()
+    if suffix not in NOTES_SUFFIXES:
+        raise NotesError(f"{path}: not a notes file; a notes file is .docx, .md or .txt")
+    if suffix == ".docx":
+        try:
+            document = read_docx(path, tab_text=" ")
+        except DocxError as error:
+            raise NotesError(str(error)) from error
+        return NotesFile(numbered_paragraphs(document), dict(document.left_behind))
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as error:
+        raise NotesError(f"{path}: cannot be read ({error})") from error
+    except UnicodeDecodeError as error:
+        raise NotesError(f"{path}: not UTF-8 text (byte {error.start})") from error
+    return NotesFile(text_paragraphs(text))
 
 
 def first_words(text: str, count: int = 2) -> str:
@@ -541,26 +911,30 @@ def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [ ] **Step 8: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
 uv run ruff check src/songsheets/notes.py tests/unit/test_notes.py
 uv run ruff format --check src/songsheets/notes.py tests/unit/test_notes.py
 uv run mypy src/songsheets/notes.py tests/unit/test_notes.py
 ```
 
-Expected: `22 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
+Expected: `35 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
 `Success: no issues found in 2 source files`.
 
-- [ ] **Step 5: Put `notes` in the layers contract (shared files)**
+- [ ] **Step 9: Put `notes` in the layers contract (shared files)**
 
 `tests/fitness/test_pure_imports.py` now fails: `src/songsheets/notes.py` belongs to no
 layer, so it would never be checked. This step edits two files other wave-1 plans also edit;
-keep it to exactly these lines.
+keep it to exactly these lines, and keep every line a sibling plan already added.
 
 In `pyproject.toml`, in the `[[tool.importlinter.contracts]]` whose `type = "layers"`, add
-`"songsheets.notes",` as the new first entry of `layers`, so the list reads:
+`"songsheets.notes",` as a new entry directly above the
+`"songsheets.chordpro | songsheets.placement | songsheets.docx_io",` entry (above any entry a
+sibling plan put there too, such as `songsheets.service`, and always below
+`"songsheets.commands",` if the rule checker plan already added it). On `main` the list then
+reads:
 
 ```toml
 layers = [
@@ -575,8 +949,9 @@ layers = [
 In `tests/fitness/test_pure_imports.py`, in
 `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair`, change the
 docstring's first line to
-`"""When the real pyproject.toml is read, LAYERS should hold every module.` and replace the
-one-line `assert names == {...}` with:
+`"""When the real pyproject.toml is read, LAYERS should hold every module.` (the `files`
+plan writes the same line) and replace the one-line `assert names == {...}` with the set
+below, keeping any name a sibling plan already added:
 
 ```python
         assert names == {
@@ -591,7 +966,9 @@ one-line `assert names == {...}` with:
 ```
 
 In the same file, in `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add
-this row after the `("docx_io", ...)` row of the `parametrize` list:
+this row after the `("docx_io", ...)` row of the `parametrize` list (with sibling modules on
+the branch, it also lists every module in a lower layer; the failing test's message gives the
+exact set):
 
 ```python
             ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
@@ -608,14 +985,14 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 Expected: `1 file already formatted`; `Contracts: 2 kept, 0 broken.`; every fitness test
 passes, with `notes`'s imports now checked.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git add src/songsheets/notes.py tests/unit/test_notes.py pyproject.toml tests/fitness/test_pure_imports.py
 ```
 
 ```bash
-git commit -m "feat(notes): number a notes file's paragraphs and hash them"
+git commit -m "feat(notes): read a notes file, number its paragraphs and hash them"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
@@ -651,6 +1028,7 @@ In `tests/unit/test_notes.py`, replace the `from songsheets.notes import (...)` 
 from songsheets.notes import (
     HASH_DIGITS,
     NotesError,
+    NotesFile,
     ParagraphRange,
     ParagraphRow,
     first_words,
@@ -659,9 +1037,11 @@ from songsheets.notes import (
     paragraph_text,
     parse_range,
     pick,
+    read_notes,
     reading_hash,
     rows,
     service_option,
+    text_paragraphs,
 )
 ```
 
@@ -822,7 +1202,7 @@ class TestServiceOption:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'ParagraphRange' from
@@ -841,13 +1221,16 @@ changes.
 Spec section 4.4 and decision D18. A service description points at a reading by paragraph
 numbers and a hash of their text, `paragraphs 4-6 @3f9a`, so a notes file edited after the line
 was written is caught instead of printing the wrong passage. `sheets paragraphs` and the
-`service` module both number paragraphs with `numbered_paragraphs`, so they always agree.
+`service` module both read a notes file with `read_notes`, so they always agree.
 
-A **paragraph** is a paragraph of the file that is not empty or only white space, numbered
-from 1 in the order they appear. It is a paragraph as `docx_io` reads it: its lines (ended by
-manual line breaks) are joined by a line feed, and a column break in the middle of a Word
-paragraph divides it in two. Text in tables, text boxes, footnotes and comments is not read,
-so it is never numbered.
+A notes file is a `.docx`, `.txt` or `.md` file. A **paragraph** is a paragraph of the file
+that is not empty or only white space, numbered from 1 in the order they appear. In a `.docx`
+it is a paragraph as `docx_io` reads it: its lines (ended by manual line breaks) are joined by
+a line feed, a tab reads as a space, and a column break in the middle of a Word paragraph
+divides it in two. Text in tables, text boxes, footnotes and comments is not read, so it is
+never numbered. In a `.txt` or `.md` file (UTF-8) it is a run of lines that are not blank,
+joined by a space; blank lines separate paragraphs. Markdown is read as plain text: its
+markup is kept as typed.
 
 The hash is the first four hexadecimal digits of the SHA-256 of the named paragraphs' text:
 each paragraph trimmed, every run of white space turned into one space, the paragraphs joined
@@ -858,18 +1241,22 @@ first two words of a paragraph (spec rule 7.1).
 import hashlib
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from songsheets.docx_io import Document, Paragraph
+from songsheets.docx_io import Document, DocxError, Paragraph, read_docx
 
 HASH_DIGITS = 4
 """How many hexadecimal digits of the SHA-256 a service description keeps."""
+
+NOTES_SUFFIXES = (".docx", ".md", ".txt")
+"""The kinds of notes file ``read_notes`` reads."""
 
 _RANGE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
 
 
 class NotesError(ValueError):
-    """A paragraph number or range that is badly written or does not fit the file."""
+    """A notes file that cannot be read, or a paragraph range that is bad or does not fit it."""
 
 
 @dataclass(frozen=True)
@@ -907,6 +1294,18 @@ class ParagraphRange:
         return f"{self.first}-{self.last}"
 
 
+@dataclass(frozen=True)
+class NotesFile:
+    """A notes file's numbered paragraphs (paragraph 1 at index 0), normalized.
+
+    ``left_behind`` is what ``read_docx`` counted and did not read (tables, pictures, ...);
+    it is always empty for a text file.
+    """
+
+    paragraphs: tuple[str, ...]
+    left_behind: dict[str, int] = field(default_factory=dict)
+
+
 def normalize(text: str) -> str:
     """Return ``text`` trimmed, with every run of white space turned into one space.
 
@@ -928,6 +1327,50 @@ def numbered_paragraphs(document: Document) -> tuple[str, ...]:
     """
     texts = (paragraph_text(paragraph) for paragraph in document.paragraphs)
     return tuple(text for text in texts if text)
+
+
+def text_paragraphs(text: str) -> tuple[str, ...]:
+    """Return the paragraphs of plain text, normalized: runs of lines that are not blank.
+
+    Blank lines (empty or only white space) separate paragraphs and take no number; the
+    lines of one paragraph are joined by a space. Markup (Markdown's ``#`` or ``*``) is kept
+    as typed, so a heading line with a blank line after it is a paragraph of its own.
+    """
+    paragraphs: list[str] = []
+    lines: list[str] = []
+    for line in [*text.splitlines(), ""]:
+        if line.strip():
+            lines.append(line)
+        elif lines:
+            paragraphs.append(normalize(" ".join(lines)))
+            lines = []
+    return tuple(paragraphs)
+
+
+def read_notes(path: Path) -> NotesFile:
+    """Read a notes file (``.docx``, ``.txt`` or ``.md``) into its numbered paragraphs.
+
+    A ``.docx`` is read by ``read_docx`` with each tab read as a space, so a reading typed
+    with a tab keeps the gap. A ``.txt`` or ``.md`` file is read as UTF-8 (a byte order mark
+    is allowed) by ``text_paragraphs``. Raises ``NotesError`` naming the file for another
+    kind of file, a file that cannot be read, and text that is not UTF-8.
+    """
+    suffix = path.suffix.lower()
+    if suffix not in NOTES_SUFFIXES:
+        raise NotesError(f"{path}: not a notes file; a notes file is .docx, .md or .txt")
+    if suffix == ".docx":
+        try:
+            document = read_docx(path, tab_text=" ")
+        except DocxError as error:
+            raise NotesError(str(error)) from error
+        return NotesFile(numbered_paragraphs(document), dict(document.left_behind))
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as error:
+        raise NotesError(f"{path}: cannot be read ({error})") from error
+    except UnicodeDecodeError as error:
+        raise NotesError(f"{path}: not UTF-8 text (byte {error.start})") from error
+    return NotesFile(text_paragraphs(text))
 
 
 def first_words(text: str, count: int = 2) -> str:
@@ -1000,14 +1443,14 @@ def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str:
 - [ ] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
 uv run ruff check src/songsheets/notes.py tests/unit/test_notes.py
 uv run ruff format --check src/songsheets/notes.py tests/unit/test_notes.py
 uv run mypy src/songsheets/notes.py tests/unit/test_notes.py
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
 ```
 
-Expected: `53 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
+Expected: `66 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
 `Success: no issues found in 2 source files`; every fitness test passes.
 
 - [ ] **Step 5: Commit**
@@ -1261,14 +1704,29 @@ class TestMain:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q --no-testmon
 ```
 
-Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.cli'`.
+Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.cli'`. If
+the rule checker plan's Task 9 already ran on this branch, the files exist and the tests pass
+already; go on.
 
 - [ ] **Step 3: Write the `commands` package**
 
-Create `src/songsheets/commands/__init__.py`:
+First check whether the rule checker plan's Task 9 already wrote the two files:
+
+```bash
+test -f src/songsheets/commands/__init__.py && echo "commands: present" || echo "commands: absent"
+test -f src/songsheets/cli.py && echo "cli: present" || echo "cli: absent"
+```
+
+If both are present, do not recreate them: compare them with the text in this step and
+Step 4. They must match it exactly, except that `cli.py`'s import line and `COMMANDS` line
+also name `check`. Record any other difference in the as-built note and stop to ask before
+changing either file. Then skip to Step 5. If only one of the two is present, stop and
+report it: the branch is half-merged.
+
+If both are absent, create `src/songsheets/commands/__init__.py`:
 
 ```python
 """The `sheets` subcommands, one module each, and the shape every one of them has.
@@ -1408,8 +1866,9 @@ In `pyproject.toml`, add this table directly above `[dependency-groups]`:
 sheets = "songsheets.cli:main"
 ```
 
-In the same file, add two entries at the top of the layers contract's `layers` list, so it
-starts:
+In the same file, add two entries at the top of the layers contract's `layers` list, unless
+the rule checker plan already added them (then check that `"songsheets.notes",` sits below
+`"songsheets.commands",` and leave the list), so it starts:
 
 ```toml
 layers = [
@@ -1419,8 +1878,11 @@ layers = [
 ```
 
 In `tests/fitness/test_pure_imports.py`, add `"commands",` and `"cli",` as the last two
-entries of the `assert names == {...}` set that Task 1 wrote, and add these two rows after the
-`("notes", ...)` row of `TestAllowedInternal`:
+entries of the `assert names == {...}` set that Task 1 wrote (if they are not there already),
+and add these two rows after the `("notes", ...)` row of `TestAllowedInternal`. If the rule
+checker plan already added `commands` and `cli` rows, add `"notes"` to each of them instead.
+With sibling modules on the branch (`check`, `render`, ...) each row also lists those; the
+failing test's message gives the exact set `allowed_internal` returns. On `main` the rows are:
 
 ```python
             (
@@ -1452,12 +1914,12 @@ uv run sheets --help
 
 Expected: `git diff --stat uv.lock` prints nothing (a console script is not part of the lock);
 `uv run sheets --help` prints `usage: sheets [-h] <command> ...` and an empty `commands:`
-list.
+list (or one listing `check`, when the rule checker plan ran first).
 
 - [ ] **Step 6: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q --no-testmon
 uv run ruff check src/songsheets/cli.py src/songsheets/commands tests/unit/test_cli.py tests/fitness/test_pure_imports.py
 uv run ruff format --check src/songsheets/cli.py src/songsheets/commands tests/unit/test_cli.py tests/fitness/test_pure_imports.py
 uv run mypy src/songsheets/cli.py src/songsheets/commands tests/unit/test_cli.py
@@ -1466,8 +1928,9 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 ```
 
 Expected: `11 passed`; ruff `All checks passed!` and `4 files already formatted`; mypy
-`Success: no issues found in 3 source files`; `Contracts: 2 kept, 0 broken.`; every fitness
-test passes, with `cli` and `commands` now checked.
+`Success: no issues found in 3 source files` (4 when the rule checker's
+`commands/check.py` is there); `Contracts: 2 kept, 0 broken.`; every fitness test passes,
+with `cli` and `commands` now checked.
 
 - [ ] **Step 7: Commit**
 
@@ -1506,15 +1969,16 @@ Task 1's hashes, is:
 
 **Interfaces:**
 
-- Consumes: `songsheets.docx_io.read_docx(path: Path) -> Document`, `DocxError`;
-  `songsheets.notes.numbered_paragraphs`, `rows`, `parse_range`, `service_option`,
-  `NotesError`, `ParagraphRow` (Tasks 1 and 2); `songsheets.commands.Command`,
-  `CommandError` and `songsheets.cli.main` (Task 3).
+- Consumes: `songsheets.notes.read_notes(path: Path) -> NotesFile` (`paragraphs`,
+  `left_behind`), `rows`, `parse_range`, `service_option`, `NotesError`, `ParagraphRow`
+  (Tasks 1 and 2); `songsheets.commands.Command`, `CommandError` and `songsheets.cli.main`
+  (Task 3).
 - Produces:
   - `songsheets.commands.paragraphs.COMMAND: Command` (name `"paragraphs"`)
   - `def format_rows(found: Sequence[ParagraphRow]) -> list[str]`
   - `def unread_notes(path: Path, left_behind: Mapping[str, int]) -> list[str]`
-  - `cli.COMMANDS == (paragraphs.COMMAND,)`
+  - `cli.COMMANDS` holds `paragraphs.COMMAND` (`(paragraphs.COMMAND,)` on `main`;
+    `(check.COMMAND, paragraphs.COMMAND)` with the rule checker plan)
   - The output the `service-files` skill copies from: rows `<n>  <two words>  @<hash>`, and
     for a range the one line `paragraphs <range> @<hash>`.
 
@@ -1619,7 +2083,7 @@ class TestUnreadNotes:
         assert unread_notes(Path("lorem.docx"), {"tabs": 3}) == []
 
 
-class TestParagraphsCommand:
+class TestMain:
     """`sheets paragraphs`, run through :func:`songsheets.cli.main`."""
 
     def test_six_paragraphs_are_listed(
@@ -1755,7 +2219,7 @@ class TestParagraphsCommand:
         ("name", "message"),
         [
             pytest.param("missing.docx", "cannot be read", id="no such file"),
-            pytest.param("lorem.txt", "not a .docx file", id="not a Word file"),
+            pytest.param("lorem.rtf", "a notes file is .docx, .md or .txt", id="another kind"),
         ],
     )
     def test_a_file_that_cannot_be_read_fails_and_names_it(
@@ -1767,7 +2231,7 @@ class TestParagraphsCommand:
         """
         # Arrange
         path = tmp_path / name
-        if path.suffix == ".txt":
+        if path.suffix == ".rtf":
             path.write_text("Lorem ipsum\n", encoding="utf-8")
 
         # Act
@@ -1825,16 +2289,20 @@ class TestParagraphsCommand:
             f"note: {path}: text in tables (1 in this file) is not numbered or listed\n"
         )
 
-    def test_lines_of_one_paragraph_hash_as_one(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize(
+        "gap",
+        [pytest.param("<w:br/>", id="a line break"), pytest.param("<w:tab/>", id="a tab")],
+    )
+    def test_a_line_break_or_a_tab_reads_as_a_space(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], gap: str
     ) -> None:
-        """When a paragraph's lines end in line breaks, main should number it once.
+        """When words are split by a line break or a tab, main should hash one paragraph.
 
         Function under test: :func:`songsheets.cli.main`
         """
         # Arrange
-        path = tmp_path / "lines.docx"
-        body = "<w:p><w:r><w:t>Lorem ipsum</w:t><w:br/><w:t>dolor</w:t></w:r></w:p>"
+        path = tmp_path / "gap.docx"
+        body = f"<w:p><w:r><w:t>Lorem ipsum</w:t>{gap}<w:t>dolor</w:t></w:r></w:p>"
         write_docx(
             path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
         )
@@ -1844,12 +2312,30 @@ class TestParagraphsCommand:
 
         # Assert
         assert capsys.readouterr().out == "1  Lorem ipsum  @9b3e\n"
+
+    def test_a_markdown_notes_file_is_listed_as_typed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the notes file is Markdown, main should list its paragraphs with markup kept.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = tmp_path / "lorem notes.md"
+        path.write_text("# Lorem ipsum\n\nDolor sit amet,\nconsectetur elit.\n", encoding="utf-8")
+
+        # Act
+        status = main(["paragraphs", str(path)])
+
+        # Assert
+        assert status == 0
+        assert capsys.readouterr().out == "1  # Lorem    @5e5e\n2  Dolor sit  @522a\n"
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py -q --no-testmon
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named
@@ -1865,7 +2351,8 @@ Create `src/songsheets/commands/paragraphs.py`:
 Spec section 4.3 and decision D18. Without a range it prints one row per paragraph: its
 number, its first two words and its hash, and nothing more of its text (spec rule 7.1). With
 a range it prints the one line a service description takes, ``paragraphs 4-6 @3f9a``, for the
-`service-files` skill to copy. It reads the file and writes nothing.
+`service-files` skill to copy. The notes file is a `.docx`, `.txt` or `.md` file, read by
+``notes.read_notes``. It reads the file and writes nothing.
 """
 
 import argparse
@@ -1874,12 +2361,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from songsheets.commands import Command, CommandError
-from songsheets.docx_io import DocxError, read_docx
 from songsheets.notes import (
     NotesError,
     ParagraphRow,
-    numbered_paragraphs,
     parse_range,
+    read_notes,
     rows,
     service_option,
 )
@@ -1915,7 +2401,10 @@ def unread_notes(path: Path, left_behind: Mapping[str, int]) -> list[str]:
 def _add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the notes file and the optional range."""
     parser.add_argument(
-        "notes_file", type=Path, metavar="<notes file>", help="the service's notes file (.docx)"
+        "notes_file",
+        type=Path,
+        metavar="<notes file>",
+        help="the service's notes file: .docx, .md or .txt (Markdown is read as plain text)",
     )
     parser.add_argument(
         "range",
@@ -1933,12 +2422,12 @@ def _run(args: argparse.Namespace) -> int:
     except NotesError as error:
         raise CommandError(str(error)) from error
     try:
-        document = read_docx(path)
-    except DocxError as error:
+        notes = read_notes(path)
+    except NotesError as error:
         raise CommandError(str(error)) from error
-    for note in unread_notes(path, document.left_behind):
+    for note in unread_notes(path, notes.left_behind):
         print(note, file=sys.stderr)
-    paragraphs = numbered_paragraphs(document)
+    paragraphs = notes.paragraphs
     if wanted is not None:
         try:
             print(service_option(paragraphs, wanted))
@@ -1955,8 +2444,10 @@ COMMAND = Command(
     name="paragraphs",
     summary="number a service notes file's paragraphs and print their hashes",
     description=(
-        "List the paragraphs of a service's notes file: each one's number, first two words "
-        "and hash. Blank paragraphs are not numbered. With a paragraph number or range, print "
+        "List the paragraphs of a service's notes file (.docx, .md or .txt): each one's "
+        "number, first two words and hash. Blank paragraphs are not numbered; in a text file "
+        "a paragraph is a run of lines that are not blank, and Markdown is read as plain "
+        "text. A tab reads as a space. With a paragraph number or range, print "
         "the line a service description takes for that reading, such as 'paragraphs 4-6 @3f9a'. "
         "Reads the file and writes nothing."
     ),
@@ -1968,7 +2459,7 @@ COMMAND = Command(
 - [ ] **Step 4: Register the command in `cli` (shared file)**
 
 In `src/songsheets/cli.py`, change the import line and the `COMMANDS` line to these two
-lines (another plan's command, if already there, stays in the import and in the tuple):
+lines:
 
 ```python
 from songsheets.commands import Command, CommandError, paragraphs
@@ -1978,10 +2469,21 @@ from songsheets.commands import Command, CommandError, paragraphs
 COMMANDS: tuple[Command, ...] = (paragraphs.COMMAND,)
 ```
 
+If another plan's command is already there, it stays, with the commands in alphabetical
+order. With the rule checker plan's `check`, the two lines are:
+
+```python
+from songsheets.commands import Command, CommandError, check, paragraphs
+```
+
+```python
+COMMANDS: tuple[Command, ...] = (check.COMMAND, paragraphs.COMMAND)
+```
+
 - [ ] **Step 5: Run the tests and checks and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py tests/unit/test_cli.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py tests/unit/test_cli.py -q --no-testmon
 uv run ruff check src/songsheets/cli.py src/songsheets/commands tests/unit/test_command_paragraphs.py
 uv run ruff format --check src/songsheets/cli.py src/songsheets/commands tests/unit/test_command_paragraphs.py
 uv run mypy src/songsheets/cli.py src/songsheets/commands tests/unit/test_command_paragraphs.py
@@ -1990,9 +2492,10 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 uv run sheets paragraphs --help
 ```
 
-Expected: `32 passed`; ruff `All checks passed!` and `4 files already formatted`; mypy
-`Success: no issues found in 4 source files`; `Contracts: 2 kept, 0 broken.`; every fitness
-test passes; the help starts `usage: sheets paragraphs [-h] <notes file> [<paragraphs>]`.
+Expected: `34 passed`; ruff `All checks passed!` and `4 files already formatted`; mypy
+`Success: no issues found in 4 source files` (one more each with the rule checker's
+`commands/check.py`); `Contracts: 2 kept, 0 broken.`; every fitness test passes; the help
+starts `usage: sheets paragraphs [-h] <notes file> [<paragraphs>]`.
 
 - [ ] **Step 6: Say in the README that the command exists (shared file)**
 
@@ -2006,7 +2509,7 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 
 | Command | What it does |
 |---|---|
-| `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (blank ones are skipped) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
+| `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
 ```
 
 Run:
@@ -2047,17 +2550,27 @@ Expected: every line passes. The `local` line needs the user's own settings
 (`SONGSHEETS_RULES_DOC`) and fails, never skips, without them; this plan adds no `local`
 test.
 
-- [ ] Try it once by hand on a Lorem notes file (never on the user's own files in a test):
+- [ ] Try it once by hand on Lorem notes files in a new temporary folder (never on the
+  user's own files, and never in the repository, so nothing is left to commit):
 
 ```bash
-uv run python -c "from pathlib import Path; from tests.docx_helpers import write_docx; write_docx(Path('lorem-notes-trial.docx'), ['Lorem ipsum dolor sit.', '', 'Amet consectetur elit.'])"
-uv run sheets paragraphs lorem-notes-trial.docx
-uv run sheets paragraphs lorem-notes-trial.docx 1-2
+tmp="$(mktemp -d)"
+uv run python -c "import sys; from pathlib import Path; from tests.docx_helpers import write_docx; write_docx(Path(sys.argv[1]), ['Lorem ipsum dolor sit.', '', 'Amet consectetur elit.'])" "$tmp/lorem notes.docx"
+printf '# Lorem ipsum
+
+Dolor sit amet,
+consectetur elit.
+' > "$tmp/lorem notes.md"
+uv run sheets paragraphs "$tmp/lorem notes.docx"
+uv run sheets paragraphs "$tmp/lorem notes.docx" 1-2
+uv run sheets paragraphs "$tmp/lorem notes.md"
+ls "$tmp"
+rm -r "$tmp"
 ```
 
 Expected: two rows, `1  Lorem ipsum ...` and `2  Amet consectetur ...`, each with a hash;
-then one line `paragraphs 1-2 @....`. Delete `lorem-notes-trial.docx` afterward; it is
-ignored by git (`*.docx`) and must not be committed.
+then one line `paragraphs 1-2 @....`; then `1  # Lorem    @5e5e` and `2  Dolor sit  @522a`;
+`ls` lists only the two files written, so the command wrote nothing.
 
 ## Spec coverage
 
@@ -2067,7 +2580,8 @@ ignored by git (`*.docx`) and must not be committed.
 | 4.3: each paragraph's number, first two words and hash, nothing more (rule 7.1) | Task 1 (`rows`), Task 4 (`format_rows`; no-third-word test) |
 | 4.3: with a range, the one hash in the service description's form | Task 2 (`service_option`), Task 4 (range tests) |
 | 4.3: reads the file and writes nothing | Task 4 (`test_the_file_is_not_changed`) |
-| 4.4: a paragraph is not empty or only white space, numbered from 1 | Task 1 (`numbered_paragraphs`) |
+| 4.4: a paragraph is not empty or only white space, numbered from 1 | Task 1 (`numbered_paragraphs`, `text_paragraphs`) |
+| User answers of 2026-12-08: a tab reads as a space; notes files may be `.txt` or `.md` (Markdown read as plain text) | Task 1 (`docx_io` `tab_text`, `read_notes`), Task 4 (tab and Markdown tests) |
 | 4.4: `paragraphs 4` is one, `paragraphs 4-6` is three | Task 2 (`parse_range`, `pick`) |
 | 4.4: a range past the end and a range written backwards are errors | Task 2, Task 4 |
 | 4.4: the hash rule (trim, collapse white space, join by line feed, UTF-8, SHA-256, four digits) | Task 1 (`normalize`, `reading_hash`, with a hypothesis test) |
@@ -2080,19 +2594,17 @@ ignored by git (`*.docx`) and must not be committed.
 
 ## Open questions for the user
 
-1. **Tabs in notes files.** `docx_io` drops a tab character rather than reading it as a
-   space, so a paragraph typed `1<tab>Lorem ipsum` reads as `1Lorem ipsum`. Numbering and
-   hashes are still the same in `sheets paragraphs` and `service`, but the first two words
-   shown, and the text `service` will print, lose the gap. Reading a tab as a space later
-   would change the hash of every paragraph that has one, so every service description
-   written before the change would stop with a hash mismatch. Should `docx_io` read a tab as
-   a space, before any service description is written? If yes, that is a small change to
-   `docx_io`, best made in its own plan before this one runs.
-2. **Readings in tables.** Text in a table of the notes file is not numbered (the command
-   prints a note when the file has a table). Are readings ever kept in a table in the notes
-   files? If they are, `docx_io` would need to read tables.
-3. **Notes files that are not `.docx`.** The spec's example is a `.docx`, and the command
-   refuses anything else. Is a notes file ever a `.doc` or a text file?
+1. **Tabs in notes files.** Answered 2026-12-08: read a tab as a space, now, before any
+   service description is written (a real notes file has tabs inside a reading). Folded in:
+   the opt-in `tab_text` keyword of `docx_io` (Task 1, Steps 1 to 4), which `read_notes`
+   passes as `" "`; the default is unchanged for charts and the rule checker.
+2. **Readings in tables.** Answered 2026-12-08: readings are never kept in tables. Table text
+   stays unnumbered, and the command's note on standard error stays as a guard.
+3. **Notes files that are not `.docx`.** Answered 2026-12-08: notes files are sometimes
+   `.txt` or `.md`. Folded in: `read_notes` reads `.docx`, `.txt` and `.md` (UTF-8, Markdown
+   as plain text) and refuses other kinds with an error naming the three (Task 1, Task 4).
+
+No open questions remain.
 
 ## Resume State
 
@@ -2100,5 +2612,6 @@ ignored by git (`*.docx`) and must not be committed.
 - **Commit SHA at start:** the `main` commit this plan is executed from.
 - **Checkboxes:** all unchecked.
 - **Next task:** Task 1, Step 1.
-- **Caveats:** the shared-file steps (Task 1 Step 5, Task 3 Step 5, Task 4 Steps 4 and 6)
-  may conflict with sibling wave-1 plans; see "For sibling plans" before resolving one.
+- **Caveats:** the shared-file steps (Task 1 Steps 1 to 4 and 9, Task 3 Steps 3 and 5,
+  Task 4 Steps 4 and 6) may conflict with sibling wave-1 plans; see "For sibling plans"
+  before resolving one. Task 1 makes two commits (`docx_io`, then `notes`).

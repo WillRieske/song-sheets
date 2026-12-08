@@ -30,19 +30,23 @@ it a counter that renders the file with the sibling `render` package in a tempor
   "Dependencies" section names the narrow interface it uses.
 - **Shared files may conflict with sibling plans:** `pyproject.toml` (import-linter layers,
   `[project.scripts]`), `tests/fitness/test_pure_imports.py` (the expected module set and the
-  `TestAllowedInternal` rows), and `src/songsheets/cli.py` and
+  `TestAllowedInternal` rows), `src/songsheets/cli.py` and
   `src/songsheets/commands/__init__.py` (created by the `paragraphs` plan or by Task 9 here,
-  whichever runs first). Each edit to them is its own small step. When a merge conflicts
-  there, keep both sides: every sibling's module and this plan's `check` belong in the layer
-  list, the expected set and the rows; `cli` and `commands` stay the two highest layers.
+  whichever runs first), and `README.md` (the "Commands built so far" table). Each edit to
+  them is its own small step. When a merge conflicts there, keep both sides: every sibling's
+  module and this plan's `check` belong in the layer list, the expected set and the rows;
+  `cli` and `commands` stay the two highest layers; both commands stay in `cli.py` and in the
+  README table.
 - **No runtime dependencies.** `check` imports only the standard library and `chords`,
   `profile` and `docx_io`. It never imports `render`, `files`, `commands` or `cli`; only the
   command module `songsheets.commands.check` imports `render`.
 - **Running tests.** Every test command is written
-  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
-  pytest command is blocked by a hook). Inside a task, run only that task's test files; the
-  whole suite runs once, in "After the last task". testmon is on by default: a re-run with
-  nothing changed selects no tests, which is not a failure. A wait on the machine-wide lock
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q --no-testmon`
+  (an unwrapped pytest command is blocked by a hook). `--no-testmon` makes every named test
+  run, so "every test passes" means what it says: with testmon on (the `addopts` default), a
+  re-run selects only the tests it thinks changed, and the fitness tests read files as text,
+  which testmon cannot track. Inside a task, run only that task's test files; the whole
+  suite runs once, in "After the last task". A wait on the machine-wide lock
   can be long, so run the command in the background when a tool call has a time limit.
   `ruff`, `mypy`, `lint-imports` and `pre-commit` need no wrapper.
 - **No song words and no Scripture text** in any file: code, tests, fixtures, commit messages.
@@ -71,10 +75,11 @@ In this plan (spec section 11, step 8, the rules part of `sheets check`):
 |---|---|---|---|
 | 5 (file naming) | The kind of sheet, from the file name | `kind_from_name` | 1 |
 | 6 item 3, section 4 | Every run is Arial and its bold, italic, size and superscript is a format the kind uses | `allowed_formats`, `check_runs` | 2, 4 |
-| 6 item 2; 1.1 header and footer; 1.5 item 4 | Page size, margins, columns; no footer on a single sheet; the license footer on a combined file | `check_page`, `check_footer` | 3 |
+| 6 item 2; 1.1 header and footer; 1.5 item 4; 3A items 1 and 11 | Page size, margins, columns (the combined lyrics file's page is the user's answer to open question 2); no footer on a single sheet; the license footer on a combined file | `check_page`, `check_footer` | 1 (its profile), 3 |
 | 6 items 1 and 4; 1.2; 1.3 item 2 | One section; no tabs, tables, page breaks, underline, color and the rest `docx_io` counts in `left_behind` | `check_left_behind` | 3 |
 | 2.3 chord line items 1 and 4a | A chord line is bold throughout; a fine space is bold (spec 12.2) | `check_runs` | 4 |
 | 6 items 1 and 4; 2.4 item 1b | A single sheet is one paragraph with no column break; a chart may have one column break before a `modulate to` cue | `check_paragraphs` | 5 |
+| 3A items 2 and 9 | A combined file's paragraphs are single spaced with 8 pt after (or 0 pt, a gap closed up to fit a column); single sheets are not checked (the user's answer to open question 3) | `check_paragraph_spacing` | 5 |
 | 6 item 5; 1.4 item 1; 2.4 item 1c | Every empty line's break is the spacer size; never two spacers in a row; the lining-up lines of a key-change chart are exempt | `check_spacers` | 5 |
 | 6 item 6 | The first line is the title; the last line with text starts `CCLI` | `check_ends` | 6 |
 | 6 item 7; 2.3 label line item 1 | A chord line has a lyric line under it unless it is a chord-only line; every label is one of the rules document's labels | `check_chart_lines` | 6 |
@@ -96,12 +101,10 @@ Deferred, each with the reason, so a later plan can pick it up:
   translations and verse numbers sizes (3A items 3 to 5) that `profile` does not hold yet;
   the `service` and `compose` plans add them. Until then a combined file's fonts are checked
   and its formats are not (`allowed_formats` raises for it).
-- **The combined lyrics file's page setup.** The rules document (3A item 11) does not give
-  one, so `check_page` skips it. See open question 2.
-- **Paragraph spacing** (rules 2: single spacing, 0 pt before and after; 3.2: 1.08 and 8 pt
-  after). The user's numbers and keyed samples inherit 8 pt after from Word's default style,
-  so checking it would fail the samples (foundation plan, "Notes for the next plan"). See
-  open question 3.
+- **Paragraph spacing on single sheets** (rules 2: single spacing, 0 pt before and after;
+  3.2: 1.08 and 8 pt after). Not checked, by the user's answer to open question 3: a single
+  sheet's one paragraph shows no space after, and the user's numbers and keyed samples
+  inherit 8 pt after from Word's default style. Combined files are checked (Task 5).
 - **The break format of lines that hold text** (the "line break after it" column of the
   rules document's tables 2.1, 3.1, 3.2). Section 6 does not list it.
 - **A header part.** `docx_io` does not read headers, so "no header" (rules 1.1) is not
@@ -128,7 +131,10 @@ Deferred, each with the reason, so a later plan can pick it up:
   creates the `sheets` entry point, `songsheets.cli` (a `COMMANDS` tuple and `main`) and
   `songsheets.commands` (`Command`, `CommandError`). Task 9 adds `commands/check.py` and one
   `COMMANDS` entry. If that plan has not run yet, Task 9 creates the two files with the same
-  text as that plan's Task 3, so either order of merging works.
+  text as that plan's Task 3, apart from the import and `COMMANDS` lines of `cli.py`; a merge
+  of the two branches then conflicts on those two lines only (Task 9, Step 3b says how to
+  resolve it). `check` does not use `CommandError`: its "could not check" status is 2, not
+  the 1 that `cli.run` gives a `CommandError` (Task 9, open question 1).
 - Nothing from `files`, `compose`, `importers` or `service`: `check` only reads.
 
 ## File Structure
@@ -136,6 +142,8 @@ Deferred, each with the reason, so a later plan can pick it up:
 | File | Responsibility | Task |
 |---|---|---|
 | `src/songsheets/check.py` (create) | Kinds from names, allowed formats, every rule check, the report | 1 to 8 |
+| `src/songsheets/profile.py` (modify) | One new profile, `PACKET_LYRICS`: the combined lyrics file's page and footer (the user's answer to open question 2) | 1 |
+| `tests/unit/test_profile.py`, `tests/unit/test_profile_rules_document.py` (modify) | `PACKET_LYRICS` pinned to its house values; a `local` test of it against rules document 3A item 11 | 1 |
 | `tests/unit/test_check.py` (create) | Unit tests of `check`, on documents built in code and the four Lorem fixtures | 1 to 8 |
 | `tests/unit/test_check_rules_document.py` (create) | `local` tests: `allowed_formats` against the rules document's section 4; the user's four Lorem samples pass | 2, 7 |
 | `pyproject.toml` (modify, shared) | The `songsheets.check` layer (Task 1); the `songsheets.cli` and `songsheets.commands` layers and `[project.scripts] sheets` if absent (Task 9) | 1, 9 |
@@ -143,11 +151,14 @@ Deferred, each with the reason, so a later plan can pick it up:
 | `src/songsheets/commands/check.py` (create) | `sheets check`: the `Command`, its arguments, the page counter | 9 |
 | `src/songsheets/cli.py`, `src/songsheets/commands/__init__.py` (modify, or create if absent; shared with `paragraphs`) | One import and one `COMMANDS` entry; or the two files as the `paragraphs` plan writes them | 9 |
 | `tests/unit/test_command_check.py` (create) | Tests of `sheets check` through `cli.main`, with the renderer replaced | 9 |
+| `README.md` (modify, shared) | A `sheets check` row in "Commands built so far" (Task 9); the Status row (after the last task) | 9, end |
 
-The existing modules are used, not changed: `docx_io.read_docx` and its `Document`, `Line`,
-`Run`, `PageSetup`, `Footer`; `profile`'s sheet profiles, `LABELS` and
-`FINE_SPACE_SIZES_PT`; `chords.parse_letters` and `parse_numbers` (to tell a chord line from
-a misspelled label).
+The existing modules are used, not changed, except one new profile in `profile` (Task 1,
+Step 1): `docx_io.read_docx` and its `Document`, `Paragraph` (with `spacing_after` and
+`line_spacing`), `Line`, `Run`, `PageSetup`, `Footer`; `profile`'s sheet profiles, `LABELS`
+and `FINE_SPACE_SIZES_PT`; `chords.parse_letters` and `parse_numbers` (to tell a chord line
+from a misspelled label). No sibling wave-1 plan edits `profile.py` (each says so), so the
+new profile should merge cleanly; it is still its own step and its own commit.
 
 How the pieces meet:
 
@@ -183,16 +194,26 @@ name; the output says which kind was assumed." Names follow rules document secti
 
 **Files:**
 
+- Modify: `src/songsheets/profile.py` (one new profile, `PACKET_LYRICS`, after
+  `PACKET_LARGE_PRINT`)
+- Modify: `tests/unit/test_profile.py` (the import, `ALL_PROFILES`, `HOUSE_VALUES`)
+- Modify: `tests/unit/test_profile_rules_document.py` (the import; one test in
+  `TestPageValues`)
 - Create: `src/songsheets/check.py`
 - Create: `tests/unit/test_check.py`
 - Modify: `pyproject.toml:80-81` (shared: a new top layer)
-- Modify: `tests/fitness/test_pure_imports.py:219-230` (shared: the expected module set)
+- Modify: `tests/fitness/test_pure_imports.py:219-230` and `:343-356` (shared: the expected
+  module set and a `TestAllowedInternal` row)
 
 **Interfaces:**
 
 - Consumes: `songsheets.profile.SheetProfile` and the six profiles `CHART`,
   `CHART_LARGE_PRINT`, `SLIDE_LYRICS`, `CONGREGATION_LYRICS`, `PACKET`, `PACKET_LARGE_PRINT`.
 - Produces:
+  - `songsheets.profile.PACKET_LYRICS: SheetProfile` (name `"packet-lyrics"`): the combined
+    lyrics file's page (US Letter; top and bottom 0.3 in (432), left and right 0.2 in (288);
+    two columns, 0.1 in (144) gap), the packet's footer sizes (6 pt license, 12 pt page
+    number) and the slide lyrics sheet's sizes (3A item 11: each song's slide lyrics).
   - `class CheckError(ValueError)`
   - `class Sheet(enum.Enum)`: `NUMBERS_CHART`, `KEYED_CHART`, `SLIDE_LYRICS`,
     `CONGREGATION_LYRICS`, `COMBINED_CHORDS`, `COMBINED_LYRICS`; each value is the name the
@@ -204,7 +225,147 @@ name; the output says which kind was assumed." Names follow rules document secti
   - `@dataclass(frozen=True) class Finding: rule: str; where: str; message: str` with
     `__str__` giving `"<where>: <message> (rules <rule>)"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1: Add the combined lyrics file's profile (shared file: `profile.py`)**
+
+The user's answer to open question 2 (2026-12-08) gives the combined lyrics file a page of
+its own, the one their real combined lyrics files use, and adds it to rules document 3A
+item 11. `profile` is where every page setup lives, so it gets one new profile. This is the
+only edit this plan makes to `profile.py`; no sibling wave-1 plan edits that file, but keep
+this step to these lines so a merge stays simple.
+
+1. In `tests/unit/test_profile.py`, add `PACKET_LYRICS,` to the names imported from
+   `songsheets.profile` (after `PACKET_LARGE_PRINT,`), add `PACKET_LYRICS,` as the last entry
+   of `ALL_PROFILES`, and add this entry at the end of `HOUSE_VALUES`:
+
+   ```python
+       "packet-lyrics": {
+           **_NO_EXTRAS,
+           **_LYRICS_SIZES,
+           "margin_top": 432,
+           "margin_bottom": 432,
+           "margin_left": 288,
+           "margin_right": 288,
+           "authors_break_pt": 10,
+           "repeat_marker_pt": 12,
+           "repeat_marker_break_pt": 7,
+           "blank_slide_note_pt": 12,
+           "footer_license_pt": 6,
+           "footer_page_number_pt": 12,
+       },
+   ```
+
+   Two tests in that file read every profile in `ALL_PROFILES` and now see the new one too
+   (the combined lyrics file holds slide lyrics, with their repeat markers, and the combined
+   files' footer). Update them:
+
+   - In `test_only_the_slide_sheet_has_a_repeat_marker`, rename it
+     `test_only_slide_lyrics_have_a_repeat_marker`, make its docstring's first line
+     `When every profile is read, SheetProfile should give a repeat marker to slide lyrics only.`,
+     and make its assertion `assert with_marker == ["slide-lyrics", "packet-lyrics"]`.
+   - In `test_only_the_packets_have_a_footer`, rename it
+     `test_only_the_combined_files_have_a_footer`, make its docstring's first line
+     `When every profile is read, SheetProfile should give a footer to combined files only.`,
+     and make its assertion
+     `assert with_footer == ["packet", "packet-large-print", "packet-lyrics"]`.
+
+2. In `tests/unit/test_profile_rules_document.py`, add `PACKET_LYRICS,` to the names
+   imported from `songsheets.profile` (after `PACKET,`), and add this test to
+   `TestPageValues`, after `test_packet_page_item`:
+
+   ```python
+       def test_packet_lyrics_page_item(self) -> None:
+           """When rules document 3A item 11 is read, PACKET_LYRICS should hold its page.
+
+           Function under test: :data:`songsheets.profile.PACKET_LYRICS`
+           """
+           # Arrange
+           text = _flat("3A")
+           item = text[text.index("Combined lyrics file") :]
+           margins = _search(
+               r"margins top ([\d.]+) in, left ([\d.]+) in, right ([\d.]+) in, bottom ([\d.]+) in",
+               item,
+           )
+           gap = _search(r"two columns with a ([\d.]+) in gap", item)
+           top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
+           sheet = PACKET_LYRICS
+
+           # Act
+           found = (
+               (sheet.margin_top, sheet.margin_left, sheet.margin_right, sheet.margin_bottom),
+               sheet.column_gap,
+               sheet.columns,
+           )
+
+           # Assert
+           assert found == ((top, left, right, bottom), round(float(gap.group(1)) * 1440), 2)
+   ```
+
+   It reads item 11 in item 1's words (`two columns with a 0.1 in gap; margins top 0.3 in,
+   left 0.2 in, right 0.2 in, bottom 0.3 in`). If the item the user added words its page
+   differently, change the two patterns to its words; do not skip or loosen the test.
+
+3. Run the two test files and see the new tests fail:
+
+   ```bash
+   python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile.py tests/unit/test_profile_rules_document.py -q --no-testmon
+   ```
+
+   Expected: collection errors, `ImportError: cannot import name 'PACKET_LYRICS'`.
+
+4. In `src/songsheets/profile.py`, add after the `PACKET_LARGE_PRINT` profile and its
+   docstring:
+
+   ```python
+   PACKET_LYRICS = SheetProfile(
+       name="packet-lyrics",
+       title_pt=14,
+       title_break_pt=14,
+       authors_pt=10,
+       authors_break_pt=10,
+       body_pt=14,
+       repeat_marker_pt=12,
+       repeat_marker_break_pt=7,
+       blank_slide_note_pt=12,
+       spacer_pt=7,
+       ccli_pt=6,
+       footer_license_pt=6,
+       footer_page_number_pt=12,
+       page_width=_LETTER_WIDTH,
+       page_height=_LETTER_HEIGHT,
+       margin_top=432,
+       margin_bottom=432,
+       margin_left=288,
+       margin_right=288,
+       columns=2,
+       column_gap=144,
+   )
+   """A combined lyrics file (rules document 3A item 11): each song's slide lyrics sizes, on a
+   page of its own (top and bottom 0.3 in, sides 0.2 in) with the 1.5 footer."""
+   ```
+
+5. Run the tests again, then format, lint, type-check and commit:
+
+   ```bash
+   python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_profile.py tests/unit/test_profile_rules_document.py -q --no-testmon
+   uv run ruff format src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py
+   uv run ruff check src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py
+   uv run mypy
+   ```
+
+   Expected: every test passes (the `local` one needs `SONGSHEETS_RULES_DOC` set and item 11
+   to state the page); no errors.
+
+   ```bash
+   git add src/songsheets/profile.py tests/unit/test_profile.py tests/unit/test_profile_rules_document.py
+   ```
+
+   ```bash
+   git commit -m "feat(profile): add the combined lyrics file's page"
+   ```
+
+   Then check it landed: `git log --oneline -1` shows the message above.
+
+- [ ] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_check.py`:
 
@@ -297,6 +458,7 @@ class TestKind:
             (CONGREGATION, profile.CONGREGATION_LYRICS),
             (COMBINED, profile.PACKET),
             (Kind(Sheet.COMBINED_CHORDS, large_print=True), profile.PACKET_LARGE_PRINT),
+            (COMBINED_LYRICS, profile.PACKET_LYRICS),
         ],
     )
     def test_profile(self, kind: Kind, expected: profile.SheetProfile) -> None:
@@ -364,15 +526,15 @@ class TestFinding:
         assert text == "line 4: an empty line whose break is 12 pt, not 7 pt (rules 6.5)"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [ ] **Step 3: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.check'`.
 
-- [ ] **Step 3: Write the implementation**
+- [ ] **Step 4: Write the implementation**
 
 Create `src/songsheets/check.py`:
 
@@ -444,6 +606,8 @@ class Kind:
             return profile.SLIDE_LYRICS
         if self.sheet is Sheet.CONGREGATION_LYRICS:
             return profile.CONGREGATION_LYRICS
+        if self.sheet is Sheet.COMBINED_LYRICS:
+            return profile.PACKET_LYRICS
         return profile.PACKET_LARGE_PRINT if self.large_print else profile.PACKET
 
     def describe(self) -> str:
@@ -524,15 +688,15 @@ class Finding:
         return f"{self.where}: {self.message} (rules {self.rule})"
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [ ] **Step 5: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: every test passes.
 
-- [ ] **Step 5: Add `check` to the import layers (shared file: `pyproject.toml`)**
+- [ ] **Step 6: Add `check` to the import layers (shared file: `pyproject.toml`)**
 
 This edit may conflict with sibling plans that add their own layers; keep every line.
 In `pyproject.toml`, in the `layers` list of the first import-linter contract, add
@@ -549,7 +713,7 @@ If a sibling has already added layers above `docx_io`, `check` may share a line 
 module it does not import (`"songsheets.check | songsheets.compose"`, say); it must stay
 above `docx_io` and below `cli`.
 
-- [ ] **Step 6: Add `check` to the expected module set (shared file: the fitness test)**
+- [ ] **Step 7: Add `check` to the expected module set (shared file: the fitness test)**
 
 These two edits may conflict with sibling plans; keep every module name and every row both
 sides add. In `tests/fitness/test_pure_imports.py`:
@@ -581,16 +745,16 @@ sides add. In `tests/fitness/test_pure_imports.py`:
    the `docx_io` line in the `render` plan), add it to this row too; the failing test's
    message gives the exact set.
 
-- [ ] **Step 7: Run the import rules and the fitness tests**
+- [ ] **Step 8: Run the import rules and the fitness tests**
 
 ```bash
 uv run lint-imports
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: `lint-imports` reports every contract kept; every test passes.
 
-- [ ] **Step 8: Format, lint and type-check**
+- [ ] **Step 9: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/fitness/test_pure_imports.py
@@ -600,7 +764,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -856,7 +1020,7 @@ class TestAllowedFormatsAgainstTheRules:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
 ```
 
 Expected: collection errors, `ImportError: cannot import name 'Format' from 'songsheets.check'`.
@@ -954,7 +1118,7 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
 ```
 
 Expected: every test passes. The `local` test needs `SONGSHEETS_RULES_DOC` set; unset, it
@@ -984,7 +1148,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ### Task 3: Page setup, footer, and what the file holds that the format never uses
 
-Rules document section 6 item 2 (page size, margins and columns match 1.1), 1.1 (no header or
+Rules document section 6 item 2 (page size, margins and columns match 1.1; a combined
+chords file's 3A item 1, a combined lyrics file's 3A item 11), 1.1 (no header or
 footer on a single sheet), 1.5 item 4 (a combined file's footer: `CCLI License #` centered at
 6 pt, the page number at 12 pt), and every count `docx_io` keeps in `Document.left_behind`:
 section breaks (6 item 1, one section), tabs, tables and page breaks (6 item 4), underline,
@@ -1003,7 +1168,8 @@ and anything else (1.2 item 3). Lengths are printed in inches with the raw value
 
 - Consumes: `Kind`, `Sheet`, `Finding` (Task 1); `docx_io.Document`, `PageSetup`, `Footer`;
   the profile fields `page_width`, `page_height`, `margin_*`, `columns`, `column_gap`,
-  `footer_license_pt`, `footer_page_number_pt`.
+  `footer_license_pt`, `footer_page_number_pt` (through `Kind.profile`, which gives a
+  combined lyrics file `profile.PACKET_LYRICS` from Task 1, Step 1).
 - Produces:
   - `def check_page(page: PageSetup, kind: Kind) -> list[Finding]`
   - `def check_footer(document: Document, kind: Kind) -> list[Finding]`
@@ -1135,7 +1301,9 @@ class TestCheckPage:
 
         # Assert
         assert findings == [
-            Finding("6.2", "page setup", "bottom margin is 0.3 in (432); the rules say 0.2 in (288)")
+            Finding(
+                "6.2", "page setup", "bottom margin is 0.3 in (432); the rules say 0.2 in (288)"
+            )
         ]
 
     def test_one_column(self) -> None:
@@ -1163,16 +1331,37 @@ class TestCheckPage:
         # Assert
         assert findings == []
 
-    def test_combined_lyrics_file_is_not_checked(self) -> None:
-        """When a combined lyrics file is checked, check_page should report nothing.
+    def test_combined_lyrics_file(self) -> None:
+        """When a combined lyrics file has its own page, check_page should report nothing.
 
         Function under test: :func:`songsheets.check.check_page`
         """
+        # Arrange
+        page = PageSetup(margin_bottom=432)
+
         # Act
-        findings = check_page(PageSetup(columns=1, margin_top=0), COMBINED_LYRICS)
+        findings = check_page(page, COMBINED_LYRICS)
 
         # Assert
         assert findings == []
+
+    def test_combined_lyrics_file_on_the_chords_page(self) -> None:
+        """When a combined lyrics file has the chords packet's page, each margin is reported.
+
+        Function under test: :func:`songsheets.check.check_page`
+        """
+        # Arrange
+        page = PageSetup(margin_bottom=720, margin_left=432, margin_right=720)
+
+        # Act
+        findings = check_page(page, COMBINED_LYRICS)
+
+        # Assert
+        assert [finding.message for finding in findings] == [
+            "bottom margin is 0.5 in (720); the rules say 0.3 in (432)",
+            "left margin is 0.3 in (432); the rules say 0.2 in (288)",
+            "right margin is 0.5 in (720); the rules say 0.2 in (288)",
+        ]
 
 
 class TestCheckFooter:
@@ -1224,8 +1413,22 @@ class TestCheckFooter:
         assert [finding.message for finding in findings] == [
             "the footer does not start 'CCLI License #'",
             "the license text is 8 pt; the rules say 6 pt",
-            "the page number is 10.0 pt; the rules say 12 pt",
+            "the page number is 10 pt; the rules say 12 pt",
         ]
+
+    def test_no_page_number(self) -> None:
+        """When a combined file's footer has no page number, check_footer should say so.
+
+        Function under test: :func:`songsheets.check.check_footer`
+        """
+        # Arrange
+        footer = Footer(center=(run("CCLI License # 00000", 6),), page_number_size=None)
+
+        # Act
+        findings = check_footer(document(chart_lines(), footer=footer), COMBINED)
+
+        # Assert
+        assert findings == [Finding("1.5 item 4", "footer", "the footer has no page number")]
 
     def test_license_number_is_not_printed(self) -> None:
         """When the license text is the wrong size, check_footer should not print the number.
@@ -1280,7 +1483,12 @@ class TestCheckLeftBehind:
 
     @pytest.mark.parametrize(
         ("key", "rule"),
-        [("section breaks", "6.1"), ("tables", "6.4"), ("page breaks", "6.4"), ("indents", "1.2 item 2")],
+        [
+            ("section breaks", "6.1"),
+            ("tables", "6.4"),
+            ("page breaks", "6.4"),
+            ("indents", "1.2 item 2"),
+        ],
     )
     def test_rules_of_the_section_six_keys(self, key: str, rule: str) -> None:
         """When docx_io counted a break section 6 names, it should be reported under that item.
@@ -1300,7 +1508,7 @@ class TestCheckLeftBehind:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'check_footer'`.
@@ -1359,10 +1567,9 @@ def _inches(twips: int) -> str:
 def check_page(page: PageSetup, kind: Kind) -> list[Finding]:
     """Compare the page size, margins and columns with the kind's profile (rules 6, item 2).
 
-    A combined lyrics file is not checked: the rules document gives it no page setup.
+    A combined chords file has the packet's page (rules 3A item 1) and a combined lyrics file
+    its own (3A item 11).
     """
-    if kind.sheet is Sheet.COMBINED_LYRICS:
-        return []
     wanted = kind.profile
     findings: list[Finding] = []
     for field, words in _PAGE_FIELDS:
@@ -1406,12 +1613,14 @@ def check_footer(document: Document, kind: Kind) -> list[Finding]:
                 f"the license text is {found} pt; the rules say {wanted.footer_license_pt:g} pt",
             )
         )
-    if footer.page_number_size != wanted.footer_page_number_pt:
+    if footer.page_number_size is None:
+        findings.append(Finding("1.5 item 4", "footer", "the footer has no page number"))
+    elif footer.page_number_size != wanted.footer_page_number_pt:
         findings.append(
             Finding(
                 "1.5 item 4",
                 "footer",
-                f"the page number is {footer.page_number_size} pt; "
+                f"the page number is {footer.page_number_size:g} pt; "
                 f"the rules say {wanted.footer_page_number_pt:g} pt",
             )
         )
@@ -1430,7 +1639,7 @@ def check_left_behind(document: Document) -> list[Finding]:
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: every test passes.
@@ -1795,7 +2004,7 @@ class TestCheckRuns:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'check_runs'`.
@@ -2060,7 +2269,7 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: every test passes.
@@ -2100,10 +2309,20 @@ line the column break ends, and the empty lines at the top of column two that li
 with column one (rules 2.4 item 1c, "each at that line's text size"), are exempt. A combined
 file's blank lines are not checked (rules 3A item 9 uses small ones for column fitting).
 
+A combined file's paragraph spacing is checked (the user's answer to open question 3,
+2026-12-08): each reading and song is its own paragraph, single spaced with 8 pt after (rules
+3A item 2). A paragraph with 0 pt after also passes, because rules 3A item 9 lets "the space
+between paragraphs" be closed up to fit a column. A single chart or lyrics sheet's spacing is
+not checked: its one paragraph's space after has no visible effect, and the user's samples
+carry Word's default 8 pt. `docx_io` reads both values, resolved through styles, into
+`Paragraph.spacing_after` and `Paragraph.line_spacing` (twentieths of a point; 240 is single
+spacing).
+
 **Files:**
 
 - Modify: `src/songsheets/check.py` (add two parts after `check_runs`)
-- Modify: `tests/unit/test_check.py` (imports; one constant; two test classes at the end)
+- Modify: `tests/unit/test_check.py` (imports; one constant and one helper; three test
+  classes at the end)
 
 **Interfaces:**
 
@@ -2111,13 +2330,16 @@ file's blank lines are not checked (rules 3A item 9 uses small ones for column f
   `_cue_text`, `_is_empty`, `_where`, `_Tallies` (Task 4).
 - Produces:
   - `def check_paragraphs(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
+  - `def check_paragraph_spacing(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
   - `def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/unit/test_check.py`, add `check_paragraphs,` and `check_spacers,` to the names
-imported from `songsheets.check`, keeping them in alphabetical order (after `check_page,`
-and after `check_runs,`).
+In `tests/unit/test_check.py`, add `check_paragraph_spacing,`, `check_paragraphs,` and
+`check_spacers,` to the names imported from `songsheets.check`, keeping them in the order
+ruff sorts them (the first two after `check_page,`, `check_spacers,` after `check_runs,`),
+and add the line `from dataclasses import replace` directly above `import pytest`, with a
+blank line between them.
 
 Add after the `rules` helper function:
 
@@ -2125,6 +2347,17 @@ Add after the `rules` helper function:
 MODULATE = line(
     run("Chorus  ", bold=True), run("modulate to A", 11, bold=True, italic=True), break_bold=True
 )
+
+
+def spaced(doc: Document, after: int | None, line_spacing: int | None = 240) -> Document:
+    """Return ``doc`` with every paragraph's space after and line spacing set (twips)."""
+    return replace(
+        doc,
+        paragraphs=tuple(
+            replace(paragraph, spacing_after=after, line_spacing=line_spacing)
+            for paragraph in doc.paragraphs
+        ),
+    )
 ```
 
 Add at the end of the file:
@@ -2251,6 +2484,74 @@ class TestCheckParagraphs:
         assert findings == []
 
 
+class TestCheckParagraphSpacing:
+    """Tests of :func:`songsheets.check.check_paragraph_spacing`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "after", "line_spacing", "expected"),
+        [
+            pytest.param(COMBINED, 160, 240, [], id="chords file, house spacing"),
+            pytest.param(COMBINED_LYRICS, 160, 240, [], id="lyrics file, house spacing"),
+            pytest.param(COMBINED, 0, 240, [], id="a gap closed up to fit a column"),
+            pytest.param(
+                COMBINED, 240, 240, ["12 pt after a paragraph, not 8 pt"], id="12 pt after"
+            ),
+            pytest.param(
+                COMBINED_LYRICS, 160, 259, ["line spacing 1.08, not single"], id="1.08 lines"
+            ),
+        ],
+    )
+    def test_combined_files(
+        self, kind: Kind, after: int, line_spacing: int, expected: list[str]
+    ) -> None:
+        """When a combined file's paragraphs are spaced, only 3A item 2 breaks are reported.
+
+        Function under test: :func:`songsheets.check.check_paragraph_spacing`
+        """
+        # Arrange
+        doc = spaced(document((LYRIC,), (VERSE, LYRIC)), after, line_spacing)
+
+        # Act
+        findings = check_paragraph_spacing(doc, numbered_lines(doc), kind)
+
+        # Assert
+        assert [finding.message for finding in findings] == expected
+        assert rules(findings) <= {"3A item 2"}
+
+    def test_one_finding_names_the_first_paragraph(self) -> None:
+        """When two paragraphs break the rule alike, it should be reported once, naming the first.
+
+        Function under test: :func:`songsheets.check.check_paragraph_spacing`
+        """
+        # Arrange
+        doc = spaced(document((LYRIC,), (VERSE, LYRIC)), 240)
+
+        # Act
+        findings = check_paragraph_spacing(doc, numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "3A item 2", "line 1 (Lorem ipsum) and 1 more", "12 pt after a paragraph, not 8 pt"
+            )
+        ]
+
+    @pytest.mark.parametrize("kind", [NUMBERS, KEYED, LARGE_KEYED, SLIDE, CONGREGATION])
+    def test_single_sheets_are_not_checked(self, kind: Kind) -> None:
+        """When a single sheet has Word's 8 pt after and 1.08 lines, nothing should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraph_spacing`
+        """
+        # Arrange
+        doc = spaced(chart(VERSE, CHORDS, LYRIC), 160, 259)
+
+        # Act
+        findings = check_paragraph_spacing(doc, numbered_lines(doc), kind)
+
+        # Assert
+        assert findings == []
+
+
 class TestCheckSpacers:
     """Tests of :func:`songsheets.check.check_spacers`."""
 
@@ -2362,10 +2663,10 @@ class TestCheckSpacers:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
-Expected: a collection error, `ImportError: cannot import name 'check_paragraphs'`.
+Expected: a collection error, `ImportError: cannot import name 'check_paragraph_spacing'`.
 
 - [ ] **Step 3: Write the implementation**
 
@@ -2414,6 +2715,41 @@ def check_paragraphs(
             message = "a column break"
         findings.append(Finding("6.4", where, message))
     return findings
+
+
+_SPACE_AFTER = 160
+"""A combined file's space after each paragraph, 8 pt (rules 3A item 2), in twips."""
+_SINGLE_SPACING = 240
+
+
+def check_paragraph_spacing(
+    document: Document, lines: Sequence[NumberedLine], kind: Kind
+) -> list[Finding]:
+    """Check a combined file's paragraphs are single spaced with 8 pt after (rules 3A item 2).
+
+    0 pt after passes too: rules 3A item 9 lets the space between paragraphs be closed up to
+    fit a column. A single chart or lyrics sheet is not checked: its one paragraph's space
+    after has no visible effect, and the house samples carry Word's default 8 pt. Each kind
+    of break is one finding, naming the first line of its first paragraph.
+    """
+    if not kind.is_combined:
+        return []
+    firsts: dict[int, NumberedLine] = {}
+    for numbered in lines:
+        firsts.setdefault(numbered.paragraph, numbered)
+    tallies = _Tallies()
+    for index, paragraph in enumerate(document.paragraphs):
+        first = firsts.get(index)
+        if first is None:
+            continue
+        after = paragraph.spacing_after or 0
+        spacing = paragraph.line_spacing or _SINGLE_SPACING
+        if after not in (0, _SPACE_AFTER):
+            tallies.add("3A item 2", f"{after / 20:g} pt after a paragraph, not 8 pt", first)
+        if spacing != _SINGLE_SPACING:
+            ratio = round(spacing / _SINGLE_SPACING, 2)
+            tallies.add("3A item 2", f"line spacing {ratio:g}, not single", first)
+    return tallies.findings()
 
 
 # ---------- line structure (rules 6, items 5 to 7) ----------
@@ -2472,7 +2808,7 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: every test passes.
@@ -2494,7 +2830,7 @@ git add src/songsheets/check.py tests/unit/test_check.py
 ```
 
 ```bash
-git commit -m "feat(check): check paragraphs, column breaks and spacers"
+git commit -m "feat(check): check paragraphs, their spacing, column breaks and spacers"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
@@ -2715,7 +3051,7 @@ class TestCheckChartLines:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'check_chart_lines'`.
@@ -2791,7 +3127,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: every test passes.
@@ -2872,6 +3208,7 @@ from songsheets.check import (
     check_footer,
     check_left_behind,
     check_page,
+    check_paragraph_spacing,
     check_paragraphs,
     check_runs,
     check_spacers,
@@ -3120,7 +3457,7 @@ class TestTheUsersSamples:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
 ```
 
 Expected: collection errors, `ImportError: cannot import name 'check_document'`.
@@ -3137,9 +3474,10 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
     """Return every rule break in ``document``, checked as a sheet of ``kind``.
 
     In this order: the page (6.2), the footer (1.1, 1.5), what the file holds that the house
-    format never uses (6.1, 6.4, 1.2, 1.3), paragraphs and column breaks (6.1, 6.4), run
-    fonts and formats (6.3), empty lines (6.5, 1.4), the first and last lines (6.6), and a
-    chart's labels and chord lines (2.3, 6.7). An empty list means the sheet passes.
+    format never uses (6.1, 6.4, 1.2, 1.3), paragraphs and column breaks (6.1, 6.4), a
+    combined file's paragraph spacing (3A item 2), run fonts and formats (6.3), empty lines
+    (6.5, 1.4), the first and last lines (6.6), and a chart's labels and chord lines (2.3,
+    6.7). An empty list means the sheet passes.
     """
     lines = numbered_lines(document)
     return [
@@ -3147,6 +3485,7 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
         *check_footer(document, kind),
         *check_left_behind(document),
         *check_paragraphs(document, lines, kind),
+        *check_paragraph_spacing(document, lines, kind),
         *check_runs(lines, kind),
         *check_spacers(document, lines, kind),
         *check_ends(lines, kind),
@@ -3157,7 +3496,7 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
 ```
 
 Expected: every test passes. If a clean-sample test fails, do not loosen a rule to make it
@@ -3383,7 +3722,7 @@ class TestCheckFile:
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: a collection error, `ImportError: cannot import name 'Report'`.
@@ -3472,7 +3811,7 @@ def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) 
 - [ ] **Step 4: Run the tests and see them pass**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
 ```
 
 Expected: every test passes.
@@ -3505,12 +3844,23 @@ Spec 4.3: `sheets check <file.docx>` reports rule breaks and the page count, and
 kind of sheet was assumed. Spec 12.4: "`check` on a file that is not there | an error naming
 the file, and a failing exit code." The command follows the `paragraphs` plan's design for
 every `sheets` command (its Task 3): one module under `songsheets.commands` exposing
-`COMMAND = Command(...)`, one import and one entry in `cli.COMMANDS`; a command that cannot
-do what was asked raises `CommandError`, which `sheets` prints as `sheets check: <message>`
-with exit status 1. So the exit status is **0** when nothing breaks a rule, **1** when
-something does or the file cannot be checked (the two are told apart by the output: a report
-on standard output, or one `sheets check:` line on standard error), and **2** for a usage
-error (argparse). See open question 1.
+`COMMAND = Command(...)`, one import and one entry in `cli.COMMANDS`.
+
+**Exit status (the user's answer to open question 1, 2026-12-08):** a sheet with rule breaks
+gets its own status, apart from "could not check", following the house convention of the
+repository's other checks (`scripts/check_no_song_words.py`, `scripts/check_no_private_terms.py`):
+
+| Status | Meaning | Output |
+|---|---|---|
+| 0 | the sheet passes | the report on standard output |
+| 1 | rule breaks found | the report on standard output |
+| 2 | could not check: no such file, a name with no kind, not a readable Word file, LibreOffice or Ghostscript missing or failing; or a usage error (argparse) | one `sheets check: <message>` line on standard error, naming the file |
+
+The shared `paragraphs` convention turns a `CommandError` into status 1, which would mix
+"could not check" with "rule breaks found". So `check` does not raise `CommandError`: its
+`_run` catches `CheckError` and `RenderError`, prints the same `sheets check: <message>` line
+`cli.run` would print, and returns 2. The shared `Command`, `CommandError` and `cli.run` are
+unchanged (a command's `run` may return any status).
 
 The page count comes from the `render` plan's package: `render.convert(docx, out_dir, "pdf")`
 then `render.page_count(pdf)`, in a new temporary folder that is removed afterward, so
@@ -3527,6 +3877,7 @@ nothing is written beside the checked file. `--against`, `--all` and `--pages` a
   `TestAllowedInternal`; the expected set if `cli` and `commands` are absent from it)
 - Modify (shared, only if absent or out of order): `pyproject.toml` (`[project.scripts]`;
   the `songsheets.cli` and `songsheets.commands` layers above `songsheets.check`)
+- Modify (shared, `paragraphs` plan): `README.md` (one row in "Commands built so far")
 
 **Interfaces:**
 
@@ -3534,8 +3885,9 @@ nothing is written beside the checked file. `--against`, `--all` and `--pages` a
   `render.convert(source: Path, out_dir: Path, extension: str, *, profile=None,
   timeout_s=...) -> Path`, `render.page_count(pdf: Path, *, timeout_s=...) -> int` and
   `render.RenderError` (the `render` plan, its Tasks 1, 4, 5 and 7);
-  `commands.Command`, `commands.CommandError`, `cli.COMMANDS`, `cli.main` (the `paragraphs`
-  plan's Task 3, or Step 3b here).
+  `commands.Command`, `cli.COMMANDS`, `cli.main` (the `paragraphs` plan's Task 3, or Step 3b
+  here). `commands.CommandError` is not used: `check` returns status 2 itself (see the exit
+  status table above).
 - Produces:
   - `songsheets.commands.check.COMMAND: Command` (name `"check"`)
   - `def count_pages(docx: Path) -> int` in `songsheets.commands.check`
@@ -3716,7 +4068,7 @@ class TestRun:
         make: bool,
         message: str,
     ) -> None:
-        """When the file is missing or its name gives no kind, it should say so and return 1.
+        """When the file is missing or its name gives no kind, it should say so and return 2.
 
         Function under test: :func:`songsheets.commands.check._run`
         """
@@ -3729,7 +4081,7 @@ class TestRun:
 
         # Assert
         captured = capsys.readouterr()
-        assert code == 1
+        assert code == 2
         assert captured.out == ""
         assert captured.err.startswith("sheets check: ")
         assert str(path) in captured.err
@@ -3738,7 +4090,7 @@ class TestRun:
     def test_no_renderer(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """When LibreOffice cannot be run, it should name the file and the cause and return 1.
+        """When LibreOffice cannot be run, it should name the file and the cause and return 2.
 
         Function under test: :func:`songsheets.commands.check._run`
         """
@@ -3750,10 +4102,12 @@ class TestRun:
         code = cli.main(["check", str(path)])
 
         # Assert
-        err = capsys.readouterr().err
-        assert code == 1
-        assert str(path) in err
-        assert "LibreOffice was not found" in err
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out == ""
+        assert captured.err.startswith("sheets check: ")
+        assert str(path) in captured.err
+        assert "LibreOffice was not found" in captured.err
 
     def test_no_file_argument(self, capsys: pytest.CaptureFixture[str]) -> None:
         """When no file is named, it should stop with argparse's usage error, status 2.
@@ -3770,7 +4124,7 @@ class TestRun:
 ```
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_check.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_check.py -q --no-testmon
 ```
 
 Expected: a collection error: `ImportError: cannot import name 'check' from
@@ -3788,15 +4142,24 @@ Spec section 4.3 and rules document section 6. The kind of sheet is taken from t
 and the first line printed says which kind was assumed. To count its pages the file is
 rendered in LibreOffice into a new temporary folder, which is removed afterward; nothing is
 written beside the file. ``--against``, ``--all`` and ``--pages`` come in a later plan.
+
+Exit status, as the repository's other checks: 0 when the sheet passes, 1 when it breaks a
+rule, 2 when it cannot be checked. Unlike the other commands, ``check`` does not raise
+``CommandError`` (which ``sheets`` turns into status 1); it prints the same
+``sheets check: <message>`` line itself and returns 2.
 """
 
 import argparse
+import sys
 import tempfile
 from pathlib import Path
 
 from songsheets import render
 from songsheets.check import CheckError, check_file
-from songsheets.commands import Command, CommandError
+from songsheets.commands import Command
+
+_CANNOT_CHECK = 2
+"""The exit status for a file that cannot be checked; 1 means rule breaks were found."""
 
 
 def count_pages(docx: Path) -> int:
@@ -3821,15 +4184,24 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _cannot_check(message: str) -> int:
+    """Print why the file cannot be checked, as ``sheets`` prints an error, and return 2."""
+    print(f"sheets check: {message}", file=sys.stderr)
+    return _CANNOT_CHECK
+
+
 def _run(args: argparse.Namespace) -> int:
-    """Print the kind assumed, the page count and every rule break; 1 when there are breaks."""
+    """Print the kind assumed, the page count and every rule break.
+
+    Returns 0 when the sheet passes, 1 when it breaks a rule, and 2 when it cannot be checked.
+    """
     path: Path = args.file
     try:
         report = check_file(path, count_pages=count_pages)
     except CheckError as error:
-        raise CommandError(str(error)) from error
+        return _cannot_check(str(error))
     except render.RenderError as error:
-        raise CommandError(f"{path}: the page count needs a rendered file: {error}") from error
+        return _cannot_check(f"{path}: the page count needs a rendered file: {error}")
     for text in report.lines(path.name):
         print(text)
     return 1 if report.findings else 0
@@ -3841,7 +4213,7 @@ COMMAND = Command(
     description=(
         "Check a chart or lyrics sheet against the rules document and print its page count. "
         "The kind of sheet is taken from the file name, and the first line says which kind "
-        "was assumed. Exit status: 0 when nothing breaks a rule; 1 when something does, or "
+        "was assumed. Exit status: 0 when nothing breaks a rule; 1 when something does; 2 "
         "when the file cannot be checked (the message on standard error says which file)."
     ),
     add_arguments=_add_arguments,
@@ -3865,8 +4237,18 @@ COMMANDS: tuple[Command, ...] = (check.COMMAND, paragraphs.COMMAND)
 new command adds.)
 
 **If they are absent** (this plan runs first): create them exactly as the `paragraphs` plan's
-Task 3, Step 4 writes them, so the two plans' copies are the same file and merge without a
-conflict, except that `cli.py` lists this command:
+Task 3 writes them (`commands/__init__.py` in its Step 3, `cli.py` in its Step 4), except that
+`cli.py` imports and lists this command. What happens when the two branches are merged:
+
+- `commands/__init__.py` is the same text in both plans, so git merges it without a conflict.
+- `cli.py` differs in two lines (the `from songsheets.commands import ...` line and the
+  `COMMANDS` line), so git reports an add/add conflict on those two lines only. Resolve it by
+  keeping every command both sides list, in alphabetical order:
+  `from songsheets.commands import Command, CommandError, check, paragraphs` and
+  `COMMANDS: tuple[Command, ...] = (check.COMMAND, paragraphs.COMMAND)`. The rest of the file
+  is the same on both sides.
+
+The two files:
 
 Create `src/songsheets/commands/__init__.py`:
 
@@ -4071,7 +4453,7 @@ conflict keep one copy of each line and every module both sides name.
 ```bash
 uv sync
 git diff --stat uv.lock
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_check.py tests/unit/test_check.py tests/fitness/test_pure_imports.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_check.py tests/unit/test_check.py tests/fitness/test_pure_imports.py -q --no-testmon
 uv run lint-imports
 ```
 
@@ -4095,10 +4477,36 @@ rm -r "$tmp"
 
 Expected: the first run prints `Lorem Ipsum - G.docx: checked as a keyed chart in G, from the
 file name`, `pages: 1`, `no rule breaks` and `exit 0`; the second prints
-`sheets check: ...missing - G.docx: no such file` on standard error and `exit 1`; `ls`
+`sheets check: ...missing - G.docx: no such file` on standard error and `exit 2`; `ls`
 lists only `Lorem Ipsum - G.docx`, so nothing was written beside the checked file.
 
-- [ ] **Step 6: Format, lint and type-check**
+- [ ] **Step 6: Say in the README that the command exists (shared file)**
+
+The `paragraphs` plan (its Task 4, Step 6) adds a `## Commands built so far` section to
+`README.md`, directly above `## Rules the toolkit keeps`, with a table of commands. If the
+section is there, add only this row to its table, below the header rows (keep any other
+command's row). If it is absent, add the section as that plan writes it, with this row as
+its only command row:
+
+```markdown
+## Commands built so far
+
+Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
+
+| Command | What it does |
+|---|---|
+| `sheets check <file.docx>` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. Exit status 0 when it passes, 1 when it breaks a rule, 2 when it cannot be checked. Reads the file and changes nothing |
+```
+
+On a merge with the `paragraphs` branch, keep both rows.
+
+```bash
+uv run pre-commit run markdownlint-cli2 --files README.md
+```
+
+Expected: `Passed`.
+
+- [ ] **Step 7: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/commands src/songsheets/cli.py tests/unit/test_command_check.py tests/fitness/test_pure_imports.py
@@ -4108,13 +4516,13 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 Add the files this task created or changed (Step 3b names which of `cli.py` and
 `commands/__init__.py` are new):
 
 ```bash
-git add src/songsheets/commands/check.py src/songsheets/commands/__init__.py src/songsheets/cli.py tests/unit/test_command_check.py pyproject.toml tests/fitness/test_pure_imports.py
+git add src/songsheets/commands/check.py src/songsheets/commands/__init__.py src/songsheets/cli.py tests/unit/test_command_check.py pyproject.toml tests/fitness/test_pure_imports.py README.md
 ```
 
 ```bash
@@ -4139,43 +4547,68 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -
 Expected: every command passes. The `local` tests need `SONGSHEETS_RULES_DOC` set to the
 rules document's path; unset, they fail by design.
 
-- [ ] **Update the spec and the README**
+- [ ] **Update the spec and the README Status**
 
 These are shared files; keep each change to its own lines. In the spec, mark build-order
-step 8's rules part done and name this plan in the plans table. In `README.md`, the Status
-table's row for steps 2 to 10 says no plan is written; add that the rule checker is built.
+step 8's rules part done in the plans table (section 11, the rule checker row's State). In
+`README.md`, the Status table's row for steps 2 to 10 says no plan is written; add that the
+rule checker is built. (The "Commands built so far" row was added in Task 9, Step 6.) Then:
+
+```bash
+uv run pre-commit run markdownlint-cli2 --files README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md
+git add README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md
+```
+
+```bash
+git commit -m "docs: mark the rule checker built"
+```
+
+Then check it landed: `git log --oneline -1` shows the message above.
 
 ## Open questions for the user
 
-1. **Exit status.** Following the `paragraphs` plan's convention for every `sheets`
-   command, a file that cannot be checked exits 1 (`CommandError`), and so does a sheet with
-   rule breaks; a clean sheet exits 0. The `chart-format` skill can tell the two failures
-   apart only by the output (a report on standard output, or one `sheets check:` line on
-   standard error). Is that enough, or should a sheet with rule breaks exit with its own
-   status (say 3), which would need a small change to the shared `Command` convention?
-2. **The combined lyrics file's page.** The rules document (3A item 11) gives it no page
-   setup, so `check` does not check its page. Should it use the combined chords file's page
-   (3A item 1), or the single sheets' page (1.1)?
-3. **Paragraph spacing.** The rules say single spacing with 0 pt after on charts (rules 2),
-   but the numbers and keyed samples carry Word's default 8 pt after. Should the samples be
-   fixed so `check` can enforce it, or should the rule be left unchecked?
+1. **Exit status.** *Answered 2026-12-08: a sheet with rule breaks gets its own status,
+   apart from "could not check", using the house convention of the repository's other
+   checks: 0 passes, 1 rule breaks found, 2 could not check (and argparse's usage error).*
+   Task 9 does this inside `songsheets.commands.check` (it returns 2 itself instead of
+   raising `CommandError`), so the shared `Command` convention is unchanged.
+2. **The combined lyrics file's page.** *Answered 2026-12-08: neither; its own page, the one
+   the user's real combined lyrics files use: US Letter, top and bottom 0.3 in (432), left
+   and right 0.2 in (288), two equal columns with a 0.1 in (144) gap, and the 1.5 footer
+   (license number and page number). The user is adding it to rules document 3A item 11.*
+   Task 1, Step 1 adds it to `profile` as `PACKET_LYRICS`, and `check_page` (Task 3) checks
+   a combined lyrics file against it.
+3. **Paragraph spacing.** *Answered 2026-12-08: check it only on combined files (chords and
+   lyrics), where each reading and song is its own paragraph, single spaced with 8 pt after
+   (3A item 2); not on single charts or lyrics sheets, where the one paragraph's space after
+   has no visible effect and the samples carry Word's default 8 pt.* Task 5's
+   `check_paragraph_spacing` does this. It also passes a paragraph with 0 pt after, because
+   3A item 9 lets the space between paragraphs be closed up to fit a column; see question 6.
 4. **The cue's superscript ending.** Rules 2.5 item 3 makes `st` in `1st` superscript bold
    italic 11 pt, but the section 4 table has no row for it. `check` allows it. Add a row to
    section 4 (a section 13 change to the rules document)?
 5. **Older congregation sheets named `- lyrics`.** Eight are named like slide sheets
    (decision D7). `check` goes by the name, so it checks them as slide sheets and says so in
    its first line. Is that enough, or should `check` look at the content when the name says
-   `lyrics`, as `build` does?
+   `lyrics`, as `build` does? *Answered 2026-12-08: going by the file name is good enough; no
+   change.*
+6. **A combined file's paragraph with no space after.** Rules 3A item 2 says 8 pt after each
+   paragraph, and item 9 lets "the space between paragraphs" be closed up when a song is a
+   line or two too long for its column. `check_paragraph_spacing` therefore passes 0 pt as
+   well as 8 pt, and reports any other value. Is 0 pt the only closed-up value, or should
+   other small values (say 2 or 4 pt) pass too?
 
 ## Resume State
 
 - Last completed task: none (no task started)
 - Commit SHA: none
-- Checkboxes: 0/62 ticked
+- Checkboxes: 0/64 ticked
 - Next task: Task 1, The kind of sheet from its file name
-- Known-failing tests / caveats: Tasks 1 to 8 need only `main`. Task 9 needs the `render`
+- Known-failing tests / caveats: Tasks 1 to 8 need only `main`. Task 1, Step 1 adds
+  `PACKET_LYRICS` to `profile.py`; its `local` test needs rules document 3A item 11 to state
+  the combined lyrics file's page (the user is adding it). Task 9 needs the `render`
   package's `convert`, `page_count` and `RenderError` on the branch (it stops BLOCKED
   without them), and creates `cli.py` and `commands/__init__.py` as the `paragraphs` plan
   writes them unless that plan has already run. Edits to `pyproject.toml`,
-  `tests/fitness/test_pure_imports.py`, `cli.py` and `commands/__init__.py` may conflict with
-  sibling plans; keep both sides.
+  `tests/fitness/test_pure_imports.py`, `cli.py`, `commands/__init__.py` and `README.md` may
+  conflict with sibling plans; keep both sides (Task 9, Step 3b for `cli.py`).

@@ -29,12 +29,12 @@ placed with `placement`), `chart` (numbers and keyed charts, the key-change layo
   (Task 1). Nothing in the six existing modules changes.
 - **Running tests.** This machine lets one heavy test run happen at a time, so every command
   that runs tests is written
-  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
-  pytest command is blocked by a hook). Inside a task, run only that task's test files, never
-  the whole suite; the whole suite runs once, in "After the last task". testmon is on by
-  default: an immediate re-run with nothing changed selects no tests, which is not a
-  failure. A wait on the machine-wide lock can be long, so run the command in the background
-  when a tool call has a time limit. `--co`, `pre-commit`, ruff, mypy and `lint-imports`
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q --no-testmon`
+  (an unwrapped pytest command is blocked by a hook). Inside a task, run only that task's
+  test files, never the whole suite; the whole suite runs once, in "After the last task".
+  `--no-testmon` makes every listed test run, so a "PASS (N tests)" count is exact and a
+  re-run never selects nothing. A wait on the machine-wide lock can be long, so run the
+  command in the background when a tool call has a time limit. `--co`, `pre-commit`, ruff, mypy and `lint-imports`
   commands need no wrapper.
 - **Widths are integers in millipoints** (thousandths of a point), as in `placement` and
   `metrics`. No floating-point number takes part in a width comparison (spec section 5,
@@ -65,9 +65,17 @@ placed with `placement`), `chart` (numbers and keyed charts, the key-change layo
   `service`, `paragraphs`, the rule checker) may run at the same time in other worktrees.
   This plan edits two shared files, each in a step of its own (Task 1, Steps 6 and 7):
   `pyproject.toml` (one line of the import-linter layers) and
-  `tests/fitness/test_pure_imports.py` (the set of layered modules and one parametrize row).
-  Sibling plans that add a module edit the same lines, so expect a merge conflict there;
-  resolve it by keeping every sibling's module in the list. This plan does not touch
+  `tests/fitness/test_pure_imports.py` (the set of layered modules, its docstring line, one
+  parametrize row, and the name `test_an_unknown_module_raises` uses, which is `compose`
+  on `main`). Sibling plans that add a module edit the same lines, so expect a merge
+  conflict there; resolve it by keeping every sibling's module in the list. `compose` must
+  stay **above** `songsheets.service` (the later combined-files work in `compose` imports
+  `service`'s `ResolvedService`) and below the command layers (`songsheets.cli`,
+  `songsheets.commands`) that the `paragraphs` plan adds; it may share an entry with a
+  module it neither imports nor is imported by (`songsheets.notes`, `songsheets.check`,
+  `songsheets.importers`).
+  Its `TestAllowedInternal` row lists every module in the layers below its entry, so add
+  each sibling module that lands below it (`service`, `files`, `render`). This plan does not touch
   `profile.py`, `cli.py`, `README.md` or `.claude/gate.json`.
 
 ## Scope
@@ -110,8 +118,8 @@ these interfaces to them; none is planned here beyond what `compose` itself need
 | Sibling | What it uses from `compose` |
 |---|---|
 | `sheets build` (later) | `numbers_chart`, `keyed_chart`, `slide_lyrics`, `congregation_lyrics`, `section_names`, `Built.notes`, `ComposeError`; it saves `docx_io.to_bytes(built.document)` through `files` |
-| `importers` | Gives `sheets build` the labels of the folder's charts as `FolderChart(name, labels)`, most recently saved first, for the lyrics sheets' road map message (spec 4.1, "A token that is not in the table", step 2). Until then the caller passes `()` |
-| `service` | `ccli_line(song, with_license=False)` for the combined files' CCLI lines, and `keyed_chart(..., key_change_columns=False)` for a song that changes key in a combined file (D12) |
+| `importers` | Gives `sheets build` the labels of the folder's charts as `FolderChart(name, labels)`, most recently saved first, for the lyrics sheets' road map message (spec 4.1, "A token that is not in the table", step 2). Until then the caller passes `()`. The `importers` plan defines no folder-chart reader: `sheets build` builds each `FolderChart` from the chart's file name and the section labels of `import_file(...).song`, so `importers` never imports `compose` (the two may share a layer entry, `"songsheets.compose \| songsheets.importers"`). `compose` reads what `importers` writes, including its two new forms: chords and bars after the last word as trailing spaces of the lyric (decision 2 here), and a bar over the words as the annotation `[*\|]` (open question 4) |
+| Combined files (a later `compose` plan) | Builds the combined files from the `service` plan's `ResolvedService` (that plan's Task 5), so `compose` sits above `service` in the import layers and `service` imports nothing of `compose`. It uses `ccli_line(song, with_license=False)` for the combined files' CCLI lines and `keyed_chart(..., key_change_columns=False)` for a song that changes key in a combined file (D12) |
 | `render` | Renders the charts this plan builds for the later rendered check (see "Later checks") |
 
 ## Decisions this plan makes where the spec is silent
@@ -166,6 +174,12 @@ Each is small and kept in one place, so a different answer from the user changes
 3. **The numbers fixture's chords** disagree with the keyed fixture's in several lines (for
    example `4` where the keyed chart has `Am`). Task 8 compares the keyed chart only. Which
    chart is right, so the numbers comparison can be added later?
+4. **A bar line over the words.** The `importers` plan writes a bar that sits over the words
+   (not past them) as the annotation `[*|]` (its own open question). This plan prints every
+   annotation inside the words as a bold italic cue at the cue size (decision 1), so such a
+   bar would print as a bold italic 11 pt `|`, not as the bold body-size bar printed after the
+   words. Should `compose` print `[*|]` as a regular bar at that letter, or should the
+   importer write it some other way? (Added by the plan review; not settled here.)
 
 ## File Structure
 
@@ -418,7 +432,7 @@ class TestFirstWords:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose'`.
 
 - [ ] **Step 3: Write the package and its two modules**
@@ -565,12 +579,12 @@ def first_words(text: str, count: int = 2) -> str:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q --no-testmon`
 Expected: PASS (13 tests).
 
 - [ ] **Step 5: See the fitness test fail on the new package**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py --no-testmon -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon`
 Expected: FAIL in `test_every_source_file_is_the_init_or_belongs_to_a_module`, listing
 `compose\__init__.py`, `compose\model.py` and `compose\text.py`: no import layer names them yet.
 
@@ -578,7 +592,9 @@ Expected: FAIL in `test_every_source_file_is_the_init_or_belongs_to_a_module`, l
 
 In `pyproject.toml`, in the contract named "The pure modules form layers and never import
 upward", put `compose` above the first entry. This line is also edited by sibling plans that
-add a module; on a merge conflict keep every module.
+add a module; on a merge conflict keep every module, with `compose` above `songsheets.service`
+and below `songsheets.cli` and `songsheets.commands` (see Global Constraints, "Parallel
+plans").
 
 ```toml
 layers = [
@@ -592,31 +608,47 @@ layers = [
 
 - [ ] **Step 7: Name `compose` in the fitness tests (shared file)**
 
-In `tests/fitness/test_pure_imports.py`, `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair`,
-change the expected set (sibling plans edit this same line; on a conflict keep every module):
+Three edits in `tests/fitness/test_pure_imports.py`. Sibling plans edit the first two; on a
+conflict keep every module and every row.
 
-```python
-        assert names == {
-            "profile",
-            "metrics",
-            "chords",
-            "chordpro",
-            "placement",
-            "docx_io",
-            "compose",
-        }
-```
+1. In `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair`, change
+   the docstring's first line to
+   `"""When the real pyproject.toml is read, LAYERS should hold every module.` (the wording the
+   `files` and `paragraphs` plans use; leave the test's name as it is), and replace the
+   one-line `assert names == {"profile", ..., "docx_io"}` with:
 
-and in `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add the row after
-the `docx_io` row:
+   ```python
+           assert names == {
+               "profile",
+               "metrics",
+               "chords",
+               "chordpro",
+               "placement",
+               "docx_io",
+               "compose",
+           }
+   ```
 
-```python
-            ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
-```
+2. In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add this row after
+   the `docx_io` row (with sibling modules below `compose` on the branch, add their names to
+   the set too):
+
+   ```python
+               ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
+   ```
+
+3. `TestAllowedInternal.test_an_unknown_module_raises` asks for `"compose"` as a name that is
+   not in `LAYERS`; once `compose` is a layer it no longer raises and the test fails. Change
+   its two uses of `"compose"` to a name no plan adds:
+
+   ```python
+           with pytest.raises(KeyError, match="no_such_module"):
+               allowed_internal("no_such_module")
+   ```
 
 - [ ] **Step 8: Run the fitness tests and the import contracts**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py --no-testmon -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon`
 Expected: PASS.
 
 Run: `uv run lint-imports`
@@ -669,7 +701,9 @@ chords, capitals and punctuation ignored.
   - `section_keys(song) -> tuple[str | None, ...]`; `has_chords(song) -> bool`
   - Test helpers in `tests/compose_helpers.py`: `song_of(*lines) -> Song`,
     `all_lines(document)`, `text_of(line)`, `texts(document)`, `with_format(document)`,
-    `chord_starts(line) -> list[tuple[str, int]]`
+    `chord_starts(line) -> list[tuple[str, int]]`; `LICENSE = "00000"` and the pytest
+    fixture `lorem_license`, which sets `SONGSHEETS_CCLI_LICENSE` to it (Tasks 4, 6, 7 and
+    8 use it through `pytestmark = pytest.mark.usefixtures("lorem_license")`)
 
 - [ ] **Step 1: Write the test helpers**
 
@@ -682,11 +716,32 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from songsheets.chordpro import Song, read
 from songsheets.compose.text import merge_runs, run_width
 from songsheets.docx_io import Document, Line
+from songsheets.profile import CCLI_LICENSE_ENV
 
-__all__ = ["all_lines", "chord_starts", "song_of", "text_of", "texts", "with_format"]
+__all__ = [
+    "LICENSE",
+    "all_lines",
+    "chord_starts",
+    "lorem_license",
+    "song_of",
+    "text_of",
+    "texts",
+    "with_format",
+]
+
+LICENSE = "00000"
+"""The Lorem CCLI license number the compose tests set; no real number is written anywhere."""
+
+
+@pytest.fixture
+def lorem_license(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the CCLI license variable to :data:`LICENSE` for one test."""
+    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
 
 
 def song_of(*lines: str) -> Song:
@@ -944,17 +999,19 @@ class TestRemovedGroups:
         assert found == expected
 
 
+DIFFERENT_CHORUSES = song_of(
+    "{start_of_chorus}",
+    "Dolor sit amet",
+    "{end_of_chorus}",
+    "{start_of_chorus}",
+    "Dolor sit lorem",
+    "{end_of_chorus}",
+)
+"""Two sections labeled Chorus whose words differ."""
+
+
 class TestCheckRepeatedLabels:
     """Tests of :func:`songsheets.compose.sections.check_repeated_labels`."""
-
-    DIFFERENT = song_of(
-        "{start_of_chorus}",
-        "Dolor sit amet",
-        "{end_of_chorus}",
-        "{start_of_chorus}",
-        "Dolor sit lorem",
-        "{end_of_chorus}",
-    )
 
     def test_one_label_with_different_words_is_refused(self) -> None:
         """When two choruses differ in words, check_repeated_labels should ask for Chorus 2.
@@ -963,7 +1020,7 @@ class TestCheckRepeatedLabels:
         """
         # Arrange & Act & Assert
         with pytest.raises(ComposeError, match="label the second one Chorus 2"):
-            check_repeated_labels(self.DIFFERENT, frozenset())
+            check_repeated_labels(DIFFERENT_CHORUSES, frozenset())
 
     def test_skipping_one_of_them_ends_the_conflict(self) -> None:
         """When one of the two is skipped, check_repeated_labels should accept the song.
@@ -971,7 +1028,7 @@ class TestCheckRepeatedLabels:
         Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
         """
         # Arrange & Act & Assert
-        check_repeated_labels(self.DIFFERENT, frozenset({1}))
+        check_repeated_labels(DIFFERENT_CHORUSES, frozenset({1}))
 
     def test_the_same_words_are_accepted(self) -> None:
         """When the copies have the same words, check_repeated_labels should accept them.
@@ -1024,7 +1081,7 @@ class TestHasChords:
 
 - [ ] **Step 3: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.sections'`.
 
 - [ ] **Step 4: Write `sections.py`**
@@ -1195,7 +1252,7 @@ def has_chords(song: Song) -> bool:
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q --no-testmon`
 Expected: PASS (25 tests).
 
 - [ ] **Step 6: Lint and type-check**
@@ -1858,7 +1915,7 @@ class TestCongregationOrder:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.roadmap'`.
 
 - [ ] **Step 3: Write `roadmap.py`**
@@ -2193,7 +2250,7 @@ def congregation_order(
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: PASS (53 tests).
 
 - [ ] **Step 5: Lint and type-check**
@@ -2255,16 +2312,11 @@ from songsheets.compose.header import (
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, PageSetup, Run
 from songsheets.profile import CCLI_LICENSE_ENV, CHART, SLIDE_LYRICS
-from tests.compose_helpers import song_of
+from tests.compose_helpers import LICENSE, lorem_license, song_of  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("lorem_license")
 
 COPYRIGHT_SIGN = chr(0xA9)
-LICENSE = "00000"
-
-
-@pytest.fixture(autouse=True)
-def _license(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set a Lorem license number for every test here."""
-    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
 
 
 class TestCcliLine:
@@ -2542,7 +2594,7 @@ class TestPageSetup:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.header'`.
 
 - [ ] **Step 3: Write `header.py`**
@@ -2686,7 +2738,7 @@ def closing_lines(lines: list[Line], song: Song, sheet: SheetProfile) -> list[Li
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q --no-testmon`
 Expected: PASS (23 tests).
 
 - [ ] **Step 5: Lint and type-check**
@@ -3163,7 +3215,7 @@ class TestCueLine:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.chordline'`.
 
 - [ ] **Step 3: Write `chordline.py`**
@@ -3490,7 +3542,7 @@ def cue_line(text: str, sheet: SheetProfile) -> Line:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
 Expected: PASS (24 tests).
 
 - [ ] **Step 5: Lint and type-check**
@@ -3549,10 +3601,19 @@ from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Line, Run, from_bytes, to_bytes
-from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV
-from tests.compose_helpers import all_lines, chord_starts, song_of, text_of, texts
+from songsheets.profile import ALLOWANCE
+from tests.compose_helpers import (  # noqa: F401
+    LICENSE,
+    all_lines,
+    chord_starts,
+    lorem_license,
+    song_of,
+    text_of,
+    texts,
+)
 
-LICENSE = "00000"
+pytestmark = pytest.mark.usefixtures("lorem_license")
+
 FLAT_SIGN = chr(0x266D)
 
 LOREM = (
@@ -3597,12 +3658,6 @@ KEY_CHANGE = (
     "{end_of_chorus}",
 )
 """Only the last chorus follows the key change, written again in A (D12)."""
-
-
-@pytest.fixture(autouse=True)
-def _license(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set a Lorem license number for every test here."""
-    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
 
 
 class TestNumbersChart:
@@ -3910,7 +3965,7 @@ def _x(lyric: str, index: int) -> int:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.chart'`.
 
 - [ ] **Step 3: Write `chart.py`**
@@ -4206,7 +4261,7 @@ def _line(
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: PASS (24 tests).
 
 - [ ] **Step 5: Lint and type-check**
@@ -4257,10 +4312,9 @@ import pytest
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import ComposeError, FolderChart
 from songsheets.docx_io import Line, Run
-from songsheets.profile import CCLI_LICENSE_ENV
-from tests.compose_helpers import all_lines, song_of, texts
+from tests.compose_helpers import LICENSE, all_lines, lorem_license, song_of, texts  # noqa: F401
 
-LICENSE = "00000"
+pytestmark = pytest.mark.usefixtures("lorem_license")
 
 SOURCE = (
     "{title: Lorem Ipsum}",
@@ -4286,12 +4340,6 @@ SOURCE = (
     "{end_of_verse}",
 )
 """Chords, a lead-in, a spaced-hyphen word, annotations, a chord-only intro and a note."""
-
-
-@pytest.fixture(autouse=True)
-def _license(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set a Lorem license number for every test here."""
-    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
 
 
 class TestSlideLyrics:
@@ -4431,7 +4479,7 @@ class TestCongregationLyrics:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.lyrics'`.
 
 - [ ] **Step 3: Write `lyrics.py`**
@@ -4559,7 +4607,7 @@ def _built(
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: PASS (7 tests).
 
 - [ ] **Step 5: Lint and type-check**
@@ -4689,20 +4737,21 @@ import pytest
 from songsheets.chordpro import read_file
 from songsheets.compose import congregation_lyrics, keyed_chart, numbers_chart, slide_lyrics
 from songsheets.docx_io import from_bytes, read_docx, to_bytes
-from songsheets.profile import CCLI_LICENSE_ENV
-from tests.compose_helpers import all_lines, chord_starts, text_of, with_format
+from tests.compose_helpers import (  # noqa: F401
+    all_lines,
+    chord_starts,
+    lorem_license,
+    text_of,
+    with_format,
+)
+
+pytestmark = pytest.mark.usefixtures("lorem_license")
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SOURCE = FIXTURES / "lorem_sample_source.cho"
 NO_SLIDE = "road map token I has no section, so it makes no slide"
 SAMPLE_ALLOWANCE = 2500
 """How far a rebuilt chord may sit from a hand-made sample's chord (spec section 5, rule 7)."""
-
-
-@pytest.fixture(autouse=True)
-def _license(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Use the samples' Lorem license number."""
-    monkeypatch.setenv(CCLI_LICENSE_ENV, "00000")
 
 
 class TestSlideLyrics:
@@ -4823,7 +4872,7 @@ class TestNumbersChart:
 
 - [ ] **Step 3: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_samples.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_samples.py -q --no-testmon`
 Expected: FAIL with `ImportError: cannot import name 'congregation_lyrics' from 'songsheets.compose'`.
 
 - [ ] **Step 4: Export the public names**
@@ -4861,7 +4910,7 @@ __all__ = [
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_samples.py tests/fitness/test_fixtures_lorem_only.py --no-testmon -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_samples.py tests/fitness/test_fixtures_lorem_only.py -q --no-testmon`
 Expected: PASS. The fitness test reads the new `.cho` fixture and finds only Lorem words.
 
 - [ ] **Step 6: Lint and type-check**
@@ -4890,14 +4939,17 @@ uv run ruff format --check .
 uv run ruff check .
 uv run lint-imports
 uv run mypy
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -n auto -q --no-testmon
 ```
 
 Expected: every command passes. The `local` tests need `SONGSHEETS_RULES_DOC` set to the
 rules document's path; unset, they fail by design.
 
 The code of all eight tasks was run together in a scratch copy of `main` on 2026-12-08
-before this plan was saved: 174 compose tests passed, ruff and mypy (strict) clean.
+before this plan was saved: 174 compose tests passed, ruff and mypy (strict) clean. The
+plan review ran it again the same day with Task 1's shared-file edits applied: ruff, mypy
+and `lint-imports` clean, and the whole suite passed but for the three
+`test_no_home_paths.py` checks that need a git checkout (the scratch copy was not one).
 
 ## Later checks (once `render` exists)
 
@@ -4929,15 +4981,17 @@ are listed so nothing here has to change for them:
   `LineSpec` in one place, ready to be split into a "measure" step and a "print" step then.
 - Large print is `CHART_LARGE_PRINT` passed where `chart._chart` takes `sheet`; the public
   functions keep their signatures and gain a `large_print` flag.
-- `service` gets the CCLI line without the license from `ccli_line(song,
+- The combined files (a later `compose` plan, built from the `service` plan's
+  `ResolvedService`) get the CCLI line without the license from `ccli_line(song,
   with_license=False)` and a straight-down key change from `key_change_columns=False`.
+  `service` itself imports nothing of `compose`.
 
 ## Resume State
 
 - Last completed task: none (plan not started)
 - Commit SHA: none yet
-- Checkboxes: 0/56 ticked
+- Checkboxes: 0/55 ticked
 - Next task: Task 1: The `compose` package, its results, text helpers and import layer
 - Known-failing tests / caveats: shared-file edits in Task 1 (Steps 6 and 7) may conflict
-  with sibling plans of the same wave; the three open questions above are not settled and
+  with sibling plans of the same wave; the four open questions above are not settled and
   do not block any task.

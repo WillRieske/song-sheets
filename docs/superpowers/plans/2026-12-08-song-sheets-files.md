@@ -26,14 +26,17 @@ import-linter.
 ## Global Constraints
 
 - **Python 3.12** through `uv`. **No runtime dependencies**: `files` imports only the
-  standard library, and no `songsheets` module (the fitness test in
+  standard library, and no `songsheets` module. The fitness test in
   `tests/fitness/test_pure_imports.py` checks every module listed in the import-linter
-  layers contract, so `files` is checked too once Task 1 lists it).
+  layers contract, so once Task 1 lists `files` it checks that `files` imports only the
+  standard library and the layers below its entry (`profile`, `metrics`, `chords`) and makes
+  no dynamic import. Importing none of those lower layers is this plan's own rule, kept by
+  review, not by a test.
 - **Running tests.** Every command that runs tests is written
-  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
-  pytest command is blocked by a hook). Inside a task, run only that task's test files; the
-  whole suite runs once, in "After the last task". testmon is on by default: an immediate
-  re-run with nothing changed selects no tests, which is not a failure. A wait on the
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q --no-testmon`
+  (an unwrapped pytest command is blocked by a hook; `--no-testmon` makes every run select
+  every test in the files named, so a pass is a real pass). Inside a task, run only that
+  task's test files; the whole suite runs once, in "After the last task". A wait on the
   machine-wide lock can be long, so run the command in the background when a tool call has a
   time limit. ruff, mypy, `lint-imports` and `pre-commit` commands need no wrapper.
 - **No song words and no Scripture text** in any file: code, tests, fixtures, commit
@@ -57,8 +60,12 @@ import-linter.
   edits two shared files, each in its own step of Task 1: `pyproject.toml` (one line of the
   layers contract) and `tests/fitness/test_pure_imports.py` (two test tables). Both are
   likely to conflict with sibling plans that add modules; resolve a conflict by keeping
-  every sibling's module in the lists, not by choosing one side. This plan does not touch
-  `profile.py`, `README.md` or any `cli.py`.
+  every sibling's module in the lists, not by choosing one side. The `render` plan edits
+  the very same `layers` line (it adds `songsheets.render` to the `chordpro` entry), and the
+  `compose`, `paragraphs` (`notes`), `service` and rule-checker (`check`) plans add entries
+  above it whose `TestAllowedInternal` rows must then also hold `"files"` (Task 1, Steps 4
+  and 5 say how to merge each). This plan does not touch `profile.py`, `README.md` or any
+  `cli.py`.
 
 ## Scope
 
@@ -221,7 +228,7 @@ class TestNames:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ModuleNotFoundError: No module named 'songsheets.files'`.
 
 - [ ] **Step 3: Write the module**
@@ -291,6 +298,12 @@ to:
 `files` imports no first-party module, so it can sit in the top entry; a later module that
 needs it (a command module) goes in a new entry above.
 
+Merging with siblings: the `render` plan appends `| songsheets.render` to this same line, so
+a merged line holds both, for example
+`"songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.render | songsheets.files",`.
+Entries other plans add above this line (`songsheets.compose`, `songsheets.notes`,
+`songsheets.service`, `songsheets.check`, command modules) stay where those plans put them.
+
 - [ ] **Step 5: Add `files` to the import-rule fitness tests (shared file)**
 
 This edit may conflict with sibling plans too; keep every sibling's module when merging. In
@@ -326,16 +339,25 @@ This edit may conflict with sibling plans too; keep every sibling's module when 
 
    and change its docstring's first line to
    `When the real pyproject.toml is read, LAYERS should hold every module.` Leave the test's
-   name as it is (renaming it would make the merge with sibling plans harder).
+   name as it is (renaming it would make the merge with sibling plans harder). If a sibling
+   has already changed that first line (the `render` plan writes "should hold the library's
+   modules"), keep one of the two wordings, not both.
+
+Merging with siblings: every module in an entry **above** `files`'s entry may import
+`files`, so its `TestAllowedInternal` row must hold `"files"` too. The `compose`,
+`paragraphs` (`notes`), `service` and rule-checker (`check`) plans add such rows without
+`"files"` (only the `service` plan says to add it); when this plan and any of them are both
+merged, add `"files"` to each of those rows, or the row fails with the set
+`allowed_internal` returns. The `render` row, if the `render` plan adds one, stays as it is:
+`render` and `files` share an entry and neither may import the other.
 
 - [ ] **Step 6: Run the tests and checks**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: 7 passed.
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py --no-testmon -q`
-Expected: all passed (the fitness tests read source files as text, which testmon cannot
-track, so this run passes `--no-testmon`).
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon`
+Expected: all passed, `files` now among the modules whose imports are checked.
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py tests/fitness/test_pure_imports.py; uv run ruff check --fix src tests; uv run mypy; uv run lint-imports`
 Expected: no changes after formatting, no lint errors, `Success: no issues found`, and both
@@ -580,7 +602,7 @@ class TestEnsureUnlocked:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'FileLockedError'`.
 
 - [ ] **Step 3: Write the code**
@@ -666,7 +688,7 @@ def ensure_unlocked(targets: Iterable[Path]) -> None:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (7 from Task 1 and 11 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
@@ -904,7 +926,7 @@ class TestWriteNew:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'TargetExistsError'`.
 
 - [ ] **Step 3: Write the code**
@@ -1006,7 +1028,7 @@ def write_new(target: Path, data: bytes) -> None:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (18 earlier and 8 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
@@ -1032,10 +1054,13 @@ the time, `<name> 2026-12-05 1432.docx` (no colons); a third in the same minute 
 count. A backup is never replaced. If the copy cannot be made, stop.
 
 The count's form is not in the spec; this plan adds `(2)`, `(3)` after the time and a space
-(`<name> 2026-12-05 1432 (2).docx`), the way Windows numbers copies. Backups are opened with
-`"xb"`, which fails on a name that exists, so a backup is never replaced even by two runs at
-once. A backup that fails partway is removed, and so is a `_backups` folder this call made
-and left empty; a backup or folder that was already there is never touched.
+(`<name> 2026-12-05 1432 (2).docx`), the way Windows numbers copies. Like every file this
+module writes (spec section 4.3), a backup is written under a temporary name inside
+`_backups` and then renamed to its dated name, so a run killed partway never leaves half a
+backup under a name that looks complete. `Path.rename` refuses a name that exists on
+Windows, so each dated name is tried in turn and a backup is never replaced, even by two
+runs at once. A backup that fails partway is removed, and so is a `_backups` folder this
+call made and left empty; a backup or folder that was already there is never touched.
 
 Windows ignores the read-only attribute on a folder when files are made in it, so the
 "backup cannot be made" tests use a `_backups` that is a file, not a folder, and a write that
@@ -1048,7 +1073,7 @@ fails halfway.
 
 **Interfaces:**
 
-- Consumes: `BACKUPS_FOLDER` (Task 1); `_flush_to_disk`, `_remove_quietly` (Task 3).
+- Consumes: `BACKUPS_FOLDER` (Task 1); `_write_temp`, `_remove_quietly` (Task 3).
 - Produces:
   - `MAX_NAME_TRIES: int = 1000`
   - `class BackupError(FileSafetyError)`
@@ -1154,6 +1179,7 @@ class TestMakeBackup:
         assert backup.read_bytes() == b"lorem ipsum"
         assert original.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+        assert _names(tmp_path / "_backups") == ["Lorem Ipsum - G 2026-12-05.docx"]
 
     def test_three_backups_in_one_minute(self, tmp_path: Path) -> None:
         """When a file is backed up three times in a minute, none should be replaced.
@@ -1177,6 +1203,7 @@ class TestMakeBackup:
             "Lorem Ipsum - G 2026-12-05 1432 (2).docx",
         ]
         assert [backup.read_bytes() for backup in backups] == contents
+        assert _names(tmp_path / "_backups") == sorted(backup.name for backup in backups)
 
     def test_an_existing_backups_folder_is_used(self, tmp_path: Path) -> None:
         """When _backups already holds other backups, make_backup should add one beside them.
@@ -1259,6 +1286,25 @@ class TestMakeBackup:
         assert folder.is_dir()
         assert _names(folder) == []
 
+    def test_a_backup_that_cannot_be_renamed_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the backup's rename fails, make_backup should leave no backup or temp file.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(Path, "rename", _refuse)
+
+        # Act
+        with pytest.raises(BackupError, match=r"could not back up Lorem Ipsum - G\.docx"):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
     def test_a_missing_original(self, tmp_path: Path) -> None:
         """When the file to back up is not there, make_backup should raise BackupError.
 
@@ -1277,7 +1323,7 @@ class TestMakeBackup:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'BackupError'`.
 
 - [ ] **Step 3: Write the code**
@@ -1358,9 +1404,10 @@ def _discard_backup(backup: _Backup) -> None:
 def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     """Write ``data`` as a new backup of ``original`` in the ``_backups`` folder beside it.
 
-    Each name from :func:`backup_names` is tried with exclusive creation, so an existing
-    backup is never replaced. On failure, a partial backup and a folder this call made are
-    removed.
+    The bytes go to a temporary file in ``_backups`` first, which is then renamed to each name
+    from :func:`backup_names` in turn. ``Path.rename`` refuses a name that exists, so an
+    existing backup is never replaced, and a stopped run never leaves half a backup under a
+    dated name. On failure, the temporary file and a folder this call made are removed.
 
     Raises:
         BackupError: the folder or the copy could not be made.
@@ -1370,24 +1417,22 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     made_folder = not folder.exists()
     try:
         folder.mkdir(exist_ok=True)
+        temp = _write_temp(folder, data)
     except OSError as error:
+        _remove_folder_if_made(folder, made_folder)
         raise BackupError(_backup_failed(original, error)) from error
     for name in itertools.islice(backup_names(original.name, now), MAX_NAME_TRIES):
         backup = folder / name
-        created = False
         try:
-            with backup.open("xb") as handle:
-                created = True
-                handle.write(data)
-                _flush_to_disk(handle)
+            temp.rename(backup)
         except FileExistsError:
             continue
         except OSError as error:
-            if created:
-                _remove_quietly(backup)
+            _remove_quietly(temp)
             _remove_folder_if_made(folder, made_folder)
             raise BackupError(_backup_failed(original, error)) from error
         return _Backup(path=backup, made_folder=made_folder)
+    _remove_quietly(temp)
     _remove_folder_if_made(folder, made_folder)
     raise BackupError(_backup_failed(original, f"{MAX_NAME_TRIES} backup names are taken"))
 
@@ -1412,8 +1457,8 @@ def make_backup(original: Path, *, now: datetime | None = None) -> Path:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
-Expected: all passed (26 earlier and 11 new).
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
+Expected: all passed (26 earlier and 12 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
@@ -1495,10 +1540,12 @@ class TestReplaceWithBackup:
         backup = replace_with_backup(target, b"dolor sit amet", now=_NOW)
 
         # Assert
+        assert backup is not None
         assert backup == tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
         assert backup.read_bytes() == b"lorem ipsum"
         assert target.read_bytes() == b"dolor sit amet"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+        assert _names(backup.parent) == ["Lorem Ipsum - G 2026-12-05.docx"]
 
     def test_the_same_bytes_write_nothing(self, tmp_path: Path) -> None:
         """When the file already holds the new bytes, it should write and back up nothing.
@@ -1653,7 +1700,7 @@ class TestReplaceWithBackup:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'replace_with_backup'`.
 
 - [ ] **Step 3: Write the code**
@@ -1722,8 +1769,8 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
-Expected: all passed (37 earlier and 9 new).
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
+Expected: all passed (38 earlier and 9 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
@@ -1920,7 +1967,7 @@ class TestProposedName:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'AsNameError'`.
 
 - [ ] **Step 3: Write the code**
@@ -2019,8 +2066,8 @@ def proposed_name(target: Path) -> str:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q`
-Expected: all passed (46 earlier and 26 new).
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
+Expected: all passed (47 earlier and 26 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy; uv run lint-imports`
 Expected: clean.
@@ -2077,8 +2124,11 @@ the machine, as for the foundation plan; this plan adds no `local` test.
   This module has no function for that on purpose; the catalog plan adds one (for example a
   `replace_own_file` that writes under a temporary name and calls `Path.replace`) together
   with its check that a `--report` path naming any other existing file is refused.
-- All errors are `FileSafetyError` subclasses whose messages are ready to print. Lock
-  messages name only file names and a date, never the lock file's contents.
+- Every refusal and every failed write or backup is a `FileSafetyError` subclass whose
+  message is ready to print. Lock messages name only file names and a date, never the lock
+  file's contents. Looking for a lock or an existing name (`find_lock`, `Path.exists`) is
+  not wrapped: a folder that cannot be read at all (no permission to list it) raises a
+  plain `OSError`, which the command reports like any other read error.
 
 ## Open questions for the user
 
@@ -2104,4 +2154,5 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 - Next task: Task 1: The `files` module, its constants and its place in the import rules
 - Known-failing tests / caveats: Task 1 edits `pyproject.toml` and
   `tests/fitness/test_pure_imports.py`, which sibling wave-1 plans also edit; merge by keeping
-  every module listed
+  every module listed, and add `"files"` to the `TestAllowedInternal` row of every module in
+  an entry above `files`'s (Task 1, Step 5)

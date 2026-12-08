@@ -34,9 +34,14 @@ opinion; pytest with xdist, mypy strict, ruff, import-linter.
 - **Nothing leaks** (the user's scratch-script rule). Every program runs inside a Windows
   job object made with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so it and everything it
   starts end when the time limit passes, when the call returns, or when Python dies. Every
-  temporary folder is made by `process.work_folder()`, which removes it afterward. Word is
-  started by COM outside any job, so `word` stops it by process id (Task 6). Tests that
-  start a process clean it up in a `finally` block.
+  temporary folder is made by `process.work_folder()`, which removes it afterward, and
+  LibreOffice and Ghostscript get that folder as their own `TMP` and `TEMP`
+  (`run_limited(..., temp_dir=...)`), so the temporary files they make, even when stopped
+  at a time limit, go with it instead of piling up in the user's `%TEMP%`. Word is
+  started by COM outside any job, so `word` stops it by process id (Task 6). Tests start
+  every process that `run_limited` does not start inside a kill-on-close job of their own
+  (`render_helpers.contained`), so a test run that fails, is stopped or crashes still
+  leaves nothing running.
 - **The user's files are never touched.** The input file is copied into a temporary folder
   before any program sees it (LibreOffice can leave a `.~lock.` file next to a file it
   opens). Results are written only into the `out_dir` the caller names, never over an
@@ -49,8 +54,10 @@ opinion; pytest with xdist, mypy strict, ruff, import-linter.
   library. Ghostscript's `txtwrite` at 7200 dpi gives 1/100 pt units, so a unit is 10
   millipoints (the 0.01 pt resolution of spec section 6).
 - **Running tests.** Every command that runs tests is written
-  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
-  pytest command is blocked by a hook). Inside a task, run only that task's test files.
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q --no-testmon`
+  (an unwrapped pytest command is blocked by a hook; `pyproject.toml` turns testmon on by
+  default, and testmon can deselect the very tests a step means to run, so every run
+  whose result counts passes `--no-testmon`). Inside a task, run only that task's test files.
   A wait on the machine-wide lock can be long; run the command in the background when a
   tool call has a time limit. ruff, mypy and `lint-imports` need no wrapper.
 - **Tests that start programs** live in `tests/integration/` and carry
@@ -117,7 +124,7 @@ conflict is easy to resolve by hand:
 |---|---|---|
 | `pyproject.toml` | adds `songsheets.render` to the top line of the import-linter `layers` contract | Task 1, Step 5 |
 | `tests/fitness/test_pure_imports.py` | adds `"render"` to the expected set in `test_the_real_rules_are_the_six_modules_and_the_placement_pair` | Task 1, Step 5 |
-| `README.md` | adds a short "Rendering" subsection under "Development" | Task 7, Step 6 |
+| `README.md` | adds a short "Rendering" subsection at the end of "Development" | Task 7, Step 6 |
 
 **Likely conflicts:** sibling plans that add their own modules edit the same `layers` line
 and the same expected set. Resolve by keeping every module both sides added. `render` must
@@ -143,7 +150,7 @@ it offers the others:
 | `src/songsheets/render/__init__.py` | Public names; `Engine`, `Rendering`, `render()` | 1, 3 to 7 |
 | `src/songsheets/render/errors.py` | `RenderError` and its three kinds | 1 |
 | `src/songsheets/render/programs.py` | `Program`, `LIBREOFFICE`, `GHOSTSCRIPT`, `POWERSHELL`, `find_program` | 1 |
-| `src/songsheets/render/process.py` | Job object, `run_limited`, `work_folder`, `copy_to_new_file`, `pid_alive`, `terminate_process` | 2 |
+| `src/songsheets/render/process.py` | `Job` (kill-on-close job object), `run_limited`, `work_folder`, `copy_to_new_file`, `pid_alive`, `terminate_process` | 2 |
 | `src/songsheets/render/positions.py` | `Char`, `Page`, `parse_txtwrite` (pure) | 3 |
 | `src/songsheets/render/libreoffice.py` | `convert`, `LibreOfficeProfile`, `libreoffice_profile` | 4 |
 | `src/songsheets/render/ghostscript.py` | `page_count`, `page_images`, `characters` | 5 |
@@ -151,7 +158,7 @@ it offers the others:
 | `tests/unit/test_render_programs.py` | `find_program` | 1 |
 | `tests/unit/test_render_positions.py` | `parse_txtwrite` | 3 |
 | `tests/unit/test_render_word.py` | `parse_process_list`, `stray_pids`, `read_pid_file` | 6 |
-| `tests/integration/__init__.py`, `tests/integration/render_helpers.py` | Shared helpers: stand-in paths, process-id waits, a Lorem chart document | 2, 5 |
+| `tests/integration/__init__.py`, `tests/integration/render_helpers.py` | Shared helpers: stand-in paths, process-id waits, `contained` (a test's own kill-on-close job), a Lorem chart document | 2, 5 |
 | `tests/integration/stand_ins/__init__.py`, `tests/integration/stand_ins/sleeper.py`, `tests/integration/stand_ins/fake_word.py` | Stand-in programs | 2, 6 |
 | `tests/integration/test_render_process.py` | `run_limited`, `work_folder`, `copy_to_new_file`, `pid_alive`, `terminate_process` | 2 |
 | `tests/integration/test_render_libreoffice.py` | `convert`, profiles | 4 |
@@ -400,7 +407,7 @@ class TestProgramMissingError:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render'`.
 
 - [ ] **Step 3: Write the errors and the program finder**
@@ -601,7 +608,7 @@ __all__ = [
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q --no-testmon`
 Expected: PASS (9 tests).
 
 - [ ] **Step 5: Place `render` in the import rules (shared files; may conflict with sibling plans)**
@@ -647,7 +654,7 @@ If a sibling plan has already added its own module to that set or that line, kee
 - [ ] **Step 6: Run the fitness tests, the import rules and the checks**
 
 ```bash
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py tests/unit/test_render_programs.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py tests/unit/test_render_programs.py -q --no-testmon
 uv run lint-imports
 uv run ruff format --check .
 uv run ruff check .
@@ -683,6 +690,10 @@ between `Popen` returning and joining the job is not in it.
 
 `work_folder` makes each temporary folder and removes it afterward, retrying for a few
 seconds because Windows keeps a file locked for a moment after its process is killed.
+`run_limited(..., temp_dir=...)` points the program's `TMP` and `TEMP` into such a folder,
+so what a stopped program leaves in its temporary folder is removed too. `Job` is public
+so the test helper `contained` can hold a kill-on-close job of its own for the stand-ins a
+test starts itself.
 `pid_alive` and `terminate_process` are used by Task 6 to stop Word, which COM starts
 outside any job. `terminate_process` checks the program file's name first, so a reused
 process id never stops a stranger.
@@ -703,7 +714,8 @@ Log events are key/value (methodology: structured logging at boundaries) on the
 - Consumes: `RenderFailedError`, `RenderTimeoutError` (Task 1).
 - Produces, in `songsheets.render.process`:
   - `@dataclass(frozen=True) class Finished`: `stdout: str`, `stderr: str`, `seconds: float`
-  - `def run_limited(program: str, args: Sequence[str], *, timeout_s: float, cwd: Path | None = None) -> Finished`
+  - `class Job`: a job object made with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `add(pid: int) -> None` (raises `OSError`), `terminate() -> None`, `close() -> None`
+  - `def run_limited(program: str, args: Sequence[str], *, timeout_s: float, cwd: Path | None = None, temp_dir: Path | None = None) -> Finished` (`temp_dir`, when given, becomes the program's `TMP` and `TEMP`)
   - `def output_tail(stdout: str, stderr: str) -> str` (last 20 non-blank lines joined with `" | "`, or `"no output"`)
   - `@contextlib.contextmanager def work_folder() -> Iterator[Path]` (prefix `songsheets-render-`, under `tempfile.gettempdir()`)
   - `def copy_to_new_file(source: Path, dest: Path) -> None` (`FileExistsError` when `dest` exists; no partial `dest` on failure)
@@ -711,7 +723,10 @@ Log events are key/value (methodology: structured logging at boundaries) on the
   - `def terminate_process(pid: int, image_name: str, *, grace_s: float = 0.0) -> bool`
 - Produces, in `tests/integration/render_helpers.py`: `STAND_INS`, `SLEEPER`, `FAKE_WORD`
   (the path Task 6 fills), `FIXTURES`, `KEYED_SAMPLE`, `wait_for_pid(pid_file, timeout_s=30.0) -> int`,
-  `wait_for_gone(pid, timeout_s=10.0) -> bool`, `stop_if_running(pid_file) -> None`.
+  `wait_for_gone(pid, timeout_s=10.0) -> bool`, `stop_if_running(pid_file) -> None`,
+  `@contextlib.contextmanager def contained(args: Sequence[str]) -> Iterator[subprocess.Popen[bytes]]`
+  (starts `args` in a kill-on-close `Job` the test holds; ends it and everything it started
+  when the block ends, and when the test process dies).
 
 - [ ] **Step 1: Write the stand-in program and the test helpers**
 
@@ -799,10 +814,12 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
+import subprocess
 import time
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
-from songsheets.render.process import pid_alive
+from songsheets.render.process import Job, pid_alive
 
 __all__ = [
     "FAKE_WORD",
@@ -810,6 +827,7 @@ __all__ = [
     "KEYED_SAMPLE",
     "SLEEPER",
     "STAND_INS",
+    "contained",
     "stop_if_running",
     "wait_for_gone",
     "wait_for_pid",
@@ -852,6 +870,26 @@ def stop_if_running(pid_file: Path) -> None:
         if pid_alive(pid):
             with contextlib.suppress(OSError):
                 os.kill(pid, signal.SIGTERM)
+
+
+@contextlib.contextmanager
+def contained(args: Sequence[str]) -> Iterator[subprocess.Popen[bytes]]:
+    """Start ``args`` inside a kill-on-close job this test holds, and yield the process.
+
+    When the block ends, closing the job ends the process and everything it started. If the
+    test process dies first (a crash, a stopped run), Windows closes the job's handle and
+    ends them too, so a ten-minute stand-in never outlives the test run.
+    """
+    job = Job()
+    process = subprocess.Popen(list(args))
+    try:
+        job.add(process.pid)
+        yield process
+    finally:
+        job.close()
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=30)
 ```
 
 - [ ] **Step 2: Write the failing tests**
@@ -881,7 +919,13 @@ from songsheets.render.process import (
     terminate_process,
     work_folder,
 )
-from tests.integration.render_helpers import SLEEPER, stop_if_running, wait_for_gone, wait_for_pid
+from tests.integration.render_helpers import (
+    SLEEPER,
+    contained,
+    stop_if_running,
+    wait_for_gone,
+    wait_for_pid,
+)
 
 pytestmark = pytest.mark.xdist_group(name="render")
 
@@ -1007,6 +1051,22 @@ class TestRunLimited:
         """
         with pytest.raises(ValueError, match="timeout_s"):
             run_limited("Stand-in", _sleeper(), timeout_s=timeout_s)
+
+    def test_temp_dir_becomes_the_programs_temporary_folder(self, tmp_path: Path) -> None:
+        """When temp_dir is given, run_limited should set the program's TMP and TEMP to it.
+
+        Function under test: :func:`songsheets.render.process.run_limited`
+        """
+        # Arrange
+        script = "import os; print(os.environ['TMP'], os.environ['TEMP'], sep='|')"
+
+        # Act
+        finished = run_limited(
+            "Stand-in", [sys.executable, "-c", script], timeout_s=60, temp_dir=tmp_path
+        )
+
+        # Assert
+        assert finished.stdout.strip() == f"{tmp_path}|{tmp_path}"
 
     def test_a_timeout_is_logged_with_its_program(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -1156,8 +1216,7 @@ class TestTerminateProcess:
         """
         # Arrange
         pid_file = tmp_path / "sleeper.pid"
-        launcher = subprocess.Popen(_sleeper("--seconds", "600", "--pid-file", str(pid_file)))
-        try:
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
             pid = wait_for_pid(pid_file)
 
             # Act
@@ -1166,9 +1225,6 @@ class TestTerminateProcess:
             # Assert: the image name is compared without regard to case.
             assert stopped
             assert wait_for_gone(pid)
-        finally:
-            stop_if_running(pid_file)
-            launcher.wait(timeout=30)
 
     def test_a_process_with_another_name_is_left_alone(self, tmp_path: Path) -> None:
         """When the image name differs, terminate_process should not stop the process.
@@ -1177,8 +1233,7 @@ class TestTerminateProcess:
         """
         # Arrange
         pid_file = tmp_path / "sleeper.pid"
-        launcher = subprocess.Popen(_sleeper("--seconds", "600", "--pid-file", str(pid_file)))
-        try:
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
             pid = wait_for_pid(pid_file)
 
             # Act
@@ -1187,19 +1242,15 @@ class TestTerminateProcess:
             # Assert
             assert not stopped
             assert pid_alive(pid)
-        finally:
-            stop_if_running(pid_file)
-            launcher.wait(timeout=30)
 
     def test_a_process_that_ends_within_the_grace_is_not_stopped(self, tmp_path: Path) -> None:
-        """When the process ends during the grace period, terminate_process returns False.
+        """When the process ends within the grace, terminate_process should return False.
 
         Function under test: :func:`songsheets.render.process.terminate_process`
         """
         # Arrange
         pid_file = tmp_path / "sleeper.pid"
-        launcher = subprocess.Popen(_sleeper("--seconds", "1", "--pid-file", str(pid_file)))
-        try:
+        with contained(_sleeper("--seconds", "1", "--pid-file", str(pid_file))):
             pid = wait_for_pid(pid_file)
 
             # Act
@@ -1208,9 +1259,6 @@ class TestTerminateProcess:
             # Assert
             assert not stopped
             assert not pid_alive(pid)
-        finally:
-            stop_if_running(pid_file)
-            launcher.wait(timeout=30)
 
     def test_a_finished_process_is_not_stopped(self) -> None:
         """When the process has already exited, terminate_process should return False.
@@ -1230,7 +1278,7 @@ class TestTerminateProcess:
 
 - [ ] **Step 3: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_process.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_process.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.process'`.
 
 - [ ] **Step 4: Write `process.py`**
@@ -1254,6 +1302,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -1271,6 +1320,7 @@ if sys.platform != "win32":
 
 __all__ = [
     "Finished",
+    "Job",
     "copy_to_new_file",
     "output_tail",
     "pid_alive",
@@ -1363,7 +1413,7 @@ _kernel32.CloseHandle.restype = wintypes.BOOL
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
 
 
-class _Job:
+class Job:
     """A job object whose processes all end when it is closed."""
 
     def __init__(self) -> None:
@@ -1422,12 +1472,19 @@ def output_tail(stdout: str, stderr: str) -> str:
 
 
 def run_limited(
-    program: str, args: Sequence[str], *, timeout_s: float, cwd: Path | None = None
+    program: str,
+    args: Sequence[str],
+    *,
+    timeout_s: float,
+    cwd: Path | None = None,
+    temp_dir: Path | None = None,
 ) -> Finished:
     """Run ``args`` (the program file first) and return what it printed.
 
     ``program`` is the name that errors and log events use ("LibreOffice"). The program
-    gets no input and no console window. Raises `RenderTimeoutError` when it runs longer
+    gets no input and no console window. ``temp_dir``, when given, becomes its ``TMP`` and
+    ``TEMP``, so the temporary files it makes (even when it is stopped) are removed with the
+    caller's work folder. Raises `RenderTimeoutError` when it runs longer
     than ``timeout_s`` seconds (it and every process it started are stopped first), and
     `RenderFailedError` when it cannot be started or put in the job, or exits with anything
     but 0 (the error holds the exit code and the last lines it printed). When it ends, any
@@ -1435,13 +1492,17 @@ def run_limited(
     """
     if timeout_s <= 0:
         raise ValueError(f"timeout_s must be more than 0, not {timeout_s}")
-    job = _Job()
+    env = None
+    if temp_dir is not None:
+        env = {**os.environ, "TMP": str(temp_dir), "TEMP": str(temp_dir)}
+    job = Job()
     started = time.monotonic()
     try:
         try:
             process = subprocess.Popen(
                 list(args),
                 cwd=cwd,
+                env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -1577,8 +1638,8 @@ def terminate_process(pid: int, image_name: str, *, grace_s: float = 0.0) -> boo
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_process.py -q`
-Expected: PASS (20 tests). If `test_a_finished_process_is_not_alive` fails because the
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_process.py -q --no-testmon`
+Expected: PASS (21 tests). If `test_a_finished_process_is_not_alive` fails because the
 venv's `python.exe` is a launcher whose child is still exiting, keep the assertion and add
 `wait_for_gone(process.pid)` before it instead of weakening it.
 
@@ -1589,7 +1650,7 @@ uv run ruff format --check .
 uv run ruff check .
 uv run mypy
 uv run lint-imports
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon
 ```
 
 Expected: all pass. If mypy reports an attribute of a ctypes function or structure as
@@ -1792,7 +1853,7 @@ class TestParseTxtwrite:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.positions'`.
 
 - [ ] **Step 3: Write `positions.py`**
@@ -1922,7 +1983,7 @@ and add `"Char"` and `"Page"` to `__all__`, keeping it sorted.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
 Expected: PASS (16 tests).
 
 - [ ] **Step 5: Run the checks**
@@ -1931,7 +1992,7 @@ Expected: PASS (16 tests).
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon
 ```
 
 Expected: all pass.
@@ -2025,7 +2086,7 @@ def _snapshot(folder: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in sorted(folder.iterdir())}
 
 
-class TestFindProgramOnThisMachine:
+class TestFindProgram:
     """LibreOffice is installed here and in CI; a missing one fails, never skips."""
 
     def test_libreoffice_is_found(self) -> None:
@@ -2208,7 +2269,7 @@ class TestLibreofficeProfile:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.libreoffice'`.
 
 - [ ] **Step 3: Write `libreoffice.py`**
@@ -2299,6 +2360,9 @@ def convert(
         shutil.copyfile(source, copy)
         out = work / "out"
         out.mkdir()
+        # LibreOffice's own temporary files (lu*.tmp), left behind when it is stopped.
+        temp = work / "temp"
+        temp.mkdir()
         finished = run_limited(
             LIBREOFFICE.name,
             [
@@ -2313,6 +2377,7 @@ def convert(
                 str(copy),
             ],
             timeout_s=timeout_s,
+            temp_dir=temp,
         )
         produced = out / f"input.{extension}"
         if not produced.is_file():
@@ -2337,7 +2402,7 @@ and add `"LIBREOFFICE_TIMEOUT_S"`, `"LibreOfficeProfile"`, `"convert"` and
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q --no-testmon`
 Expected: PASS (13 tests), in about a minute (two fresh profiles, several warm conversions).
 
 - [ ] **Step 5: Run the checks**
@@ -2346,7 +2411,7 @@ Expected: PASS (13 tests), in about a minute (two fresh profiles, several warm c
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon
 ```
 
 Expected: all pass. Then check by hand that nothing was left running:
@@ -2497,7 +2562,7 @@ def _not_a_pdf(tmp_path: Path) -> Path:
     return path
 
 
-class TestFindProgramOnThisMachine:
+class TestFindProgram:
     """Ghostscript is installed here and in CI; a missing one fails, never skips."""
 
     def test_ghostscript_is_found(self) -> None:
@@ -2720,7 +2785,7 @@ class TestCharacters:
 
 - [ ] **Step 3: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.ghostscript'`.
 
 - [ ] **Step 4: Write `ghostscript.py`**
@@ -2838,6 +2903,7 @@ def page_images(
                 str(pdf),
             ],
             timeout_s=timeout_s,
+            temp_dir=work,
         )
         made = [work / f"page-{number}.png" for number in range(1, count + 1)]
         if not all(image.is_file() for image in made) or (work / f"page-{count + 1}.png").exists():
@@ -2869,6 +2935,7 @@ def characters(pdf: Path, *, timeout_s: float = GHOSTSCRIPT_TIMEOUT_S) -> tuple[
                 str(pdf),
             ],
             timeout_s=timeout_s,
+            temp_dir=work,
         )
         output = work / "text.xml"
         if not output.is_file():
@@ -2888,7 +2955,7 @@ and add `"GHOSTSCRIPT_TIMEOUT_S"`, `"characters"`, `"page_count"` and `"page_ima
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q --no-testmon`
 Expected: PASS (18 tests). If the chart does not come out at exactly three pages on this
 machine, record the measured count in `lorem_chart`'s docstring and the test together;
 do not loosen the assertion to a range.
@@ -2899,7 +2966,7 @@ do not loosen the assertion to a range.
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon
 ```
 
 Expected: all pass.
@@ -2936,8 +3003,12 @@ leaves Word running. So:
    ran before is left alone. When the script ends by itself with no pid file, COM never
    made a Word (exit 3), so nothing is stopped. This matters in the tests too: the
    stand-in host's process name is `python.exe`, and the fallback must never sweep
-   unrelated `python.exe` processes, so no test reaches it; its two pure parts
-   (`parse_process_list`, `stray_pids`) are unit-tested instead.
+   unrelated `python.exe` processes. The hang test would reach it if the stand-in were
+   slower than its 3 s limit to write its pid file, and would then stop every windowless
+   `python.exe` started anywhere on the machine in those seconds (hooks, other tools). So
+   the integration tests' `host` fixture replaces `word.stray_pids` with one that finds
+   none, and the fallback's two pure parts (`parse_process_list`, `stray_pids`) are
+   unit-tested instead.
 
 `word_to_pdf` takes a `WordHost`: the command that runs the script and the program name of
 Word's process. Tests pass a stand-in host, a Python script that sleeps or writes a PDF,
@@ -2956,7 +3027,7 @@ runs it once by hand.
 
 - Consumes: `POWERSHELL`, `find_program`, `ProgramMissingError`, `RenderFailedError`
   (Task 1); `run_limited`, `work_folder`, `copy_to_new_file`, `terminate_process` (Task 2);
-  `FAKE_WORD`, `SLEEPER`, `wait_for_pid`, `wait_for_gone`, `stop_if_running` (Task 2's
+  `FAKE_WORD`, `SLEEPER`, `contained`, `wait_for_pid`, `wait_for_gone` (Task 2's
   helpers).
 - Produces, in `songsheets.render.word`:
   - `WORD = "Microsoft Word"`, `WORD_TIMEOUT_S = 120.0`, `WORD_SCRIPT: Path`, `WORD_MISSING_EXIT = 3`
@@ -3130,7 +3201,6 @@ Create `tests/integration/test_render_word.py`:
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -3145,7 +3215,7 @@ from tests.integration.render_helpers import (
     FAKE_WORD,
     KEYED_SAMPLE,
     SLEEPER,
-    stop_if_running,
+    contained,
     wait_for_gone,
     wait_for_pid,
 )
@@ -3156,23 +3226,27 @@ FAKE_PDF = b"%PDF-1.4\n% lorem ipsum stand-in\n"
 
 
 @pytest.fixture
-def host() -> WordHost:
-    """The stand-in host: fake_word.py run by this Python, with python.exe as Word's name."""
+def host(monkeypatch: pytest.MonkeyPatch) -> WordHost:
+    """The stand-in host: fake_word.py run by this Python, with python.exe as Word's name.
+
+    The stray-Word sweep is switched off: with ``python.exe`` as Word's name it would stop
+    any windowless Python started on this machine during a slow hang test.
+    """
+    monkeypatch.setattr(word, "stray_pids", lambda before, after: [])
     return WordHost(command=(sys.executable, str(FAKE_WORD)), image_name="python.exe")
 
 
 @pytest.fixture
 def fake_word_process(tmp_path: Path) -> Iterator[int]:
-    """Start a sleeping process that stands in for WINWORD.EXE, outside any job; yield its id."""
+    """Start a sleeping stand-in for WINWORD.EXE and yield its id.
+
+    It runs in the test's own kill-on-close job (`contained`), not in the job `run_limited`
+    makes, so only `word_to_pdf`'s own stopping can end it during the test.
+    """
     pid_file = tmp_path / "fake-word.pid"
-    launcher = subprocess.Popen(
-        [sys.executable, str(SLEEPER), "--seconds", "600", "--pid-file", str(pid_file)]
-    )
-    try:
+    args = [sys.executable, str(SLEEPER), "--seconds", "600", "--pid-file", str(pid_file)]
+    with contained(args):
         yield wait_for_pid(pid_file)
-    finally:
-        stop_if_running(pid_file)
-        launcher.wait(timeout=30)
 
 
 def _out(tmp_path: Path) -> Path:
@@ -3308,7 +3382,7 @@ class TestWordToPdf:
 
 - [ ] **Step 3: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.word'`.
 
 - [ ] **Step 4: Write the PowerShell script**
@@ -3566,7 +3640,7 @@ and add `"WORD_TIMEOUT_S"`, `"WordHost"`, `"default_word_host"` and `"word_to_pd
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
 Expected: PASS (17 tests).
 
 - [ ] **Step 7: Run the real script once by hand (only on a machine with Word)**
@@ -3589,7 +3663,7 @@ lists no Word process that was not running before. Delete the printed folder aft
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon
 ```
 
 Expected: all pass.
@@ -3750,7 +3824,7 @@ class TestRender:
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q --no-testmon`
 Expected: FAIL at collection with `ImportError: cannot import name 'Engine' from 'songsheets.render'`.
 
 - [ ] **Step 3: Write `render()`**
@@ -3864,7 +3938,7 @@ mismatch test replaces; keep the call unqualified.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q --no-testmon`
 Expected: PASS (4 tests).
 
 - [ ] **Step 5: Run the checks**
@@ -3874,15 +3948,19 @@ uv run ruff format --check .
 uv run ruff check .
 uv run mypy
 uv run lint-imports
-python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ -q --no-testmon
 ```
 
 Expected: all pass.
 
 - [ ] **Step 6: Add the README section (shared file; may conflict with sibling plans)**
 
-In `README.md`, under `## Development`, after the paragraph that ends "and runs on Windows
-only.", add:
+In `README.md`, add this subsection at the **end** of the `## Development` section: after
+the paragraph that ends "not from inside the Claude desktop app." and directly before
+`## Converting the existing Songs folder to ChordPro`. (Not after the "runs on Windows
+only." paragraph: a heading there would put the `uv sync` block, the gate line and the
+local-settings table under "Rendering".) If a sibling plan has already added its own
+subsection at the end of that section, add this one after it.
 
 ```markdown
 ### Rendering
@@ -3935,10 +4013,15 @@ group) and take a few minutes in all.
 
 ```bash
 powershell -NoProfile -Command "Get-Process soffice*,gswin64c,WINWORD -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime"
-powershell -NoProfile -Command "Get-ChildItem $env:TEMP -Directory -Filter 'songsheets-render-*'"
+powershell -NoProfile -Command 'Get-ChildItem $env:TEMP -Directory -Filter songsheets-render-*'
+powershell -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "python.exe" -and $_.CommandLine -like "*stand_ins*" } | Select-Object ProcessId,CommandLine'
 ```
 
-Expected: no process started during the run, and no `songsheets-render-*` folder. A Word
+(Single quotes: inside bash double quotes, `$env` would be expanded by bash to nothing
+and PowerShell would list the wrong folder.)
+
+Expected: no process started during the run, no `songsheets-render-*` folder, and no
+stand-in (`sleeper.py`, `fake_word.py`) still running. A Word
 process that was running before the run started is the user's; leave it.
 
 ## Notes for the next plans

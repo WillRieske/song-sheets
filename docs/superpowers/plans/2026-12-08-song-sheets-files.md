@@ -1440,7 +1440,7 @@ fails halfway.
     `_store_backup(original: Path, data: bytes, now: datetime) -> _Backup`,
     `_discard_backup(backup: _Backup) -> None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -1710,12 +1710,12 @@ class TestMakeBackup:
         assert _names(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'BackupError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
 
@@ -1847,7 +1847,7 @@ def make_backup(original: Path, *, now: datetime | None = None) -> Path:
     return _store_backup(original, data, datetime.now() if now is None else now).path
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (34 earlier and 13 new).
@@ -1855,7 +1855,7 @@ Expected: all passed (34 earlier and 13 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -1864,6 +1864,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): make dated backups in _backups that are never replaced"
 ```
+
+> **As built (`32f021f`):** matches plan.
 
 ---
 

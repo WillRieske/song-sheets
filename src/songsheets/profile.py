@@ -8,6 +8,7 @@ lengths are in twentieths of a point, as Word stores them.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 ALLOWANCE: int = 800
@@ -29,8 +30,9 @@ SUPERSCRIPT_WIDTH_PERCENT: int = 65
 SPACED_HYPHEN: str = " - "
 """A hyphen between syllables that spreads a word so each chord sits over its syllable."""
 
-CCLI_LICENSE: str = "00000"
-"""The church's CCLI license number, printed once per page in a combined file's footer."""
+CCLI_LICENSE_ENV: str = "SONGSHEETS_CCLI_LICENSE"
+"""The environment variable that holds the church's CCLI license number. The number names
+the church, so it is a local setting and never written into the repository."""
 
 CONTAINER_FOLDERS: tuple[str, ...] = ("Christmas songs", "Psalms")
 """Folders directly inside ``Songs`` that hold song folders and are not song folders."""
@@ -273,3 +275,23 @@ PACKET_LARGE_PRINT = SheetProfile(
     column_gap=144,
 )
 """A large print packet (rules document 3A item 10): packet page, large print sizes."""
+
+
+def ccli_license() -> str:
+    """Return the church's CCLI license number, printed once per page in a combined file's footer.
+
+    It is read from :data:`CCLI_LICENSE_ENV` on each call.
+
+    Raises:
+        ValueError: The variable is not set, or does not hold only digits.
+
+    """
+    value = os.environ.get(CCLI_LICENSE_ENV, "").strip()
+    if not value:
+        raise ValueError(
+            f"the CCLI license number is not set: set the user environment variable "
+            f"{CCLI_LICENSE_ENV} to it once, from a normal terminal"
+        )
+    if not value.isascii() or not value.isdigit():
+        raise ValueError(f"{CCLI_LICENSE_ENV} must hold only digits, not {value!r}")
+    return value

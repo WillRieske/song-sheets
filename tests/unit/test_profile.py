@@ -368,7 +368,6 @@ class TestConstants:
         expected = (
             ("Christmas songs", "Psalms"),
             "mashup",
-            "00000",
             ("__MACOSX", "thumbnail", "CCLI docs", "_backups"),
         )
 
@@ -376,7 +375,6 @@ class TestConstants:
         found = (
             profile.CONTAINER_FOLDERS,
             profile.MASHUP_PREFIX,
-            profile.CCLI_LICENSE,
             profile.NEVER_READ_FOLDERS,
         )
 
@@ -411,3 +409,48 @@ class TestConstants:
 
         # Assert
         assert initials == expected
+
+
+class TestCcliLicense:
+    """Tests for :func:`songsheets.profile.ccli_license`."""
+
+    def test_returns_the_number_from_the_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the variable holds digits, ccli_license should return them, spaces stripped."""
+        # Arrange
+        monkeypatch.setenv(profile.CCLI_LICENSE_ENV, " 00000 ")
+
+        # Act
+        found = profile.ccli_license()
+
+        # Assert
+        assert found == "00000"
+
+    @pytest.mark.parametrize("value", [None, "", "   "], ids=["unset", "empty", "blank"])
+    def test_raises_when_not_set(self, value: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the variable is unset or blank, ccli_license should raise naming the variable."""
+        # Arrange
+        if value is None:
+            monkeypatch.delenv(profile.CCLI_LICENSE_ENV, raising=False)
+        else:
+            monkeypatch.setenv(profile.CCLI_LICENSE_ENV, value)
+
+        # Act
+        with pytest.raises(ValueError) as raised:
+            profile.ccli_license()
+
+        # Assert
+        assert "the CCLI license number is not set" in str(raised.value)
+        assert profile.CCLI_LICENSE_ENV in str(raised.value)
+
+    @pytest.mark.parametrize("value", ["#00000", "0000O", "00 000", "\u0661\u0662"])
+    def test_raises_when_not_digits(self, value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the variable holds anything but ASCII digits, ccli_license should raise."""
+        # Arrange
+        monkeypatch.setenv(profile.CCLI_LICENSE_ENV, value)
+
+        # Act
+        with pytest.raises(ValueError) as raised:
+            profile.ccli_license()
+
+        # Assert
+        assert "must hold only digits" in str(raised.value)

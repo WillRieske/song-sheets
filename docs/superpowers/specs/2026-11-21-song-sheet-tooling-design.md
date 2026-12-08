@@ -1424,6 +1424,10 @@ the record. "By Claude" marks smaller points the user left to the recommendation
   standard library. As the methodology has it, `import-linter` (`lint-imports`) checks the
   direction of imports between modules, and a test that reads each pure module's imports
   checks them against a list of standard library names.
+- The church's CCLI license number is a local setting, the user environment variable
+  `SONGSHEETS_CCLI_LICENSE`, read by `profile.ccli_license()` (changed 2026-12-08). It
+  names the church, so it is never written into the repository; wherever this spec says
+  the license number is in `profile`, it comes from there.
 - Windows only as designed: font widths are read from `C:\Windows\Fonts\arial*.ttf`, and
   shortcuts are `.lnk` files.
 - External programs, reported clearly when missing. LibreOffice (rendering, and converting

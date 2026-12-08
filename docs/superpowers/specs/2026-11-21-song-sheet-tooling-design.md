@@ -971,6 +971,15 @@ Renderers, from this session's experience:
 - Copyright details (CCLI number, year, owner, authors) are supplied by the user and stored in
   the song source.
 
+### 7.1a Personal details (added 2026-12-08)
+
+- No tracked file or commit message holds the user's name, user name, church names, license
+  numbers or a home folder path naming a user. Paths in docs use placeholders
+  (`<Songs folder>`); the CCLI license number is a local setting (section 10).
+- `scripts/check_no_private_terms.py` enforces this at commit, on the commit message and at
+  push, against the untracked `.private-terms` list. CI checks every tracked file for home
+  folder paths (`tests/fitness/test_no_home_paths.py`), which needs no list.
+
 ### 7.2 Files
 
 - Never overwrite or edit a file in the song or service folders without the `--overwrite`

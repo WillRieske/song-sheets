@@ -39,6 +39,11 @@ The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraph
   Ipsum. A pre-commit check compares staged files against the user's song folders, which
   are listed in `.songwords-paths` (untracked). CI checks that fixtures hold only Lorem
   Ipsum.
+- **No personal details in the repository.** A pre-commit check rejects any staged file or
+  commit message holding a term from `.private-terms` (untracked: names, user name, church
+  names, license numbers) or a home folder path naming a user (`C:/Users/<name>`). It runs
+  again at push, on the pushed files and commit messages. CI checks every tracked file for
+  home folder paths.
 - **The user's files are never overwritten without asking.** Nothing replaces or edits a
   user's file unless `--overwrite` is given. Even then, a dated backup is made first.
 - **No Word documents in git.** `*.docx`, `*.pdf` and `*.lnk` are ignored. The only
@@ -55,6 +60,7 @@ The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraph
 | `src/songsheets/` | The library |
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
 | `scripts/check_no_song_words.py` | The pre-commit check that keeps song words out of the repository |
+| `scripts/check_no_private_terms.py` | The pre-commit check that keeps personal details out of the repository |
 | `examples/` | Untracked reference images and documents |
 | `prototype/` | Untracked session scripts the toolkit replaces (decision D17) |
 
@@ -72,11 +78,16 @@ uv run pytest -m "not local"
 
 The full gate (format, lint, import rules, mypy, tests) is listed in `.claude/gate.json`.
 
+Install the hooks from this folder, not from a worktree. The hooks are shared by every
+worktree and run with the Python environment of the folder they were installed from, so
+removing that worktree would break them.
+
 Some values stay on this machine and are never committed:
 
 | Setting | What it holds |
 |---|---|
 | `.songwords-paths` (untracked file) | The song and service folders the song-word check compares against |
+| `.private-terms` (untracked file) | The personal terms the private-terms check looks for, one per line. `case:` before a term matches only its own capitals |
 | `SONGSHEETS_RULES_DOC` (user environment variable) | The path of the rules document. Tests marked `local` compare `profile` with it |
 | `SONGSHEETS_CCLI_LICENSE` (user environment variable) | The church's CCLI license number, read by `profile.ccli_license()` |
 

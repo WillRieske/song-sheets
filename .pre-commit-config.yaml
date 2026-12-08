@@ -57,6 +57,18 @@ repos:
         language: system
         stages: [pre-commit, commit-msg, pre-push]
         verbose: true
+      # Fails when a staged file, the commit message, or at push a pushed file or commit
+      # message holds a term from the untracked .private-terms file (the user's name, user
+      # name, church names, license numbers) or a home folder path naming a user. It never
+      # prints a term. CI runs the home folder part over every tracked file
+      # (tests/fitness/test_no_home_paths.py). always_run, so a push of commits that change no
+      # file still has its commit messages checked.
+      - id: no-private-terms
+        name: no private terms or home folder paths
+        entry: uv run python scripts/check_no_private_terms.py
+        language: system
+        stages: [pre-commit, commit-msg, pre-push]
+        always_run: true
       # The `local` tests (the user's own files; CI excludes them) otherwise run only through
       # .claude/gate.json, which only Claude Code's commit gate reads. This runs them for a
       # commit from a terminal or editor too. Pytest exits 5 when it collects none, which

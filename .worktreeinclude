@@ -5,3 +5,5 @@
 # The list of the user's own song folders (Task 2): without it the no-song-words hook
 # stops every commit in a new worktree.
 .songwords-paths
+# The user's private terms: without it the no-private-terms hook stops every commit.
+.private-terms

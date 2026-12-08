@@ -1559,6 +1559,8 @@ checker). Plans are in `docs/superpowers/plans/`.
 | Repository setup and core library | 1 | `2026-12-06-song-sheets-foundation.md` | Built |
 | `files` | 2 | `2026-12-08-song-sheets-files.md` | Plan written |
 | `render` | 2 | `2026-12-08-song-sheets-render.md` | Plan written |
+| `compose` (single-song charts and lyrics sheets) | 2 | `2026-12-08-song-sheets-compose.md` | Plan written |
+| `service` (reading a service description, shortcuts) | 5 | `2026-12-08-song-sheets-service.md` | Plan written |
 | `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Plan written |
 
 Done means, for the whole toolkit (details in section 12.4):

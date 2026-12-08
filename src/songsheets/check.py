@@ -1,0 +1,147 @@
+"""Check a Word song sheet against the house format (rules document section 6).
+
+The kind of sheet is taken from the file name (spec section 4.3, ``sheets check``), and the
+rule set depends on it. A single chart or lyrics sheet is one paragraph with no column break.
+A chart that changes key may have one column break, before a section whose cue starts
+``modulate to`` (rules document 2.4, item 1b). A combined file has many paragraphs and may
+have column breaks (rules document 3A, items 2 and 9). Findings name the rule and the line,
+and quote no more than the first two words of a line (spec rule 7.1).
+"""
+
+from __future__ import annotations
+
+import enum
+import re
+from dataclasses import dataclass
+from pathlib import PurePath
+
+from songsheets import profile
+from songsheets.profile import SheetProfile
+
+
+class CheckError(ValueError):
+    """A file that cannot be checked; the message names the file and the reason."""
+
+
+class Sheet(enum.Enum):
+    """The kinds of sheet the checker knows, each named as the output names it."""
+
+    NUMBERS_CHART = "numbers chart"
+    KEYED_CHART = "keyed chart"
+    SLIDE_LYRICS = "slide lyrics sheet"
+    CONGREGATION_LYRICS = "congregation lyrics sheet"
+    COMBINED_CHORDS = "combined chords file"
+    COMBINED_LYRICS = "combined lyrics file"
+
+
+_CHARTS = (Sheet.NUMBERS_CHART, Sheet.KEYED_CHART)
+_COMBINED = (Sheet.COMBINED_CHORDS, Sheet.COMBINED_LYRICS)
+
+
+@dataclass(frozen=True)
+class Kind:
+    """What a file is taken to be: the sheet, large print or not, and a keyed chart's keys."""
+
+    sheet: Sheet
+    large_print: bool = False
+    keys: tuple[str, ...] = ()
+
+    @property
+    def is_chart(self) -> bool:
+        """Whether the file is a single numbers or keyed chart."""
+        return self.sheet in _CHARTS
+
+    @property
+    def is_combined(self) -> bool:
+        """Whether the file is a combined chords or combined lyrics file."""
+        return self.sheet in _COMBINED
+
+    @property
+    def profile(self) -> SheetProfile:
+        """The profile whose sizes and page setup the file is checked against."""
+        if self.is_chart:
+            return profile.CHART_LARGE_PRINT if self.large_print else profile.CHART
+        if self.sheet is Sheet.SLIDE_LYRICS:
+            return profile.SLIDE_LYRICS
+        if self.sheet is Sheet.CONGREGATION_LYRICS:
+            return profile.CONGREGATION_LYRICS
+        if self.sheet is Sheet.COMBINED_LYRICS:
+            return profile.PACKET_LYRICS
+        return profile.PACKET_LARGE_PRINT if self.large_print else profile.PACKET
+
+    def describe(self) -> str:
+        """Name the kind as the output prints it: ``keyed chart in G,A (large print)``."""
+        text = self.sheet.value
+        if self.keys:
+            text += " in " + ",".join(self.keys)
+        return text + (" (large print)" if self.large_print else "")
+
+
+_TRAILING_NOTE = re.compile(r"\s*\(([^()]*)\)\s*$")
+_COMBINED_STEM = re.compile(r"\d{1,2}-\d{1,2}-\d{2} (chords|lyrics)", re.IGNORECASE)
+_KEY = re.compile(r"[A-G][#b]?m?")
+
+
+def kind_from_name(name: str) -> Kind:
+    """Return the kind of sheet a file name says it is (rules document section 5).
+
+    ``<Song> - #`` is a numbers chart; ``<Song> - G`` or ``- D,E`` (or ``- D, E``) a keyed
+    chart, with any words after the key (``- G capo 3``) taken as a variant note;
+    ``<Song> - lyrics`` and the older ``- PPT lyrics`` a slide lyrics sheet;
+    ``- lyrics (congregation sheet)`` a congregation lyrics sheet; ``<m-d-yy> chords`` and
+    ``<m-d-yy> lyrics`` combined files. Notes in parentheses at the end (``(large print)``,
+    ``(blues, no bridge)``) are read for ``large print`` and ``congregation sheet`` only;
+    large print applies to charts and the combined chords file. Letter case is ignored
+    except in a key. ``name`` may be a whole path; only its last part is read.
+
+    Raises:
+        CheckError: The name does not end in ``.docx``, or is none of the shapes above. The
+            message starts with ``name``.
+
+    """
+    path = PurePath(name)
+    if path.suffix.lower() != ".docx":
+        raise CheckError(f"{name}: not a .docx file")
+    stem = path.stem
+    notes: list[str] = []
+    while (match := _TRAILING_NOTE.search(stem)) is not None:
+        notes.extend(part.strip().lower() for part in match.group(1).split(","))
+        stem = stem[: match.start()]
+    large_print = "large print" in notes
+    combined = _COMBINED_STEM.fullmatch(stem.strip())
+    if combined is not None:
+        if combined.group(1).lower() == "chords":
+            return Kind(Sheet.COMBINED_CHORDS, large_print=large_print)
+        return Kind(Sheet.COMBINED_LYRICS)
+    _, dash, tail = stem.rpartition(" - ")
+    parts = [part.strip() for part in tail.split(",")]
+    words = parts[0].split()
+    if dash and words:
+        lowered = [word.lower() for word in words]
+        if lowered[0] == "lyrics" or lowered[:2] == ["ppt", "lyrics"]:
+            if "congregation sheet" in notes:
+                return Kind(Sheet.CONGREGATION_LYRICS)
+            return Kind(Sheet.SLIDE_LYRICS)
+        if words[0] == "#":
+            return Kind(Sheet.NUMBERS_CHART, large_print=large_print)
+        if _KEY.fullmatch(words[0]) is not None:
+            more = [part for part in parts[1:] if _KEY.fullmatch(part) is not None]
+            return Kind(Sheet.KEYED_CHART, large_print=large_print, keys=(words[0], *more))
+    raise CheckError(
+        f"{name}: the kind of sheet is not known from the name; check reads "
+        "'<Song> - #', '<Song> - <key>', '<Song> - lyrics', "
+        "'<Song> - lyrics (congregation sheet)', '<m-d-yy> chords' and '<m-d-yy> lyrics'"
+    )
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One rule break: the rules document item, where it is, and what is wrong."""
+
+    rule: str
+    where: str
+    message: str
+
+    def __str__(self) -> str:
+        """Print the finding as one line: ``line 12: ... (rules 6.3)``."""
+        return f"{self.where}: {self.message} (rules {self.rule})"

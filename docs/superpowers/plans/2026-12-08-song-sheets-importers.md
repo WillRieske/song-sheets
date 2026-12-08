@@ -969,7 +969,7 @@ loose charts and text files, which have no bold to tell a label from a lyric.
     more spaces
   - `looks_like_label(text: str) -> bool`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_labels.py`:
 
@@ -1067,7 +1067,7 @@ class TestLooksLikeLabel:
         assert not looks_like_label(text)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_labels.py -q --no-testmon
@@ -1075,7 +1075,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.labels'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/labels.py`:
 
@@ -1096,6 +1096,8 @@ from dataclasses import dataclass
 
 from songsheets.chordpro import SectionKind
 from songsheets.profile import LABELS
+
+> **As built (`a052000`):** matches plan.
 
 # The rules document's spellings, keyed by the first word with case and hyphens ignored.
 _SPELLINGS: dict[str, str] = {

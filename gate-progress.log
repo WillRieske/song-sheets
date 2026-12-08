@@ -14,3 +14,4 @@ f298150 task 13: docx_io 159 passed; fitness 79
 e813156 plan complete: full gate 1393 passed
 fa4dae2 importers task 1: result 4 passed; fitness 99 passed
 31f6671 importers task 2: names+relative_major+chords 700 passed
+a052000 importers task 3: labels 27 passed

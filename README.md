@@ -1,0 +1,100 @@
+# song-sheets
+
+A small toolkit for a worship leader's song sheets. Each song gets one **ChordPro file**
+(`.cho`), and every Word sheet for that song is built from it: chord charts (keyed and
+Nashville numbers), lyrics sheets, large print, and a Sunday's combined files. It replaces
+the throwaway scripts that earlier sessions wrote for each request.
+
+## Status
+
+Design approved, building in progress.
+
+| Build step (spec section 11) | State |
+|---|---|
+| 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | Not started. No plan written yet |
+
+## How it works
+
+- **Song source.** One ChordPro file per song, named `<song folder>.cho`, kept in the
+  song's own folder. Chords go in square brackets inside the words, and details like title,
+  key and CCLI number go in `{directive: ...}` lines.
+- **Import** (Word to ChordPro) reads an existing chart, lyrics sheet or text file. It never
+  changes the file it reads.
+- **Build** (ChordPro to Word) writes sheets in the house format described in the rules
+  document (`Songs/__About, Other/Template/Song Sheet Formatting Rules.md`). Chord placement
+  is calculated from Arial's font widths, not adjusted by eye.
+- **Round trip.** An imported chart is built again and compared with the original. Every
+  chord should land over the same letter.
+- **Catalog conversion.** A one-time pass gives every song folder a song source and writes
+  a report (see below).
+
+The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraphs`,
+`catalog` and `check`. Three Claude skills (`song-chart`, `service-files`,
+`chart-format`) will tell Claude which command to run and what to check afterward.
+
+## Rules the toolkit keeps
+
+- **No song words or Scripture in the repository.** Tests and fixtures use only Lorem
+  Ipsum. A pre-commit check compares staged files against the user's song folders, which
+  are listed in `.songwords-paths` (untracked). CI checks that fixtures hold only Lorem
+  Ipsum.
+- **The user's files are never overwritten without asking.** Nothing replaces or edits a
+  user's file unless `--overwrite` is given. Even then, a dated backup is made first.
+- **No Word documents in git.** `*.docx`, `*.pdf` and `*.lnk` are ignored. The only
+  exception is the Lorem Ipsum fixtures under `tests/fixtures`.
+- `prototype/` (the session scripts, some of which contain song words) and `reviews/`
+  (local review notes) are untracked.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D28) and the build order |
+| `docs/superpowers/plans/2026-12-06-song-sheets-foundation.md` | The plan for build step 1 |
+| `src/songsheets/` | The library |
+| `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
+| `scripts/check_no_song_words.py` | The pre-commit check that keeps song words out of the repository |
+| `examples/` | Untracked reference images and documents |
+| `prototype/` | Untracked session scripts the toolkit replaces (decision D17) |
+
+## Development
+
+You need Python 3.12 and [uv](https://docs.astral.sh/uv/). The pure library modules use
+only the standard library. Building and checking sheets later will also need
+LibreOffice and Ghostscript, and runs on Windows only.
+
+```powershell
+uv sync
+uv run pre-commit install
+uv run pytest -m "not local"
+```
+
+The full gate (format, lint, import rules, mypy, tests) is listed in `.claude/gate.json`.
+
+Some values stay on this machine and are never committed:
+
+| Setting | What it holds |
+|---|---|
+| `.songwords-paths` (untracked file) | The song and service folders the song-word check compares against |
+| `SONGSHEETS_RULES_DOC` (user environment variable) | The path of the rules document. Tests marked `local` compare `profile` with it |
+| `SONGSHEETS_CCLI_LICENSE` (user environment variable) | The church's CCLI license number, read by `profile.ccli_license()` |
+
+Set the environment variables with `setx` from a normal terminal, not from inside the
+Claude desktop app.
+
+## Converting the existing Songs folder to ChordPro
+
+The plan is for ChordPro to become the base file type for the whole catalog, not only for
+new songs (goal 6, section 4.5, decision D14). `sheets catalog` will:
+
+- give each song folder one `.cho`, read from the folder's numbers chart, else its newest
+  keyed chart, else a text chart, else a lyrics sheet (words only);
+- write an arrangement `.cho` for each version subfolder and each variant chart whose chords
+  differ;
+- never edit or delete a Word file, and never replace a `.cho` that already exists;
+- record each folder in `Songs/__About, Other/ChordPro catalog report.md`: what was read,
+  the round-trip result, or why the folder has no source.
+
+It runs late on purpose. First a dry run is reviewed with you (build step 4). The real run
+comes last (step 10), after the importer has been used on real services for a few weeks.

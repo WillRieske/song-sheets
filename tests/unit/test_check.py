@@ -726,6 +726,21 @@ class TestCheckRuns:
             )
         ]
 
+    def test_two_runs_on_one_line_count_once(self) -> None:
+        """When one line has two 11 pt runs, check_runs should not report more lines.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        split = line(run("Lorem ", 11), run("ipsum", 11))
+        doc = chart(VERSE, CHORDS, split)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.where for finding in findings] == ["line 7 (Lorem ipsum)"]
+
     def test_fine_space_not_bold(self) -> None:
         """When a fine space on a chord line is not bold, check_runs should say so.
 

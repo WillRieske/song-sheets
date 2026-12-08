@@ -13,7 +13,7 @@ from __future__ import annotations
 import enum
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePath
 
 from songsheets import chords, profile
@@ -270,11 +270,11 @@ def check_page(page: PageSetup, kind: Kind) -> list[Finding]:
     """
     wanted = kind.profile
     findings: list[Finding] = []
-    for field, words in _PAGE_FIELDS:
-        found, expected = getattr(page, field), getattr(wanted, field)
+    for name, words in _PAGE_FIELDS:
+        found, expected = getattr(page, name), getattr(wanted, name)
         if found == expected:
             continue
-        if field == "columns":
+        if name == "columns":
             message = f"{found} columns; the rules say {expected}"
         else:
             message = f"{words} is {_inches(found)}; the rules say {_inches(expected)}"
@@ -479,13 +479,14 @@ class _Tally:
     rule: str
     message: str
     first: NumberedLine
-    count: int = 1
+    numbers: set[int] = field(default_factory=set)
 
     def finding(self) -> Finding:
         """Return the finding, naming the first line and how many more there are."""
         where = _where(self.first)
-        if self.count > 1:
-            where += f" and {self.count - 1} more"
+        more = len(self.numbers) - 1
+        if more > 0:
+            where += f" and {more} more"
         return Finding(self.rule, where, self.message)
 
 
@@ -496,12 +497,11 @@ class _Tallies:
         self._by_message: dict[str, _Tally] = {}
 
     def add(self, rule: str, message: str, line: NumberedLine) -> None:
-        """Count one break on ``line``."""
+        """Count one break on ``line``; a line counts once however many runs break."""
         tally = self._by_message.get(message)
         if tally is None:
-            self._by_message[message] = _Tally(rule, message, line)
-        else:
-            tally.count += 1
+            tally = self._by_message[message] = _Tally(rule, message, line)
+        tally.numbers.add(line.number)
 
     def findings(self) -> list[Finding]:
         """Return one finding per message."""
@@ -562,6 +562,8 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
             flat = run.font == _SYMBOL_FONT and run.text.strip(_FLAT_SIGN) == ""
             if run.font != _HOUSE_FONT and not (flat and kind.sheet is Sheet.NUMBERS_CHART):
                 tallies.add("6.3", f"text in {run.font}, not Arial", numbered)
+            # A not bold, not italic run on a chord line is reported here. A bold fine space
+            # skips this branch and is accepted by the format checks below.
             if chord_line and not run.bold and not run.italic:
                 if run.text.strip(" ") == "" and run.size in fine_sizes:
                     tallies.add("2.3 chord line item 4a", "a fine space that is not bold", numbered)

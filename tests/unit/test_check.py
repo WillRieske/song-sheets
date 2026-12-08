@@ -18,7 +18,12 @@ from songsheets.check import (
     check_footer,
     check_left_behind,
     check_page,
+    check_runs,
+    is_chord_only,
+    is_label,
     kind_from_name,
+    looks_like_label,
+    numbered_lines,
 )
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
 
@@ -30,6 +35,7 @@ SLIDE = Kind(Sheet.SLIDE_LYRICS)
 CONGREGATION = Kind(Sheet.CONGREGATION_LYRICS)
 COMBINED = Kind(Sheet.COMBINED_CHORDS)
 COMBINED_LYRICS = Kind(Sheet.COMBINED_LYRICS)
+FLAT = chr(0x266D)
 
 
 def run(
@@ -577,3 +583,296 @@ class TestCheckLeftBehind:
 
         # Assert
         assert rules(findings) == {rule}
+
+
+class TestNumberedLines:
+    """Tests of :func:`songsheets.check.numbered_lines`."""
+
+    def test_numbers_run_across_paragraphs(self) -> None:
+        """When a file has two paragraphs, numbered_lines should number lines across both.
+
+        Function under test: :func:`songsheets.check.numbered_lines`
+        """
+        # Arrange
+        doc = document((TITLE, AUTHORS), (VERSE,), breaks=(False, True))
+
+        # Act
+        found = numbered_lines(doc)
+
+        # Assert
+        assert [(n.number, n.paragraph, n.line) for n in found] == [
+            (1, 0, TITLE),
+            (2, 0, AUTHORS),
+            (3, 1, VERSE),
+        ]
+
+
+class TestIsLabel:
+    """Tests of :func:`songsheets.check.is_label`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Verse 1", True),
+            ("Verse 12", True),
+            ("Chorus", True),
+            ("Chorus 2", True),
+            ("Pre-Chorus 2", True),
+            ("Refrain", True),
+            ("Reading", True),
+            ("Tag ", True),
+            ("Turn", False),
+            ("Prechorus", False),
+            ("chorus", False),
+            ("End:", False),
+        ],
+    )
+    def test_labels(self, text: str, expected: bool) -> None:
+        """When bold text is read, is_label should accept the rules document's labels only.
+
+        Function under test: :func:`songsheets.check.is_label`
+        """
+        # Act & Assert
+        assert is_label(text) is expected
+
+
+class TestLooksLikeLabel:
+    """Tests of :func:`songsheets.check.looks_like_label`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Turn", True),
+            ("Prechorus", True),
+            ("End:", True),
+            ("Lorem Ipsum 2", True),
+            ("G", False),
+            ("Am", False),
+            ("Dsus", False),
+            ("G          C", False),
+            ("1          4", False),
+            ("V1-C-V2", False),
+            ("N.C.", False),
+        ],
+    )
+    def test_shapes(self, text: str, expected: bool) -> None:
+        """When bold text is read, looks_like_label should spot words that are not chords.
+
+        Function under test: :func:`songsheets.check.looks_like_label`
+        """
+        # Act & Assert
+        assert looks_like_label(text) is expected
+
+
+class TestIsChordOnly:
+    """Tests of :func:`songsheets.check.is_chord_only`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("A E | D", True),
+            ("G", True),
+            ("G          C", False),
+            ("   G", False),
+            ("4  | 1", False),
+            ("", False),
+        ],
+    )
+    def test_spacing(self, text: str, expected: bool) -> None:
+        """When a chord line is read, is_chord_only should accept single spaces only.
+
+        Function under test: :func:`songsheets.check.is_chord_only`
+        """
+        # Act & Assert
+        assert is_chord_only(text) is expected
+
+
+class TestCheckRuns:
+    """Tests of :func:`songsheets.check.check_runs`."""
+
+    def test_clean_chart(self) -> None:
+        """When every run has a house format, check_runs should report nothing.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        cue = line(run("Verse 1  ", bold=True), run("lorem", 11, bold=True, italic=True))
+        doc = chart(cue, CHORDS, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_one_finding_per_kind_of_break(self) -> None:
+        """When two lyric lines are 11 pt, check_runs should report once, naming the first.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        small = line(run("Lorem ipsum dolor", 11))
+        doc = chart(VERSE, CHORDS, small, CHORDS, small)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "6.3",
+                "line 7 (Lorem ipsum) and 1 more",
+                "regular 11 pt text, which a keyed chart does not use",
+            )
+        ]
+
+    def test_fine_space_not_bold(self) -> None:
+        """When a fine space on a chord line is not bold, check_runs should say so.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        chords = line(run("G   ", bold=True), run(" ", 6), run("C", bold=True))
+        doc = chart(VERSE, chords, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("2.3 chord line item 4a", "line 6 (G C)", "a fine space that is not bold")
+        ]
+
+    def test_bold_fine_space(self) -> None:
+        """When a fine space on a chord line is bold, check_runs should report nothing.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        chords = line(run("G   ", bold=True), run(" ", 6, bold=True), run("C", bold=True))
+        doc = chart(VERSE, chords, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_regular_space_on_chord_line(self) -> None:
+        """When a chord line holds a regular 12 pt space, check_runs should report the line.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        chords = line(run("G", bold=True), run("      "), run("C", bold=True))
+        doc = chart(VERSE, chords, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert rules(findings) == {"2.3 chord line item 1"}
+
+    @pytest.mark.parametrize(("kind", "expected"), [(NUMBERS, []), (KEYED, ["6.3"])])
+    def test_flat_sign_font(self, kind: Kind, expected: list[str]) -> None:
+        """When a flat sign is in Segoe UI Symbol, check_runs should accept it on numbers charts.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        chords = line(run(FLAT, bold=True, font="Segoe UI Symbol"), run("7", bold=True))
+        doc = chart(VERSE, chords, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), kind)
+
+        # Assert
+        assert [finding.rule for finding in findings] == expected
+
+    def test_other_font(self) -> None:
+        """When a lyric is in another font, check_runs should name the font.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, line(run("Lorem ipsum", font="Calibri")))
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.message for finding in findings] == ["text in Calibri, not Arial"]
+
+    def test_large_print_ccli_may_be_smaller(self) -> None:
+        """When a large print chart's CCLI line is under 7 pt, check_runs should accept it.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        big = (
+            line(run("Lorem Ipsum", 18, bold=True)),
+            line(run("Dolor Sit", 10, italic=True)),
+            SPACER,
+            line(run("Verse 1", 14, bold=True)),
+            line(run("Lorem ipsum", 14)),
+            line(run("CCLI Song # 0000000", 6), break_size=6),
+        )
+
+        # Act
+        findings = check_runs(numbered_lines(document(big)), LARGE_KEYED)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize(
+        ("kind", "superscript", "expected"),
+        [
+            pytest.param(KEYED, False, set(), id="regular, on the line"),
+            pytest.param(KEYED, True, {"6.3"}, id="regular, superscript"),
+            pytest.param(LARGE_KEYED, True, set(), id="large print, superscript"),
+            pytest.param(LARGE_KEYED, False, {"2.5 item 3"}, id="large print, on the line"),
+        ],
+    )
+    def test_ordinal_ending_in_a_cue(
+        self, kind: Kind, superscript: bool, expected: set[str]
+    ) -> None:
+        """When a cue holds 1st, check_runs should want st on the line, superscript in large print.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        body, cue, title = (14.0, 12.0, 18.0) if kind.large_print else (12.0, 11.0, 16.0)
+        label = line(
+            run("Verse 1  ", body, bold=True),
+            run("intro: 1", cue, bold=True, italic=True),
+            run("st", cue, bold=True, italic=True, superscript=superscript),
+            run(" linea", cue, bold=True, italic=True),
+        )
+        lines = (
+            line(run("Lorem Ipsum", title, bold=True)),
+            line(run("Dolor Sit", 10, italic=True)),
+            SPACER,
+            label,
+            line(run("Lorem ipsum", body)),
+            line(run("CCLI Song # 0000000", 6), break_size=6),
+        )
+
+        # Act
+        findings = check_runs(numbered_lines(document(lines)), kind)
+
+        # Assert
+        assert rules(findings) == expected
+
+    def test_combined_file_fonts_only(self) -> None:
+        """When a combined file has odd sizes, check_runs should check only its fonts.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        doc = document((line(run("Lorem ipsum", 9)), line(run("Dolor", font="Calibri"))))
+
+        # Act
+        findings = check_runs(numbered_lines(doc), COMBINED)
+
+        # Assert
+        assert [finding.message for finding in findings] == ["text in Calibri, not Arial"]

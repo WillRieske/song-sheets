@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import enum
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
 
-from songsheets import profile
-from songsheets.docx_io import Document, PageSetup, Run
+from songsheets import chords, profile
+from songsheets.docx_io import Document, Line, PageSetup, Run
 from songsheets.profile import SheetProfile
 
 
@@ -331,3 +332,262 @@ def check_left_behind(document: Document) -> list[Finding]:
         for key, count in sorted(document.left_behind.items())
         if count
     ]
+
+
+# ---------- lines ----------
+
+
+@dataclass(frozen=True)
+class NumberedLine:
+    """A line with its number in the whole file (from 1) and its paragraph's index (from 0)."""
+
+    number: int
+    paragraph: int
+    line: Line
+
+
+def numbered_lines(document: Document) -> list[NumberedLine]:
+    """Return every line of the file in order, numbered from 1 across paragraphs."""
+    found: list[NumberedLine] = []
+    for index, paragraph in enumerate(document.paragraphs):
+        for line in paragraph.lines:
+            found.append(NumberedLine(len(found) + 1, index, line))
+    return found
+
+
+def _text_of(line: Line) -> str:
+    """Return a line's text."""
+    return "".join(run.text for run in line.runs)
+
+
+def _is_empty(line: Line) -> bool:
+    """Whether a line holds no text other than spaces."""
+    return not _text_of(line).strip(" ")
+
+
+def _first_words(line: Line, count: int = 2) -> str:
+    """Return the first ``count`` words of a line, the most any output quotes (rule 7.1)."""
+    return " ".join(_text_of(line).split()[:count])
+
+
+def _where(line: NumberedLine) -> str:
+    """Name a line for a finding: its number and its first two words."""
+    words = _first_words(line.line)
+    return f"line {line.number}" + (f" ({words})" if words else "")
+
+
+def _header_numbers(lines: Sequence[NumberedLine]) -> set[int]:
+    """Return the numbers of a sheet's header lines: those before its first empty line.
+
+    On a chart they are the title, authors and road map lines, with no spacer between them
+    (rules 2.1). With no empty line at all, only the first line is the header.
+    """
+    header: set[int] = set()
+    for numbered in lines:
+        if _is_empty(numbered.line):
+            return header
+        header.add(numbered.number)
+    return {lines[0].number} if lines else set()
+
+
+def _plain_text(line: Line) -> str:
+    """Return the text of a line's runs that are not italic: its chords or label, cue left out."""
+    return "".join(run.text for run in line.runs if not run.italic)
+
+
+def _cue_text(line: Line) -> str:
+    """Return the text of a line's italic runs: its cue or note, stripped."""
+    return "".join(run.text for run in line.runs if run.italic).strip()
+
+
+def _worded(runs: Iterable[Run]) -> list[Run]:
+    """Return the runs that hold text other than spaces."""
+    return [run for run in runs if run.text.strip(" ")]
+
+
+def _is_bold_line(line: Line) -> bool:
+    """Whether every worded, not italic run of a line is bold, and there is at least one."""
+    plain = [run for run in _worded(line.runs) if not run.italic]
+    return bool(plain) and all(run.bold for run in plain)
+
+
+def _is_regular_line(line: Line) -> bool:
+    """Whether a line has worded, not italic runs and none of them is bold: a lyric line."""
+    plain = [run for run in _worded(line.runs) if not run.italic]
+    return bool(plain) and not any(run.bold for run in plain)
+
+
+def _is_note(line: Line) -> bool:
+    """Whether a line starts with italic text: an instrumental or intro note (rules 2.7)."""
+    worded = _worded(line.runs)
+    return bool(worded) and worded[0].italic
+
+
+_LABEL_BASES = frozenset(re.sub(r" \d+$", "", label) for label in profile.LABELS)
+_LABEL_SHAPE = re.compile(r"[A-Z][A-Za-z]*(?:[ -][A-Za-z]+)*(?: \d+)?:?")
+
+
+def is_label(text: str) -> bool:
+    """Whether ``text`` is a label of the rules document (2.3), with or without a number."""
+    base = re.sub(r" \d+$", "", text.strip())
+    return base in _LABEL_BASES
+
+
+def _is_chord(token: str) -> bool:
+    """Whether a token reads as a letter or numbers chord, or is a bar line."""
+    if token == "|":
+        return True
+    for parse in (chords.parse_letters, chords.parse_numbers):
+        try:
+            parse(token)
+        except chords.ChordError:
+            continue
+        return True
+    return False
+
+
+def looks_like_label(text: str) -> bool:
+    """Whether bold text is shaped like a label (``Turn``, ``Prechorus:``) and is not a chord."""
+    stripped = text.strip()
+    return (
+        _LABEL_SHAPE.fullmatch(stripped) is not None
+        and len(stripped) > 1
+        and not _is_chord(stripped.split()[0].rstrip(":"))
+    )
+
+
+def is_chord_only(text: str) -> bool:
+    """Whether a chord line's text is spaced like a chord-only line: one space between tokens.
+
+    A chord line over a lyric is spaced to its syllables, so it has a run of spaces somewhere
+    or starts with spaces; a chord-only line (rules 2.4 item 3) does not.
+    """
+    return bool(text.strip()) and not text.startswith(" ") and "  " not in text.strip()
+
+
+# ---------- run formats (rules 6, item 3) ----------
+
+_FLAT_SIGN = chr(0x266D)
+_SYMBOL_FONT = "Segoe UI Symbol"
+_HOUSE_FONT = "Arial"
+
+
+@dataclass
+class _Tally:
+    """Counts one kind of break across lines, so it is reported once with its first line."""
+
+    rule: str
+    message: str
+    first: NumberedLine
+    count: int = 1
+
+    def finding(self) -> Finding:
+        """Return the finding, naming the first line and how many more there are."""
+        where = _where(self.first)
+        if self.count > 1:
+            where += f" and {self.count - 1} more"
+        return Finding(self.rule, where, self.message)
+
+
+class _Tallies:
+    """Collects breaks by message, keeping the order each was first seen."""
+
+    def __init__(self) -> None:
+        self._by_message: dict[str, _Tally] = {}
+
+    def add(self, rule: str, message: str, line: NumberedLine) -> None:
+        """Count one break on ``line``."""
+        tally = self._by_message.get(message)
+        if tally is None:
+            self._by_message[message] = _Tally(rule, message, line)
+        else:
+            tally.count += 1
+
+    def findings(self) -> list[Finding]:
+        """Return one finding per message."""
+        return [tally.finding() for tally in self._by_message.values()]
+
+
+def _is_ccli(line: Line) -> bool:
+    """Whether a line is the CCLI line."""
+    return _text_of(line).lstrip().startswith("CCLI")
+
+
+_ORDINAL_ON_THE_LINE = re.compile(r"[0-9](?:st|nd|rd|th)\b")
+
+
+def _ordinal_on_the_line(line: Line, sheet: SheetProfile) -> bool:
+    """Whether a cue on ``line`` (bold italic at the cue size) has ``1st`` all on the line.
+
+    Runs in any other format count as a gap, so a superscript ``st`` after a cue's ``1`` is
+    not on the line.
+    """
+    cue = Format(sheet.cue_pt or sheet.body_pt, bold=True, italic=True)
+    text = "".join(run.text if Format.of(run) == cue else "\0" * len(run.text) for run in line.runs)
+    return _ORDINAL_ON_THE_LINE.search(text) is not None
+
+
+def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
+    """Check every run's font and format (rules 6 item 3; 2.3 chord line item 1).
+
+    Every run is Arial, except a run of flat signs in Segoe UI Symbol on a numbers chart
+    (rules 2.4 item 0a). Every run's format is one of ``allowed_formats(kind)``; a large print
+    chart's CCLI line may also be smaller than its size (rules 2.6). On a chart, every run of
+    a chord line that is not a cue is bold: a run of spaces at a fine-space size that is not
+    bold is reported as a fine space that is not bold (spec 12.2), and any other one as a
+    chord line that is not bold throughout. A cue's ordinal ending (the ``st`` of ``1st``) is
+    on the line in a regular chart, where a superscript one is a format break, and
+    superscript in a large print chart, where one on the line is reported under 2.5 item 3
+    (the user's answer of 2026-12-08). Each kind of break is one finding, naming its first
+    line and how many more there are. A combined file's fonts are checked; its formats are
+    not, yet.
+    """
+    tallies = _Tallies()
+    allowed = None if kind.is_combined else allowed_formats(kind)
+    sheet = kind.profile
+    fine_sizes = set(profile.FINE_SPACE_SIZES_PT)
+    header = _header_numbers(lines)
+    for numbered in lines:
+        line = numbered.line
+        chord_line = (
+            kind.is_chart
+            and numbered.number not in header
+            and _is_bold_line(line)
+            and not _is_note(line)
+            and not is_label(_plain_text(line))
+            and not looks_like_label(_plain_text(line))
+        )
+        for run in line.runs:
+            fmt = Format.of(run)
+            flat = run.font == _SYMBOL_FONT and run.text.strip(_FLAT_SIGN) == ""
+            if run.font != _HOUSE_FONT and not (flat and kind.sheet is Sheet.NUMBERS_CHART):
+                tallies.add("6.3", f"text in {run.font}, not Arial", numbered)
+            if chord_line and not run.bold and not run.italic:
+                if run.text.strip(" ") == "" and run.size in fine_sizes:
+                    tallies.add("2.3 chord line item 4a", "a fine space that is not bold", numbered)
+                else:
+                    tallies.add(
+                        "2.3 chord line item 1", "a chord line not bold throughout", numbered
+                    )
+                continue
+            if allowed is None or fmt in allowed:
+                continue
+            if chord_line and run.text.strip(" ") == "" and run.size in fine_sizes:
+                continue
+            if (
+                kind.large_print
+                and _is_ccli(line)
+                and fmt == Format(run.size)
+                and run.size <= sheet.ccli_pt
+            ):
+                continue
+            tallies.add(
+                "6.3", f"{fmt.describe()} text, which a {kind.sheet.value} does not use", numbered
+            )
+        if kind.is_chart and kind.large_print and _ordinal_on_the_line(line, sheet):
+            tallies.add(
+                "2.5 item 3",
+                "an ordinal ending in a cue on the line; large print puts it superscript",
+                numbered,
+            )
+    return tallies.findings()

@@ -1,0 +1,26 @@
+"""Run LibreOffice, Ghostscript and (when asked) Word on a ``.docx``.
+
+The results are a PDF, a page count, page images and the position of every character
+(spec section 4.2). Every program runs in its own process, inside a Windows job object
+that ends it and everything it started when its time limit passes or this process ends,
+and works in a temporary folder that is removed afterward. Nothing is written next to the
+input file, and no existing file is replaced. LibreOffice is the reference renderer
+(decision D4); Word is an optional second opinion.
+"""
+
+from __future__ import annotations
+
+from .errors import ProgramMissingError, RenderError, RenderFailedError, RenderTimeoutError
+from .programs import GHOSTSCRIPT, LIBREOFFICE, POWERSHELL, Program, find_program
+
+__all__ = [
+    "GHOSTSCRIPT",
+    "LIBREOFFICE",
+    "POWERSHELL",
+    "Program",
+    "ProgramMissingError",
+    "RenderError",
+    "RenderFailedError",
+    "RenderTimeoutError",
+    "find_program",
+]

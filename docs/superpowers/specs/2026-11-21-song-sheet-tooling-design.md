@@ -1,6 +1,6 @@
 # Song sheet tooling: design spec
 
-**Status:** plan written (`2026-12-06-song-sheets-foundation.md`); phase 2 plan not yet written
+**Status:** step 1 built (`2026-12-06-song-sheets-foundation.md`); wave-1 plans being written (section 11, "Plans")
 
 ## Summary
 
@@ -1546,6 +1546,15 @@ importer has been used on real songs for a few weeks (decided 2026-12-05).
 
 Each step from 2 on ends with the Lorem Ipsum samples regenerated and compared with the ones
 in the Template folder. Step 1 has no renderer yet; it ends with its unit tests passing.
+
+**Plans.** Each piece is planned on its own so independent pieces can be built in parallel
+(wave 1: `files`, `render`, `compose`, `importers`, `service`, `paragraphs`, the rule
+checker). Plans are in `docs/superpowers/plans/`.
+
+| Piece | Build step | Plan | State |
+|---|---|---|---|
+| Repository setup and core library | 1 | `2026-12-06-song-sheets-foundation.md` | Built |
+| `files` | 2 | `2026-12-08-song-sheets-files.md` | Plan written |
 
 Done means, for the whole toolkit (details in section 12.4):
 

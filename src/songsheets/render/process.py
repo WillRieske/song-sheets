@@ -1,0 +1,346 @@
+"""Run one external program with a time limit, inside a job object, and leave nothing behind.
+
+A Windows job object made with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ends every process in it
+when its last handle closes. `run_limited` puts the program in a new job right after
+starting it; processes the program starts join the same job by themselves. The job's
+handle is closed when `run_limited` returns or raises, and Windows closes it if this
+Python process dies, so neither a timed-out program nor a helper it left running
+survives. Known gap: a process the program starts in the instant between `Popen`
+returning and the program joining the job is not in it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterator, Sequence
+from ctypes import wintypes
+from dataclasses import dataclass
+from pathlib import Path
+
+from .errors import RenderFailedError, RenderTimeoutError
+
+if sys.platform != "win32":
+    raise ImportError("songsheets.render runs on Windows only (spec section 10)")
+
+__all__ = [
+    "Finished",
+    "Job",
+    "copy_to_new_file",
+    "output_tail",
+    "pid_alive",
+    "run_limited",
+    "terminate_process",
+    "work_folder",
+]
+
+_log = logging.getLogger("songsheets.render")
+
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_PROCESS_TERMINATE = 0x0001
+_PROCESS_SET_QUOTA = 0x0100
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_SYNCHRONIZE = 0x0010_0000
+_WAIT_OBJECT_0 = 0
+_WAIT_TIMEOUT = 0x102
+_ERROR_ACCESS_DENIED = 5
+_KILL_WAIT_S = 10.0
+_OUTPUT_TAIL_LINES = 20
+_WORK_PREFIX = "songsheets-render-"
+_REMOVE_RETRY_S = 5.0
+
+
+class _IoCounters(ctypes.Structure):
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_ulonglong),
+        ("WriteOperationCount", ctypes.c_ulonglong),
+        ("OtherOperationCount", ctypes.c_ulonglong),
+        ("ReadTransferCount", ctypes.c_ulonglong),
+        ("WriteTransferCount", ctypes.c_ulonglong),
+        ("OtherTransferCount", ctypes.c_ulonglong),
+    ]
+
+
+class _BasicLimits(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", wintypes.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", wintypes.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", wintypes.DWORD),
+        ("SchedulingClass", wintypes.DWORD),
+    ]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _BasicLimits),
+        ("IoInfo", _IoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+_kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+_kernel32.SetInformationJobObject.restype = wintypes.BOOL
+_kernel32.SetInformationJobObject.argtypes = (
+    wintypes.HANDLE,
+    ctypes.c_int,
+    wintypes.LPVOID,
+    wintypes.DWORD,
+)
+_kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+_kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+_kernel32.TerminateJobObject.restype = wintypes.BOOL
+_kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+_kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+_kernel32.TerminateProcess.restype = wintypes.BOOL
+_kernel32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+_kernel32.WaitForSingleObject.restype = wintypes.DWORD
+_kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+_kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+_kernel32.QueryFullProcessImageNameW.argtypes = (
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+)
+_kernel32.CloseHandle.restype = wintypes.BOOL
+_kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+
+class Job:
+    """A job object whose processes all end when it is closed."""
+
+    def __init__(self) -> None:
+        handle = _kernel32.CreateJobObjectW(None, None)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        info = _ExtendedLimits()
+        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not _kernel32.SetInformationJobObject(
+            handle,
+            _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+            ctypes.byref(info),
+            ctypes.sizeof(info),
+        ):
+            error = ctypes.get_last_error()
+            _kernel32.CloseHandle(handle)
+            raise ctypes.WinError(error)
+        self._handle: int | None = handle
+
+    def add(self, pid: int) -> None:
+        """Put process ``pid`` in the job; raise OSError if Windows refuses."""
+        process = _kernel32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid)
+        if not process:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not _kernel32.AssignProcessToJobObject(self._handle, process):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            _kernel32.CloseHandle(process)
+
+    def terminate(self) -> None:
+        """End every process in the job now."""
+        if self._handle is not None:
+            _kernel32.TerminateJobObject(self._handle, 1)
+
+    def close(self) -> None:
+        """Close the job, which ends whatever is still in it."""
+        if self._handle is not None:
+            _kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
+@dataclass(frozen=True)
+class Finished:
+    """What a program that finished in time with exit code 0 printed, and how long it took."""
+
+    stdout: str
+    stderr: str
+    seconds: float
+
+
+def output_tail(stdout: str, stderr: str) -> str:
+    """Return the last 20 non-blank lines a program printed, joined with `` | ``."""
+    lines = [line.strip() for line in f"{stdout}\n{stderr}".splitlines() if line.strip()]
+    return " | ".join(lines[-_OUTPUT_TAIL_LINES:]) or "no output"
+
+
+def run_limited(
+    program: str,
+    args: Sequence[str],
+    *,
+    timeout_s: float,
+    cwd: Path | None = None,
+    temp_dir: Path | None = None,
+) -> Finished:
+    """Run ``args`` (the program file first) and return what it printed.
+
+    ``program`` is the name that errors and log events use ("LibreOffice"). The program
+    gets no input and no console window. ``temp_dir``, when given, becomes its ``TMP`` and
+    ``TEMP``, so the temporary files it makes (even when it is stopped) are removed with the
+    caller's work folder. Raises `RenderTimeoutError` when it runs longer
+    than ``timeout_s`` seconds (it and every process it started are stopped first), and
+    `RenderFailedError` when it cannot be started or put in the job, or exits with anything
+    but 0 (the error holds the exit code and the last lines it printed). When it ends, any
+    process it left running is stopped too.
+    """
+    if timeout_s <= 0:
+        raise ValueError(f"timeout_s must be more than 0, not {timeout_s}")
+    env = None
+    if temp_dir is not None:
+        env = {**os.environ, "TMP": str(temp_dir), "TEMP": str(temp_dir)}
+    job = Job()
+    started = time.monotonic()
+    try:
+        try:
+            process = subprocess.Popen(
+                list(args),
+                cwd=cwd,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError as error:
+            raise RenderFailedError(program, None, f"could not be started: {error}") from error
+        try:
+            job.add(process.pid)
+        except OSError as error:
+            process.kill()
+            process.communicate()
+            raise RenderFailedError(
+                program, None, f"could not be put in a job object, so it was stopped: {error}"
+            ) from error
+        try:
+            out, err = process.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            job.terminate()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=_KILL_WAIT_S)
+            _log.warning("program-timed-out", extra={"program": program, "timeout_s": timeout_s})
+            raise RenderTimeoutError(program, timeout_s) from None
+    finally:
+        job.close()
+    seconds = time.monotonic() - started
+    stdout = out.decode("utf-8", errors="replace")
+    stderr = err.decode("utf-8", errors="replace")
+    _log.info(
+        "program-finished",
+        extra={"program": program, "exit_code": process.returncode, "seconds": round(seconds, 2)},
+    )
+    if process.returncode != 0:
+        raise RenderFailedError(program, process.returncode, output_tail(stdout, stderr))
+    return Finished(stdout, stderr, seconds)
+
+
+def _remove_folder(folder: Path, *, quiet: bool) -> None:
+    """Remove ``folder``, retrying for a few seconds while Windows still holds a file open.
+
+    ``quiet`` logs a folder that cannot be removed instead of raising, so the error that is
+    already on its way out is the one the caller sees.
+    """
+    deadline = time.monotonic() + _REMOVE_RETRY_S
+    while True:
+        try:
+            shutil.rmtree(folder)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if time.monotonic() < deadline:
+                time.sleep(0.2)
+                continue
+            if not quiet:
+                raise
+            _log.warning("work-folder-left", extra={"folder": str(folder)})
+            return
+
+
+@contextlib.contextmanager
+def work_folder() -> Iterator[Path]:
+    """Yield a new empty folder in the temporary folder, and remove it and its files after."""
+    folder = Path(tempfile.mkdtemp(prefix=_WORK_PREFIX))
+    try:
+        yield folder
+    except BaseException:
+        _remove_folder(folder, quiet=True)
+        raise
+    _remove_folder(folder, quiet=False)
+
+
+def copy_to_new_file(source: Path, dest: Path) -> None:
+    """Copy ``source`` to ``dest``, which must not exist (`FileExistsError` if it does).
+
+    A copy that fails partway removes what it wrote, so no half file is left.
+    """
+    with source.open("rb") as reader, dest.open("xb") as writer:
+        try:
+            shutil.copyfileobj(reader, writer)
+        except BaseException:
+            writer.close()
+            dest.unlink(missing_ok=True)
+            raise
+
+
+def pid_alive(pid: int) -> bool:
+    """Return True when a process with id ``pid`` is running."""
+    handle = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE, False, pid)
+    if not handle:
+        # Access denied means the process exists but belongs to someone else.
+        return bool(ctypes.get_last_error() == _ERROR_ACCESS_DENIED)
+    try:
+        return bool(_kernel32.WaitForSingleObject(handle, 0) == _WAIT_TIMEOUT)
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def _image_name(handle: int) -> str:
+    """Return the file name of the program a process handle runs, or "" if Windows won't say."""
+    size = wintypes.DWORD(32_768)
+    buffer = ctypes.create_unicode_buffer(size.value)
+    if not _kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+        return ""
+    return Path(buffer.value).name
+
+
+def terminate_process(pid: int, image_name: str, *, grace_s: float = 0.0) -> bool:
+    """Stop process ``pid`` if it still runs and its program file is named ``image_name``.
+
+    Waits up to ``grace_s`` seconds for it to end by itself first. The name is compared
+    without regard to case, so a process id that Windows has given to another program is
+    never stopped. Returns True only when this call stopped the process.
+    """
+    access = _PROCESS_TERMINATE | _PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE
+    handle = _kernel32.OpenProcess(access, False, pid)
+    if not handle:
+        return False
+    try:
+        if _image_name(handle).lower() != image_name.lower():
+            return False
+        if _kernel32.WaitForSingleObject(handle, int(grace_s * 1000)) == _WAIT_OBJECT_0:
+            return False
+        if not _kernel32.TerminateProcess(handle, 1):
+            return False
+        _kernel32.WaitForSingleObject(handle, int(_KILL_WAIT_S * 1000))
+        return True
+    finally:
+        _kernel32.CloseHandle(handle)

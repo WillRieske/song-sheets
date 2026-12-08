@@ -15,7 +15,10 @@ from songsheets.chords import check_key, relative_major
 
 _KEY = r"[A-G][#b]?m?"
 _TAIL = re.compile(rf"(?P<keys>#|{_KEY}(?:,{_KEY})*)(?=$|[\s(])(?P<rest>.*)")
-_CAPO = re.compile(rf"(?:(?P<shape>{_KEY})\s+)?capo\s+(?P<fret>\d+)", re.IGNORECASE)
+_CAPO = re.compile(
+    rf"(?:(?<!\w)(?P<shape>(?-i:{_KEY}))\s+)?capo\s+(?P<fret>\d+)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)

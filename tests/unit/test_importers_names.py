@@ -46,6 +46,8 @@ class TestReadChartName:
             ("Lorem - G (no bridge).docx", ChartName(("G",), False, None, "no bridge")),
             ("Lorem - Bb (C capo 3).docx", ChartName(("Bb", "C"), False, 3, "C capo 3")),
             ("Lorem - D capo 3.docx", ChartName(("D",), False, 3, "capo 3")),
+            ("Lorem - G (add capo 3).docx", ChartName(("G",), False, 3, "add capo 3")),
+            ("Lorem - G (a capo 2).docx", ChartName(("G",), False, 2, "a capo 2")),
             ("Lorem - G (large print).docx", ChartName(("G",), False, None, "large print")),
             ("Lorem - C chords.txt", ChartName(("C",), False, None, "chords")),
         ],

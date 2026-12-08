@@ -16,14 +16,18 @@ from songsheets.notes import (
     HASH_DIGITS,
     NotesError,
     NotesFile,
+    ParagraphRange,
     ParagraphRow,
     first_words,
     normalize,
     numbered_paragraphs,
     paragraph_text,
+    parse_range,
+    pick,
     read_notes,
     reading_hash,
     rows,
+    service_option,
     text_paragraphs,
 )
 from tests.docx_helpers import word_part, write_docx
@@ -349,3 +353,154 @@ class TestRows:
 
         # Assert
         assert all(len(row.first_words.split()) == 2 for row in found)
+
+
+class TestParagraphRange:
+    """Tests of :class:`songsheets.notes.ParagraphRange`."""
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param(ParagraphRange(4, 4), "4", id="one paragraph"),
+            pytest.param(ParagraphRange(4, 6), "4-6", id="a range"),
+        ],
+    )
+    def test_str(self, wanted: ParagraphRange, expected: str) -> None:
+        """When a range is written out, str should give the service description's form.
+
+        Function under test: :meth:`songsheets.notes.ParagraphRange.__str__`
+        """
+        assert str(wanted) == expected
+
+    @pytest.mark.parametrize(
+        ("first", "last", "message"),
+        [
+            pytest.param(0, 2, "start at 1, not 0", id="zero"),
+            pytest.param(3, 2, "3-2 runs backwards", id="backwards"),
+        ],
+    )
+    def test_bad_ranges_are_refused(self, first: int, last: int, message: str) -> None:
+        """When a range starts below 1 or runs backwards, ParagraphRange should raise.
+
+        Function under test: :class:`songsheets.notes.ParagraphRange`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match=message):
+            ParagraphRange(first, last)
+
+
+class TestParseRange:
+    """Tests of :func:`songsheets.notes.parse_range`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("4", ParagraphRange(4, 4), id="one number"),
+            pytest.param("4-6", ParagraphRange(4, 6), id="a range"),
+            pytest.param("4-4", ParagraphRange(4, 4), id="a range of one"),
+            pytest.param("04", ParagraphRange(4, 4), id="a leading zero"),
+            pytest.param("9-12", ParagraphRange(9, 12), id="two-digit numbers"),
+        ],
+    )
+    def test_good_ranges(self, text: str, expected: ParagraphRange) -> None:
+        """When a number or range is well written, parse_range should read it.
+
+        Function under test: :func:`songsheets.notes.parse_range`
+        """
+        assert parse_range(text) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "message"),
+        [
+            pytest.param("", "not a paragraph number", id="empty"),
+            pytest.param("a", "not a paragraph number", id="a letter"),
+            pytest.param("4-", "not a paragraph number", id="no end"),
+            pytest.param("-4", "not a paragraph number", id="no start"),
+            pytest.param("4 - 6", "not a paragraph number", id="spaces"),
+            pytest.param("4\u20136", "not a paragraph number", id="an en dash"),
+            pytest.param("4-6-8", "not a paragraph number", id="two hyphens"),
+            pytest.param("\u0664", "not a paragraph number", id="a digit that is not 0 to 9"),
+            pytest.param("0", "start at 1", id="zero"),
+            pytest.param("3-2", "runs backwards", id="backwards"),
+        ],
+    )
+    def test_bad_ranges(self, text: str, message: str) -> None:
+        """When a number or range is badly written, parse_range should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.parse_range`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match=message):
+            parse_range(text)
+
+
+class TestPick:
+    """Tests of :func:`songsheets.notes.pick`."""
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param(ParagraphRange(1, 1), SIX[:1], id="the first"),
+            pytest.param(ParagraphRange(2, 3), SIX[1:3], id="two in the middle"),
+            pytest.param(ParagraphRange(6, 6), SIX[5:], id="the last"),
+            pytest.param(ParagraphRange(1, 6), SIX, id="all six"),
+        ],
+    )
+    def test_ranges_inside_the_file(
+        self, wanted: ParagraphRange, expected: tuple[str, ...]
+    ) -> None:
+        """When the range fits the file, pick should return exactly those paragraphs.
+
+        Function under test: :func:`songsheets.notes.pick`
+        """
+        assert pick(SIX, wanted) == expected
+
+    @pytest.mark.parametrize(
+        ("paragraphs", "wanted", "message"),
+        [
+            pytest.param(
+                SIX, ParagraphRange(9, 12), "9-12 go past the end: the file has 6 ", id="past"
+            ),
+            pytest.param(SIX, ParagraphRange(6, 7), "6-7 go past the end", id="one past"),
+            pytest.param(SIX[:1], ParagraphRange(2, 2), "has 1 paragraph with text", id="one"),
+            pytest.param((), ParagraphRange(1, 1), "has no paragraphs with text", id="none"),
+        ],
+    )
+    def test_ranges_past_the_end(
+        self, paragraphs: tuple[str, ...], wanted: ParagraphRange, message: str
+    ) -> None:
+        """When the range goes past the last paragraph, pick should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.pick`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match=message):
+            pick(paragraphs, wanted)
+
+
+class TestServiceOption:
+    """Tests of :func:`songsheets.notes.service_option`."""
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param(ParagraphRange(4, 4), "paragraphs 4 @311e", id="one paragraph"),
+            pytest.param(ParagraphRange(2, 3), "paragraphs 2-3 @8bad", id="two paragraphs"),
+            pytest.param(ParagraphRange(1, 6), "paragraphs 1-6 @2ad3", id="all six"),
+        ],
+    )
+    def test_the_service_line(self, wanted: ParagraphRange, expected: str) -> None:
+        """When a range fits, service_option should give the service description's option.
+
+        Function under test: :func:`songsheets.notes.service_option`
+        """
+        assert service_option(SIX, wanted) == expected
+
+    def test_a_range_past_the_end_is_an_error(self) -> None:
+        """When the range goes past the end, service_option should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.service_option`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match="past the end"):
+            service_option(SIX, ParagraphRange(7, 7))

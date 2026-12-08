@@ -21,6 +21,7 @@ first two words of a paragraph (spec rule 7.1).
 """
 
 import hashlib
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,8 @@ HASH_DIGITS = 4
 
 NOTES_SUFFIXES = (".docx", ".md", ".txt")
 """The kinds of notes file ``read_notes`` reads."""
+
+_RANGE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
 
 
 class NotesError(ValueError):
@@ -45,6 +48,32 @@ class ParagraphRow:
     number: int
     first_words: str
     hash: str
+
+
+@dataclass(frozen=True)
+class ParagraphRange:
+    """Paragraphs ``first`` to ``last``, both included, numbered from 1.
+
+    Raises ``NotesError`` for a number below 1 or a range written backwards.
+    """
+
+    first: int
+    last: int
+
+    def __post_init__(self) -> None:
+        """Refuse a number below 1 and a range written backwards."""
+        if self.first < 1:
+            raise NotesError(f"paragraph numbers start at 1, not {self.first}")
+        if self.last < self.first:
+            raise NotesError(
+                f"paragraphs {self.first}-{self.last} runs backwards; write the lower number first"
+            )
+
+    def __str__(self) -> str:
+        """Return the range as a service description writes it: ``4``, or ``4-6``."""
+        if self.first == self.last:
+            return str(self.first)
+        return f"{self.first}-{self.last}"
 
 
 @dataclass(frozen=True)
@@ -149,3 +178,45 @@ def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]:
         ParagraphRow(number, first_words(text), reading_hash([text]))
         for number, text in enumerate(paragraphs, start=1)
     )
+
+
+def parse_range(text: str) -> ParagraphRange:
+    """Read a paragraph number or range as a service description writes it: ``4`` or ``4-6``.
+
+    Only the digits 0 to 9 and one hyphen are accepted, with no spaces. Raises ``NotesError``
+    for anything else, for a number below 1 and for a range written backwards (``3-2``).
+    """
+    found = _RANGE.fullmatch(text)
+    if found is None:
+        raise NotesError(f'"{text}" is not a paragraph number or range, such as 4 or 4-6')
+    first = int(found.group(1))
+    last = int(found.group(2)) if found.group(2) is not None else first
+    return ParagraphRange(first, last)
+
+
+def _paragraph_count(count: int) -> str:
+    """Return how many paragraphs with text a file has, in words."""
+    if count == 0:
+        return "no paragraphs with text"
+    return f"{count} paragraph{'' if count == 1 else 's'} with text"
+
+
+def pick(paragraphs: Sequence[str], wanted: ParagraphRange) -> tuple[str, ...]:
+    """Return the paragraphs ``wanted`` names, from the numbered ``paragraphs``.
+
+    Raises ``NotesError`` when the range goes past the last paragraph; it never returns
+    fewer paragraphs than were asked for.
+    """
+    if wanted.last > len(paragraphs):
+        raise NotesError(
+            f"paragraphs {wanted} go past the end: the file has {_paragraph_count(len(paragraphs))}"
+        )
+    return tuple(paragraphs[wanted.first - 1 : wanted.last])
+
+
+def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str:
+    """Return the option a service description takes for these paragraphs: ``paragraphs 4-6 @3f9a``.
+
+    Raises ``NotesError`` as ``pick`` does.
+    """
+    return f"paragraphs {wanted} @{reading_hash(pick(paragraphs, wanted))}"

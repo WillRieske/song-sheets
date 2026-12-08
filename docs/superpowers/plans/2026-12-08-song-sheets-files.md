@@ -500,7 +500,7 @@ file is hidden and how to see it in File Explorer (added 2026-12-08).
   - `class FileLockedError(FileSafetyError)` with `locks: tuple[LockFile, ...]`
   - `def ensure_unlocked(targets: Iterable[Path]) -> None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -799,12 +799,12 @@ class TestEnsureUnlocked:
         assert second.exists()
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'FileLockedError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, below `from __future__ import annotations`, add:
 
@@ -944,7 +944,7 @@ def ensure_unlocked(targets: Iterable[Path]) -> None:
         raise FileLockedError(locks)
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (7 from Task 1 and 18 new).
@@ -952,7 +952,7 @@ Expected: all passed (7 from Task 1 and 18 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -961,6 +961,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): find lock files and stop a write to an open file"
 ```
+
+> **As built (`78383a3`):** matches plan.
 
 ---
 

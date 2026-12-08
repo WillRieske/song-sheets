@@ -22,6 +22,10 @@ cannot carry (a count is also the sign that a size or format may have been read 
   half-points, Word's largest, read as if not given) and ``page setup out of range`` (a page
   size, margin, distance, column count or column gap outside its range, read as Word's
   default). A size of 0 is read as not given and is not counted.
+
+A tab in a run's text is dropped and counted under ``tabs``. A reader that needs the gap
+(``notes``, where a reading may hold a tab) passes ``tab_text=" "`` to ``read_docx`` or
+``from_bytes``; the tab is then read as that text and still counted.
 """
 
 import io
@@ -250,7 +254,8 @@ class _Context:
     are based on), apart from the default
     paragraph style (whose size is already the default). ``formatted_styles`` holds the ids of the
     styles that set bold, italic, superscript or a font, which the reader takes from the run only.
-    Text that names one of either is counted.
+    Text that names one of either is counted. A tab in a run is read as ``tab_text`` (nothing, by
+    default).
     """
 
     default_size: float
@@ -259,6 +264,7 @@ class _Context:
     formatted_styles: frozenset[str] = frozenset()
     spacing: _SpacingStyles = field(default_factory=_SpacingStyles)
     left: Counter[str] = field(default_factory=Counter)
+    tab_text: str = ""
 
     def format_of(self, rpr: ET.Element | None, *, count: bool) -> _Format:
         """Resolve a run's properties; ``count`` also tallies formatting that cannot be kept."""
@@ -628,6 +634,7 @@ def _read_run(run: ET.Element, reader: _ParagraphReader, context: _Context) -> N
                 reader.end_line(fmt)
         elif tag == _W + "tab":
             context.left["tabs"] += 1
+            text += context.tab_text
         elif tag in (_W + "sym", _W + "noBreakHyphen", _W + "softHyphen", _W + "ptab"):
             context.left["symbols"] += 1
         elif tag in _PICTURE_TAGS:
@@ -904,8 +911,11 @@ def _footer_part(
     return _parse_part(archive, part, name)
 
 
-def from_bytes(data: bytes, name: str = "document") -> Document:
+def from_bytes(data: bytes, name: str = "document", *, tab_text: str = "") -> Document:
     """Read a Word document held in memory; ``name`` is what an error message calls it.
+
+    A tab in run text is read as ``tab_text`` (dropped by default) and counted under
+    ``tabs`` either way.
 
     Raises ``DocxError`` for anything that is not a readable Word file (not a zip, a damaged
     zip or XML part, no ``word/document.xml``, no body, an XML part that declares a DOCTYPE or
@@ -924,7 +934,7 @@ def from_bytes(data: bytes, name: str = "document") -> Document:
         raise _unreadable(name, error) from error
     with archive:
         try:
-            return _read_archive(archive, name)
+            return _read_archive(archive, name, tab_text=tab_text)
         except RecursionError as error:
             raise _unreadable(name, "its elements are nested too deeply") from error
 
@@ -952,7 +962,7 @@ def _read_blocks(
     return sect
 
 
-def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
+def _read_archive(archive: zipfile.ZipFile, name: str, *, tab_text: str = "") -> Document:
     """Read the parts of an opened .docx into a ``Document``."""
     names = archive.namelist()
     styles = _parse_part(archive, "word/styles.xml", name) if "word/styles.xml" in names else None
@@ -967,6 +977,7 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
         formatted_styles=formatted_styles,
         spacing=_spacing_styles(styles, table),
         left=left,
+        tab_text=tab_text,
     )
     if inherits_size:
         context.left["styles"] += 1
@@ -987,8 +998,11 @@ def _read_archive(archive: zipfile.ZipFile, name: str) -> Document:
     )
 
 
-def read_docx(path: Path) -> Document:
+def read_docx(path: Path, *, tab_text: str = "") -> Document:
     """Read a .docx file; any letter case of the file type is accepted.
+
+    A tab in run text is read as ``tab_text`` (dropped by default) and counted under
+    ``tabs`` either way.
 
     Raises ``DocxError`` (naming the file) when the file type is not ``.docx``, the file
     cannot be read, is larger than ``MAX_FILE_BYTES`` (32 MiB, refused before it is read), or
@@ -1006,7 +1020,7 @@ def read_docx(path: Path) -> Document:
         data = path.read_bytes()
     except OSError as error:
         raise DocxError(f"{path}: cannot be read ({error})") from error
-    return from_bytes(data, str(path))
+    return from_bytes(data, str(path), tab_text=tab_text)
 
 
 # ---------- writing ----------

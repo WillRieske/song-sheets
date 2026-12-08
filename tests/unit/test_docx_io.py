@@ -1347,6 +1347,32 @@ class TestReadDocx:
         centered = Run(text="Lorem Ipsum", size=7.0, italic=True, font="Arial")
         assert result == Footer(center=(centered,), page_number_size=8.0)
 
+    @pytest.mark.parametrize(
+        ("tab_text", "expected"),
+        [
+            pytest.param(None, "Loremipsum", id="dropped by default"),
+            pytest.param(" ", "Lorem ipsum", id="read as the text given"),
+        ],
+    )
+    def test_when_a_run_holds_a_tab_read_docx_should_drop_it_unless_tab_text_is_given(
+        self, tmp_path: Path, tab_text: str | None, expected: str
+    ) -> None:
+        """When a run holds a tab, read_docx should read it as tab_text, and count it.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_docx(
+            tmp_path / "t.docx", para("<w:r><w:t>Lorem</w:t><w:tab/><w:t>ipsum</w:t></w:r>")
+        )
+
+        # Act
+        document = read_docx(path) if tab_text is None else read_docx(path, tab_text=tab_text)
+
+        # Assert
+        assert texts(document.paragraphs[0].lines) == [[expected]]
+        assert document.left_behind == {"tabs": 1}
+
 
 def make_footer_docx(
     tmp_path: Path,

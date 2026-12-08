@@ -1008,7 +1008,7 @@ the backup's rename and Task 5 for the final replace.
     `_pause(seconds: float) -> None`,
     `_rename_patiently(move: Callable[[Path], object], destination: Path) -> None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -1235,12 +1235,12 @@ class TestWriteNew:
         assert _names(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'TargetExistsError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
 
@@ -1377,7 +1377,7 @@ def write_new(target: Path, data: bytes) -> None:
         raise WriteError(f"could not write {target.name}: {error}") from error
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (25 earlier and 9 new).
@@ -1385,7 +1385,7 @@ Expected: all passed (25 earlier and 9 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -1394,6 +1394,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): write new files under a temporary name and rename"
 ```
+
+> **As built (`0e2967d`):** matches plan.
 
 ---
 

@@ -14,3 +14,4 @@ f298150 task 13: docx_io 159 passed; fitness 79
 e813156 plan complete: full gate 1393 passed
 3c393fd task 1 (files plan): files + fitness 106 passed
 78383a3 task 2 (files plan): test_files 25 passed
+0e2967d task 3 (files plan): test_files 34 passed

@@ -11,19 +11,24 @@ input file, and no existing file is replaced. LibreOffice is the reference rende
 from __future__ import annotations
 
 from .errors import ProgramMissingError, RenderError, RenderFailedError, RenderTimeoutError
+from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, libreoffice_profile
 from .positions import Char, Page
 from .programs import GHOSTSCRIPT, LIBREOFFICE, POWERSHELL, Program, find_program
 
 __all__ = [
     "GHOSTSCRIPT",
     "LIBREOFFICE",
+    "LIBREOFFICE_TIMEOUT_S",
     "POWERSHELL",
     "Char",
+    "LibreOfficeProfile",
     "Page",
     "Program",
     "ProgramMissingError",
     "RenderError",
     "RenderFailedError",
     "RenderTimeoutError",
+    "convert",
     "find_program",
+    "libreoffice_profile",
 ]

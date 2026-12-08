@@ -3116,7 +3116,7 @@ every section); a note or a chord-only line there is not reported.
   - `def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
   - `def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, add `check_chart_lines,` and `check_ends,` to the names
 imported from `songsheets.check`, in alphabetical order (both go after `allowed_formats,`).
@@ -3337,7 +3337,7 @@ class TestCheckChartLines:
         assert findings == []
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -3345,7 +3345,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_chart_lines'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, add after `check_spacers`:
 
@@ -3428,7 +3428,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
     return findings
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -3436,7 +3436,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -3446,7 +3446,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -3457,6 +3457,8 @@ git commit -m "feat(check): check the title, CCLI line, labels and chord lines"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`50bf1d0`):** matches plan.
 
 ### Task 7: `check_document`, on the Lorem samples and the spec's cases
 

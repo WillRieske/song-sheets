@@ -17,3 +17,4 @@ a7b6159 Task 1 (rule-checker): test_profile+rules_doc 95 passed; test_check+fitn
 8f3f77c Task 3 (rule-checker): test_check 70 passed
 d160da6 Task 4 (rule-checker): test_check 115 passed
 f7838de Task 5 (rule-checker): test_check 141 passed
+50bf1d0 Task 6 (rule-checker): test_check 157 passed

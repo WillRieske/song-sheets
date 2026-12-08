@@ -1,0 +1,132 @@
+"""The lines every sheet shares: title, authors, road map line, CCLI line (rules 1.5, 2.1, 2.2)."""
+
+from songsheets.chordpro import Song
+from songsheets.compose.model import ComposeError
+from songsheets.compose.text import is_blank, line_of, spacer
+from songsheets.docx_io import Line, PageSetup, Run
+from songsheets.profile import SheetProfile, ccli_license
+
+_TEMPO_GAP = "    "
+"""Four spaces before the tempo (rules 2.2, item 2)."""
+
+_KEY_GAP = "       "
+"""Seven spaces before ``Key:`` on a numbers chart (rules 2.2, item 3)."""
+
+_COPYRIGHT_SIGN = chr(0xA9)
+
+
+def page_setup(sheet: SheetProfile) -> PageSetup:
+    """Return the page size, margins and columns of ``sheet`` (rules 1.1)."""
+    return PageSetup(
+        page_width=sheet.page_width,
+        page_height=sheet.page_height,
+        margin_top=sheet.margin_top,
+        margin_bottom=sheet.margin_bottom,
+        margin_left=sheet.margin_left,
+        margin_right=sheet.margin_right,
+        columns=sheet.columns,
+        column_gap=sheet.column_gap,
+    )
+
+
+def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
+    """Return the CCLI line, or None when the source has neither CCLI number nor copyright.
+
+    ``CCLI Song # <ccli> © <copyright> CCLI License # <license>``, with only the parts the
+    source has (spec section 4.1). ``with_license=False`` stops before ``CCLI License #``, as a
+    combined file prints it (rules 1.5, item 4).
+
+    Raises:
+        ComposeError: the license number is wanted and not set (see ``profile.ccli_license``).
+
+    """
+    parts: list[str] = []
+    if song.ccli is not None:
+        parts.append(f"CCLI Song # {song.ccli}")
+    if song.copyright is not None:
+        parts.append(f"{_COPYRIGHT_SIGN} {song.copyright}")
+    if not parts:
+        return None
+    if with_license:
+        try:
+            parts.append(f"CCLI License # {ccli_license()}")
+        except ValueError as error:
+            raise ComposeError(str(error)) from error
+    return " ".join(parts)
+
+
+def missing_notes(song: Song) -> list[str]:
+    """Return a note for each part of the header and CCLI line the source lacks (D10)."""
+    notes: list[str] = []
+    if song.composer is None:
+        notes.append("no {composer}: the authors line is left out")
+    if song.ccli is None and song.copyright is None:
+        notes.append("no {meta: ccli} and no {copyright}: the CCLI line is left out")
+    elif song.ccli is None:
+        notes.append("no {meta: ccli}: the CCLI line has no song number")
+    elif song.copyright is None:
+        notes.append("no {copyright}: the CCLI line has no copyright")
+    return notes
+
+
+def title_lines(song: Song, sheet: SheetProfile, *, authors_break_italic: bool) -> list[Line]:
+    """Return the title line and, when the source has a composer, the authors line.
+
+    Raises:
+        ComposeError: the source has no ``{title}``.
+
+    """
+    if song.title is None:
+        raise ComposeError("the song source has no {title}")
+    lines = [
+        line_of([Run(song.title, sheet.title_pt, bold=True)], sheet.title_break_pt, break_bold=True)
+    ]
+    if song.composer is not None:
+        lines.append(
+            line_of(
+                [Run(song.composer, sheet.authors_pt, italic=True)],
+                sheet.authors_break_pt,
+                break_italic=authors_break_italic,
+            )
+        )
+    return lines
+
+
+def roadmap_line(
+    roadmap: str | None, tempo: str | None, sheet: SheetProfile, *, numbers: bool
+) -> Line | None:
+    """Return a chart's road map line, or None when it would be empty (rules 2.2).
+
+    The road map bold, four spaces and the tempo, and on a numbers chart seven spaces and an
+    empty bold ``Key:``. A part the source lacks is left out with the spaces before it.
+    """
+    size = sheet.body_pt
+    runs: list[Run] = []
+    if roadmap:
+        runs.append(Run(roadmap, size, bold=True))
+    if tempo:
+        text = tempo.strip()
+        if not text.lower().endswith("bpm"):
+            text += " bpm"
+        runs.append(Run((_TEMPO_GAP if runs else "") + text, size))
+    if numbers:
+        if runs:
+            runs.append(Run(_KEY_GAP, size))
+        runs.append(Run("Key: ", size, bold=True))
+    return line_of(runs, sheet.spacer_pt) if runs else None
+
+
+def closing_lines(lines: list[Line], song: Song, sheet: SheetProfile) -> list[Line]:
+    """Return ``lines`` ended as every sheet ends (rules 1.5, 2.1).
+
+    One spacer, the CCLI line in regular type with a break of its own size, then the
+    paragraph mark as an empty spacer-size line. With no CCLI line the spacer is the mark.
+    """
+    ended = list(lines)
+    if not ended or not is_blank(ended[-1]):
+        ended.append(spacer(sheet))
+    text = ccli_line(song)
+    if text is not None:
+        ended.append(line_of([Run(text, sheet.ccli_pt)], sheet.ccli_pt))
+        ended.append(spacer(sheet))
+    return ended

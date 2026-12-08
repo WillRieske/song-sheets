@@ -2207,7 +2207,7 @@ A separate profile also keeps a conversion apart from any LibreOffice the user h
   - `@contextlib.contextmanager def libreoffice_profile() -> Iterator[LibreOfficeProfile]`
   - `def convert(source: Path, out_dir: Path, extension: str, *, profile: LibreOfficeProfile | None = None, timeout_s: float = LIBREOFFICE_TIMEOUT_S) -> Path` (sources `.docx`, `.doc`, any case; extensions `"pdf"`, `"docx"`, `"doc"`, not the source's own)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/integration/test_render_libreoffice.py`:
 
@@ -2431,12 +2431,12 @@ class TestLibreofficeProfile:
         assert not profile.folder.parent.exists()
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.libreoffice'`.
 
-- [ ] **Step 3: Write `libreoffice.py`**
+- [x] **Step 3: Write `libreoffice.py`**
 
 Create `src/songsheets/render/libreoffice.py`:
 
@@ -2564,12 +2564,12 @@ from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, lib
 and add `"LIBREOFFICE_TIMEOUT_S"`, `"LibreOfficeProfile"`, `"convert"` and
 `"libreoffice_profile"` to `__all__`, keeping it sorted.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q --no-testmon`
 Expected: PASS (13 tests), in about a minute (two fresh profiles, several warm conversions).
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -2582,7 +2582,7 @@ Expected: all pass. Then check by hand that nothing was left running:
 `powershell -NoProfile -Command "Get-Process soffice* -ErrorAction SilentlyContinue"`
 prints nothing (unless the user has LibreOffice open).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/render/libreoffice.py src/songsheets/render/__init__.py tests/integration/test_render_libreoffice.py
@@ -2591,6 +2591,8 @@ git add src/songsheets/render/libreoffice.py src/songsheets/render/__init__.py t
 ```bash
 git commit -m "feat(render): convert .docx and .doc files with LibreOffice"
 ```
+
+> **As built (`146b287`):** diverged — `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff.
 
 ---
 
@@ -4350,6 +4352,7 @@ process that was running before the run started is the user's; leave it.
 |---|---|---|
 | 2 | `db85cd8` | `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. |
 | 3 | `cd9372b` | `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff. |
+| 4 | `146b287` | `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff. |
 
 ## Resume State
 

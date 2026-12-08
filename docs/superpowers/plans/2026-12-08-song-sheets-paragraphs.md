@@ -1,0 +1,2104 @@
+# Song Sheets `sheets paragraphs` Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Spec:** `2026-11-21-song-sheet-tooling-design.md` (decision D18; section 4.3, the
+`paragraphs` row; section 4.4, `paragraphs 4-6 @3f9a`; section 4.6, the `service-files`
+row; section 12.4, the two `sheets paragraphs` rows; second-review decision 22).
+
+**Goal:** Build `sheets paragraphs <notes file> [<paragraphs>]`, which numbers the paragraphs
+of a service's notes file and prints each one's first two words and a four-digit hash, or the
+one line a service description takes for a reading (`paragraphs 4-6 @3f9a`), and build the
+`sheets` command line it is the first command of.
+
+**Architecture:** A new pure module, `songsheets.notes`, holds the rules that `sheets
+paragraphs` and the later `service` module must share: which paragraphs are numbered, how a
+paragraph's text is normalized, the hash, and how a range such as `4-6` is read and checked.
+A new `songsheets.cli` module is the `sheets` program: it builds an `argparse` parser from a
+list of `Command` objects and dispatches to the one named. Each command lives in its own
+module in a new `songsheets.commands` package; `commands/paragraphs.py` is the first. The
+notes file is read with the existing `docx_io.read_docx`.
+
+**Tech Stack:** Python 3.12, `uv`, the standard library only (`argparse`, `hashlib`, `re`),
+pytest with hypothesis, ruff, mypy (strict), import-linter.
+
+## Global Constraints
+
+- **Python 3.12** through `uv`. **No runtime dependencies**: every module in this plan
+  imports only the standard library and lower layers of `songsheets`, as the import-linter
+  layers contract in `pyproject.toml` and `tests/fitness/test_pure_imports.py` enforce.
+- **Running tests.** This machine lets one heavy test run happen at a time, so every command
+  that runs tests is written
+  `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest <test files> -q` (an unwrapped
+  pytest command is blocked by a hook). Inside a task, run only that task's test files and
+  `tests/fitness`, never the whole suite; the whole suite runs once, in "After the last
+  task". testmon is on by default: an immediate re-run with nothing changed selects no tests,
+  which is not a failure. A wait on the machine-wide lock can be long, so run the command in
+  the background when a tool call has a time limit. ruff, mypy, `lint-imports` and
+  `pre-commit` commands need no wrapper.
+- **No song words and no Scripture text** in any file of the repository: code, tests,
+  fixtures, commit messages. Tests use Lorem Ipsum only (spec section 7.1). Never open the
+  `prototype/` scripts. Notes files in tests are written by the test into its own temporary
+  folder; this plan adds no fixture file.
+- **The command prints structure, never text** (spec rule 7.1): a paragraph's number, at
+  most its first two words, and hashes. No test or code path prints a third word.
+- **No personal details** (spec section 7.1a): no user names, church names or home folder
+  paths in any tracked file or commit message. Write `<Songs folder>` for the Songs folder.
+- **The command reads the notes file and writes nothing**, anywhere (spec section 4.3).
+- **The hash rule is fixed by spec section 4.4:** the first four hexadecimal digits of the
+  SHA-256 of the named paragraphs' text, each paragraph trimmed, every run of white space
+  turned into one space, the paragraphs joined by a line feed, encoded as UTF-8. A paragraph
+  is one that is not empty or only white space; they are numbered from 1 in order.
+- **Unit test style** is the one in `~/.claude/development-methodology.md`: a docstring
+  `When ..., <function> should ....` and a `Function under test:` line, one
+  `class Test<FunctionName>:` per function under test, `# Arrange` / `# Act` / `# Assert`,
+  value-only variants as one parametrized test.
+- **Commits**: conventional commits, `git add` and `git commit` in separate commands, no
+  attribution lines. American spelling everywhere.
+- **No release steps**: no task bumps the version or creates a tag.
+
+## Scope
+
+In this plan:
+
+- `songsheets.notes`: numbering a notes file's paragraphs, the four-digit hash, reading and
+  checking a paragraph range, and the service description's `paragraphs ... @....` option.
+- The `sheets` command line: the `[project.scripts]` entry, `songsheets.cli` and the
+  `songsheets.commands` package, built so later commands are one module and one line each.
+- `sheets paragraphs <notes file>` and `sheets paragraphs <notes file> <range>`.
+- The first half of the 12.4 row "`sheets paragraphs <notes file> 2-3`; the service line it
+  prints, used in a service description": the command prints `paragraphs 2-3 @<hash>`.
+
+Out of this plan:
+
+- Reading a service description, checking a reading's hash when a service is built, and the
+  second half of that 12.4 row ("`service` accepts it and uses those two paragraphs"): the
+  sibling `service` plan. This plan gives it the functions to do so (see "For sibling
+  plans").
+- Every other command of section 4.3 (`import`, `build`, `catalog`, `service`, `check`,
+  `meta`).
+- The `service-files` skill (section 4.6), which runs `sheets paragraphs` and copies from its
+  output. Skills are build step 9. This plan fixes the output it will copy from.
+- Notes files that are not `.docx`.
+
+## Dependencies
+
+This plan assumes only what is on `main` today: `songsheets.docx_io` (`read_docx`,
+`DocxError`, `Document`, `Paragraph`, `Line`, `Run`, `PageSetup`) and the test helpers in
+`tests/docx_helpers.py` (`write_docx`, `word_part`). It needs nothing from the other wave-1
+plans.
+
+## For sibling plans
+
+Six other plans for wave 1 are being written at the same time (`files`, `render`, `compose`,
+`importers`, `service`, the rule checker), and may be carried out in parallel worktrees.
+
+- **The `sheets` entry point.** This plan creates `[project.scripts] sheets`, `songsheets.cli`
+  and the `songsheets.commands` package (Task 3). The rule checker plan (`sheets check`) may
+  also need the entry point. **Whichever of the two runs second adds a subcommand instead of
+  creating the entry point**: a module `src/songsheets/commands/<name>.py` exposing
+  `COMMAND = Command(...)`, one import in `cli.py` and one entry in `cli.COMMANDS`. If the
+  rule checker plan ran first and made its own `cli.py`, merge the two: keep one parser, one
+  `CommandError` and the conventions in `songsheets/commands/__init__.py`.
+- **The `service` plan** should number paragraphs and check a reading with this plan's
+  `songsheets.notes`, so `sheets paragraphs` and `sheets service` can never disagree:
+  `numbered_paragraphs(read_docx(path))` for the paragraphs, `parse_range` for the
+  `paragraphs 4-6` part, `pick` for the texts (it raises `NotesError` past the end) and
+  `reading_hash(texts)` to compare with the `@3f9a` part. Its module goes in a layer above
+  `songsheets.notes`. If the `service` plan runs first and defines its own hashing, the
+  second to run moves it into `songsheets.notes`.
+- **Shared files that may conflict.** `pyproject.toml` (the layers contract and
+  `[project.scripts]`), `tests/fitness/test_pure_imports.py` (the set of module names and the
+  `allowed_internal` rows), `src/songsheets/cli.py` (the `COMMANDS` line) and `README.md`.
+  Each edit is its own small step below. When merging with a sibling plan that also adds
+  modules, keep both plans' layer lines (every module's layer must sit above the layers it
+  imports) and both plans' names in the fitness test. No task here edits `profile.py`.
+
+## Design decisions this plan makes
+
+The spec leaves these open; each is the simplest reading that keeps `sheets paragraphs` and
+`service` in step.
+
+- **A paragraph is a paragraph as `docx_io` reads it.** Its lines (ended by manual line
+  breaks in Word) are joined by a line feed before normalizing, so the lines of one paragraph
+  hash as one paragraph with spaces between them. A column break in the middle of a Word
+  paragraph divides it in two, because `docx_io` does. A page break does not.
+- **Text `docx_io` does not read is never numbered:** tables, text boxes, footnotes,
+  comments. The command prints a note on standard error when the file holds tables or
+  pictures and text boxes, so a reading inside one is not silently missing.
+- **Ranges** are written with the digits 0 to 9 and one hyphen, no spaces: `4`, `4-6`.
+  `4-4` is read as `4`, and the line printed is `paragraphs 4 @....`.
+- **Output.** The list is one row per paragraph, `<number>  <first two words>  @<hash>`, with
+  the columns padded so the hashes line up. The range form prints only the service line.
+  Notes go to standard error.
+- **Exit status.** 0 on success; 1 when the file cannot be read or the range is bad or past
+  the end, with a message on standard error that starts with `sheets paragraphs:` and names the
+  file or the range; 2 for a usage error (`argparse`).
+- **Characters the console cannot show** print as `?` instead of stopping the program
+  (`cli.run` sets `errors="replace"` on standard output and error). Hashes are hexadecimal and
+  never affected.
+
+## File Structure
+
+| File | Responsibility | Task |
+|---|---|---|
+| `src/songsheets/notes.py` (create) | Numbered paragraphs, normalizing, the hash, ranges, the service option | 1, 2 |
+| `tests/unit/test_notes.py` (create) | Unit tests of `notes` | 1, 2 |
+| `src/songsheets/commands/__init__.py` (create) | `Command`, `CommandError` and the conventions every command keeps | 3 |
+| `src/songsheets/cli.py` (create in 3, edit in 4) | The `sheets` program: parser, dispatch, errors, `main` | 3, 4 |
+| `tests/unit/test_cli.py` (create) | Tests of the parser, dispatch and the installed script | 3 |
+| `src/songsheets/commands/paragraphs.py` (create) | `sheets paragraphs` | 4 |
+| `tests/unit/test_command_paragraphs.py` (create) | Tests of `sheets paragraphs`, including the two 12.4 rows | 4 |
+| `pyproject.toml` (edit, shared) | Layers `notes`, `commands`, `cli`; `[project.scripts] sheets` | 1, 3 |
+| `tests/fitness/test_pure_imports.py` (edit, shared) | The new module names and their allowed imports | 1, 3 |
+| `README.md` (edit, shared) | A "Commands built so far" section | 4 |
+| `gate-progress.log` (edit) | One line per task, if the plan executor writes it | 1 to 4 |
+
+How the pieces fit:
+
+```text
+sheets (console script) -> cli.main -> cli.run(argv, COMMANDS)
+  -> argparse picks a Command -> commands.paragraphs._run(args)
+     -> docx_io.read_docx(path) -> Document
+     -> notes.numbered_paragraphs(document) -> ("Lorem ipsum ...", ...)
+     -> notes.rows(...) -> formatted rows      (no range)
+     -> notes.service_option(..., parse_range("2-3")) -> "paragraphs 2-3 @8bad"
+```
+
+Layers after this plan (highest first), as the import-linter contract lists them:
+
+```text
+songsheets.cli
+songsheets.commands
+songsheets.notes
+songsheets.chordpro | songsheets.placement | songsheets.docx_io
+songsheets.chords
+songsheets.metrics
+songsheets.profile
+```
+
+---
+
+### Task 1: Numbered paragraphs and their hashes (`notes`)
+
+Spec section 4.4 and decision D18. The hashes in the tests were worked out once with
+`hashlib` from the normalized Lorem text and are written as constants, so a change to the
+rule fails the tests. For example `reading_hash(["Lorem ipsum", "Dolor sit"])` hashes
+`Lorem ipsum` + line feed + `Dolor sit`, whose SHA-256 starts `61e9`.
+
+**Files:**
+
+- Create: `src/songsheets/notes.py`
+- Test: `tests/unit/test_notes.py` (create)
+- Modify: `pyproject.toml` (layers contract; shared, see "For sibling plans")
+- Modify: `tests/fitness/test_pure_imports.py` (module names; shared)
+
+**Interfaces:**
+
+- Consumes: `songsheets.docx_io.Document` (`paragraphs: tuple[Paragraph, ...]`),
+  `Paragraph` (`lines: tuple[Line, ...]`), `Line` (`runs: tuple[Run, ...]`), `Run` (`text: str`).
+- Produces:
+  - `HASH_DIGITS: int = 4`
+  - `class NotesError(ValueError)`
+  - `@dataclass(frozen=True) class ParagraphRow: number: int; first_words: str; hash: str`
+  - `def normalize(text: str) -> str`
+  - `def paragraph_text(paragraph: Paragraph) -> str`
+  - `def numbered_paragraphs(document: Document) -> tuple[str, ...]` (paragraph 1 at index 0)
+  - `def first_words(text: str, count: int = 2) -> str`
+  - `def reading_hash(texts: Sequence[str]) -> str` (raises `NotesError` when empty)
+  - `def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]`
+
+- [ ] **Step 1: Write the failing tests**
+
+Create `tests/unit/test_notes.py`:
+
+```python
+"""Unit tests for :mod:`songsheets.notes` (spec section 4.4, decision D18, test table 12.4).
+
+The paragraphs are Lorem Ipsum. Each expected hash is the first four hexadecimal digits of the
+SHA-256 of the normalized text, worked out once with :mod:`hashlib` and written here as a
+constant, so a change to the hashing rule fails these tests.
+"""
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run
+from songsheets.notes import (
+    HASH_DIGITS,
+    NotesError,
+    ParagraphRow,
+    first_words,
+    normalize,
+    numbered_paragraphs,
+    paragraph_text,
+    reading_hash,
+    rows,
+)
+
+SIX = (
+    "Lorem ipsum dolor sit amet.",
+    "Consectetur adipiscing elit sed.",
+    "Eiusmod tempor incididunt ut.",
+    "Labore et dolore magna.",
+    "Aliqua enim minim veniam.",
+    "Quis nostrud exercitation ullamco.",
+)
+"""Six numbered Lorem paragraphs, already normalized."""
+
+SIX_HASHES = ("dd14", "da31", "93d4", "311e", "04f4", "9410")
+"""The hash of each paragraph of ``SIX`` on its own."""
+
+LOREM_WORDS = ("lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit")
+
+
+def paragraph(*lines: str) -> Paragraph:
+    """Return a paragraph of ``lines``, each one 12 pt run ended by a manual line break."""
+    return Paragraph(lines=tuple(Line(runs=(Run(text, 12.0),), break_size=12.0) for text in lines))
+
+
+def document(*paragraphs: Paragraph) -> Document:
+    """Return a document holding ``paragraphs`` on the house page."""
+    return Document(paragraphs=paragraphs, page=PageSetup())
+
+
+class TestNormalize:
+    """Tests of :func:`songsheets.notes.normalize`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("Lorem ipsum", "Lorem ipsum", id="already normal"),
+            pytest.param("  Lorem ipsum  ", "Lorem ipsum", id="trimmed"),
+            pytest.param("Lorem   ipsum", "Lorem ipsum", id="a run of spaces"),
+            pytest.param("Lorem\tipsum\ndolor", "Lorem ipsum dolor", id="tab and line feed"),
+            pytest.param("Lorem\u00a0ipsum", "Lorem ipsum", id="no-break space"),
+            pytest.param(" \t\n ", "", id="only white space"),
+        ],
+    )
+    def test_white_space(self, text: str, expected: str) -> None:
+        """When text has extra white space, normalize should trim it and collapse each run.
+
+        Function under test: :func:`songsheets.notes.normalize`
+        """
+        assert normalize(text) == expected
+
+
+class TestParagraphText:
+    """Tests of :func:`songsheets.notes.paragraph_text`."""
+
+    def test_lines_are_joined_by_one_space(self) -> None:
+        """When a paragraph has several lines, paragraph_text should join them with one space.
+
+        Function under test: :func:`songsheets.notes.paragraph_text`
+        """
+        assert paragraph_text(paragraph("Lorem ipsum ", " dolor sit")) == "Lorem ipsum dolor sit"
+
+    def test_runs_of_one_line_are_joined_without_a_space(self) -> None:
+        """When a word is split across two runs, paragraph_text should join the runs as typed.
+
+        Function under test: :func:`songsheets.notes.paragraph_text`
+        """
+        # Arrange
+        line = Line(runs=(Run("Lor", 12.0), Run("em ipsum", 12.0, bold=True)), break_size=12.0)
+
+        # Act
+        text = paragraph_text(Paragraph(lines=(line,)))
+
+        # Assert
+        assert text == "Lorem ipsum"
+
+
+class TestNumberedParagraphs:
+    """Tests of :func:`songsheets.notes.numbered_paragraphs`."""
+
+    def test_blank_paragraphs_take_no_number(self) -> None:
+        """When blank paragraphs sit between others, numbered_paragraphs should leave them out.
+
+        Function under test: :func:`songsheets.notes.numbered_paragraphs`
+        """
+        # Arrange
+        notes = document(
+            paragraph(""),
+            paragraph(SIX[0]),
+            paragraph("   "),
+            paragraph("", ""),
+            paragraph(f"  {SIX[1]}  "),
+        )
+
+        # Act
+        found = numbered_paragraphs(notes)
+
+        # Assert
+        assert found == (SIX[0], SIX[1])
+
+    def test_a_document_with_no_text_has_no_paragraphs(self) -> None:
+        """When no paragraph holds text, numbered_paragraphs should return none.
+
+        Function under test: :func:`songsheets.notes.numbered_paragraphs`
+        """
+        assert numbered_paragraphs(document(paragraph(" "), paragraph(""))) == ()
+
+
+class TestFirstWords:
+    """Tests of :func:`songsheets.notes.first_words`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("Lorem ipsum dolor sit", "Lorem ipsum", id="two of four"),
+            pytest.param("Lorem", "Lorem", id="only one word"),
+            pytest.param("", "", id="no words"),
+            pytest.param("  Lorem \t ipsum  dolor", "Lorem ipsum", id="extra white space"),
+        ],
+    )
+    def test_first_two_words(self, text: str, expected: str) -> None:
+        """When asked for a paragraph's first words, first_words should give at most two.
+
+        Function under test: :func:`songsheets.notes.first_words`
+        """
+        assert first_words(text) == expected
+
+
+class TestReadingHash:
+    """Tests of :func:`songsheets.notes.reading_hash`."""
+
+    @pytest.mark.parametrize(
+        ("texts", "expected"),
+        [
+            pytest.param([SIX[0]], "dd14", id="one paragraph"),
+            pytest.param(["Lorem ipsum", "Dolor sit"], "61e9", id="two joined by a line feed"),
+            pytest.param(["  Lorem   ipsum ", "Dolor\tsit"], "61e9", id="normalized first"),
+            pytest.param(["Lorem ipsum Dolor sit"], "545e", id="one paragraph is not two"),
+        ],
+    )
+    def test_known_hashes(self, texts: list[str], expected: str) -> None:
+        """When paragraphs are hashed, reading_hash should give the spec's four digits.
+
+        Function under test: :func:`songsheets.notes.reading_hash`
+        """
+        assert reading_hash(texts) == expected
+
+    def test_no_paragraphs_is_an_error(self) -> None:
+        """When there is nothing to hash, reading_hash should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.reading_hash`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match="no paragraphs"):
+            reading_hash([])
+
+    @given(
+        words=st.lists(st.sampled_from(LOREM_WORDS), min_size=1, max_size=8),
+        gaps=st.lists(st.sampled_from([" ", "  ", "\t", "\n", "\u00a0"]), min_size=8, max_size=8),
+    )
+    def test_white_space_never_changes_the_hash(self, words: list[str], gaps: list[str]) -> None:
+        """When the same words are spaced differently, reading_hash should not change.
+
+        Function under test: :func:`songsheets.notes.reading_hash`
+        """
+        # Arrange
+        spaced = gaps[0] + "".join(word + gap for word, gap in zip(words, gaps, strict=False))
+
+        # Act
+        found = reading_hash([spaced])
+
+        # Assert
+        assert found == reading_hash([" ".join(words)])
+        assert len(found) == HASH_DIGITS
+        assert set(found) <= set("0123456789abcdef")
+
+
+class TestRows:
+    """Tests of :func:`songsheets.notes.rows`."""
+
+    def test_one_row_per_paragraph(self) -> None:
+        """When six paragraphs are listed, rows should number them with two words and a hash.
+
+        Function under test: :func:`songsheets.notes.rows`
+        """
+        # Arrange & Act
+        found = rows(SIX)
+
+        # Assert
+        assert [row.number for row in found] == [1, 2, 3, 4, 5, 6]
+        assert [row.hash for row in found] == list(SIX_HASHES)
+        assert found[1] == ParagraphRow(2, "Consectetur adipiscing", "da31")
+
+    def test_no_row_holds_a_third_word(self) -> None:
+        """When paragraphs are listed, no row should hold more than two words (rule 7.1).
+
+        Function under test: :func:`songsheets.notes.rows`
+        """
+        # Arrange & Act
+        found = rows(SIX)
+
+        # Assert
+        assert all(len(row.first_words.split()) == 2 for row in found)
+```
+
+- [ ] **Step 2: Run the tests and see them fail**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+```
+
+Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.notes'`.
+
+- [ ] **Step 3: Write the implementation**
+
+Create `src/songsheets/notes.py`:
+
+```python
+"""A service's notes file: its paragraphs, numbered, and the short hash of a reading.
+
+Spec section 4.4 and decision D18. A service description points at a reading by paragraph
+numbers and a hash of their text, `paragraphs 4-6 @3f9a`, so a notes file edited after the line
+was written is caught instead of printing the wrong passage. `sheets paragraphs` and the
+`service` module both number paragraphs with `numbered_paragraphs`, so they always agree.
+
+A **paragraph** is a paragraph of the file that is not empty or only white space, numbered
+from 1 in the order they appear. It is a paragraph as `docx_io` reads it: its lines (ended by
+manual line breaks) are joined by a line feed, and a column break in the middle of a Word
+paragraph divides it in two. Text in tables, text boxes, footnotes and comments is not read,
+so it is never numbered.
+
+The hash is the first four hexadecimal digits of the SHA-256 of the named paragraphs' text:
+each paragraph trimmed, every run of white space turned into one space, the paragraphs joined
+by a line feed, encoded as UTF-8. This module never prints text; it hands back at most the
+first two words of a paragraph (spec rule 7.1).
+"""
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from songsheets.docx_io import Document, Paragraph
+
+HASH_DIGITS = 4
+"""How many hexadecimal digits of the SHA-256 a service description keeps."""
+
+
+class NotesError(ValueError):
+    """A paragraph number or range that is badly written or does not fit the file."""
+
+
+@dataclass(frozen=True)
+class ParagraphRow:
+    """One line of `sheets paragraphs`: a paragraph's number, first two words and hash."""
+
+    number: int
+    first_words: str
+    hash: str
+
+
+def normalize(text: str) -> str:
+    """Return ``text`` trimmed, with every run of white space turned into one space.
+
+    White space is what ``str.split`` splits on: spaces, tabs, line feeds, no-break spaces.
+    """
+    return " ".join(text.split())
+
+
+def paragraph_text(paragraph: Paragraph) -> str:
+    """Return a paragraph's text, normalized: its lines joined, then white space collapsed."""
+    return normalize("\n".join("".join(run.text for run in line.runs) for line in paragraph.lines))
+
+
+def numbered_paragraphs(document: Document) -> tuple[str, ...]:
+    """Return the normalized text of each paragraph that is not blank, in order.
+
+    Paragraph 1 is at index 0. Blank paragraphs (empty or only white space) are left out, so
+    they take no number.
+    """
+    texts = (paragraph_text(paragraph) for paragraph in document.paragraphs)
+    return tuple(text for text in texts if text)
+
+
+def first_words(text: str, count: int = 2) -> str:
+    """Return the first ``count`` words of ``text``, one space apart (fewer if it has fewer)."""
+    return " ".join(text.split()[:count])
+
+
+def reading_hash(texts: Sequence[str]) -> str:
+    """Return the short hash of these paragraphs together, as a service description keeps it.
+
+    Each text is normalized first, so a text with extra white space hashes the same. Raises
+    ``NotesError`` when ``texts`` is empty: there is nothing to point at.
+    """
+    if not texts:
+        raise NotesError("no paragraphs to hash")
+    joined = "\n".join(normalize(text) for text in texts)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:HASH_DIGITS]
+
+
+def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]:
+    """Return one row per paragraph: its number, its first two words and its own hash."""
+    return tuple(
+        ParagraphRow(number, first_words(text), reading_hash([text]))
+        for number, text in enumerate(paragraphs, start=1)
+    )
+```
+
+- [ ] **Step 4: Run the tests and checks and see them pass**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+uv run ruff check src/songsheets/notes.py tests/unit/test_notes.py
+uv run ruff format --check src/songsheets/notes.py tests/unit/test_notes.py
+uv run mypy src/songsheets/notes.py tests/unit/test_notes.py
+```
+
+Expected: `22 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
+`Success: no issues found in 2 source files`.
+
+- [ ] **Step 5: Put `notes` in the layers contract (shared files)**
+
+`tests/fitness/test_pure_imports.py` now fails: `src/songsheets/notes.py` belongs to no
+layer, so it would never be checked. This step edits two files other wave-1 plans also edit;
+keep it to exactly these lines.
+
+In `pyproject.toml`, in the `[[tool.importlinter.contracts]]` whose `type = "layers"`, add
+`"songsheets.notes",` as the new first entry of `layers`, so the list reads:
+
+```toml
+layers = [
+    "songsheets.notes",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+In `tests/fitness/test_pure_imports.py`, in
+`TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair`, change the
+docstring's first line to
+`"""When the real pyproject.toml is read, LAYERS should hold every module.` and replace the
+one-line `assert names == {...}` with:
+
+```python
+        assert names == {
+            "profile",
+            "metrics",
+            "chords",
+            "chordpro",
+            "placement",
+            "docx_io",
+            "notes",
+        }
+```
+
+In the same file, in `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add
+this row after the `("docx_io", ...)` row of the `parametrize` list:
+
+```python
+            ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
+```
+
+Run:
+
+```bash
+uv run ruff format --check tests/fitness/test_pure_imports.py
+uv run lint-imports
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+```
+
+Expected: `1 file already formatted`; `Contracts: 2 kept, 0 broken.`; every fitness test
+passes, with `notes`'s imports now checked.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/songsheets/notes.py tests/unit/test_notes.py pyproject.toml tests/fitness/test_pure_imports.py
+```
+
+```bash
+git commit -m "feat(notes): number a notes file's paragraphs and hash them"
+```
+
+Then check it landed: `git log --oneline -1` shows the message above.
+
+### Task 2: Paragraph ranges and the service line (`notes`)
+
+Spec section 4.4: `paragraphs 4` is one paragraph and `paragraphs 4-6` is three; a range
+past the end of the file and one written backwards (`3-2`) are errors. The service line is
+what `sheets paragraphs <notes file> 4-6` prints and the `service-files` skill copies.
+
+**Files:**
+
+- Modify: `src/songsheets/notes.py`
+- Test: `tests/unit/test_notes.py`
+
+**Interfaces:**
+
+- Consumes: Task 1's `NotesError`, `reading_hash`.
+- Produces:
+  - `@dataclass(frozen=True) class ParagraphRange: first: int; last: int` (raises
+    `NotesError` for `first < 1` or `last < first`); `str()` gives `"4"` or `"4-6"`
+  - `def parse_range(text: str) -> ParagraphRange`
+  - `def pick(paragraphs: Sequence[str], wanted: ParagraphRange) -> tuple[str, ...]`
+    (raises `NotesError` past the end)
+  - `def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str`, for
+    example `"paragraphs 2-3 @8bad"`
+
+- [ ] **Step 1: Write the failing tests**
+
+In `tests/unit/test_notes.py`, replace the `from songsheets.notes import (...)` block with:
+
+```python
+from songsheets.notes import (
+    HASH_DIGITS,
+    NotesError,
+    ParagraphRange,
+    ParagraphRow,
+    first_words,
+    normalize,
+    numbered_paragraphs,
+    paragraph_text,
+    parse_range,
+    pick,
+    reading_hash,
+    rows,
+    service_option,
+)
+```
+
+Then add these classes at the end of the file:
+
+```python
+class TestParagraphRange:
+    """Tests of :class:`songsheets.notes.ParagraphRange`."""
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param(ParagraphRange(4, 4), "4", id="one paragraph"),
+            pytest.param(ParagraphRange(4, 6), "4-6", id="a range"),
+        ],
+    )
+    def test_str(self, wanted: ParagraphRange, expected: str) -> None:
+        """When a range is written out, str should give the service description's form.
+
+        Function under test: :meth:`songsheets.notes.ParagraphRange.__str__`
+        """
+        assert str(wanted) == expected
+
+    @pytest.mark.parametrize(
+        ("first", "last", "message"),
+        [
+            pytest.param(0, 2, "start at 1, not 0", id="zero"),
+            pytest.param(3, 2, "3-2 runs backwards", id="backwards"),
+        ],
+    )
+    def test_bad_ranges_are_refused(self, first: int, last: int, message: str) -> None:
+        """When a range starts below 1 or runs backwards, ParagraphRange should raise.
+
+        Function under test: :class:`songsheets.notes.ParagraphRange`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match=message):
+            ParagraphRange(first, last)
+
+
+class TestParseRange:
+    """Tests of :func:`songsheets.notes.parse_range`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("4", ParagraphRange(4, 4), id="one number"),
+            pytest.param("4-6", ParagraphRange(4, 6), id="a range"),
+            pytest.param("4-4", ParagraphRange(4, 4), id="a range of one"),
+            pytest.param("04", ParagraphRange(4, 4), id="a leading zero"),
+            pytest.param("9-12", ParagraphRange(9, 12), id="two-digit numbers"),
+        ],
+    )
+    def test_good_ranges(self, text: str, expected: ParagraphRange) -> None:
+        """When a number or range is well written, parse_range should read it.
+
+        Function under test: :func:`songsheets.notes.parse_range`
+        """
+        assert parse_range(text) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "message"),
+        [
+            pytest.param("", "not a paragraph number", id="empty"),
+            pytest.param("a", "not a paragraph number", id="a letter"),
+            pytest.param("4-", "not a paragraph number", id="no end"),
+            pytest.param("-4", "not a paragraph number", id="no start"),
+            pytest.param("4 - 6", "not a paragraph number", id="spaces"),
+            pytest.param("4\u20136", "not a paragraph number", id="an en dash"),
+            pytest.param("4-6-8", "not a paragraph number", id="two hyphens"),
+            pytest.param("\u0664", "not a paragraph number", id="a digit that is not 0 to 9"),
+            pytest.param("0", "start at 1", id="zero"),
+            pytest.param("3-2", "runs backwards", id="backwards"),
+        ],
+    )
+    def test_bad_ranges(self, text: str, message: str) -> None:
+        """When a number or range is badly written, parse_range should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.parse_range`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match=message):
+            parse_range(text)
+
+
+class TestPick:
+    """Tests of :func:`songsheets.notes.pick`."""
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param(ParagraphRange(1, 1), SIX[:1], id="the first"),
+            pytest.param(ParagraphRange(2, 3), SIX[1:3], id="two in the middle"),
+            pytest.param(ParagraphRange(6, 6), SIX[5:], id="the last"),
+            pytest.param(ParagraphRange(1, 6), SIX, id="all six"),
+        ],
+    )
+    def test_ranges_inside_the_file(
+        self, wanted: ParagraphRange, expected: tuple[str, ...]
+    ) -> None:
+        """When the range fits the file, pick should return exactly those paragraphs.
+
+        Function under test: :func:`songsheets.notes.pick`
+        """
+        assert pick(SIX, wanted) == expected
+
+    @pytest.mark.parametrize(
+        ("paragraphs", "wanted", "message"),
+        [
+            pytest.param(
+                SIX, ParagraphRange(9, 12), "9-12 go past the end: the file has 6 ", id="past"
+            ),
+            pytest.param(SIX, ParagraphRange(6, 7), "6-7 go past the end", id="one past"),
+            pytest.param(SIX[:1], ParagraphRange(2, 2), "has 1 paragraph with text", id="one"),
+            pytest.param((), ParagraphRange(1, 1), "has no paragraphs with text", id="none"),
+        ],
+    )
+    def test_ranges_past_the_end(
+        self, paragraphs: tuple[str, ...], wanted: ParagraphRange, message: str
+    ) -> None:
+        """When the range goes past the last paragraph, pick should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.pick`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match=message):
+            pick(paragraphs, wanted)
+
+
+class TestServiceOption:
+    """Tests of :func:`songsheets.notes.service_option`."""
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param(ParagraphRange(4, 4), "paragraphs 4 @311e", id="one paragraph"),
+            pytest.param(ParagraphRange(2, 3), "paragraphs 2-3 @8bad", id="two paragraphs"),
+            pytest.param(ParagraphRange(1, 6), "paragraphs 1-6 @2ad3", id="all six"),
+        ],
+    )
+    def test_the_service_line(self, wanted: ParagraphRange, expected: str) -> None:
+        """When a range fits, service_option should give the service description's option.
+
+        Function under test: :func:`songsheets.notes.service_option`
+        """
+        assert service_option(SIX, wanted) == expected
+
+    def test_a_range_past_the_end_is_an_error(self) -> None:
+        """When the range goes past the end, service_option should raise NotesError.
+
+        Function under test: :func:`songsheets.notes.service_option`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(NotesError, match="past the end"):
+            service_option(SIX, ParagraphRange(7, 7))
+```
+
+- [ ] **Step 2: Run the tests and see them fail**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+```
+
+Expected: a collection error, `ImportError: cannot import name 'ParagraphRange' from
+'songsheets.notes'`.
+
+- [ ] **Step 3: Write the implementation**
+
+Replace the whole of `src/songsheets/notes.py` with the file below. Compared with Task 1 it
+adds `import re`, `_RANGE`, the `ParagraphRange` class after `ParagraphRow`, and
+`parse_range`, `_paragraph_count`, `pick` and `service_option` at the end; nothing else
+changes.
+
+```python
+"""A service's notes file: its paragraphs, numbered, and the short hash of a reading.
+
+Spec section 4.4 and decision D18. A service description points at a reading by paragraph
+numbers and a hash of their text, `paragraphs 4-6 @3f9a`, so a notes file edited after the line
+was written is caught instead of printing the wrong passage. `sheets paragraphs` and the
+`service` module both number paragraphs with `numbered_paragraphs`, so they always agree.
+
+A **paragraph** is a paragraph of the file that is not empty or only white space, numbered
+from 1 in the order they appear. It is a paragraph as `docx_io` reads it: its lines (ended by
+manual line breaks) are joined by a line feed, and a column break in the middle of a Word
+paragraph divides it in two. Text in tables, text boxes, footnotes and comments is not read,
+so it is never numbered.
+
+The hash is the first four hexadecimal digits of the SHA-256 of the named paragraphs' text:
+each paragraph trimmed, every run of white space turned into one space, the paragraphs joined
+by a line feed, encoded as UTF-8. This module never prints text; it hands back at most the
+first two words of a paragraph (spec rule 7.1).
+"""
+
+import hashlib
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from songsheets.docx_io import Document, Paragraph
+
+HASH_DIGITS = 4
+"""How many hexadecimal digits of the SHA-256 a service description keeps."""
+
+_RANGE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+
+
+class NotesError(ValueError):
+    """A paragraph number or range that is badly written or does not fit the file."""
+
+
+@dataclass(frozen=True)
+class ParagraphRow:
+    """One line of `sheets paragraphs`: a paragraph's number, first two words and hash."""
+
+    number: int
+    first_words: str
+    hash: str
+
+
+@dataclass(frozen=True)
+class ParagraphRange:
+    """Paragraphs ``first`` to ``last``, both included, numbered from 1.
+
+    Raises ``NotesError`` for a number below 1 or a range written backwards.
+    """
+
+    first: int
+    last: int
+
+    def __post_init__(self) -> None:
+        """Refuse a number below 1 and a range written backwards."""
+        if self.first < 1:
+            raise NotesError(f"paragraph numbers start at 1, not {self.first}")
+        if self.last < self.first:
+            raise NotesError(
+                f"paragraphs {self.first}-{self.last} runs backwards; write the lower number first"
+            )
+
+    def __str__(self) -> str:
+        """Return the range as a service description writes it: ``4``, or ``4-6``."""
+        if self.first == self.last:
+            return str(self.first)
+        return f"{self.first}-{self.last}"
+
+
+def normalize(text: str) -> str:
+    """Return ``text`` trimmed, with every run of white space turned into one space.
+
+    White space is what ``str.split`` splits on: spaces, tabs, line feeds, no-break spaces.
+    """
+    return " ".join(text.split())
+
+
+def paragraph_text(paragraph: Paragraph) -> str:
+    """Return a paragraph's text, normalized: its lines joined, then white space collapsed."""
+    return normalize("\n".join("".join(run.text for run in line.runs) for line in paragraph.lines))
+
+
+def numbered_paragraphs(document: Document) -> tuple[str, ...]:
+    """Return the normalized text of each paragraph that is not blank, in order.
+
+    Paragraph 1 is at index 0. Blank paragraphs (empty or only white space) are left out, so
+    they take no number.
+    """
+    texts = (paragraph_text(paragraph) for paragraph in document.paragraphs)
+    return tuple(text for text in texts if text)
+
+
+def first_words(text: str, count: int = 2) -> str:
+    """Return the first ``count`` words of ``text``, one space apart (fewer if it has fewer)."""
+    return " ".join(text.split()[:count])
+
+
+def reading_hash(texts: Sequence[str]) -> str:
+    """Return the short hash of these paragraphs together, as a service description keeps it.
+
+    Each text is normalized first, so a text with extra white space hashes the same. Raises
+    ``NotesError`` when ``texts`` is empty: there is nothing to point at.
+    """
+    if not texts:
+        raise NotesError("no paragraphs to hash")
+    joined = "\n".join(normalize(text) for text in texts)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:HASH_DIGITS]
+
+
+def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]:
+    """Return one row per paragraph: its number, its first two words and its own hash."""
+    return tuple(
+        ParagraphRow(number, first_words(text), reading_hash([text]))
+        for number, text in enumerate(paragraphs, start=1)
+    )
+
+
+def parse_range(text: str) -> ParagraphRange:
+    """Read a paragraph number or range as a service description writes it: ``4`` or ``4-6``.
+
+    Only the digits 0 to 9 and one hyphen are accepted, with no spaces. Raises ``NotesError``
+    for anything else, for a number below 1 and for a range written backwards (``3-2``).
+    """
+    found = _RANGE.fullmatch(text)
+    if found is None:
+        raise NotesError(f'"{text}" is not a paragraph number or range, such as 4 or 4-6')
+    first = int(found.group(1))
+    last = int(found.group(2)) if found.group(2) is not None else first
+    return ParagraphRange(first, last)
+
+
+def _paragraph_count(count: int) -> str:
+    """Return how many paragraphs with text a file has, in words."""
+    if count == 0:
+        return "no paragraphs with text"
+    return f"{count} paragraph{'' if count == 1 else 's'} with text"
+
+
+def pick(paragraphs: Sequence[str], wanted: ParagraphRange) -> tuple[str, ...]:
+    """Return the paragraphs ``wanted`` names, from the numbered ``paragraphs``.
+
+    Raises ``NotesError`` when the range goes past the last paragraph; it never returns
+    fewer paragraphs than were asked for.
+    """
+    if wanted.last > len(paragraphs):
+        raise NotesError(
+            f"paragraphs {wanted} go past the end: the file has {_paragraph_count(len(paragraphs))}"
+        )
+    return tuple(paragraphs[wanted.first - 1 : wanted.last])
+
+
+def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str:
+    """Return the option a service description takes for these paragraphs: ``paragraphs 4-6 @3f9a``.
+
+    Raises ``NotesError`` as ``pick`` does.
+    """
+    return f"paragraphs {wanted} @{reading_hash(pick(paragraphs, wanted))}"
+```
+
+- [ ] **Step 4: Run the tests and checks and see them pass**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q
+uv run ruff check src/songsheets/notes.py tests/unit/test_notes.py
+uv run ruff format --check src/songsheets/notes.py tests/unit/test_notes.py
+uv run mypy src/songsheets/notes.py tests/unit/test_notes.py
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+```
+
+Expected: `53 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
+`Success: no issues found in 2 source files`; every fitness test passes.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/songsheets/notes.py tests/unit/test_notes.py
+```
+
+```bash
+git commit -m "feat(notes): read paragraph ranges and write the service line"
+```
+
+Then check it landed: `git log --oneline -1` shows the message above.
+
+### Task 3: The `sheets` command line (`cli`, `commands`)
+
+Spec section 4.3. No `sheets` program exists yet. This task makes it with no commands at all,
+so it can be reviewed on its own: `sheets --help` works and `sheets` with no command is a
+usage error. The tests use made-up commands. Task 4 adds the first real one.
+
+The conventions every command keeps are written once, in the `songsheets.commands` package
+docstring: results on standard output, notes and errors on standard error, a `CommandError`
+naming the file for anything that cannot be done (exit status 1), usage errors from
+`argparse` (exit status 2), and never more than the first two words of a line of song words
+or Scripture.
+
+**Files:**
+
+- Create: `src/songsheets/commands/__init__.py`
+- Create: `src/songsheets/cli.py`
+- Test: `tests/unit/test_cli.py` (create)
+- Modify: `pyproject.toml` (`[project.scripts]` and the layers contract; shared)
+- Modify: `tests/fitness/test_pure_imports.py` (module names; shared)
+
+**Interfaces:**
+
+- Consumes: nothing from earlier tasks.
+- Produces:
+  - In `songsheets.commands`: `class CommandError(Exception)`, and
+    `@dataclass(frozen=True) class Command: name: str; summary: str; description: str;
+    add_arguments: Callable[[argparse.ArgumentParser], None];
+    run: Callable[[argparse.Namespace], int]`
+  - In `songsheets.cli`: `COMMANDS: tuple[Command, ...]` (empty after this task),
+    `PROGRAM = "sheets"`,
+    `def build_parser(commands: Sequence[Command]) -> argparse.ArgumentParser` (raises
+    `ValueError` when two commands share a name),
+    `def run(argv: Sequence[str] | None, commands: Sequence[Command]) -> int`,
+    `def main(argv: Sequence[str] | None = None) -> int`
+  - The console script `sheets = "songsheets.cli:main"`.
+
+- [ ] **Step 1: Write the failing tests**
+
+Create `tests/unit/test_cli.py`:
+
+```python
+"""Unit tests for :mod:`songsheets.cli`, the `sheets` command line (spec section 4.3).
+
+The commands here are made up for the tests (`lorem`, `ipsum`); the real ones have their own
+test files.
+"""
+
+import argparse
+import io
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from importlib import metadata
+
+import pytest
+
+from songsheets.cli import build_parser, main, run
+from songsheets.commands import Command, CommandError
+
+
+def add_word(parser: argparse.ArgumentParser) -> None:
+    """Give a test command one positional argument, ``word``."""
+    parser.add_argument("word")
+
+
+def echo_word(args: argparse.Namespace) -> int:
+    """Print the word given and succeed."""
+    print(args.word)
+    return 0
+
+
+def refuse(args: argparse.Namespace) -> int:
+    """Fail with a message naming the word given, as a command naming a file would."""
+    raise CommandError(f"{args.word}: cannot be read")
+
+
+def command(name: str, run_it: Callable[[argparse.Namespace], int] = echo_word) -> Command:
+    """Return a test command called ``name`` that takes one word and runs ``run_it``."""
+    return Command(
+        name=name,
+        summary=f"the {name} summary",
+        description=f"The {name} description.",
+        add_arguments=add_word,
+        run=run_it,
+    )
+
+
+class TestBuildParser:
+    """Tests of :func:`songsheets.cli.build_parser`."""
+
+    def test_help_lists_every_command(self) -> None:
+        """When the parser's help is printed, build_parser should list each command's summary.
+
+        Function under test: :func:`songsheets.cli.build_parser`
+        """
+        # Arrange
+        parser = build_parser([command("lorem"), command("ipsum")])
+
+        # Act
+        text = parser.format_help()
+
+        # Assert
+        assert text.startswith("usage: sheets ")
+        assert "the lorem summary" in text
+        assert "the ipsum summary" in text
+
+    def test_two_commands_with_one_name_are_refused(self) -> None:
+        """When two commands share a name, build_parser should raise ValueError naming it.
+
+        Function under test: :func:`songsheets.cli.build_parser`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ValueError, match="share a name: lorem"):
+            build_parser([command("lorem"), command("ipsum"), command("lorem")])
+
+
+class TestRun:
+    """Tests of :func:`songsheets.cli.run`."""
+
+    def test_the_named_command_runs(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """When argv names a command, run should run that command and return its status.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        commands = [command("lorem"), command("ipsum", refuse)]
+
+        # Act
+        status = run(["lorem", "dolor"], commands)
+
+        # Assert
+        assert status == 0
+        assert capsys.readouterr().out == "dolor\n"
+
+    def test_a_command_error_is_printed_with_status_1(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a command raises CommandError, run should print it to stderr and return 1.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange & Act
+        status = run(["ipsum", "dolor.docx"], [command("ipsum", refuse)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert status == 1
+        assert captured.out == ""
+        assert captured.err == "sheets ipsum: dolor.docx: cannot be read\n"
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param([], id="no command"),
+            pytest.param(["amet"], id="an unknown command"),
+            pytest.param(["lorem"], id="a missing argument"),
+        ],
+    )
+    def test_usage_errors_exit_with_status_2(self, argv: list[str]) -> None:
+        """When argv is not a valid command line, run should exit with status 2.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(SystemExit) as stopped:
+            run(argv, [command("lorem")])
+        assert stopped.value.code == 2
+
+    def test_a_character_the_console_lacks_prints_as_a_question_mark(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the console cannot show a character, run should print ? and not stop.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        raw = io.BytesIO()
+        console = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
+        monkeypatch.setattr(sys, "stdout", console)
+
+        # Act
+        status = run(["lorem", "Lorem\u2603"], [command("lorem")])
+
+        # Assert
+        console.flush()
+        assert status == 0
+        assert raw.getvalue() == b"Lorem?\n"
+
+
+class TestMain:
+    """Tests of :func:`songsheets.cli.main` and the installed `sheets` script."""
+
+    def test_help_exits_with_status_0(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """When asked for help, main should print the usage and exit with status 0.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange & Act
+        with pytest.raises(SystemExit) as stopped:
+            main(["--help"])
+
+        # Assert
+        assert stopped.value.code == 0
+        assert capsys.readouterr().out.startswith("usage: sheets ")
+
+    def test_the_sheets_script_calls_main(self) -> None:
+        """When the package is installed, its `sheets` console script should name main.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange & Act
+        found = metadata.entry_points(group="console_scripts", name="sheets")
+
+        # Assert
+        assert [entry.value for entry in found] == ["songsheets.cli:main"]
+
+    def test_the_installed_script_runs(self) -> None:
+        """When `sheets --help` is run as a program, it should print the usage and succeed.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        program = shutil.which("sheets")
+        assert program is not None, "no `sheets` program on PATH: run `uv sync`"
+
+        # Act
+        finished = subprocess.run(
+            [program, "--help"], capture_output=True, text=True, timeout=60, check=False
+        )
+
+        # Assert
+        assert finished.returncode == 0, finished.stderr
+        assert finished.stdout.startswith("usage: sheets ")
+```
+
+- [ ] **Step 2: Run the tests and see them fail**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q
+```
+
+Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.cli'`.
+
+- [ ] **Step 3: Write the `commands` package**
+
+Create `src/songsheets/commands/__init__.py`:
+
+```python
+"""The `sheets` subcommands, one module each, and the shape every one of them has.
+
+A command is a ``Command``: its name, a one-line summary for ``sheets --help``, a longer
+description for ``sheets <name> --help``, a function that adds its arguments to its parser,
+and a function that runs it. ``songsheets.cli`` lists every command and dispatches to it.
+
+Conventions every command keeps (spec section 4.3):
+
+- Results go to standard output; notes and errors go to standard error.
+- A command that cannot do what was asked raises ``CommandError`` with a message that names
+  the file or option at fault; ``sheets`` prints it and exits with status 1.
+- A command never prints song words or Scripture beyond the first two words of a line
+  (spec rule 7.1), and never edits the file it reads.
+"""
+
+import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
+
+
+class CommandError(Exception):
+    """A command could not do what was asked; the message says why and names the file."""
+
+
+@dataclass(frozen=True)
+class Command:
+    """One `sheets` subcommand.
+
+    ``run`` returns the exit status (0 for success) or raises ``CommandError``.
+    """
+
+    name: str
+    summary: str
+    description: str
+    add_arguments: Callable[[argparse.ArgumentParser], None]
+    run: Callable[[argparse.Namespace], int]
+```
+
+- [ ] **Step 4: Write `cli`**
+
+Create `src/songsheets/cli.py`:
+
+```python
+"""The `sheets` command line: one program, one subcommand per job (spec section 4.3).
+
+``main`` is the entry point ``pyproject.toml`` names in ``[project.scripts]``. Each
+subcommand is a ``Command`` in its own module under ``songsheets.commands``; adding one is an
+import and an entry in ``COMMANDS``.
+"""
+
+import argparse
+import io
+import sys
+from collections.abc import Sequence
+
+from songsheets.commands import Command, CommandError
+
+COMMANDS: tuple[Command, ...] = ()
+"""Every `sheets` subcommand, in the order ``sheets --help`` lists them."""
+
+PROGRAM = "sheets"
+
+
+def build_parser(commands: Sequence[Command]) -> argparse.ArgumentParser:
+    """Return the parser for ``sheets``, with one subparser per command.
+
+    Raises ``ValueError`` when two commands share a name.
+    """
+    names = [command.name for command in commands]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise ValueError(f"two sheets commands share a name: {', '.join(repeated)}")
+    parser = argparse.ArgumentParser(
+        prog=PROGRAM, description="Build and check a worship leader's song sheets."
+    )
+    subparsers = parser.add_subparsers(
+        title="commands", dest="command_name", metavar="<command>", required=True
+    )
+    for command in commands:
+        subparser = subparsers.add_parser(
+            command.name, help=command.summary, description=command.description
+        )
+        command.add_arguments(subparser)
+        subparser.set_defaults(command=command)
+    return parser
+
+
+def _replace_unprintable(stream: object) -> None:
+    """Print a character the console cannot show as ``?`` instead of stopping with an error.
+
+    A Windows console or pipe often uses a code page that lacks some characters a file can
+    hold; a hash or a file name must still print.
+    """
+    if isinstance(stream, io.TextIOWrapper):
+        stream.reconfigure(errors="replace")
+
+
+def run(argv: Sequence[str] | None, commands: Sequence[Command]) -> int:
+    """Parse ``argv`` (the process arguments when ``None``) and run the command it names.
+
+    Returns the command's exit status, or 1 after printing a ``CommandError`` to standard
+    error as ``sheets <command>: <message>``. A usage error or ``--help`` exits through
+    ``argparse`` (``SystemExit`` with status 2 or 0).
+    """
+    _replace_unprintable(sys.stdout)
+    _replace_unprintable(sys.stderr)
+    args = build_parser(commands).parse_args(argv)
+    command: Command = args.command
+    try:
+        return command.run(args)
+    except CommandError as error:
+        print(f"{PROGRAM} {command.name}: {error}", file=sys.stderr)
+        return 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run ``sheets`` with every command in ``COMMANDS``; the console script calls this."""
+    return run(argv, COMMANDS)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+- [ ] **Step 5: Add the console script and the layers (shared files)**
+
+These edits touch files other wave-1 plans also edit; keep them to exactly these lines. If
+`[project.scripts]` already exists with `sheets = "songsheets.cli:main"` (the rule checker
+plan ran first), leave it and add only the layers and fitness lines that are missing.
+
+In `pyproject.toml`, add this table directly above `[dependency-groups]`:
+
+```toml
+[project.scripts]
+sheets = "songsheets.cli:main"
+```
+
+In the same file, add two entries at the top of the layers contract's `layers` list, so it
+starts:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.notes",
+```
+
+In `tests/fitness/test_pure_imports.py`, add `"commands",` and `"cli",` as the last two
+entries of the `assert names == {...}` set that Task 1 wrote, and add these two rows after the
+`("notes", ...)` row of `TestAllowedInternal`:
+
+```python
+            (
+                "commands",
+                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "notes"},
+            ),
+            (
+                "cli",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "notes",
+                    "commands",
+                },
+            ),
+```
+
+Then install the script into the environment and check the lock file did not change:
+
+```bash
+uv sync
+git diff --stat uv.lock
+uv run sheets --help
+```
+
+Expected: `git diff --stat uv.lock` prints nothing (a console script is not part of the lock);
+`uv run sheets --help` prints `usage: sheets [-h] <command> ...` and an empty `commands:`
+list.
+
+- [ ] **Step 6: Run the tests and checks and see them pass**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q
+uv run ruff check src/songsheets/cli.py src/songsheets/commands tests/unit/test_cli.py tests/fitness/test_pure_imports.py
+uv run ruff format --check src/songsheets/cli.py src/songsheets/commands tests/unit/test_cli.py tests/fitness/test_pure_imports.py
+uv run mypy src/songsheets/cli.py src/songsheets/commands tests/unit/test_cli.py
+uv run lint-imports
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+```
+
+Expected: `11 passed`; ruff `All checks passed!` and `4 files already formatted`; mypy
+`Success: no issues found in 3 source files`; `Contracts: 2 kept, 0 broken.`; every fitness
+test passes, with `cli` and `commands` now checked.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_cli.py pyproject.toml tests/fitness/test_pure_imports.py
+```
+
+```bash
+git commit -m "feat(cli): add the sheets command line"
+```
+
+Then check it landed: `git log --oneline -1` shows the message above.
+
+### Task 4: `sheets paragraphs`
+
+Spec section 4.3 (the `paragraphs` row) and the two `sheets paragraphs` rows of section
+12.4. The 12.4 notes file has six paragraphs with two blank ones among them; the test writes
+it as eight Word paragraphs, one empty and one of spaces only. Their listing, worked out from
+Task 1's hashes, is:
+
+```text
+1  Lorem ipsum             @dd14
+2  Consectetur adipiscing  @da31
+3  Eiusmod tempor          @93d4
+4  Labore et               @311e
+5  Aliqua enim             @04f4
+6  Quis nostrud            @9410
+```
+
+**Files:**
+
+- Create: `src/songsheets/commands/paragraphs.py`
+- Test: `tests/unit/test_command_paragraphs.py` (create)
+- Modify: `src/songsheets/cli.py` (register the command; shared)
+- Modify: `README.md` (shared)
+
+**Interfaces:**
+
+- Consumes: `songsheets.docx_io.read_docx(path: Path) -> Document`, `DocxError`;
+  `songsheets.notes.numbered_paragraphs`, `rows`, `parse_range`, `service_option`,
+  `NotesError`, `ParagraphRow` (Tasks 1 and 2); `songsheets.commands.Command`,
+  `CommandError` and `songsheets.cli.main` (Task 3).
+- Produces:
+  - `songsheets.commands.paragraphs.COMMAND: Command` (name `"paragraphs"`)
+  - `def format_rows(found: Sequence[ParagraphRow]) -> list[str]`
+  - `def unread_notes(path: Path, left_behind: Mapping[str, int]) -> list[str]`
+  - `cli.COMMANDS == (paragraphs.COMMAND,)`
+  - The output the `service-files` skill copies from: rows `<n>  <two words>  @<hash>`, and
+    for a range the one line `paragraphs <range> @<hash>`.
+
+- [ ] **Step 1: Write the failing tests**
+
+Create `tests/unit/test_command_paragraphs.py`:
+
+```python
+"""Tests of `sheets paragraphs` (spec section 4.3, decision D18, test table 12.4).
+
+Each notes file is a small Lorem Ipsum `.docx` written into the test's own temporary folder.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from songsheets.cli import main
+from songsheets.commands.paragraphs import format_rows, unread_notes
+from songsheets.notes import ParagraphRow
+from tests.docx_helpers import word_part, write_docx
+
+SIX = (
+    "Lorem ipsum dolor sit amet.",
+    "Consectetur adipiscing elit sed.",
+    "Eiusmod tempor incididunt ut.",
+    "Labore et dolore magna.",
+    "Aliqua enim minim veniam.",
+    "Quis nostrud exercitation ullamco.",
+)
+"""The six paragraphs with text in the notes file of spec table 12.4."""
+
+SIX_LISTED = (
+    "1  Lorem ipsum             @dd14\n"
+    "2  Consectetur adipiscing  @da31\n"
+    "3  Eiusmod tempor          @93d4\n"
+    "4  Labore et               @311e\n"
+    "5  Aliqua enim             @04f4\n"
+    "6  Quis nostrud            @9410\n"
+)
+"""What `sheets paragraphs` prints for ``SIX``."""
+
+
+def six_paragraph_notes(folder: Path) -> Path:
+    """Write the notes file of spec table 12.4: six paragraphs, with two blank ones among them."""
+    path = folder / "lorem notes.docx"
+    write_docx(path, [SIX[0], "", SIX[1], SIX[2], "   ", SIX[3], SIX[4], SIX[5]])
+    return path
+
+
+class TestFormatRows:
+    """Tests of :func:`songsheets.commands.paragraphs.format_rows`."""
+
+    def test_columns_line_up(self) -> None:
+        """When numbers and words differ in width, format_rows should line up the hashes.
+
+        Function under test: :func:`songsheets.commands.paragraphs.format_rows`
+        """
+        # Arrange
+        found = [ParagraphRow(9, "Lorem ipsum", "dd14"), ParagraphRow(10, "Dolor", "a9a6")]
+
+        # Act
+        lines = format_rows(found)
+
+        # Assert
+        assert lines == [" 9  Lorem ipsum  @dd14", "10  Dolor        @a9a6"]
+
+    def test_no_rows_give_no_lines(self) -> None:
+        """When there are no rows, format_rows should return no lines.
+
+        Function under test: :func:`songsheets.commands.paragraphs.format_rows`
+        """
+        assert format_rows([]) == []
+
+
+class TestUnreadNotes:
+    """Tests of :func:`songsheets.commands.paragraphs.unread_notes`."""
+
+    def test_tables_and_text_boxes_are_noted(self) -> None:
+        """When the reader skipped tables and pictures, unread_notes should note each kind.
+
+        Function under test: :func:`songsheets.commands.paragraphs.unread_notes`
+        """
+        # Arrange
+        path = Path("lorem.docx")
+
+        # Act
+        notes = unread_notes(path, {"tables": 2, "pictures": 1, "tabs": 4})
+
+        # Assert
+        assert notes == [
+            f"note: {path}: text in tables (2 in this file) is not numbered or listed",
+            f"note: {path}: text in pictures and text boxes (1 in this file) is not numbered "
+            "or listed",
+        ]
+
+    def test_nothing_skipped_gives_no_notes(self) -> None:
+        """When nothing that can hold text was skipped, unread_notes should return none.
+
+        Function under test: :func:`songsheets.commands.paragraphs.unread_notes`
+        """
+        assert unread_notes(Path("lorem.docx"), {"tabs": 3}) == []
+
+
+class TestParagraphsCommand:
+    """`sheets paragraphs`, run through :func:`songsheets.cli.main`."""
+
+    def test_six_paragraphs_are_listed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the notes file has six paragraphs and two blanks, main should list six rows.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = six_paragraph_notes(tmp_path)
+
+        # Act
+        status = main(["paragraphs", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert status == 0
+        assert captured.out == SIX_LISTED
+        assert captured.err == ""
+
+    def test_no_third_word_is_printed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the paragraphs are listed, main should print no paragraph's third word.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = six_paragraph_notes(tmp_path)
+
+        # Act
+        main(["paragraphs", str(path)])
+
+        # Assert
+        printed = set(capsys.readouterr().out.split())
+        later_words = {word for text in SIX for word in text.split()[2:]}
+        assert printed & later_words == set()
+
+    @pytest.mark.parametrize(
+        "extra",
+        [pytest.param([], id="the list"), pytest.param(["2-3"], id="a range")],
+    )
+    def test_the_file_is_not_changed(self, tmp_path: Path, extra: list[str]) -> None:
+        """When the paragraphs are read, main should leave the folder and the file as they were.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = six_paragraph_notes(tmp_path)
+        before = path.read_bytes()
+        modified = path.stat().st_mtime_ns
+
+        # Act
+        main(["paragraphs", str(path), *extra])
+
+        # Assert
+        assert path.read_bytes() == before
+        assert path.stat().st_mtime_ns == modified
+        assert sorted(tmp_path.iterdir()) == [path]
+
+    @pytest.mark.parametrize(
+        ("wanted", "expected"),
+        [
+            pytest.param("2-3", "paragraphs 2-3 @8bad\n", id="two paragraphs"),
+            pytest.param("4", "paragraphs 4 @311e\n", id="after both blanks"),
+            pytest.param("1-6", "paragraphs 1-6 @2ad3\n", id="all six"),
+        ],
+    )
+    def test_a_range_prints_the_service_line(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], wanted: str, expected: str
+    ) -> None:
+        """When given a range, main should print only the service description's option.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = six_paragraph_notes(tmp_path)
+
+        # Act
+        status = main(["paragraphs", str(path), wanted])
+
+        # Assert
+        assert status == 0
+        assert capsys.readouterr().out == expected
+
+    @pytest.mark.parametrize(
+        ("wanted", "message"),
+        [
+            pytest.param("9-12", "9-12 go past the end: the file has 6 paragraphs", id="past"),
+            pytest.param("3-2", "3-2 runs backwards", id="backwards"),
+            pytest.param("0", "start at 1", id="zero"),
+            pytest.param("4 to 6", '"4 to 6" is not a paragraph number', id="badly written"),
+        ],
+    )
+    def test_a_bad_range_fails_and_says_why(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], wanted: str, message: str
+    ) -> None:
+        """When the range is bad or past the end, main should print why and return 1.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = six_paragraph_notes(tmp_path)
+
+        # Act
+        status = main(["paragraphs", str(path), wanted])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert status == 1
+        assert captured.out == ""
+        assert captured.err.startswith("sheets paragraphs: ")
+        assert message in captured.err
+
+    def test_a_range_past_the_end_names_the_file(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the range goes past the end, main's message should name the notes file.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = six_paragraph_notes(tmp_path)
+
+        # Act
+        main(["paragraphs", str(path), "7"])
+
+        # Assert
+        assert str(path) in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("name", "message"),
+        [
+            pytest.param("missing.docx", "cannot be read", id="no such file"),
+            pytest.param("lorem.txt", "not a .docx file", id="not a Word file"),
+        ],
+    )
+    def test_a_file_that_cannot_be_read_fails_and_names_it(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, message: str
+    ) -> None:
+        """When the notes file cannot be read, main should name it and return 1.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = tmp_path / name
+        if path.suffix == ".txt":
+            path.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act
+        status = main(["paragraphs", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert status == 1
+        assert str(path) in captured.err
+        assert message in captured.err
+
+    def test_a_file_with_no_text_says_so(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When no paragraph holds text, main should say so and succeed.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = tmp_path / "empty.docx"
+        write_docx(path, ["", "  "])
+
+        # Act
+        status = main(["paragraphs", str(path)])
+
+        # Assert
+        assert status == 0
+        assert capsys.readouterr().out == f"{path}: no paragraphs with text\n"
+
+    def test_a_table_is_noted_and_its_text_not_numbered(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the notes file holds a table, main should note it and number only the rest.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = tmp_path / "table.docx"
+        body = (
+            f"<w:p><w:r><w:t>{SIX[0]}</w:t></w:r></w:p>"
+            f"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>{SIX[1]}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+        )
+        write_docx(
+            path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
+        )
+
+        # Act
+        status = main(["paragraphs", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert status == 0
+        assert captured.out == "1  Lorem ipsum  @dd14\n"
+        assert captured.err == (
+            f"note: {path}: text in tables (1 in this file) is not numbered or listed\n"
+        )
+
+    def test_lines_of_one_paragraph_hash_as_one(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a paragraph's lines end in line breaks, main should number it once.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = tmp_path / "lines.docx"
+        body = "<w:p><w:r><w:t>Lorem ipsum</w:t><w:br/><w:t>dolor</w:t></w:r></w:p>"
+        write_docx(
+            path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
+        )
+
+        # Act
+        main(["paragraphs", str(path)])
+
+        # Assert
+        assert capsys.readouterr().out == "1  Lorem ipsum  @9b3e\n"
+```
+
+- [ ] **Step 2: Run the tests and see them fail**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py -q
+```
+
+Expected: a collection error, `ModuleNotFoundError: No module named
+'songsheets.commands.paragraphs'`.
+
+- [ ] **Step 3: Write the command**
+
+Create `src/songsheets/commands/paragraphs.py`:
+
+```python
+"""`sheets paragraphs <notes file> [<paragraphs>]`: number a notes file's paragraphs.
+
+Spec section 4.3 and decision D18. Without a range it prints one row per paragraph: its
+number, its first two words and its hash, and nothing more of its text (spec rule 7.1). With
+a range it prints the one line a service description takes, ``paragraphs 4-6 @3f9a``, for the
+`service-files` skill to copy. It reads the file and writes nothing.
+"""
+
+import argparse
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from songsheets.commands import Command, CommandError
+from songsheets.docx_io import DocxError, read_docx
+from songsheets.notes import (
+    NotesError,
+    ParagraphRow,
+    numbered_paragraphs,
+    parse_range,
+    rows,
+    service_option,
+)
+
+_UNREAD = {"tables": "tables", "pictures": "pictures and text boxes"}
+"""What ``read_docx`` leaves out that can hold a reading's text, and what to call it."""
+
+
+def format_rows(found: Sequence[ParagraphRow]) -> list[str]:
+    """Return one line per row: the number right-aligned, the two words, then ``@`` and the hash.
+
+    The columns are padded so the hashes line up.
+    """
+    if not found:
+        return []
+    number_width = len(str(found[-1].number))
+    words_width = max(len(row.first_words) for row in found)
+    return [
+        f"{row.number:>{number_width}}  {row.first_words:<{words_width}}  @{row.hash}"
+        for row in found
+    ]
+
+
+def unread_notes(path: Path, left_behind: Mapping[str, int]) -> list[str]:
+    """Return a note for each kind of content the reader skipped whose text is never numbered."""
+    return [
+        f"note: {path}: text in {what} ({left_behind[key]} in this file) is not numbered or listed"
+        for key, what in _UNREAD.items()
+        if left_behind.get(key, 0) > 0
+    ]
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the notes file and the optional range."""
+    parser.add_argument(
+        "notes_file", type=Path, metavar="<notes file>", help="the service's notes file (.docx)"
+    )
+    parser.add_argument(
+        "range",
+        nargs="?",
+        metavar="<paragraphs>",
+        help="a paragraph number or range, such as 4 or 4-6: print the service description's line",
+    )
+
+
+def _run(args: argparse.Namespace) -> int:
+    """List the paragraphs, or print the service line for a range."""
+    path: Path = args.notes_file
+    try:
+        wanted = None if args.range is None else parse_range(args.range)
+    except NotesError as error:
+        raise CommandError(str(error)) from error
+    try:
+        document = read_docx(path)
+    except DocxError as error:
+        raise CommandError(str(error)) from error
+    for note in unread_notes(path, document.left_behind):
+        print(note, file=sys.stderr)
+    paragraphs = numbered_paragraphs(document)
+    if wanted is not None:
+        try:
+            print(service_option(paragraphs, wanted))
+        except NotesError as error:
+            raise CommandError(f"{path}: {error}") from error
+    elif paragraphs:
+        print("\n".join(format_rows(rows(paragraphs))))
+    else:
+        print(f"{path}: no paragraphs with text")
+    return 0
+
+
+COMMAND = Command(
+    name="paragraphs",
+    summary="number a service notes file's paragraphs and print their hashes",
+    description=(
+        "List the paragraphs of a service's notes file: each one's number, first two words "
+        "and hash. Blank paragraphs are not numbered. With a paragraph number or range, print "
+        "the line a service description takes for that reading, such as 'paragraphs 4-6 @3f9a'. "
+        "Reads the file and writes nothing."
+    ),
+    add_arguments=_add_arguments,
+    run=_run,
+)
+```
+
+- [ ] **Step 4: Register the command in `cli` (shared file)**
+
+In `src/songsheets/cli.py`, change the import line and the `COMMANDS` line to these two
+lines (another plan's command, if already there, stays in the import and in the tuple):
+
+```python
+from songsheets.commands import Command, CommandError, paragraphs
+```
+
+```python
+COMMANDS: tuple[Command, ...] = (paragraphs.COMMAND,)
+```
+
+- [ ] **Step 5: Run the tests and checks and see them pass**
+
+```bash
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py tests/unit/test_cli.py -q
+uv run ruff check src/songsheets/cli.py src/songsheets/commands tests/unit/test_command_paragraphs.py
+uv run ruff format --check src/songsheets/cli.py src/songsheets/commands tests/unit/test_command_paragraphs.py
+uv run mypy src/songsheets/cli.py src/songsheets/commands tests/unit/test_command_paragraphs.py
+uv run lint-imports
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
+uv run sheets paragraphs --help
+```
+
+Expected: `32 passed`; ruff `All checks passed!` and `4 files already formatted`; mypy
+`Success: no issues found in 4 source files`; `Contracts: 2 kept, 0 broken.`; every fitness
+test passes; the help starts `usage: sheets paragraphs [-h] <notes file> [<paragraphs>]`.
+
+- [ ] **Step 6: Say in the README that the command exists (shared file)**
+
+In `README.md`, add this section directly above `## Rules the toolkit keeps` (if a sibling
+plan already added the section, add only the table row):
+
+```markdown
+## Commands built so far
+
+Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
+
+| Command | What it does |
+|---|---|
+| `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (blank ones are skipped) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
+```
+
+Run:
+
+```bash
+uv run pre-commit run markdownlint-cli2 --files README.md
+```
+
+Expected: `Passed`.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/songsheets/commands/paragraphs.py tests/unit/test_command_paragraphs.py src/songsheets/cli.py README.md
+```
+
+```bash
+git commit -m "feat(paragraphs): add sheets paragraphs"
+```
+
+Then check it landed: `git log --oneline -1` shows the message above.
+
+## After the last task
+
+- [ ] Run the whole gate once, each line as `.claude/gate.json` lists it:
+
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run lint-imports
+uv run mypy
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -q -m "not local"
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ --no-testmon -n auto -q
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon -q
+```
+
+Expected: every line passes. The `local` line needs the user's own settings
+(`SONGSHEETS_RULES_DOC`) and fails, never skips, without them; this plan adds no `local`
+test.
+
+- [ ] Try it once by hand on a Lorem notes file (never on the user's own files in a test):
+
+```bash
+uv run python -c "from pathlib import Path; from tests.docx_helpers import write_docx; write_docx(Path('lorem-notes-trial.docx'), ['Lorem ipsum dolor sit.', '', 'Amet consectetur elit.'])"
+uv run sheets paragraphs lorem-notes-trial.docx
+uv run sheets paragraphs lorem-notes-trial.docx 1-2
+```
+
+Expected: two rows, `1  Lorem ipsum ...` and `2  Amet consectetur ...`, each with a hash;
+then one line `paragraphs 1-2 @....`. Delete `lorem-notes-trial.docx` afterward; it is
+ignored by git (`*.docx`) and must not be committed.
+
+## Spec coverage
+
+| Spec requirement | Where |
+|---|---|
+| D18 A: paragraph numbers and a hash of their text in the service description | Tasks 1, 2 (`reading_hash`, `service_option`) |
+| 4.3: each paragraph's number, first two words and hash, nothing more (rule 7.1) | Task 1 (`rows`), Task 4 (`format_rows`; no-third-word test) |
+| 4.3: with a range, the one hash in the service description's form | Task 2 (`service_option`), Task 4 (range tests) |
+| 4.3: reads the file and writes nothing | Task 4 (`test_the_file_is_not_changed`) |
+| 4.4: a paragraph is not empty or only white space, numbered from 1 | Task 1 (`numbered_paragraphs`) |
+| 4.4: `paragraphs 4` is one, `paragraphs 4-6` is three | Task 2 (`parse_range`, `pick`) |
+| 4.4: a range past the end and a range written backwards are errors | Task 2, Task 4 |
+| 4.4: the hash rule (trim, collapse white space, join by line feed, UTF-8, SHA-256, four digits) | Task 1 (`normalize`, `reading_hash`, with a hypothesis test) |
+| 4.4: `paragraphs` with no hash is an error | Not here: it is a service description rule, in the `service` plan |
+| 4.6 `service-files`: runs `sheets paragraphs` and copies numbers and hash | Task 4 fixes the output; the skill itself is build step 9 |
+| 12.4: six paragraphs with two blanks: six rows, four-digit hashes, no third word, bytes unchanged | Task 4 |
+| 12.4: `2-3` prints `paragraphs 2-3 @<hash>` | Task 4; "`service` accepts it" is the `service` plan's |
+| 4.3: one `sheets` program; errors name the file, with a failing exit code | Task 3 (`cli.run`), Task 4 |
+| Second review, decision 22 | Tasks 1 to 4 |
+
+## Open questions for the user
+
+1. **Tabs in notes files.** `docx_io` drops a tab character rather than reading it as a
+   space, so a paragraph typed `1<tab>Lorem ipsum` reads as `1Lorem ipsum`. Numbering and
+   hashes are still the same in `sheets paragraphs` and `service`, but the first two words
+   shown, and the text `service` will print, lose the gap. Reading a tab as a space later
+   would change the hash of every paragraph that has one, so every service description
+   written before the change would stop with a hash mismatch. Should `docx_io` read a tab as
+   a space, before any service description is written? If yes, that is a small change to
+   `docx_io`, best made in its own plan before this one runs.
+2. **Readings in tables.** Text in a table of the notes file is not numbered (the command
+   prints a note when the file has a table). Are readings ever kept in a table in the notes
+   files? If they are, `docx_io` would need to read tables.
+3. **Notes files that are not `.docx`.** The spec's example is a `.docx`, and the command
+   refuses anything else. Is a notes file ever a `.doc` or a text file?
+
+## Resume State
+
+- **Last task completed:** none; no task started.
+- **Commit SHA at start:** the `main` commit this plan is executed from.
+- **Checkboxes:** all unchecked.
+- **Next task:** Task 1, Step 1.
+- **Caveats:** the shared-file steps (Task 1 Step 5, Task 3 Step 5, Task 4 Steps 4 and 6)
+  may conflict with sibling wave-1 plans; see "For sibling plans" before resolving one.

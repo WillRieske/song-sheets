@@ -2717,7 +2717,7 @@ git commit -m "feat(files): check --as names and propose a (new) name"
 
 ## After the last task
 
-- [ ] Run the whole gate once, by its parts (each line of `.claude/gate.json`):
+- [x] Run the whole gate once, by its parts (each line of `.claude/gate.json`):
 
 ```bash
 uv run ruff format --check .
@@ -2732,7 +2732,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon 
 Expected: every line clean or passed. The `local` line needs `SONGSHEETS_RULES_DOC` set on
 the machine, as for the foundation plan; this plan adds no `local` test.
 
-- [ ] Check the module against spec section 7.2 once more: no function in `files.py` deletes
+- [x] Check the module against spec section 7.2 once more: no function in `files.py` deletes
   a file it did not make in the same call, and nothing in it opens a lock file.
 
 ## Notes for the plans that use this module
@@ -2806,14 +2806,8 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 
 ## Resume State
 
-- Last completed task: none (plan not started)
-- Commit SHA: none yet
-- Checkboxes: 0 ticked
-- Next task: Task 1: The `files` module, its constants and its place in the import rules
-- Known-failing tests / caveats: Task 1 edits `pyproject.toml` and
-  `tests/fitness/test_pure_imports.py`, which sibling wave-1 plans also edit; merge by keeping
-  every module listed, as "The wave-1 import layers" says, and add `"files"` to the
-  `TestAllowedInternal` row of every module in an entry above `files`'s (Task 1, Step 5)
-- Plan changes before execution: on 2026-12-08 the four open questions were answered and
-  folded into Tasks 2 to 6 (Word lock files and their hidden-file note, retries of every
-  rename into place, the `(new)` copies warning); nothing is implemented yet
+- Last completed task: Task 6: `--as` names and the proposed `(new)` name
+- Commit SHA: 0b77e31
+- Checkboxes: 34/34 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: full gate green at 0b77e31 (1967 passed / 51 deselected; fitness 154 passed; local 51 passed); this repo has no scripts/plan_end_gate.py, so the plan's After-the-last-task gate served as the plan-boundary backstop. Task 3 parked for the user: write_new (and the same pattern in make_backup/replace_with_backup) catches only OSError around the rename, so Ctrl+C during the rename or its retry wait can leave a ~songsheets-*.tmp file. Shared files pyproject.toml and tests/fitness/test_pure_imports.py list only files plus the six core modules; merge per The wave-1 import layers.

@@ -1441,7 +1441,7 @@ How a token is resolved:
   - `slide_order(song, skipped, folder_charts, notes) -> tuple[Block | Marker, ...]`
   - `congregation_order(song, skipped, folder_charts, notes) -> tuple[Block, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_roadmap.py`:
 
@@ -2042,12 +2042,12 @@ class TestCongregationOrder:
             congregation_order(source, NONE, (), [])
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.roadmap'`.
 
-- [ ] **Step 3: Write `roadmap.py`**
+- [x] **Step 3: Write `roadmap.py`**
 
 Create `src/songsheets/compose/roadmap.py`:
 
@@ -2377,17 +2377,17 @@ def congregation_order(
     return blocks
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: PASS (53 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
@@ -2396,6 +2396,8 @@ git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
 ```bash
 git commit -m "feat(compose): resolve road map tokens and order the lyrics sheets"
 ```
+
+> **As built (`59aef3c`):** matches plan.
 
 ---
 

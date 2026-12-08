@@ -1344,7 +1344,7 @@ and anything else (1.2 item 3). Lengths are printed in inches with the raw value
     line constants `TITLE`, `AUTHORS`, `ROAD_MAP`, `SPACER`, `VERSE`, `CHORDS`, `LYRIC`,
     `CCLI`, `MARK`, and `PACKET_FOOTER`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block with:
 
@@ -1670,7 +1670,7 @@ class TestCheckLeftBehind:
         assert rules(findings) == {rule}
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -1678,7 +1678,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_footer'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the line `from songsheets.docx_io import Run` with:
 
@@ -1801,7 +1801,7 @@ def check_left_behind(document: Document) -> list[Finding]:
     ]
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -1809,7 +1809,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -1819,7 +1819,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -1830,6 +1830,8 @@ git commit -m "feat(check): check page setup, footer and what the file should no
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`8f3f77c`):** matches plan.
 
 ### Task 4: Lines, labels and run formats
 

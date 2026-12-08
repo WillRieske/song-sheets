@@ -1,0 +1,191 @@
+"""Unit tests for :mod:`songsheets.compose.text`."""
+
+import pytest
+
+from songsheets.compose.text import (
+    SYMBOL_FONT,
+    cue_runs,
+    first_words,
+    is_blank,
+    line_of,
+    merge_runs,
+    run_width,
+    spacer,
+)
+from songsheets.docx_io import Line, Run
+from songsheets.profile import CHART
+
+FLAT_SIGN = chr(0x266D)
+
+
+class TestMergeRuns:
+    """Tests of :func:`songsheets.compose.text.merge_runs`."""
+
+    def test_neighbors_of_one_format_are_joined(self) -> None:
+        """When two neighboring runs share a format, merge_runs should join them.
+
+        Function under test: :func:`songsheets.compose.text.merge_runs`
+        """
+        # Arrange
+        runs = [Run("G", 12, bold=True), Run("   ", 12, bold=True), Run("C", 12, bold=True)]
+
+        # Act
+        merged = merge_runs(runs)
+
+        # Assert
+        assert merged == (Run("G   C", 12, bold=True),)
+
+    def test_a_change_of_format_starts_a_new_run_and_empty_runs_go(self) -> None:
+        """When formats differ or a run is empty, merge_runs should keep them apart or drop it.
+
+        Function under test: :func:`songsheets.compose.text.merge_runs`
+        """
+        # Arrange
+        runs = [
+            Run("Am", 12, bold=True),
+            Run("", 12, bold=True),
+            Run("7", 12, bold=True, superscript=True),
+            Run(" ", 6, bold=True),
+        ]
+
+        # Act
+        merged = merge_runs(runs)
+
+        # Assert
+        assert merged == (
+            Run("Am", 12, bold=True),
+            Run("7", 12, bold=True, superscript=True),
+            Run(" ", 6, bold=True),
+        )
+
+
+class TestLineOf:
+    """Tests of :func:`songsheets.compose.text.line_of`."""
+
+    def test_runs_are_merged_and_the_break_is_kept(self) -> None:
+        """When a line is made, line_of should merge its runs and keep the break's format.
+
+        Function under test: :func:`songsheets.compose.text.line_of`
+        """
+        # Arrange & Act
+        line = line_of([Run("Lo", 12), Run("rem", 12)], 12, break_bold=True)
+
+        # Assert
+        assert line == Line((Run("Lorem", 12),), 12, True, False)
+
+
+class TestSpacer:
+    """Tests of :func:`songsheets.compose.text.spacer`."""
+
+    def test_a_spacer_is_empty_with_a_regular_seven_point_break(self) -> None:
+        """When a chart's spacer is made, spacer should give an empty line with a 7 pt break.
+
+        Function under test: :func:`songsheets.compose.text.spacer`
+        """
+        # Arrange & Act
+        line = spacer(CHART)
+
+        # Assert
+        assert line == Line((), 7)
+        assert is_blank(line)
+
+
+class TestCueRuns:
+    """Tests of :func:`songsheets.compose.text.cue_runs`."""
+
+    def test_an_ordinal_ending_is_on_the_line(self) -> None:
+        """When a cue holds 1st, cue_runs should keep st on the line, as a regular chart has it.
+
+        Function under test: :func:`songsheets.compose.text.cue_runs`
+        """
+        # Arrange & Act
+        runs = cue_runs("intro: 1st linea x2", 11)
+
+        # Assert
+        assert runs == [Run("intro: 1st linea x2", 11, bold=True, italic=True)]
+
+    def test_large_print_makes_an_ordinal_ending_superscript(self) -> None:
+        """When asked for superscript ordinals, cue_runs should make st superscript bold italic.
+
+        Function under test: :func:`songsheets.compose.text.cue_runs`
+        """
+        # Arrange & Act
+        runs = cue_runs("intro: 1st linea x2", 11, superscript_ordinals=True)
+
+        # Assert
+        assert runs == [
+            Run("intro: 1", 11, bold=True, italic=True),
+            Run("st", 11, bold=True, italic=True, superscript=True),
+            Run(" linea x2", 11, bold=True, italic=True),
+        ]
+
+    def test_a_cue_with_no_ordinal_is_one_run(self) -> None:
+        """When a cue has no ordinal, cue_runs should give one bold italic run.
+
+        Function under test: :func:`songsheets.compose.text.cue_runs`
+        """
+        # Arrange & Act
+        runs = cue_runs("cresc.", 11)
+
+        # Assert
+        assert runs == [Run("cresc.", 11, bold=True, italic=True)]
+
+
+class TestRunWidth:
+    """Tests of :func:`songsheets.compose.text.run_width`."""
+
+    @pytest.mark.parametrize(
+        ("run", "expected"),
+        [
+            pytest.param(Run(" ", 12, bold=True), 3336, id="bold space at 12 pt"),
+            pytest.param(Run("7", 12, bold=True, superscript=True), 4337, id="superscript 7"),
+            pytest.param(Run(" ", 6, bold=True), 1668, id="fine space at 6 pt"),
+        ],
+    )
+    def test_width(self, run: Run, expected: int) -> None:
+        """When a run is measured, run_width should use its face, size and position.
+
+        Function under test: :func:`songsheets.compose.text.run_width`
+        """
+        # Arrange & Act
+        width = run_width(run)
+
+        # Assert
+        assert width == expected
+
+    def test_the_flat_sign_is_measured_from_the_symbol_font(self) -> None:
+        """When a run holds the flat sign, run_width should measure it, not fail.
+
+        Function under test: :func:`songsheets.compose.text.run_width`
+        """
+        # Arrange
+        run = Run(FLAT_SIGN, 12, bold=True, font=SYMBOL_FONT)
+
+        # Act
+        width = run_width(run)
+
+        # Assert
+        assert width > 0
+
+
+class TestFirstWords:
+    """Tests of :func:`songsheets.compose.text.first_words`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Lorem ipsum dolor sit", "Lorem ipsum ..."),
+            ("Lorem ipsum", "Lorem ipsum"),
+            ("", ""),
+        ],
+    )
+    def test_first_two_words(self, text: str, expected: str) -> None:
+        """When text is quoted in a note, first_words should keep two words at most.
+
+        Function under test: :func:`songsheets.compose.text.first_words`
+        """
+        # Arrange & Act
+        quoted = first_words(text)
+
+        # Assert
+        assert quoted == expected

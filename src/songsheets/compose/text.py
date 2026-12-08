@@ -1,0 +1,94 @@
+"""Small helpers that turn text into the runs and lines of a house sheet."""
+
+import re
+from collections.abc import Iterable
+from dataclasses import replace
+
+from songsheets.docx_io import Line, Run
+from songsheets.metrics import Face, text_width
+from songsheets.profile import SheetProfile
+
+SYMBOL_FONT = "Segoe UI Symbol"
+"""The font of the numbers chart's flat sign (rules document 1.3, item 1)."""
+
+_ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
+_FACES = {
+    (False, False): Face.REGULAR,
+    (True, False): Face.BOLD,
+    (False, True): Face.ITALIC,
+    (True, True): Face.BOLD_ITALIC,
+}
+
+
+def merge_runs(runs: Iterable[Run]) -> tuple[Run, ...]:
+    """Join neighboring runs that share one format, and drop runs with no text."""
+    merged: list[Run] = []
+    for run in runs:
+        if not run.text:
+            continue
+        if merged and _format(merged[-1]) == _format(run):
+            merged[-1] = replace(merged[-1], text=merged[-1].text + run.text)
+        else:
+            merged.append(run)
+    return tuple(merged)
+
+
+def _format(run: Run) -> tuple[float, bool, bool, bool, str]:
+    """Return everything about a run but its text."""
+    return (run.size, run.bold, run.italic, run.superscript, run.font)
+
+
+def line_of(
+    runs: Iterable[Run], break_size: float, *, break_bold: bool = False, break_italic: bool = False
+) -> Line:
+    """Return a line of the merged ``runs`` ended by a break of the given format."""
+    return Line(merge_runs(runs), break_size, break_bold, break_italic)
+
+
+def spacer(sheet: SheetProfile) -> Line:
+    """Return a spacer line: empty, its break regular at the sheet's spacer size (rules 1.4)."""
+    return Line((), sheet.spacer_pt)
+
+
+def is_blank(line: Line) -> bool:
+    """Whether a line has no text, as a spacer has."""
+    return not "".join(run.text for run in line.runs)
+
+
+def cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> list[Run]:
+    """Return a cue in bold italic at ``size`` (rules 2.5).
+
+    An ordinal ending (the ``st`` of ``1st``) stays on the line, as a regular chart has it
+    (the user's answer of 2026-12-08). Large print superscripts it: a large print chart
+    passes ``superscript_ordinals=True``, and ``1st`` then gives ``1`` and a superscript
+    ``st``. No wave-1 caller builds large print, so every caller here leaves it False.
+    """
+    if not superscript_ordinals:
+        return [Run(text, size, bold=True, italic=True)] if text else []
+    runs: list[Run] = []
+    position = 0
+    for found in _ORDINAL.finditer(text):
+        runs.append(Run(text[position : found.start()], size, bold=True, italic=True))
+        runs.append(Run(found.group(0), size, bold=True, italic=True, superscript=True))
+        position = found.end()
+    runs.append(Run(text[position:], size, bold=True, italic=True))
+    return [run for run in runs if run.text]
+
+
+def run_width(run: Run) -> int:
+    """Return a run's width in millipoints, measured in its own face, size and position.
+
+    A character Arial lacks (the flat sign) is measured from Segoe UI Symbol by ``metrics``.
+
+    Raises:
+        UnknownCharacterError: a character is in neither font.
+
+    """
+    face = _FACES[(run.bold, run.italic)]
+    return text_width(run.text, run.size, face, superscript=run.superscript)
+
+
+def first_words(text: str, count: int = 2) -> str:
+    """Return the first ``count`` words of ``text``, with `` ...`` when it has more."""
+    words = text.split()
+    return " ".join(words[:count]) + (" ..." if len(words) > count else "")

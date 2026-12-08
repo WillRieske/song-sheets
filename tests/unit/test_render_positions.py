@@ -98,6 +98,27 @@ class TestParseTxtwrite:
         # Assert
         assert pages[0].chars[0].font == "SegoeUISymbol"
 
+    @pytest.mark.parametrize(
+        ("font", "expected"),
+        [
+            ("ABCDEF+Arial", "Arial"),
+            ("ABCDE+Arial", "ABCDE+Arial"),
+            ("ABCDEFG+Arial", "ABCDEFG+Arial"),
+            ("abcdef+Arial", "abcdef+Arial"),
+            ("Arial-ABCDEF+Bold", "Arial-ABCDEF+Bold"),
+        ],
+    )
+    def test_only_a_leading_six_capital_prefix_is_removed(self, font: str, expected: str) -> None:
+        """When a font name has a plus sign, parse_txtwrite should strip only a leading prefix.
+
+        Function under test: :func:`songsheets.render.positions.parse_txtwrite`
+        """
+        # Arrange & Act
+        pages = parse_txtwrite(_one_char("a", font=font))
+
+        # Assert
+        assert pages[0].chars[0].font == expected
+
     def test_an_empty_page_is_kept(self) -> None:
         """When a page has no characters, parse_txtwrite should still return the page.
 
@@ -125,7 +146,14 @@ class TestParseTxtwrite:
 
         Function under test: :func:`songsheets.render.positions.parse_txtwrite`
         """
-        assert parse_txtwrite("") == ()
+        # Arrange
+        text = ""
+
+        # Act
+        pages = parse_txtwrite(text)
+
+        # Assert
+        assert pages == ()
 
     @pytest.mark.parametrize(
         ("text", "line", "what"),
@@ -136,6 +164,11 @@ class TestParseTxtwrite:
             ("<page>\n<page>", 2, "starts inside"),
             ("</page>", 1, "never started"),
             ("<page>\n", 1, "never ended"),
+            ('<page>\n<span bbox="0 1 2 1" font="F" size=".">', 2, "unexpected"),
+            ('<page>\n<span bbox="0 1 2 1" font="F" size="1.2.3">', 2, "unexpected"),
+            ("<page>\n" + '<span bbox="0 1 2 1" font="F" size="9">\n' * 2, 3, "inside a span"),
+            ("<page>\n</span>", 2, "never started"),
+            ('<page>\n<span bbox="0 1 2 1" font="F" size="9">\n</page>', 3, "inside a span"),
         ],
         ids=[
             "char outside span",
@@ -144,6 +177,11 @@ class TestParseTxtwrite:
             "page inside page",
             "end without start",
             "page never ended",
+            "size is a dot",
+            "size has two dots",
+            "span inside span",
+            "span end without start",
+            "page ends inside span",
         ],
     )
     def test_output_it_does_not_understand_is_an_error(

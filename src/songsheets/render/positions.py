@@ -22,7 +22,7 @@ __all__ = ["UNIT_MILLIPOINTS", "Char", "Page", "parse_txtwrite"]
 UNIT_MILLIPOINTS = 10
 """Millipoints in one unit of txtwrite output at 7200 dots per inch."""
 
-_SPAN = re.compile(r'<span bbox="[-\d ]+" font="([^"]*)" size="([\d.]+)">')
+_SPAN = re.compile(r'<span bbox="[-\d ]+" font="([^"]*)" size="(\d+(?:\.\d+)?)">')
 _CHAR = re.compile(r'<char bbox="(-?\d+) (-?\d+) (-?\d+) (-?\d+)" c="([^"]*)"/>')
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
 
@@ -63,6 +63,7 @@ def parse_txtwrite(text: str) -> tuple[Page, ...]:
     chars: list[Char] | None = None
     font: str | None = None
     size: float | None = None
+    in_span = False
     number = 0
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
@@ -75,14 +76,22 @@ def parse_txtwrite(text: str) -> tuple[Page, ...]:
         elif line == "</page>":
             if chars is None:
                 raise _bad(number, "a page ends that never started")
+            if in_span:
+                raise _bad(number, "a page ends inside a span")
             pages.append(Page(len(pages) + 1, tuple(chars)))
             chars, font, size = None, None, None
         elif span := _SPAN.fullmatch(line):
             if chars is None:
                 raise _bad(number, "a span outside a page")
+            if in_span:
+                raise _bad(number, "a span starts inside a span")
+            in_span = True
             font = _SUBSET_PREFIX.sub("", span.group(1), count=1)
             size = float(span.group(2))
         elif line == "</span>":
+            if not in_span:
+                raise _bad(number, "a span ends that never started")
+            in_span = False
             font, size = None, None
         elif char := _CHAR.fullmatch(line):
             if chars is None:

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from songsheets import profile
+from songsheets.docx_io import Run
 from songsheets.profile import SheetProfile
 
 
@@ -145,3 +146,76 @@ class Finding:
     def __str__(self) -> str:
         """Print the finding as one line: ``line 12: ... (rules 6.3)``."""
         return f"{self.where}: {self.message} (rules {self.rule})"
+
+
+@dataclass(frozen=True)
+class Format:
+    """The parts of a run's format the house format sets: size in points and three toggles."""
+
+    size: float
+    bold: bool = False
+    italic: bool = False
+    superscript: bool = False
+
+    @classmethod
+    def of(cls, run: Run) -> Format:
+        """Return the format of ``run``."""
+        return cls(run.size, run.bold, run.italic, run.superscript)
+
+    def describe(self) -> str:
+        """Name the format in words: ``bold italic superscript 11 pt`` or ``regular 12 pt``."""
+        words = [
+            word
+            for word, on in (
+                ("bold", self.bold),
+                ("italic", self.italic),
+                ("superscript", self.superscript),
+            )
+            if on
+        ]
+        return f"{' '.join(words) or 'regular'} {self.size:g} pt"
+
+
+def allowed_formats(kind: Kind) -> frozenset[Format]:
+    """Return every run format a sheet of this kind may use (rules document sections 2-4).
+
+    Built from the kind's profile, so a large print chart allows its own sizes. A chart allows
+    the title, authors, road map, tempo, labels, chords and lyrics (bold or regular body size,
+    bold superscript), the small words (``sus``, ``maj``, ``add``), the instrumental note
+    (bold italic and italic body size, 2.7), the cue and the CCLI line; a large print chart
+    also the cue's superscript ordinal ending (2.5 item 3: on the line in a regular chart,
+    superscript in large print, the user's answer of 2026-12-08). A slide lyrics sheet allows
+    the title, authors, verse and chorus, repeat marker, blank-slide note and CCLI line; a
+    congregation sheet the same without the marker and note. Fine spaces are judged apart
+    (``check_runs``).
+
+    Raises:
+        ValueError: The kind is a combined file, whose run formats are not checked yet.
+
+    """
+    if kind.is_combined:
+        raise ValueError(f"run formats of a {kind.sheet.value} are not checked yet")
+    sheet = kind.profile
+    formats = {
+        Format(sheet.title_pt, bold=True),
+        Format(sheet.authors_pt, italic=True),
+        Format(sheet.body_pt),
+        Format(sheet.body_pt, bold=True),
+        Format(sheet.ccli_pt),
+    }
+    if kind.is_chart:
+        assert sheet.small_word_pt is not None and sheet.cue_pt is not None
+        formats |= {
+            Format(sheet.body_pt, bold=True, superscript=True),
+            Format(sheet.small_word_pt, bold=True),
+            Format(sheet.body_pt, bold=True, italic=True),
+            Format(sheet.body_pt, italic=True),
+            Format(sheet.cue_pt, bold=True, italic=True),
+        }
+        if kind.large_print:
+            formats.add(Format(sheet.cue_pt, bold=True, italic=True, superscript=True))
+    if sheet.repeat_marker_pt is not None:
+        formats.add(Format(sheet.repeat_marker_pt, bold=True))
+    if sheet.blank_slide_note_pt is not None:
+        formats.add(Format(sheet.blank_slide_note_pt, italic=True))
+    return frozenset(formats)

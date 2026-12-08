@@ -8,7 +8,16 @@ from __future__ import annotations
 import pytest
 
 from songsheets import profile
-from songsheets.check import CheckError, Finding, Kind, Sheet, kind_from_name
+from songsheets.check import (
+    CheckError,
+    Finding,
+    Format,
+    Kind,
+    Sheet,
+    allowed_formats,
+    kind_from_name,
+)
+from songsheets.docx_io import Run
 
 NUMBERS = Kind(Sheet.NUMBERS_CHART)
 KEYED = Kind(Sheet.KEYED_CHART, keys=("G",))
@@ -152,3 +161,121 @@ class TestFinding:
 
         # Assert
         assert text == "line 4: an empty line whose break is 12 pt, not 7 pt (rules 6.5)"
+
+
+class TestFormat:
+    """Tests of :class:`songsheets.check.Format`."""
+
+    @pytest.mark.parametrize(
+        ("fmt", "expected"),
+        [
+            (Format(12.0), "regular 12 pt"),
+            (Format(10.5, bold=True), "bold 10.5 pt"),
+            (
+                Format(11.0, bold=True, italic=True, superscript=True),
+                "bold italic superscript 11 pt",
+            ),
+        ],
+    )
+    def test_describe(self, fmt: Format, expected: str) -> None:
+        """When a format is described, describe should name its toggles and size.
+
+        Function under test: :meth:`songsheets.check.Format.describe`
+        """
+        # Act
+        text = fmt.describe()
+
+        # Assert
+        assert text == expected
+
+    def test_of(self) -> None:
+        """When a run is given, of should keep its size, bold, italic and superscript.
+
+        Function under test: :meth:`songsheets.check.Format.of`
+        """
+        # Arrange
+        source = Run("st", 11.0, bold=True, italic=True, superscript=True, font="Calibri")
+
+        # Act
+        fmt = Format.of(source)
+
+        # Assert
+        assert fmt == Format(11.0, bold=True, italic=True, superscript=True)
+
+
+class TestAllowedFormats:
+    """Tests of :func:`songsheets.check.allowed_formats`."""
+
+    def test_chart(self) -> None:
+        """When a regular chart is asked for, allowed_formats should list its ten formats.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act
+        found = allowed_formats(KEYED)
+
+        # Assert
+        assert found == {
+            Format(16, bold=True),
+            Format(10, italic=True),
+            Format(12),
+            Format(12, bold=True),
+            Format(12, bold=True, superscript=True),
+            Format(10, bold=True),
+            Format(12, bold=True, italic=True),
+            Format(12, italic=True),
+            Format(11, bold=True, italic=True),
+            Format(6),
+        }
+
+    def test_large_print_chart(self) -> None:
+        """When a large print chart is asked for, allowed_formats should use the 2.6 sizes.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act
+        found = allowed_formats(LARGE_KEYED)
+
+        # Assert
+        assert {Format(18, bold=True), Format(14), Format(11, bold=True), Format(7)} <= found
+        assert Format(12, bold=True, italic=True, superscript=True) in found
+        assert Format(12) not in found
+
+    def test_slide_lyrics(self) -> None:
+        """When a slide lyrics sheet is asked for, allowed_formats should list its six formats.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act
+        found = allowed_formats(SLIDE)
+
+        # Assert
+        assert found == {
+            Format(14, bold=True),
+            Format(10, italic=True),
+            Format(14),
+            Format(12, bold=True),
+            Format(12, italic=True),
+            Format(6),
+        }
+
+    def test_congregation_lyrics(self) -> None:
+        """When a congregation sheet is asked for, there should be no marker or note format.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act
+        found = allowed_formats(CONGREGATION)
+
+        # Assert
+        assert found == {Format(14, bold=True), Format(10, italic=True), Format(14), Format(6)}
+
+    @pytest.mark.parametrize("kind", [COMBINED, COMBINED_LYRICS])
+    def test_combined_files_are_not_listed(self, kind: Kind) -> None:
+        """When a combined file is asked for, allowed_formats should raise: not checked yet.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act & Assert
+        with pytest.raises(ValueError, match="not checked yet"):
+            allowed_formats(kind)

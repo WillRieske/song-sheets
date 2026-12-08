@@ -208,6 +208,19 @@ def check_key(key: str) -> str:
     raise ChordError(f"{key!r} is not a major key; use one of {', '.join(KEYS)}")
 
 
+def relative_major(key: str) -> str:
+    """Return the relative major of a minor key such as ``Bm``, as one of :data:`KEYS` (``D``).
+
+    Raises:
+        ChordError: ``key`` is not a letter note followed by ``m``.
+
+    """
+    tonic = key[:-1]
+    if not key.endswith("m") or _LETTER_NOTE.fullmatch(tonic) is None:
+        raise ChordError(f"{key!r} is not a minor key")
+    return _relative_major(tonic)
+
+
 def _relative_major(tonic: str) -> str:
     """Name the major key a minor third above the minor ``tonic``, as one of :data:`KEYS`."""
     letter = LETTERS[(LETTERS.index(tonic[0]) + 2) % 7]

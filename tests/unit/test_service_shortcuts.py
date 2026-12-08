@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from songsheets.service import shortcuts
 from songsheets.service.shortcuts import (
     ShortcutJudgment,
     ShortcutState,
@@ -144,6 +145,21 @@ class TestShortcutBytes:
         with pytest.raises(OSError, match="no folder to point a shortcut at"):
             shortcut_bytes(tmp_path / "Lorem")
 
+    def test_refuses_a_huge_item_list(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the item list is 64 KiB or more, shortcut_bytes should raise ValueError.
+
+        Function under test: :func:`songsheets.service.shortcuts.shortcut_bytes`
+        """
+        # Arrange
+        target = folder(tmp_path, "Songs/Lorem")
+        monkeypatch.setattr(shortcuts, "_item_list", lambda _text: bytes(65536))
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="too long"):
+            shortcut_bytes(target)
+
 
 class TestReadShortcutTarget:
     """Tests of :func:`songsheets.service.shortcuts.read_shortcut_target`."""
@@ -217,6 +233,47 @@ class TestReadShortcutTarget:
         with pytest.raises(ValueError, match="not a readable shortcut"):
             read_shortcut_target(data[: len(data) - 40])
 
+    @pytest.mark.parametrize(
+        ("section", "into"),
+        [
+            pytest.param("length", 1, id="inside the item-list length"),
+            pytest.param("items", 3, id="inside the item list"),
+            pytest.param("info", 10, id="inside the link-info header"),
+        ],
+    )
+    def test_cut_short_in_the_front_parts(self, tmp_path: Path, section: str, into: int) -> None:
+        """When a shortcut is cut short early, read_shortcut_target should raise ValueError.
+
+        Function under test: :func:`songsheets.service.shortcuts.read_shortcut_target`
+        """
+        # Arrange
+        data = shortcut_bytes(folder(tmp_path, "Songs/Lorem"))
+        (items_length,) = struct.unpack_from("<H", data, 0x4C)
+        starts = {"length": 0x4C, "items": 0x4C + 2, "info": 0x4C + 2 + items_length}
+        cut = data[: starts[section] + into]
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="not a readable shortcut"):
+            read_shortcut_target(cut)
+
+    def test_no_wide_path_offset(self, tmp_path: Path) -> None:
+        """When the wide-path offset is zero, read_shortcut_target should use the ANSI path.
+
+        Function under test: :func:`songsheets.service.shortcuts.read_shortcut_target`
+        """
+        # Arrange
+        target = folder(tmp_path, "Songs/Lorem")
+        data = bytearray(shortcut_bytes(target))
+        (items_length,) = struct.unpack_from("<H", data, 0x4C)
+        info_at = 0x4C + 2 + items_length
+        struct.pack_into("<I", data, info_at + 28, 0)
+
+        # Act
+        points_at = read_shortcut_target(bytes(data))
+
+        # Assert
+        assert points_at == str(target)
+
 
 class TestJudgeShortcut:
     """Tests of :func:`songsheets.service.shortcuts.judge_shortcut`."""
@@ -288,3 +345,16 @@ class TestJudgeShortcut:
 
         # Assert
         assert judgment == ShortcutJudgment(ShortcutState.DIFFERENT)
+
+    def test_a_folder_at_the_path(self, tmp_path: Path) -> None:
+        """When a folder sits at the shortcut path, judge_shortcut should raise OSError.
+
+        Function under test: :func:`songsheets.service.shortcuts.judge_shortcut`
+        """
+        # Arrange
+        target = folder(tmp_path, "Songs/Lorem")
+        link = folder(tmp_path, "1-Lorem - Shortcut.lnk")
+
+        # Act & Assert
+        with pytest.raises(OSError):
+            judge_shortcut(link, target)

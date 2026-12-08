@@ -48,7 +48,8 @@ def shortcut_bytes(target: Path) -> bytes:
     """Return the bytes of a shortcut that opens the folder ``target``.
 
     Raises:
-        ValueError: ``target`` is not an absolute path on a drive letter (``C:\\...``).
+        ValueError: ``target`` is not an absolute path on a drive letter (``C:\\...``), or
+            its shell item list is 64 KiB or more, too long for a shortcut.
         OSError: ``target`` is not a folder Windows can find.
 
     """
@@ -59,6 +60,8 @@ def shortcut_bytes(target: Path) -> bytes:
         raise OSError(f"no folder to point a shortcut at: {target}")
     text = str(path)
     items = _item_list(text)
+    if len(items) > 0xFFFF:
+        raise ValueError(f"the folder's shell item list is too long for a shortcut: {target}")
     header = _HEADER.pack(
         _HEADER_SIZE,
         _LINK_CLSID,
@@ -181,7 +184,8 @@ def _read_target(data: bytes) -> str | None:
         return None
     if header_size >= _INFO_HEADER_SIZE:
         wide_base_at, wide_suffix_at = struct.unpack_from("<II", info, 28)
-        return _wide_text(info, wide_base_at) + _wide_text(info, wide_suffix_at)
+        if wide_base_at != 0:
+            return _wide_text(info, wide_base_at) + _wide_text(info, wide_suffix_at)
     return _ansi_text(info, base_at) + _ansi_text(info, suffix_at)
 
 
@@ -221,6 +225,10 @@ def judge_shortcut(path: Path, target: Path) -> ShortcutJudgment:
     Missing when there is no file; the same when it points at ``target`` (Windows paths, so
     letter case does not count); otherwise different, with where it points if that can be
     read.
+
+    Raises:
+        OSError: ``path`` exists but cannot be read (a folder sits there, say).
+
     """
     if not path.exists():
         return ShortcutJudgment(ShortcutState.MISSING)

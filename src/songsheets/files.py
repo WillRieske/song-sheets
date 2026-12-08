@@ -21,14 +21,15 @@ Windows only, like the rest of the toolkit: :func:`write_new` relies on
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from io import BufferedWriter
-from pathlib import Path
+from pathlib import Path, PurePath
 
 BACKUPS_FOLDER: str = "_backups"
 """The folder, inside a song or service folder, that holds dated backups. It is on
@@ -49,6 +50,10 @@ TEMP_PREFIX: str = "~songsheets-"
 TEMP_SUFFIX: str = ".tmp"
 """The end of every temporary file this module writes: no command reads a ``.tmp`` file, so
 one left by a killed process is never taken for a sheet."""
+
+MAX_NAME_TRIES: int = 1000
+"""The most names tried for one backup or one proposed name before giving up, so a folder
+that refuses every name cannot keep a command looping."""
 
 RENAME_TRIES: int = 5
 """How many times a rename into place is tried while Windows reports a file in use (a virus
@@ -286,3 +291,107 @@ def write_new(target: Path, data: bytes) -> None:
     except OSError as error:
         _remove_quietly(temp)
         raise WriteError(f"could not write {target.name}: {error}") from error
+
+
+class BackupError(FileSafetyError):
+    """The backup could not be made; nothing was written and the original is unchanged."""
+
+
+@dataclass(frozen=True)
+class _Backup:
+    """A backup this run made, and whether this run also made its ``_backups`` folder."""
+
+    path: Path
+    made_folder: bool
+
+
+def backup_names(name: str, now: datetime) -> Iterator[str]:
+    """Yield the names a backup of ``name`` made at ``now`` may take, in the order tried.
+
+    The date alone first, ``<stem> 2026-12-05<suffix>``; then the date and the time to the
+    minute, ``<stem> 2026-12-05 1432<suffix>`` (no colon, which Windows does not allow in a
+    name); then that with a count, `` (2)``, `` (3)`` and on.
+    """
+    path = PurePath(name)
+    day = f"{path.stem} {now:%Y-%m-%d}"
+    minute = f"{day} {now:%H%M}"
+    yield f"{day}{path.suffix}"
+    yield f"{minute}{path.suffix}"
+    for count in itertools.count(2):
+        yield f"{minute} ({count}){path.suffix}"
+
+
+def _backup_failed(original: Path, reason: object) -> str:
+    """Return the message for a backup that could not be made."""
+    return (
+        f"could not back up {original.name} into {BACKUPS_FOLDER}, so nothing was written: {reason}"
+    )
+
+
+def _remove_folder_if_made(folder: Path, made: bool) -> None:
+    """Remove ``folder`` if this run made it and it is empty; anything else is left alone."""
+    if made:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+
+
+def _discard_backup(backup: _Backup) -> None:
+    """Remove a backup this run made, and its ``_backups`` folder if this run made that too."""
+    _remove_quietly(backup.path)
+    _remove_folder_if_made(backup.path.parent, backup.made_folder)
+
+
+def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
+    """Write ``data`` as a new backup of ``original`` in the ``_backups`` folder beside it.
+
+    The bytes go to a temporary file in ``_backups`` first, which is then renamed to each name
+    from :func:`backup_names` in turn. ``Path.rename`` refuses a name that exists, so an
+    existing backup is never replaced, and a stopped run never leaves half a backup under a
+    dated name. A rename refused because a file is in use is tried again
+    (:func:`_rename_patiently`). On failure, the temporary file and a folder this call made
+    are removed.
+
+    Raises:
+        BackupError: the folder or the copy could not be made.
+
+    """
+    folder = original.parent / BACKUPS_FOLDER
+    made_folder = not folder.exists()
+    try:
+        folder.mkdir(exist_ok=True)
+        temp = _write_temp(folder, data)
+    except OSError as error:
+        _remove_folder_if_made(folder, made_folder)
+        raise BackupError(_backup_failed(original, error)) from error
+    for name in itertools.islice(backup_names(original.name, now), MAX_NAME_TRIES):
+        backup = folder / name
+        try:
+            _rename_patiently(temp.rename, backup)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            _remove_quietly(temp)
+            _remove_folder_if_made(folder, made_folder)
+            raise BackupError(_backup_failed(original, error)) from error
+        return _Backup(path=backup, made_folder=made_folder)
+    _remove_quietly(temp)
+    _remove_folder_if_made(folder, made_folder)
+    raise BackupError(_backup_failed(original, f"{MAX_NAME_TRIES} backup names are taken"))
+
+
+def make_backup(original: Path, *, now: datetime | None = None) -> Path:
+    """Copy ``original`` into the ``_backups`` folder beside it and return the copy's path.
+
+    The folder is made if it is not there. The name is dated (:func:`backup_names`); a
+    backup is never replaced. ``now`` defaults to the current local time.
+
+    Raises:
+        BackupError: the original could not be read, or the copy could not be made; nothing
+            is left behind.
+
+    """
+    try:
+        data = original.read_bytes()
+    except OSError as error:
+        raise BackupError(_backup_failed(original, error)) from error
+    return _store_backup(original, data, datetime.now() if now is None else now).path

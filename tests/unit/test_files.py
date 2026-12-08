@@ -5,6 +5,7 @@ Every test works in pytest's ``tmp_path``; file names and contents are Lorem Ips
 
 from __future__ import annotations
 
+import itertools
 import os
 from collections.abc import Callable
 from datetime import datetime
@@ -12,6 +13,8 @@ from io import BufferedWriter
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from songsheets import files, profile
 from songsheets.files import (
@@ -20,14 +23,17 @@ from songsheets.files import (
     LOCK_SUFFIX,
     TEMP_PREFIX,
     TEMP_SUFFIX,
+    BackupError,
     FileLockedError,
     LockFile,
     TargetExistsError,
     WriteError,
+    backup_names,
     ensure_unlocked,
     find_lock,
     lock_message,
     lock_path,
+    make_backup,
     write_new,
 )
 
@@ -549,6 +555,260 @@ class TestWriteNew:
         # Act
         with pytest.raises(WriteError, match=r"could not write Lorem Ipsum\.cho"):
             write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert _names(tmp_path) == []
+
+
+_NOW = datetime(2026, 12, 5, 14, 32, 10)
+"""The time of the first backup in the backup tests."""
+
+
+class TestBackupNames:
+    """Tests of :func:`songsheets.files.backup_names`."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            (
+                "Lorem Ipsum - G.docx",
+                [
+                    "Lorem Ipsum - G 2026-12-05.docx",
+                    "Lorem Ipsum - G 2026-12-05 1432.docx",
+                    "Lorem Ipsum - G 2026-12-05 1432 (2).docx",
+                    "Lorem Ipsum - G 2026-12-05 1432 (3).docx",
+                ],
+            ),
+            (
+                "Lorem Ipsum.cho",
+                [
+                    "Lorem Ipsum 2026-12-05.cho",
+                    "Lorem Ipsum 2026-12-05 1432.cho",
+                    "Lorem Ipsum 2026-12-05 1432 (2).cho",
+                    "Lorem Ipsum 2026-12-05 1432 (3).cho",
+                ],
+            ),
+            (
+                "Lorem Ipsum - D,E (blues).docx",
+                [
+                    "Lorem Ipsum - D,E (blues) 2026-12-05.docx",
+                    "Lorem Ipsum - D,E (blues) 2026-12-05 1432.docx",
+                    "Lorem Ipsum - D,E (blues) 2026-12-05 1432 (2).docx",
+                    "Lorem Ipsum - D,E (blues) 2026-12-05 1432 (3).docx",
+                ],
+            ),
+        ],
+    )
+    def test_date_then_time_then_count(self, name: str, expected: list[str]) -> None:
+        """When names are tried in turn, backup_names should give date, time, then a count.
+
+        Function under test: :func:`songsheets.files.backup_names`
+        """
+        assert list(itertools.islice(backup_names(name, _NOW), 4)) == expected
+
+    @given(st.datetimes(min_value=datetime(2000, 1, 1), max_value=datetime(2099, 12, 31)))
+    def test_names_are_distinct_and_have_no_colon(self, now: datetime) -> None:
+        """When any time is used, backup_names should give distinct names with no colon.
+
+        Function under test: :func:`songsheets.files.backup_names`
+        """
+        # Act
+        names = list(itertools.islice(backup_names("Lorem Ipsum - G.docx", now), 6))
+
+        # Assert
+        assert len(set(names)) == 6
+        assert not any(":" in name for name in names)
+
+
+class TestMakeBackup:
+    """Tests of :func:`songsheets.files.make_backup`."""
+
+    def test_first_backup(self, tmp_path: Path) -> None:
+        """When a file is backed up, make_backup should make _backups and copy it by date.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+
+        # Act
+        backup = make_backup(original, now=_NOW)
+
+        # Assert
+        assert backup == tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert original.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+        assert _names(tmp_path / "_backups") == ["Lorem Ipsum - G 2026-12-05.docx"]
+
+    def test_three_backups_in_one_minute(self, tmp_path: Path) -> None:
+        """When a file is backed up three times in a minute, none should be replaced.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        contents = [b"lorem", b"ipsum", b"dolor"]
+
+        # Act
+        backups = []
+        for content in contents:
+            original.write_bytes(content)
+            backups.append(make_backup(original, now=_NOW))
+
+        # Assert
+        assert [backup.name for backup in backups] == [
+            "Lorem Ipsum - G 2026-12-05.docx",
+            "Lorem Ipsum - G 2026-12-05 1432.docx",
+            "Lorem Ipsum - G 2026-12-05 1432 (2).docx",
+        ]
+        assert [backup.read_bytes() for backup in backups] == contents
+        assert _names(tmp_path / "_backups") == sorted(backup.name for backup in backups)
+
+    def test_an_existing_backups_folder_is_used(self, tmp_path: Path) -> None:
+        """When _backups already holds other backups, make_backup should add one beside them.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        folder = tmp_path / "_backups"
+        folder.mkdir()
+        (folder / "Lorem Ipsum - # 2026-11-01.docx").write_bytes(b"sit amet")
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+
+        # Act
+        make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(folder) == [
+            "Lorem Ipsum - # 2026-11-01.docx",
+            "Lorem Ipsum - G 2026-12-05.docx",
+        ]
+        assert (folder / "Lorem Ipsum - # 2026-11-01.docx").read_bytes() == b"sit amet"
+
+    def test_backups_folder_cannot_be_made(self, tmp_path: Path) -> None:
+        """When _backups cannot be made, make_backup should stop with BackupError.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        (tmp_path / "_backups").write_bytes(b"not a folder")
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+
+        # Act
+        with pytest.raises(BackupError, match=r"could not back up Lorem Ipsum - G\.docx"):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert original.read_bytes() == b"lorem ipsum"
+        assert (tmp_path / "_backups").read_bytes() == b"not a folder"
+
+    def test_a_copy_that_fails_halfway_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the copy fails halfway, make_backup should remove it and the folder it made.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(1))
+
+        # Act
+        with pytest.raises(BackupError, match=r"could not back up Lorem Ipsum - G\.docx"):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_failed_copy_keeps_an_existing_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the copy fails into an existing _backups, make_backup should keep the folder.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        folder = tmp_path / "_backups"
+        folder.mkdir()
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(1))
+
+        # Act
+        with pytest.raises(BackupError):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert folder.is_dir()
+        assert _names(folder) == []
+
+    def test_a_backup_that_cannot_be_renamed_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the backup's rename fails, make_backup should leave no backup or temp file.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(Path, "rename", _refuse)
+
+        # Act
+        with pytest.raises(BackupError, match=r"could not back up Lorem Ipsum - G\.docx"):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_rename_refused_once_succeeds_on_the_next_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the backup's rename is refused once as in use, make_backup should try again.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        expected = tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        real_rename = Path.rename
+        tries: list[Path] = []
+
+        def busy_once(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) == 1:
+                return _refuse(self, destination)
+            return real_rename(self, destination)
+
+        monkeypatch.setattr(Path, "rename", busy_once)
+
+        # Act
+        backup = make_backup(original, now=_NOW)
+
+        # Assert
+        assert backup == expected
+        assert tries == [expected, expected]
+        assert pauses == [files.RENAME_WAIT]
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path / "_backups") == ["Lorem Ipsum - G 2026-12-05.docx"]
+
+    def test_a_missing_original(self, tmp_path: Path) -> None:
+        """When the file to back up is not there, make_backup should raise BackupError.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+
+        # Act
+        with pytest.raises(BackupError, match=r"could not back up Lorem Ipsum - G\.docx"):
+            make_backup(original, now=_NOW)
 
         # Assert
         assert _names(tmp_path) == []

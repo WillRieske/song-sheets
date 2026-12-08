@@ -1,0 +1,323 @@
+"""The road map: which section each token names, and the order the lyrics sheets print.
+
+Spec section 4.1, "Slide order comes from the road map". The token table is
+``profile.ROADMAP_TOKENS``; a token not in it is looked up by the song's own labels.
+"""
+
+import re
+from dataclasses import dataclass
+
+from songsheets.chordpro import SectionKind, Song
+from songsheets.compose.model import ComposeError, FolderChart
+from songsheets.compose.sections import (
+    check_repeated_labels,
+    groups,
+    removed_groups,
+    sections,
+    word_lines,
+)
+from songsheets.profile import ROADMAP_TOKENS
+
+_ALSO = {"C": ("Refrain",), "P": ("Prechorus",), "I": ("Instrumental",)}
+"""Other labels a table letter stands for, tried after the table's own (spec 4.1 token table)."""
+
+_NEED_NO_SECTION = frozenset({"I", "E", "O"})
+"""Letters that may name a passage written only as a note: with no section, no slide."""
+
+_TABLE = re.compile(r"(?P<letter>[A-Z])(?P<number>\d*)")
+_WORD_BREAK = re.compile(r"[\s-]+")
+
+
+@dataclass(frozen=True)
+class Token:
+    """One road map token: ``text`` as written, the ``base`` it repeats, and ``count``.
+
+    ``CC`` is ``Token("CC", "C", 2)``; ``V1`` is ``Token("V1", "V1", 1)``.
+    """
+
+    text: str
+    base: str
+    count: int
+
+
+@dataclass(frozen=True)
+class Found:
+    """The section a token names: its position in ``sections(song)`` and its group."""
+
+    section: int
+    group: int
+
+
+@dataclass(frozen=True)
+class Block:
+    """Lines printed together: one slide, or one section of the congregation sheet."""
+
+    lines: tuple[str, ...]
+    bold: bool
+
+
+@dataclass(frozen=True)
+class Marker:
+    """A repeat marker of the slide lyrics sheet, such as ``(Chorus x2)`` (rules 3.1, 5)."""
+
+    text: str
+
+
+def parse_roadmap(text: str) -> tuple[Token, ...]:
+    """Split a road map into tokens; a token made of one part repeated counts the repeats."""
+    tokens: list[Token] = []
+    for part in (piece.strip() for piece in text.split("-")):
+        if not part:
+            continue
+        size = next(
+            size
+            for size in range(1, len(part) + 1)
+            if len(part) % size == 0 and part[:size] * (len(part) // size) == part
+        )
+        tokens.append(Token(part, part[:size], len(part) // size))
+    return tuple(tokens)
+
+
+def _abbreviates(token: str, label: str) -> bool:
+    """Whether ``token`` is the initials of ``label`` (``PC``) or starts it (``Int``)."""
+    initials = "".join(word[0] for word in _WORD_BREAK.split(label) if word)
+    return initials == token or label.startswith(token)
+
+
+class Resolver:
+    """Finds the section each road map token names, taking the tokens in road map order.
+
+    ``notes`` collects what the build reports: tokens matched by a guess, and ``I``, ``E`` or
+    ``O`` tokens with no section.
+    """
+
+    def __init__(self, song: Song, folder_charts: tuple[FolderChart, ...] = ()) -> None:
+        """Prepare to resolve the tokens of ``song``'s road map."""
+        self._sections = sections(song)
+        self._groups = groups(song)
+        self._charts = folder_charts
+        self._readings = [
+            index
+            for index, section in enumerate(self._sections)
+            if section.kind is SectionKind.READING
+        ]
+        self.notes: list[str] = []
+
+    def resolve(self, token: Token) -> Found | None:
+        """Return the section ``token`` names, or None for ``I``, ``E`` or ``O`` with none.
+
+        Each ``R`` takes the next ``Reading`` section in the order written.
+
+        Raises:
+            ComposeError: naming the token, when it names no section (and is not ``I``,
+                ``E`` or ``O``), matches two different sections, repeats a reading, or finds
+                its section only in one of ``folder_charts``.
+
+        """
+        match = _TABLE.fullmatch(token.base)
+        if match is None or match["letter"] not in ROADMAP_TOKENS:
+            return self._look_up(token)
+        letter, number = match["letter"], match["number"]
+        if letter == "R":
+            return self._reading(token)
+        for name in (ROADMAP_TOKENS[letter], *_ALSO.get(letter, ())):
+            label = f"{name} {number}" if number else name
+            for index, section in enumerate(self._sections):
+                if section.label == label:
+                    return Found(index, self._groups[index])
+        if letter in _NEED_NO_SECTION:
+            self.notes.append(f"road map token {token.text} has no section, so it makes no slide")
+            return None
+        raise ComposeError(f"road map token {token.text} names no section of the song source")
+
+    def _reading(self, token: Token) -> Found:
+        """Return the next ``Reading`` section for an ``R`` token."""
+        if token.count > 1:
+            raise ComposeError(f"road map token {token.text}: a reading is not repeated")
+        if not self._readings:
+            raise ComposeError(f"road map token {token.text}: no Reading section is left for it")
+        index = self._readings.pop(0)
+        return Found(index, self._groups[index])
+
+    def _look_up(self, token: Token) -> Found:
+        """Match a token that is not in the table by the song's labels, then the charts'."""
+        matches = sorted(
+            {
+                self._groups[index]
+                for index, section in enumerate(self._sections)
+                if _abbreviates(token.base, section.label)
+            }
+        )
+        if len(matches) == 1:
+            label = self._sections[matches[0]].label
+            self.notes.append(f"road map token {token.text} is taken to mean {label}")
+            return Found(matches[0], matches[0])
+        if matches:
+            labels = ", ".join(self._sections[group].label for group in matches)
+            raise ComposeError(
+                f"road map token {token.text} matches more than one section: {labels}"
+            )
+        for chart in self._charts:
+            for label in chart.labels:
+                if _abbreviates(token.base, label):
+                    raise ComposeError(
+                        f"road map token {token.text}: the song source has no {label} section, "
+                        f"but the chart {chart.name} has one; add the section to the song source"
+                    )
+        raise ComposeError(f"road map token {token.text} matches no section of the song source")
+
+
+def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
+    """Return the road map a chart prints: the tokens of fully skipped sections removed.
+
+    A token whose section cannot be found is kept as written: charts still build (spec 4.1).
+    None when the song has no road map or every token is removed.
+    """
+    if song.roadmap is None:
+        return None
+    removed = removed_groups(song, skipped)
+    resolver = Resolver(song)
+    kept: list[str] = []
+    for token in parse_roadmap(song.roadmap):
+        try:
+            found = resolver.resolve(token)
+        except ComposeError:
+            found = None
+        if found is None or found.group not in removed:
+            kept.append(token.text)
+    return "-".join(kept) or None
+
+
+def _walk(
+    song: Song,
+    skipped: frozenset[int],
+    folder_charts: tuple[FolderChart, ...],
+    notes: list[str],
+) -> list[tuple[Found, int]] | None:
+    """Return each kept token's section and count in road map order; None with no road map."""
+    tokens = parse_roadmap(song.roadmap or "")
+    if not tokens:
+        notes.append(
+            "the song source has no road map: each section is printed once, in the order written"
+        )
+        return None
+    removed = removed_groups(song, skipped)
+    resolver = Resolver(song, folder_charts)
+    walked: list[tuple[Found, int]] = []
+    for token in tokens:
+        found = resolver.resolve(token)
+        if found is not None and found.group not in removed:
+            walked.append((found, token.count))
+    notes.extend(resolver.notes)
+    return walked
+
+
+def _written_order(song: Song, skipped: frozenset[int]) -> list[int]:
+    """Return each kept group once, at its first copy's place in the order written."""
+    removed = removed_groups(song, skipped)
+    return [
+        index for index, group in enumerate(groups(song)) if group == index and group not in removed
+    ]
+
+
+def split_blocks(lines: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
+    """Cut a section into slides of four lines; one or two left over join the slide before.
+
+    Five or six lines stay one block; seven are four and three; nine are four and five.
+    """
+    chunks = [lines[start : start + 4] for start in range(0, len(lines), 4)]
+    if len(chunks) > 1 and len(chunks[-1]) <= 2:
+        last = chunks.pop()
+        chunks[-1] = chunks[-1] + last
+    return tuple(chunks)
+
+
+def slide_order(
+    song: Song,
+    skipped: frozenset[int],
+    folder_charts: tuple[FolderChart, ...],
+    notes: list[str],
+) -> tuple[Block | Marker, ...]:
+    """Return the slide lyrics sheet's blocks and repeat markers (rules 3.1; spec 4.1).
+
+    The first time a section is sung its words are printed in slides; later a marker is.
+    A section with no words makes nothing. A reading prints whole, on one slide, every time.
+
+    Raises:
+        ComposeError: two kept sections share a label and differ in words, a road map token
+            cannot be resolved, or nothing is left to print.
+
+    """
+    check_repeated_labels(song, skipped)
+    found_sections = sections(song)
+    walked = _walk(song, skipped, folder_charts, notes)
+    if walked is None:
+        walked = [(Found(index, index), 1) for index in _written_order(song, skipped)]
+    items: list[Block | Marker] = []
+    seen: set[int] = set()
+    for found, count in walked:
+        section = found_sections[found.section]
+        lines = word_lines(section)
+        if not lines:
+            continue
+        if section.kind is SectionKind.READING:
+            items.append(Block(lines, bold=False))
+            continue
+        if found.group in seen:
+            times = "" if count == 1 else f" x{count}"
+            items.append(Marker(f"({section.label}{times})"))
+            continue
+        seen.add(found.group)
+        bold = section.kind is SectionKind.CHORUS
+        items.extend(Block(chunk, bold) for chunk in split_blocks(lines))
+        if count > 1:
+            items.append(Marker(f"(x{count})"))
+    if not any(isinstance(item, Block) for item in items):
+        raise ComposeError("no section of the song source has words to print")
+    return tuple(items)
+
+
+def congregation_order(
+    song: Song,
+    skipped: frozenset[int],
+    folder_charts: tuple[FolderChart, ...],
+    notes: list[str],
+) -> tuple[Block, ...]:
+    """Return the congregation sheet's blocks: each section with words once (rules 3.2).
+
+    In the order each is first sung in the road map; then each section the road map never
+    names, in the order written. A reading the road map does not name stays in its written
+    place, after the section written just before it.
+
+    Raises:
+        ComposeError: as :func:`slide_order`.
+
+    """
+    check_repeated_labels(song, skipped)
+    found_sections = sections(song)
+    group_of = groups(song)
+    walked = _walk(song, skipped, folder_charts, notes)
+    order: list[int] = []
+    if walked is not None:
+        for found, _ in walked:
+            if found.group not in order:
+                order.append(found.group)
+    placed_after: dict[int, int] = {}
+    for index in _written_order(song, skipped):
+        if index in order:
+            continue
+        before = [group_of[earlier] for earlier in range(index) if group_of[earlier] in order]
+        if found_sections[index].kind is SectionKind.READING and before:
+            anchor = before[-1]
+            placed_after[anchor] = placed_after.get(anchor, 0) + 1
+            order.insert(order.index(anchor) + placed_after[anchor], index)
+        else:
+            order.append(index)
+    blocks = tuple(
+        Block(word_lines(found_sections[group]), found_sections[group].kind is SectionKind.CHORUS)
+        for group in order
+        if word_lines(found_sections[group])
+    )
+    if not blocks:
+        raise ComposeError("no section of the song source has words to print")
+    return blocks

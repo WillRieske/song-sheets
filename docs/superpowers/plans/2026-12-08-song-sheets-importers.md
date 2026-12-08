@@ -1470,8 +1470,8 @@ class TestReadHeaderLine:
                 id="all three",
             ),
             pytest.param(
-                "V1-B-V2-C-V3-CC    64 bpm       Key: ",
-                HeaderLine("V1-B-V2-C-V3-CC", "64", None, has_key_field=True, unread=()),
+                "V1-C-V2-C-V3-CC    64 bpm       Key: ",
+                HeaderLine("V1-C-V2-C-V3-CC", "64", None, has_key_field=True, unread=()),
                 id="empty Key: field",
             ),
             pytest.param(
@@ -5561,7 +5561,7 @@ class TestImportFileSamples:
             SONG,
             "G",
             "64",
-            "V1-B-V2-C-V3-CC",
+            "V1-C-V2-C-V3-CC",
         )
         assert song.composer == "Consectetur Adipiscing, Tempor Incididunt"
         assert (song.ccli, song.copyright) == ("0000000", COPYRIGHT)

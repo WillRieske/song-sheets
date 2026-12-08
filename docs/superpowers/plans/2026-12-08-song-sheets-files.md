@@ -1912,7 +1912,7 @@ waits, so none of them sleeps.
   `def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None`,
   which returns the backup's path, or None when nothing was written.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -2190,12 +2190,12 @@ class TestReplaceWithBackup:
         assert _names(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'replace_with_backup'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 Append to `src/songsheets/files.py`:
 
@@ -2260,7 +2260,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     return backup.path
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (47 earlier and 12 new).
@@ -2268,7 +2268,7 @@ Expected: all passed (47 earlier and 12 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -2277,6 +2277,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): replace a file only after a lock check and a dated backup"
 ```
+
+> **As built (`94a198f`):** matches plan.
 
 ---
 

@@ -58,14 +58,12 @@ import-linter.
 - **Parallel plans.** Sibling plans for `render`, `compose`, `importers`, `service`,
   `paragraphs` and the rule checker may run at the same time in other worktrees. This plan
   edits two shared files, each in its own step of Task 1: `pyproject.toml` (one line of the
-  layers contract) and `tests/fitness/test_pure_imports.py` (two test tables). Both are
-  likely to conflict with sibling plans that add modules; resolve a conflict by keeping
-  every sibling's module in the lists, not by choosing one side. The `render` plan edits
-  the very same `layers` line (it adds `songsheets.render` to the `chordpro` entry), and the
-  `compose`, `paragraphs` (`notes`), `service` and rule-checker (`check`) plans add entries
-  above it whose `TestAllowedInternal` rows must then also hold `"files"` (Task 1, Steps 4
-  and 5 say how to merge each). This plan does not touch `profile.py`, `README.md` or any
-  `cli.py`.
+  layers contract) and `tests/fitness/test_pure_imports.py` (the expected module set and
+  the `TestAllowedInternal` rows). Both follow "The wave-1 import layers" below, which all
+  seven wave-1 plans share: `files` joins the `chordpro` entry, and every module above that
+  entry (`check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`) has
+  `"files"` in its row. Resolve a conflict by keeping every sibling's module, not by
+  choosing one side. This plan does not touch `profile.py`, `README.md` or any `cli.py`.
 
 ## Scope
 
@@ -104,13 +102,89 @@ None on sibling wave-1 pieces: `files` imports only the standard library. The pl
 on the interface this plan produces (listed under "Notes for the plans that use this
 module").
 
+## The wave-1 import layers (the same text in all seven wave-1 plans)
+
+The `files`, `render`, `compose`, `importers`, `service`, `paragraphs` (`notes`, `commands`,
+`cli`) and rule checker (`check`) plans each add modules to the import-linter `layers`
+contract in `pyproject.toml` and to `tests/fitness/test_pure_imports.py`. They may run in
+parallel worktrees and merge in any order, or one after another on `main`. They all aim at
+one final layout, so any order gives the same two files.
+
+Once all seven have landed, the `layers` list reads:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.compose",
+    "songsheets.check | songsheets.importers | songsheets.notes | songsheets.service",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+Why each sits where it does: `files` and `render` import no `songsheets` module, so they join
+the `chordpro` entry. `check`, `importers`, `notes` and `service` import only the six core
+modules and none of each other, so they share one entry (two independent modules stacked as
+two entries would wrongly let the upper one import the lower). `compose` sits above `service`:
+its later combined-files work reads `service`'s `ResolvedService`. `commands` imports `notes`,
+`check` and `render` now and every module later; `cli` imports `commands`.
+
+In `tests/fitness/test_pure_imports.py`, the finished state is:
+
+- `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair` keeps its
+  name. Its docstring's first line is
+  `"""When the real pyproject.toml is read, LAYERS should hold every module.` and its
+  `assert names == {...}` set names every module on the branch, in this order (the
+  canonical order): `profile`, `metrics`, `chords`, `chordpro`, `placement`, `docx_io`,
+  `files`, `render`, `check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`.
+- `TestAllowedInternal.test_each_module_may_import_the_lower_layers` has these rows after
+  the `docx_io` row, in this order, each set's names in the canonical order. A row lists
+  exactly the modules in the entries below its module's entry:
+
+  ```python
+  ("files", {"profile", "metrics", "chords"}),
+  ("render", {"profile", "metrics", "chords"}),
+  ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service"}),
+  ("commands", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose"}),
+  ("cli", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose", "commands"}),
+  ```
+
+- `TestAllowedInternal.test_an_unknown_module_raises` asks for `"no_such_module"`, not
+  `"compose"` (the `compose` plan makes this change, since `compose` becomes a real module).
+
+**Merge recipe.** On any branch, the `layers` list and the rows are the final ones above with
+every module that is not on the branch left out, and an entry left empty dropped. A module is
+on the branch when its source is there or the step being carried out adds it. So the step
+that adds a module:
+
+1. puts it in the `layers` list in the entry the final list gives it, after the modules the
+   final list puts before it in that entry; if no module of that entry is on the branch yet,
+   it makes the entry, between the entries the final list puts around it;
+2. adds its name to the `assert names == {...}` set, at its place in the canonical order;
+3. adds its own row, at its place in the row order, listing only the modules on the branch
+   that its final row lists;
+4. adds its name, at its place in the canonical order, to the row of every module on the
+   branch whose final row holds it.
+
+Write a new or changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`, which splits the long ones. On a merge
+conflict in either file, keep both sides' modules and write the lines out again from the final
+layout; never pick one side.
+
 ## File Structure
 
 | File | Responsibility | Task |
 |---|---|---|
 | `src/songsheets/files.py` (create) | The file-safety layer | 1 to 6 |
 | `tests/unit/test_files.py` (create) | Unit tests of `files` | 1 to 6 |
-| `pyproject.toml` (modify, shared) | Add `songsheets.files` to the top entry of the import-linter layers contract | 1 |
+| `pyproject.toml` (modify, shared) | Add `songsheets.files` to the `chordpro` entry of the import-linter layers contract | 1 |
 | `tests/fitness/test_pure_imports.py` (modify, shared) | Add `files` to the real-rules test and the `allowed_internal` table | 1 |
 
 Public interface after the last task:
@@ -283,7 +357,10 @@ class FileSafetyError(Exception):
 - [ ] **Step 4: List `files` in the import-linter layers contract (shared file)**
 
 This edit may conflict with sibling plans that add modules to the same line; keep every
-module when merging. In `pyproject.toml`, change the first entry of the `layers` list from:
+module when merging, as "The wave-1 import layers" (above "File Structure") says. In
+`pyproject.toml`, add `| songsheets.files` to the `chordpro` entry of the `layers` list,
+after `songsheets.docx_io` and before `songsheets.render` if the `render` plan already added
+it. On `main` the entry changes from:
 
 ```toml
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
@@ -295,22 +372,19 @@ to:
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files",
 ```
 
-`files` imports no first-party module, so it can sit in the top entry; a later module that
-needs it (a command module) goes in a new entry above.
-
-Merging with siblings: the `render` plan appends `| songsheets.render` to this same line, so
-a merged line holds both, for example
-`"songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.render | songsheets.files",`.
-Entries other plans add above this line (`songsheets.compose`, `songsheets.notes`,
-`songsheets.service`, `songsheets.check`, command modules) stay where those plans put them.
+and with `render` on the branch it is
+`"songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",`.
+`files` imports no first-party module, so it can sit in that entry; every module that may
+need it sits in an entry above. Entries sibling plans added above this line stay as they
+are.
 
 - [ ] **Step 5: Add `files` to the import-rule fitness tests (shared file)**
 
 This edit may conflict with sibling plans too; keep every sibling's module when merging. In
 `tests/fitness/test_pure_imports.py`:
 
-1. In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add one row after
-   the `docx_io` row:
+1. In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add one row
+   directly after the `docx_io` row (before the `render` row, if there is one):
 
    ```python
             ("files", {"profile", "metrics", "chords"}),
@@ -337,19 +411,18 @@ This edit may conflict with sibling plans too; keep every sibling's module when 
         }
    ```
 
-   and change its docstring's first line to
-   `When the real pyproject.toml is read, LAYERS should hold every module.` Leave the test's
-   name as it is (renaming it would make the merge with sibling plans harder). If a sibling
-   has already changed that first line (the `render` plan writes "should hold the library's
-   modules"), keep one of the two wordings, not both.
+   (with sibling modules on the branch, keep their names and put `"files"` directly after
+   `"docx_io"`, the canonical order) and change its docstring's first line to
+   `When the real pyproject.toml is read, LAYERS should hold every module.` (every wave-1
+   plan writes this wording). Leave the test's name as it is (renaming it would make the
+   merge with sibling plans harder).
 
-Merging with siblings: every module in an entry **above** `files`'s entry may import
-`files`, so its `TestAllowedInternal` row must hold `"files"` too. The `compose`,
-`paragraphs` (`notes`), `service` and rule-checker (`check`) plans add such rows without
-`"files"` (only the `service` plan says to add it); when this plan and any of them are both
-merged, add `"files"` to each of those rows, or the row fails with the set
-`allowed_internal` returns. The `render` row, if the `render` plan adds one, stays as it is:
-`render` and `files` share an entry and neither may import the other.
+3. Every module in an entry **above** `files`'s entry may import `files`, so add `"files"`,
+   directly after `"docx_io"`, to the row of each of `check`, `importers`, `notes`,
+   `service`, `compose`, `commands` and `cli` that is on the branch (write a changed row on
+   one line). The `render` row, if there is one, does not change: `render` and `files` share
+   an entry. Then run `uv run ruff format tests/fitness/test_pure_imports.py`. The rows must
+   match "The wave-1 import layers" less the modules not on the branch.
 
 - [ ] **Step 6: Run the tests and checks**
 
@@ -2154,5 +2227,5 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 - Next task: Task 1: The `files` module, its constants and its place in the import rules
 - Known-failing tests / caveats: Task 1 edits `pyproject.toml` and
   `tests/fitness/test_pure_imports.py`, which sibling wave-1 plans also edit; merge by keeping
-  every module listed, and add `"files"` to the `TestAllowedInternal` row of every module in
-  an entry above `files`'s (Task 1, Step 5)
+  every module listed, as "The wave-1 import layers" says, and add `"files"` to the
+  `TestAllowedInternal` row of every module in an entry above `files`'s (Task 1, Step 5)

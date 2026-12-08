@@ -68,15 +68,15 @@ placed with `placement`), `chart` (numbers and keyed charts, the key-change layo
   `tests/fitness/test_pure_imports.py` (the set of layered modules, its docstring line, one
   parametrize row, and the name `test_an_unknown_module_raises` uses, which is `compose`
   on `main`). Sibling plans that add a module edit the same lines, so expect a merge
-  conflict there; resolve it by keeping every sibling's module in the list. `compose` must
-  stay **above** `songsheets.service` (the later combined-files work in `compose` imports
-  `service`'s `ResolvedService`) and below the command layers (`songsheets.cli`,
-  `songsheets.commands`) that the `paragraphs` plan adds; it may share an entry with a
-  module it neither imports nor is imported by (`songsheets.notes`, `songsheets.check`,
-  `songsheets.importers`).
-  Its `TestAllowedInternal` row lists every module in the layers below its entry, so add
-  each sibling module that lands below it (`service`, `files`, `render`). This plan does not touch
-  `profile.py`, `cli.py`, `README.md` or `.claude/gate.json`.
+  conflict there; resolve it by keeping every sibling's module in the list, as "The wave-1
+  import layers" (above "File Structure") says. `compose` has an entry of its own, directly
+  above the `check | importers | notes | service` entry (the later combined-files work in
+  `compose` imports `service`'s `ResolvedService`) and below the command entries
+  (`songsheets.commands`, `songsheets.cli`). Its `TestAllowedInternal` row lists every
+  module below it that is on the branch (`files`, `render`, `check`, `importers`, `notes`,
+  `service` from sibling plans), and the `commands` and `cli` rows, when present, gain
+  `"compose"`. This plan does not touch `profile.py`, `cli.py`, `README.md` or
+  `.claude/gate.json`.
 
 ## Scope
 
@@ -129,7 +129,10 @@ Each is small and kept in one place, so a different answer from the user changes
 1. **An annotation inside the words** (`Lorem [*cresc.]ipsum`) is a cue on the chord line,
    placed like a chord at that letter, bold italic at the cue size. An annotation after the
    last word is a cue at the end of the lyric line (rules 2.5, item 4), after the spaces typed
-   before it in the source, at least two. (`chordline.lyric_lines`)
+   before it in the source, at least two. An annotation that is exactly `|` (`[*|]`, the
+   `importers` plan's bar over the words) is not a cue: it prints as a bar at that letter,
+   bold at the body size, like a bar after the last word (the user's answer of 2026-12-08,
+   open question 4). (`chordline.lyric_lines`)
 2. **A chord or bar after the last word** sits as many body spaces past the words as the
    source has characters between it and the last letter (rule 8's distance); a crowded one
    follows the chord before it by one space, which keeps a run typed one space apart together
@@ -156,6 +159,15 @@ Each is small and kept in one place, so a different answer from the user changes
     1.08 lines; default size 11 pt (the cue size) for charts and the congregation sheet, 12 pt
     for the slide sheet. The two default sizes and the congregation spacing are constants in
     `lyrics.py`, not new `profile` fields, to keep `profile.py` untouched by this wave.
+11. **Words before the first section label** on a chart are printed where they are, with no
+    label, and noted once in `Built.notes` (`words before the first section label, printed
+    with no label`): the user wants every section of a new chart labeled (2026-12-08), so
+    `sheets build` shows the note, and the rule checker reports the built chart. A chord-only
+    line or a note there is not noted. (`chart._body`)
+12. **An ordinal ending in a cue** (`1st`) stays on the line on a regular chart; large print
+    superscripts it (the user's answer of 2026-12-08, rules 2.5 item 3). `text.cue_runs`
+    takes `superscript_ordinals`, False everywhere in this plan; the large print plan passes
+    True. (`text.cue_runs`)
 
 ## Open questions for the user
 
@@ -174,12 +186,93 @@ Each is small and kept in one place, so a different answer from the user changes
 3. **The numbers fixture's chords** disagree with the keyed fixture's in several lines (for
    example `4` where the keyed chart has `Am`). Task 8 compares the keyed chart only. Which
    chart is right, so the numbers comparison can be added later?
-4. **A bar line over the words.** The `importers` plan writes a bar that sits over the words
-   (not past them) as the annotation `[*|]` (its own open question). This plan prints every
-   annotation inside the words as a bold italic cue at the cue size (decision 1), so such a
-   bar would print as a bold italic 11 pt `|`, not as the bold body-size bar printed after the
-   words. Should `compose` print `[*|]` as a regular bar at that letter, or should the
-   importer write it some other way? (Added by the plan review; not settled here.)
+4. **A bar line over the words.** *Answered 2026-12-08: keep the importer's `[*|]`;
+   `compose` prints an annotation that is exactly `|` as a bar in the chord line, bold at the
+   body size like a bar after the last word, not as a bold italic cue.* Folded into decision
+   1 and Task 5 (`lyric_lines`, `test_a_bar_over_the_words_is_a_bar_not_a_cue`).
+5. **Words before any section label.** *Answered 2026-12-08: the importer's fallback for a
+   legacy chart is fine, but a new chart labels every section.* `compose` still builds a
+   chart whose source has words outside any section, and says so in `Built.notes`
+   (decision 11); the rule checker reports such a chart as a rule break.
+6. **Ordinal endings in cues.** *Answered 2026-12-08: on the line in a regular chart (12 pt
+   body), superscript in large print (14 pt body).* Decision 12; the chart fixtures, which
+   predate the answer, are handled in Task 8.
+
+## The wave-1 import layers (the same text in all seven wave-1 plans)
+
+The `files`, `render`, `compose`, `importers`, `service`, `paragraphs` (`notes`, `commands`,
+`cli`) and rule checker (`check`) plans each add modules to the import-linter `layers`
+contract in `pyproject.toml` and to `tests/fitness/test_pure_imports.py`. They may run in
+parallel worktrees and merge in any order, or one after another on `main`. They all aim at
+one final layout, so any order gives the same two files.
+
+Once all seven have landed, the `layers` list reads:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.compose",
+    "songsheets.check | songsheets.importers | songsheets.notes | songsheets.service",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+Why each sits where it does: `files` and `render` import no `songsheets` module, so they join
+the `chordpro` entry. `check`, `importers`, `notes` and `service` import only the six core
+modules and none of each other, so they share one entry (two independent modules stacked as
+two entries would wrongly let the upper one import the lower). `compose` sits above `service`:
+its later combined-files work reads `service`'s `ResolvedService`. `commands` imports `notes`,
+`check` and `render` now and every module later; `cli` imports `commands`.
+
+In `tests/fitness/test_pure_imports.py`, the finished state is:
+
+- `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair` keeps its
+  name. Its docstring's first line is
+  `"""When the real pyproject.toml is read, LAYERS should hold every module.` and its
+  `assert names == {...}` set names every module on the branch, in this order (the
+  canonical order): `profile`, `metrics`, `chords`, `chordpro`, `placement`, `docx_io`,
+  `files`, `render`, `check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`.
+- `TestAllowedInternal.test_each_module_may_import_the_lower_layers` has these rows after
+  the `docx_io` row, in this order, each set's names in the canonical order. A row lists
+  exactly the modules in the entries below its module's entry:
+
+  ```python
+  ("files", {"profile", "metrics", "chords"}),
+  ("render", {"profile", "metrics", "chords"}),
+  ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service"}),
+  ("commands", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose"}),
+  ("cli", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose", "commands"}),
+  ```
+
+- `TestAllowedInternal.test_an_unknown_module_raises` asks for `"no_such_module"`, not
+  `"compose"` (the `compose` plan makes this change, since `compose` becomes a real module).
+
+**Merge recipe.** On any branch, the `layers` list and the rows are the final ones above with
+every module that is not on the branch left out, and an entry left empty dropped. A module is
+on the branch when its source is there or the step being carried out adds it. So the step
+that adds a module:
+
+1. puts it in the `layers` list in the entry the final list gives it, after the modules the
+   final list puts before it in that entry; if no module of that entry is on the branch yet,
+   it makes the entry, between the entries the final list puts around it;
+2. adds its name to the `assert names == {...}` set, at its place in the canonical order;
+3. adds its own row, at its place in the row order, listing only the modules on the branch
+   that its final row lists;
+4. adds its name, at its place in the canonical order, to the row of every module on the
+   branch whose final row holds it.
+
+Write a new or changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`, which splits the long ones. On a merge
+conflict in either file, keep both sides' modules and write the lines out again from the final
+layout; never pick one side.
 
 ## File Structure
 
@@ -198,7 +291,7 @@ Each is small and kept in one place, so a different answer from the user changes
 | `tests/unit/test_compose_<module>.py` | One test file per module | 1 to 7 |
 | `tests/unit/test_compose_samples.py` | The four Lorem samples rebuilt | 8 |
 | `tests/fixtures/lorem_sample_source.cho` | The song source the samples are rebuilt from | 8 |
-| `pyproject.toml` | **Shared.** `compose` added as the top import layer | 1 |
+| `pyproject.toml` | **Shared.** `compose` added as an import layer of its own, below the command layers | 1 |
 | `tests/fitness/test_pure_imports.py` | **Shared.** The layered-module set and one `allowed_internal` row | 1 |
 
 How the parts fit:
@@ -239,7 +332,7 @@ make `compose` the top layer of the import rules.
   - `merge_runs(runs: Iterable[Run]) -> tuple[Run, ...]`
   - `line_of(runs, break_size, *, break_bold=False, break_italic=False) -> Line`
   - `spacer(sheet: SheetProfile) -> Line`; `is_blank(line: Line) -> bool`
-  - `cue_runs(text: str, size: float) -> list[Run]`
+  - `cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> list[Run]`
   - `run_width(run: Run) -> int`
   - `first_words(text: str, count: int = 2) -> str`
 
@@ -343,13 +436,24 @@ class TestSpacer:
 class TestCueRuns:
     """Tests of :func:`songsheets.compose.text.cue_runs`."""
 
-    def test_an_ordinal_ending_is_superscript(self) -> None:
-        """When a cue holds 1st, cue_runs should make st superscript bold italic.
+    def test_an_ordinal_ending_is_on_the_line(self) -> None:
+        """When a cue holds 1st, cue_runs should keep st on the line, as a regular chart has it.
 
         Function under test: :func:`songsheets.compose.text.cue_runs`
         """
         # Arrange & Act
         runs = cue_runs("intro: 1st linea x2", 11)
+
+        # Assert
+        assert runs == [Run("intro: 1st linea x2", 11, bold=True, italic=True)]
+
+    def test_large_print_makes_an_ordinal_ending_superscript(self) -> None:
+        """When asked for superscript ordinals, cue_runs should make st superscript bold italic.
+
+        Function under test: :func:`songsheets.compose.text.cue_runs`
+        """
+        # Arrange & Act
+        runs = cue_runs("intro: 1st linea x2", 11, superscript_ordinals=True)
 
         # Assert
         assert runs == [
@@ -543,11 +647,16 @@ def is_blank(line: Line) -> bool:
     return not "".join(run.text for run in line.runs)
 
 
-def cue_runs(text: str, size: float) -> list[Run]:
-    """Return a cue in bold italic at ``size``, ordinal endings superscript (rules 2.5).
+def cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> list[Run]:
+    """Return a cue in bold italic at ``size`` (rules 2.5).
 
-    ``1st`` gives ``1`` then a superscript ``st``; the rest of the text is one run.
+    An ordinal ending (the ``st`` of ``1st``) stays on the line, as a regular chart has it
+    (the user's answer of 2026-12-08). Large print superscripts it: a large print chart
+    passes ``superscript_ordinals=True``, and ``1st`` then gives ``1`` and a superscript
+    ``st``. No wave-1 caller builds large print, so every caller here leaves it False.
     """
+    if not superscript_ordinals:
+        return [Run(text, size, bold=True, italic=True)] if text else []
     runs: list[Run] = []
     position = 0
     for found in _ORDINAL.finditer(text):
@@ -580,7 +689,7 @@ def first_words(text: str, count: int = 2) -> str:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q --no-testmon`
-Expected: PASS (13 tests).
+Expected: PASS (14 tests).
 
 - [ ] **Step 5: See the fitness test fail on the new package**
 
@@ -588,13 +697,15 @@ Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/te
 Expected: FAIL in `test_every_source_file_is_the_init_or_belongs_to_a_module`, listing
 `compose\__init__.py`, `compose\model.py` and `compose\text.py`: no import layer names them yet.
 
-- [ ] **Step 6: Add `compose` as the top import layer (shared file)**
+- [ ] **Step 6: Add `compose` as an import layer of its own (shared file)**
 
 In `pyproject.toml`, in the contract named "The pure modules form layers and never import
-upward", put `compose` above the first entry. This line is also edited by sibling plans that
-add a module; on a merge conflict keep every module, with `compose` above `songsheets.service`
-and below `songsheets.cli` and `songsheets.commands` (see Global Constraints, "Parallel
-plans").
+upward", add `"songsheets.compose",` as an entry of its own, directly below
+`"songsheets.commands",` if a sibling added it, and above every other entry (above the
+`check | importers | notes | service` entry, or the part of it on the branch, and above the
+`chordpro` entry). This list is also edited by sibling plans that add a module; on a merge
+conflict keep every module, as "The wave-1 import layers" (above "File Structure") says. On
+`main` it reads:
 
 ```toml
 layers = [
@@ -614,8 +725,10 @@ conflict keep every module and every row.
 1. In `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair`, change
    the docstring's first line to
    `"""When the real pyproject.toml is read, LAYERS should hold every module.` (the wording the
-   `files` and `paragraphs` plans use; leave the test's name as it is), and replace the
-   one-line `assert names == {"profile", ..., "docx_io"}` with:
+   every wave-1 plan uses; leave the test's name as it is), and replace the
+   one-line `assert names == {"profile", ..., "docx_io"}` with (keeping any name a sibling
+   added, in the canonical order of "The wave-1 import layers", where `"compose"` comes after
+   `"service"` and before `"commands"`):
 
    ```python
            assert names == {
@@ -630,8 +743,12 @@ conflict keep every module and every row.
    ```
 
 2. In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add this row after
-   the `docx_io` row (with sibling modules below `compose` on the branch, add their names to
-   the set too):
+   the `docx_io` row (after the `service` row and before the `commands` row, if those are
+   there). With sibling modules below `compose` on the branch, add their names to the set
+   too, in the canonical order: `files`, `render`, `check`, `importers`, `notes`, `service`.
+   If the `commands` and `cli` rows are there, add `"compose"` to each, after `"service"`.
+   Write a changed row on one line, then run
+   `uv run ruff format tests/fitness/test_pure_imports.py`:
 
    ```python
                ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
@@ -3059,6 +3176,24 @@ class TestLyricLines:
         # Assert
         assert text_of(lyric) == "Dolor sit  ^unus ictus"
 
+    def test_a_bar_over_the_words_is_a_bar_not_a_cue(self) -> None:
+        """When an annotation is exactly a bar, lyric_lines should print a bold body-size bar.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line("[G]Lorem [*|]ipsum")
+
+        # Act
+        chords, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+
+        # Assert
+        bar_runs = [run for run in chords.runs if "|" in run.text]
+        assert text_of(chords).split() == ["G", "|"]
+        assert bar_runs
+        assert all(run.bold and not run.italic and run.size == 12 for run in bar_runs)
+        assert text_of(lyric) == "Lorem ipsum"
+
     def test_a_cue_inside_the_words_is_placed_like_a_chord(self) -> None:
         """When an annotation sits inside the words, it should be on the chord line, italic.
 
@@ -3347,7 +3482,8 @@ def lyric_lines(
     Chords over words sit over their syllables (rules 1 to 3, 9, 10); a chord or bar after the
     last word is placed as many spaces past the words as the source has characters past them
     (rule 8's distance), and one space after the chord before it when crowded (D28). An
-    annotation inside the words is a cue placed like a chord; one after the words is a cue at
+    annotation inside the words is a cue placed like a chord, except ``[*|]``, a bar over the
+    words, which prints as a bold body-size bar; one after the words is a cue at
     the end of the lyric line, after the spaces typed before it, at least two. A lead-in chord
     indents the lyric (rule 11). A line with no chord line item prints its lyric line alone.
 
@@ -3381,6 +3517,11 @@ def _lyric_lines(
     cues: list[tuple[int, str]] = []
     bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
     for mark in line.chords:
+        if mark.annotation and mark.text == "|":
+            # [*|], a bar over the words (the importers plan writes it): printed as a bar,
+            # bold at the body size like a bar after the words, never as a cue (decision 1).
+            items.append(_Item(_settle(words, mark.index), (Run("|", body, bold=True),)))
+            continue
         if mark.annotation and mark.index >= len(words):
             marks_before = [other.index for other in line.chords if other.index < mark.index]
             bars_before = [bar + 1 for bar in bars if bar < mark.index]
@@ -3543,7 +3684,7 @@ def cue_line(text: str, sheet: SheetProfile) -> Line:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
-Expected: PASS (24 tests).
+Expected: PASS (25 tests).
 
 - [ ] **Step 5: Lint and type-check**
 
@@ -3946,6 +4087,21 @@ class TestKeyedChart:
         assert lines[at + 1] == Line((Run("Dolor sit amet", 12),), 12)
         assert lines[at + 2] == Line((), 7)
 
+    def test_words_before_the_first_label_are_printed_and_noted(self) -> None:
+        """When words come before the first section, keyed_chart should print and note them.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(*LOREM[:8], "[G]Lorem ipsum dolor", *LOREM[8:])
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert any(text.startswith("Lorem ipsum dolor") for text in texts(built.document))
+        assert built.notes == ("words before the first section label, printed with no label",)
+
     def test_a_capo_directive_changes_nothing(self) -> None:
         """When the source holds {capo: 2}, the chart should be the same as without it.
 
@@ -4148,6 +4304,10 @@ def _chart(
     return Built(document, tuple(notes))
 
 
+WORDS_BEFORE_LABEL = "words before the first section label, printed with no label"
+"""The note for a chart whose source has words outside any section (decision 11)."""
+
+
 def _body(
     song: Song,
     source_keys: tuple[str, ...],
@@ -4173,6 +4333,7 @@ def _body(
     position = 0
     lead = 0
     labeled = False
+    words_noted = False
     for item in song.body:
         if isinstance(item, Section):
             index = position
@@ -4194,6 +4355,9 @@ def _body(
             current.extend(printed)
             if not labeled:
                 lead += len(printed)
+                if item.kind is LineKind.LYRIC and item.lyric.strip(" |") and not words_noted:
+                    notes.append(WORDS_BEFORE_LABEL)
+                    words_noted = True
     return first, second, lead
 
 
@@ -4262,7 +4426,7 @@ def _line(
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
-Expected: PASS (24 tests).
+Expected: PASS (25 tests).
 
 - [ ] **Step 5: Lint and type-check**
 
@@ -4730,13 +4894,14 @@ the keyed chart. Its road map has an instrumental (`I`, no section) after the fi
 which makes no slide.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from songsheets.chordpro import read_file
 from songsheets.compose import congregation_lyrics, keyed_chart, numbers_chart, slide_lyrics
-from songsheets.docx_io import from_bytes, read_docx, to_bytes
+from songsheets.docx_io import Document, Line, from_bytes, read_docx, to_bytes
 from tests.compose_helpers import (  # noqa: F401
     all_lines,
     chord_starts,
@@ -4752,6 +4917,31 @@ SOURCE = FIXTURES / "lorem_sample_source.cho"
 NO_SLIDE = "road map token I has no section, so it makes no slide"
 SAMPLE_ALLOWANCE = 2500
 """How far a rebuilt chord may sit from a hand-made sample's chord (spec section 5, rule 7)."""
+
+
+def ordinals_on_the_line(document: Document) -> Document:
+    """Return ``document`` with a cue's superscript ordinal ending put on the line.
+
+    The chart fixtures were made before the user's answer of 2026-12-08 that a regular chart
+    keeps the ``st`` of ``1st`` on the line (decision 12). The rule checker plan rewrites the
+    two chart fixtures to match; doing it here too keeps this test right whichever plan lands
+    first. Only bold italic superscript runs (a cue's ordinal ending) change.
+    """
+
+    def flat(line: Line) -> Line:
+        runs = tuple(
+            replace(run, superscript=False) if run.superscript and run.italic else run
+            for run in line.runs
+        )
+        return replace(line, runs=runs)
+
+    return replace(
+        document,
+        paragraphs=tuple(
+            replace(paragraph, lines=tuple(flat(line) for line in paragraph.lines))
+            for paragraph in document.paragraphs
+        ),
+    )
 
 
 class TestSlideLyrics:
@@ -4807,7 +4997,8 @@ class TestKeyedChart:
         Function under test: :func:`songsheets.compose.chart.keyed_chart`
         """
         # Arrange
-        sample = with_format(read_docx(FIXTURES / "lorem-sample-keyed.docx"))
+        fixture = read_docx(FIXTURES / "lorem-sample-keyed.docx")
+        sample = with_format(ordinals_on_the_line(fixture))
 
         # Act
         built = with_format(keyed_chart(read_file(SOURCE), ("G",)).document)
@@ -4980,7 +5171,8 @@ are listed so nothing here has to change for them:
   need `chordline` to lay out a cut line's halves; `chordline.lyric_lines` builds its
   `LineSpec` in one place, ready to be split into a "measure" step and a "print" step then.
 - Large print is `CHART_LARGE_PRINT` passed where `chart._chart` takes `sheet`; the public
-  functions keep their signatures and gain a `large_print` flag.
+  functions keep their signatures and gain a `large_print` flag. Large print also passes
+  `superscript_ordinals=True` to every `cue_runs` call (decision 12).
 - The combined files (a later `compose` plan, built from the `service` plan's
   `ResolvedService`) get the CCLI line without the license from `ccli_line(song,
   with_license=False)` and a straight-down key change from `key_change_columns=False`.
@@ -4993,5 +5185,5 @@ are listed so nothing here has to change for them:
 - Checkboxes: 0/55 ticked
 - Next task: Task 1: The `compose` package, its results, text helpers and import layer
 - Known-failing tests / caveats: shared-file edits in Task 1 (Steps 6 and 7) may conflict
-  with sibling plans of the same wave; the four open questions above are not settled and
-  do not block any task.
+  with sibling plans of the same wave; open questions 1 to 3 are not settled and do not
+  block any task (4 to 6 were answered on 2026-12-08 and are folded in).

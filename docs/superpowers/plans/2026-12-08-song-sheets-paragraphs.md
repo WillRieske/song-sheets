@@ -127,12 +127,12 @@ Six other plans for wave 1 are being written at the same time (`files`, `render`
   `allowed_internal` rows), `src/songsheets/cli.py` (the `COMMANDS` line),
   `src/songsheets/docx_io.py` and `tests/unit/test_docx_io.py` (the `tab_text` keyword and
   its test; no other wave-1 plan edits them) and `README.md`. Each edit is its own small step
-  below. When merging with a sibling plan that also adds modules, keep both plans' layer
-  lines (every module's layer must sit above the layers it imports; `songsheets.cli` and
-  `songsheets.commands` stay the two highest) and both plans' names in the fitness test. Each
-  `TestAllowedInternal` row lists every module in a lower layer, so with sibling modules on
-  the branch the rows below gain their names: the failing test's message gives the exact set
-  `allowed_internal` returns. No task here edits `profile.py`.
+  below. When merging with a sibling plan that also adds modules, follow "The wave-1 import
+  layers" (above "File Structure"), which all seven plans share: `notes` shares the entry
+  `"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"`,
+  `songsheets.cli` and `songsheets.commands` stay the two highest entries, and each
+  `TestAllowedInternal` row lists exactly the modules on the branch in the entries below its
+  own. No task here edits `profile.py`.
 
 ## Design decisions this plan makes
 
@@ -172,6 +172,82 @@ The spec leaves these open; each is the simplest reading that keeps `sheets para
   (`cli.run` sets `errors="replace"` on standard output and error). Hashes are hexadecimal and
   never affected.
 
+## The wave-1 import layers (the same text in all seven wave-1 plans)
+
+The `files`, `render`, `compose`, `importers`, `service`, `paragraphs` (`notes`, `commands`,
+`cli`) and rule checker (`check`) plans each add modules to the import-linter `layers`
+contract in `pyproject.toml` and to `tests/fitness/test_pure_imports.py`. They may run in
+parallel worktrees and merge in any order, or one after another on `main`. They all aim at
+one final layout, so any order gives the same two files.
+
+Once all seven have landed, the `layers` list reads:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.compose",
+    "songsheets.check | songsheets.importers | songsheets.notes | songsheets.service",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+Why each sits where it does: `files` and `render` import no `songsheets` module, so they join
+the `chordpro` entry. `check`, `importers`, `notes` and `service` import only the six core
+modules and none of each other, so they share one entry (two independent modules stacked as
+two entries would wrongly let the upper one import the lower). `compose` sits above `service`:
+its later combined-files work reads `service`'s `ResolvedService`. `commands` imports `notes`,
+`check` and `render` now and every module later; `cli` imports `commands`.
+
+In `tests/fitness/test_pure_imports.py`, the finished state is:
+
+- `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair` keeps its
+  name. Its docstring's first line is
+  `"""When the real pyproject.toml is read, LAYERS should hold every module.` and its
+  `assert names == {...}` set names every module on the branch, in this order (the
+  canonical order): `profile`, `metrics`, `chords`, `chordpro`, `placement`, `docx_io`,
+  `files`, `render`, `check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`.
+- `TestAllowedInternal.test_each_module_may_import_the_lower_layers` has these rows after
+  the `docx_io` row, in this order, each set's names in the canonical order. A row lists
+  exactly the modules in the entries below its module's entry:
+
+  ```python
+  ("files", {"profile", "metrics", "chords"}),
+  ("render", {"profile", "metrics", "chords"}),
+  ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service"}),
+  ("commands", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose"}),
+  ("cli", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose", "commands"}),
+  ```
+
+- `TestAllowedInternal.test_an_unknown_module_raises` asks for `"no_such_module"`, not
+  `"compose"` (the `compose` plan makes this change, since `compose` becomes a real module).
+
+**Merge recipe.** On any branch, the `layers` list and the rows are the final ones above with
+every module that is not on the branch left out, and an entry left empty dropped. A module is
+on the branch when its source is there or the step being carried out adds it. So the step
+that adds a module:
+
+1. puts it in the `layers` list in the entry the final list gives it, after the modules the
+   final list puts before it in that entry; if no module of that entry is on the branch yet,
+   it makes the entry, between the entries the final list puts around it;
+2. adds its name to the `assert names == {...}` set, at its place in the canonical order;
+3. adds its own row, at its place in the row order, listing only the modules on the branch
+   that its final row lists;
+4. adds its name, at its place in the canonical order, to the row of every module on the
+   branch whose final row holds it.
+
+Write a new or changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`, which splits the long ones. On a merge
+conflict in either file, keep both sides' modules and write the lines out again from the final
+layout; never pick one side.
+
 ## File Structure
 
 | File | Responsibility | Task |
@@ -202,7 +278,8 @@ sheets (console script) -> cli.main -> cli.run(argv, COMMANDS)
      -> notes.service_option(..., parse_range("2-3")) -> "paragraphs 2-3 @8bad"
 ```
 
-Layers after this plan (highest first), as the import-linter contract lists them:
+Layers after this plan on `main` (highest first), as the import-linter contract lists them;
+with sibling plans on the branch, see "The wave-1 import layers" above:
 
 ```text
 songsheets.cli
@@ -929,12 +1006,14 @@ Expected: `35 passed`; ruff `All checks passed!` and `2 files already formatted`
 layer, so it would never be checked. This step edits two files other wave-1 plans also edit;
 keep it to exactly these lines, and keep every line a sibling plan already added.
 
-In `pyproject.toml`, in the `[[tool.importlinter.contracts]]` whose `type = "layers"`, add
-`"songsheets.notes",` as a new entry directly above the
-`"songsheets.chordpro | songsheets.placement | songsheets.docx_io",` entry (above any entry a
-sibling plan put there too, such as `songsheets.service`, and always below
-`"songsheets.commands",` if the rule checker plan already added it). On `main` the list then
-reads:
+In `pyproject.toml`, in the `[[tool.importlinter.contracts]]` whose `type = "layers"`, put
+`songsheets.notes` in the entry "The wave-1 import layers" (above "File Structure") gives
+it, `"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"`. If a
+sibling already made that entry (it holds `songsheets.check`, `songsheets.importers` or
+`songsheets.service`), add `songsheets.notes` to it, after `check` and `importers` and
+before `service`. If not, add `"songsheets.notes",` as a new entry directly above the
+`chordpro` entry, below `"songsheets.compose",` and the command entries if they are there.
+On `main` the list then reads:
 
 ```toml
 layers = [
@@ -949,9 +1028,10 @@ layers = [
 In `tests/fitness/test_pure_imports.py`, in
 `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair`, change the
 docstring's first line to
-`"""When the real pyproject.toml is read, LAYERS should hold every module.` (the `files`
+`"""When the real pyproject.toml is read, LAYERS should hold every module.` (every wave-1
 plan writes the same line) and replace the one-line `assert names == {...}` with the set
-below, keeping any name a sibling plan already added:
+below, keeping any name a sibling plan already added, in the canonical order of "The wave-1
+import layers" (`"notes"` after `"importers"` and before `"service"`):
 
 ```python
         assert names == {
@@ -966,13 +1046,18 @@ below, keeping any name a sibling plan already added:
 ```
 
 In the same file, in `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add
-this row after the `("docx_io", ...)` row of the `parametrize` list (with sibling modules on
-the branch, it also lists every module in a lower layer; the failing test's message gives the
-exact set):
+this row after the `("docx_io", ...)` row of the `parametrize` list (after the `files`,
+`render`, `check` and `importers` rows and before the `service` row, if those are there):
 
 ```python
             ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
 ```
+
+With `files` or `render` on the branch, add them to this row after `"docx_io"` (they sit in
+the `chordpro` entry, below `notes`). Add `"notes"`, after `"importers"` and before
+`"service"`, to the row of each of `compose`, `commands` and `cli` that is on the branch;
+the rows of `check`, `importers` and `service`, which share the entry, do not change. Write a
+changed row on one line, then run `uv run ruff format tests/fitness/test_pure_imports.py`.
 
 Run:
 
@@ -982,8 +1067,9 @@ uv run lint-imports
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-testmon
 ```
 
-Expected: `1 file already formatted`; `Contracts: 2 kept, 0 broken.`; every fitness test
-passes, with `notes`'s imports now checked.
+Expected: `1 file already formatted` (the `ruff format` above already ran);
+`Contracts: 2 kept, 0 broken.`; every fitness test passes, with `notes`'s imports now
+checked.
 
 - [ ] **Step 10: Commit**
 
@@ -1473,9 +1559,10 @@ usage error. The tests use made-up commands. Task 4 adds the first real one.
 
 The conventions every command keeps are written once, in the `songsheets.commands` package
 docstring: results on standard output, notes and errors on standard error, a `CommandError`
-naming the file for anything that cannot be done (exit status 1), usage errors from
-`argparse` (exit status 2), and never more than the first two words of a line of song words
-or Scripture.
+naming the file for anything that cannot be done (exit status 1) unless the command
+documents statuses of its own (the rule checker's `sheets check` returns 2 for "could not
+check"), usage errors from `argparse` (exit status 2), and never more than the first two
+words of a line of song words or Scripture.
 
 **Files:**
 
@@ -1738,8 +1825,10 @@ and a function that runs it. ``songsheets.cli`` lists every command and dispatch
 Conventions every command keeps (spec section 4.3):
 
 - Results go to standard output; notes and errors go to standard error.
-- A command that cannot do what was asked raises ``CommandError`` with a message that names
-  the file or option at fault; ``sheets`` prints it and exits with status 1.
+- A command that cannot do what was asked either raises ``CommandError`` with a message
+  that names the file or option at fault (``sheets`` prints it and exits with status 1), or,
+  when the command documents exit statuses of its own, prints such a message itself and
+  returns its own status (``sheets check`` returns 2 for "could not check").
 - A command never prints song words or Scripture beyond the first two words of a line
   (spec rule 7.1), and never edits the file it reads.
 """
@@ -1867,8 +1956,8 @@ sheets = "songsheets.cli:main"
 ```
 
 In the same file, add two entries at the top of the layers contract's `layers` list, unless
-the rule checker plan already added them (then check that `"songsheets.notes",` sits below
-`"songsheets.commands",` and leave the list), so it starts:
+the rule checker plan already added them (Task 1 then already put `notes` below them; leave
+the list), so it starts:
 
 ```toml
 layers = [
@@ -1879,10 +1968,12 @@ layers = [
 
 In `tests/fitness/test_pure_imports.py`, add `"commands",` and `"cli",` as the last two
 entries of the `assert names == {...}` set that Task 1 wrote (if they are not there already),
-and add these two rows after the `("notes", ...)` row of `TestAllowedInternal`. If the rule
-checker plan already added `commands` and `cli` rows, add `"notes"` to each of them instead.
-With sibling modules on the branch (`check`, `render`, ...) each row also lists those; the
-failing test's message gives the exact set `allowed_internal` returns. On `main` the rows are:
+and add these two rows as the last two rows of `TestAllowedInternal`'s `parametrize` list.
+If the rule checker plan already added `commands` and `cli` rows, Task 1 already gave them
+`"notes"`; leave them. Each row lists every module on the branch in a lower entry, as "The
+wave-1 import layers" gives it (with `check`, `render`, ... on the branch, add those, in the
+canonical order). Write each row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`. On `main` the formatted rows are:
 
 ```python
             (
@@ -2499,8 +2590,11 @@ starts `usage: sheets paragraphs [-h] <notes file> [<paragraphs>]`.
 
 - [ ] **Step 6: Say in the README that the command exists (shared file)**
 
-In `README.md`, add this section directly above `## Rules the toolkit keeps` (if a sibling
-plan already added the section, add only the table row):
+In `README.md`, add this section directly above `## Rules the toolkit keeps`. If the rule
+checker plan already added the section (the same heading, the same sentence and the same
+table header), add only this plan's row, keeping the rows in alphabetical order of command
+(its `sheets check` row first, then this one). On a merge with that branch, keep the one
+section and both rows in that order:
 
 ```markdown
 ## Commands built so far

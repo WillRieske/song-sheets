@@ -34,7 +34,9 @@ it a counter that renders the file with the sibling `render` package in a tempor
   `src/songsheets/commands/__init__.py` (created by the `paragraphs` plan or by Task 9 here,
   whichever runs first), and `README.md` (the "Commands built so far" table). Each edit to
   them is its own small step. When a merge conflicts there, keep both sides: every sibling's
-  module and this plan's `check` belong in the layer list, the expected set and the rows;
+  module and this plan's `check` belong in the layer list, the expected set and the rows, as
+  "The wave-1 import layers" (above "File Structure") gives them, with `check` in the entry
+  `"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"`;
   `cli` and `commands` stay the two highest layers; both commands stay in `cli.py` and in the
   README table.
 - **No runtime dependencies.** `check` imports only the standard library and `chords`,
@@ -136,6 +138,82 @@ Deferred, each with the reason, so a later plan can pick it up:
   resolve it). `check` does not use `CommandError`: its "could not check" status is 2, not
   the 1 that `cli.run` gives a `CommandError` (Task 9, open question 1).
 - Nothing from `files`, `compose`, `importers` or `service`: `check` only reads.
+
+## The wave-1 import layers (the same text in all seven wave-1 plans)
+
+The `files`, `render`, `compose`, `importers`, `service`, `paragraphs` (`notes`, `commands`,
+`cli`) and rule checker (`check`) plans each add modules to the import-linter `layers`
+contract in `pyproject.toml` and to `tests/fitness/test_pure_imports.py`. They may run in
+parallel worktrees and merge in any order, or one after another on `main`. They all aim at
+one final layout, so any order gives the same two files.
+
+Once all seven have landed, the `layers` list reads:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.compose",
+    "songsheets.check | songsheets.importers | songsheets.notes | songsheets.service",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+Why each sits where it does: `files` and `render` import no `songsheets` module, so they join
+the `chordpro` entry. `check`, `importers`, `notes` and `service` import only the six core
+modules and none of each other, so they share one entry (two independent modules stacked as
+two entries would wrongly let the upper one import the lower). `compose` sits above `service`:
+its later combined-files work reads `service`'s `ResolvedService`. `commands` imports `notes`,
+`check` and `render` now and every module later; `cli` imports `commands`.
+
+In `tests/fitness/test_pure_imports.py`, the finished state is:
+
+- `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair` keeps its
+  name. Its docstring's first line is
+  `"""When the real pyproject.toml is read, LAYERS should hold every module.` and its
+  `assert names == {...}` set names every module on the branch, in this order (the
+  canonical order): `profile`, `metrics`, `chords`, `chordpro`, `placement`, `docx_io`,
+  `files`, `render`, `check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`.
+- `TestAllowedInternal.test_each_module_may_import_the_lower_layers` has these rows after
+  the `docx_io` row, in this order, each set's names in the canonical order. A row lists
+  exactly the modules in the entries below its module's entry:
+
+  ```python
+  ("files", {"profile", "metrics", "chords"}),
+  ("render", {"profile", "metrics", "chords"}),
+  ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service"}),
+  ("commands", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose"}),
+  ("cli", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose", "commands"}),
+  ```
+
+- `TestAllowedInternal.test_an_unknown_module_raises` asks for `"no_such_module"`, not
+  `"compose"` (the `compose` plan makes this change, since `compose` becomes a real module).
+
+**Merge recipe.** On any branch, the `layers` list and the rows are the final ones above with
+every module that is not on the branch left out, and an entry left empty dropped. A module is
+on the branch when its source is there or the step being carried out adds it. So the step
+that adds a module:
+
+1. puts it in the `layers` list in the entry the final list gives it, after the modules the
+   final list puts before it in that entry; if no module of that entry is on the branch yet,
+   it makes the entry, between the entries the final list puts around it;
+2. adds its name to the `assert names == {...}` set, at its place in the canonical order;
+3. adds its own row, at its place in the row order, listing only the modules on the branch
+   that its final row lists;
+4. adds its name, at its place in the canonical order, to the row of every module on the
+   branch whose final row holds it.
+
+Write a new or changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`, which splits the long ones. On a merge
+conflict in either file, keep both sides' modules and write the lines out again from the final
+layout; never pick one side.
 
 ## File Structure
 
@@ -699,9 +777,14 @@ Expected: every test passes.
 - [ ] **Step 6: Add `check` to the import layers (shared file: `pyproject.toml`)**
 
 This edit may conflict with sibling plans that add their own layers; keep every line.
-In `pyproject.toml`, in the `layers` list of the first import-linter contract, add
-`"songsheets.check",` as the new first (highest) entry, above the
-`"songsheets.chordpro | songsheets.placement | songsheets.docx_io",` line:
+In `pyproject.toml`, in the `layers` list of the first import-linter contract, put
+`songsheets.check` in the entry "The wave-1 import layers" (above "File Structure") gives
+it, `"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"`. If a
+sibling already made that entry (it holds `songsheets.importers`, `songsheets.notes` or
+`songsheets.service`), add `songsheets.check` to it as its first module, for example
+`"songsheets.check | songsheets.notes",`. If not, add `"songsheets.check",` as a new entry
+directly above the `chordpro` entry, below `"songsheets.compose",` and the command entries
+if they are there. On `main` the list then starts:
 
 ```toml
 layers = [
@@ -709,17 +792,21 @@ layers = [
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
 ```
 
-If a sibling has already added layers above `docx_io`, `check` may share a line with any
-module it does not import (`"songsheets.check | songsheets.compose"`, say); it must stay
-above `docx_io` and below `cli`.
+Never put `check` in the `compose` entry or in its own entry stacked above or below one of
+`importers`, `notes` or `service`: either would let one of them import the other and make a
+`TestAllowedInternal` row wrong.
 
 - [ ] **Step 7: Add `check` to the expected module set (shared file: the fitness test)**
 
 These two edits may conflict with sibling plans; keep every module name and every row both
 sides add. In `tests/fitness/test_pure_imports.py`:
 
-1. In `test_the_real_rules_are_the_six_modules_and_the_placement_pair`, add `"check"` as the
-   last entry of the set in the first assertion:
+1. In `test_the_real_rules_are_the_six_modules_and_the_placement_pair`, change the
+   docstring's first line to
+   `"""When the real pyproject.toml is read, LAYERS should hold every module.` (the wording
+   every wave-1 plan uses; leave the test's name as it is) and add `"check"` to the set in
+   the first assertion, after `"render"` and before any other sibling's name (the canonical
+   order of "The wave-1 import layers"); on `main`:
 
    ```python
            assert names == {
@@ -734,16 +821,18 @@ sides add. In `tests/fitness/test_pure_imports.py`:
    ```
 
 2. In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add a row after the
-   `("docx_io", ...)` row. `check` sits above every module on `main`, so it may import all
-   six:
+   `("docx_io", ...)` row (after the `files` and `render` rows, if they are there). `check`
+   sits above every module on `main`, so it may import all six:
 
    ```python
                ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
    ```
 
-   If a sibling module already sits in a layer below `check` on the branch (`render` shares
-   the `docx_io` line in the `render` plan), add it to this row too; the failing test's
-   message gives the exact set.
+   With `files` or `render` on the branch (both join the `chordpro` entry), add them to this
+   row after `"docx_io"`. Add `"check"`, after `"render"` and before `"importers"`, to the
+   row of each of `compose`, `commands` and `cli` that is on the branch; the rows of
+   `importers`, `notes` and `service`, which share the entry, do not change. Write a changed
+   row on one line, then run `uv run ruff format tests/fitness/test_pure_imports.py`.
 
 - [ ] **Step 8: Run the import rules and the fitness tests**
 
@@ -780,10 +869,18 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 Rules document section 6 item 3: "every run's bold / italic / size / superscript combination
 is a row of the table in section 4." The set is built from each kind's profile, so a large
-print chart allows its own sizes (rules 2.6) and the regular sizes are not repeated here. One
-format is allowed that section 4 has no row for: a cue's superscript ordinal ending, bold
-italic 11 pt superscript (rules 2.5 item 3, the `st` of `1st`). The `local` test checks the
-regular sheets' formats against section 4 itself, that one aside (open question 4).
+print chart allows its own sizes (rules 2.6) and the regular sizes are not repeated here. A
+cue's ordinal ending (the `st` of `1st`) is on the line in a regular chart and superscript
+in a large print chart (the user's answer of 2026-12-08, open question 4; the user is adding
+it to rules 2.5 item 3 and section 4). So only a large print chart allows the superscript cue
+format, bold italic 12 pt superscript; in a regular chart a superscript ordinal ending is a
+6.3 break, and Task 4 reports one on the line in large print. The `local` test checks the
+regular sheets' formats against section 4, and the large print chart against section 4's
+"large print only" row.
+
+The two Lorem chart fixtures were made before that answer: their cue `1st` has a
+superscript `st`. Step 5 rewrites them with the `st` on the line, so they stay house-format
+samples for Task 7 to 9 (the `compose` plan's keyed comparison accepts either form).
 
 **Files:**
 
@@ -875,7 +972,7 @@ class TestAllowedFormats:
     """Tests of :func:`songsheets.check.allowed_formats`."""
 
     def test_chart(self) -> None:
-        """When a regular chart is asked for, allowed_formats should list its eleven formats.
+        """When a regular chart is asked for, allowed_formats should list its ten formats.
 
         Function under test: :func:`songsheets.check.allowed_formats`
         """
@@ -893,7 +990,6 @@ class TestAllowedFormats:
             Format(12, bold=True, italic=True),
             Format(12, italic=True),
             Format(11, bold=True, italic=True),
-            Format(11, bold=True, italic=True, superscript=True),
             Format(6),
         }
 
@@ -907,6 +1003,7 @@ class TestAllowedFormats:
 
         # Assert
         assert {Format(18, bold=True), Format(14), Format(11, bold=True), Format(7)} <= found
+        assert Format(12, bold=True, italic=True, superscript=True) in found
         assert Format(12) not in found
 
     def test_slide_lyrics(self) -> None:
@@ -968,15 +1065,17 @@ from tests.unit.test_profile_rules_document import _section
 
 pytestmark = pytest.mark.local
 
-CUE_ORDINAL = Format(11, bold=True, italic=True, superscript=True)
-"""Allowed by rules document 2.5 item 3 (a cue's ``st``), though section 4 has no row for it."""
+LARGE_PRINT_ONLY = "large print only"
+"""Marks a section 4 row for large print alone, such as a cue's superscript ordinal ending."""
 
 
-def _table_formats() -> set[Format]:
+def _table_formats(*, large_print_only: bool = False) -> set[Format]:
     """Return the format of every row of rules document section 4 that a run can have.
 
     The spacer row is a line break, not a run, and the two footer rows are the combined
-    file's footer, which ``check_footer`` judges; all three are left out.
+    file's footer, which ``check_footer`` judges; all three are left out. Rows whose element
+    says "large print only" are returned alone with ``large_print_only``, and left out
+    otherwise.
     """
     rows = [line for line in _section("4") if line.startswith("|")][2:]
     found: set[Format] = set()
@@ -986,6 +1085,8 @@ def _table_formats() -> set[Format]:
             pytest.fail(f"section 4 row {row!r} has fewer than five cells")
         element, bold, italic, size, other = cells[:5]
         if element == "Spacer line break" or "footer" in element:
+            continue
+        if (LARGE_PRINT_ONLY in element.lower()) != large_print_only:
             continue
         found.add(
             Format(
@@ -1002,7 +1103,7 @@ class TestAllowedFormatsAgainstTheRules:
     """allowed_formats against the quick reference table of the rules document."""
 
     def test_section_four(self) -> None:
-        """When section 4 is read, allowed_formats should give its rows, the cue ordinal aside.
+        """When section 4 is read, allowed_formats should give its rows for regular sheets.
 
         Function under test: :func:`songsheets.check.allowed_formats`
         """
@@ -1011,10 +1112,28 @@ class TestAllowedFormatsAgainstTheRules:
         kinds = [Kind(Sheet.KEYED_CHART), Kind(Sheet.SLIDE_LYRICS), Kind(Sheet.CONGREGATION_LYRICS)]
 
         # Act
-        ours = set().union(*(allowed_formats(kind) for kind in kinds)) - {CUE_ORDINAL}
+        ours = set().union(*(allowed_formats(kind) for kind in kinds))
 
         # Assert
         assert ours == listed
+
+    def test_the_large_print_only_row(self) -> None:
+        """When section 4's large print only row is read, a large print chart should allow it.
+
+        The row the user is adding (2026-12-08) reads
+        ``| Ordinal ending in a cue, large print only | yes | yes | 12 | superscript |``.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Arrange
+        listed = _table_formats(large_print_only=True)
+
+        # Act
+        ours = allowed_formats(Kind(Sheet.KEYED_CHART, large_print=True, keys=("G",)))
+
+        # Assert
+        assert listed == {Format(12, bold=True, italic=True, superscript=True)}
+        assert listed <= ours
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
@@ -1079,10 +1198,12 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
     Built from the kind's profile, so a large print chart allows its own sizes. A chart allows
     the title, authors, road map, tempo, labels, chords and lyrics (bold or regular body size,
     bold superscript), the small words (``sus``, ``maj``, ``add``), the instrumental note
-    (bold italic and italic body size, 2.7), the cue and its superscript ordinal ending (2.5
-    item 3) and the CCLI line. A slide lyrics sheet allows the title, authors, verse and
-    chorus, repeat marker, blank-slide note and CCLI line; a congregation sheet the same
-    without the marker and note. Fine spaces are judged apart (``check_runs``).
+    (bold italic and italic body size, 2.7), the cue and the CCLI line; a large print chart
+    also the cue's superscript ordinal ending (2.5 item 3: on the line in a regular chart,
+    superscript in large print, the user's answer of 2026-12-08). A slide lyrics sheet allows
+    the title, authors, verse and chorus, repeat marker, blank-slide note and CCLI line; a
+    congregation sheet the same without the marker and note. Fine spaces are judged apart
+    (``check_runs``).
 
     Raises:
         ValueError: The kind is a combined file, whose run formats are not checked yet.
@@ -1106,8 +1227,9 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
             Format(sheet.body_pt, bold=True, italic=True),
             Format(sheet.body_pt, italic=True),
             Format(sheet.cue_pt, bold=True, italic=True),
-            Format(sheet.cue_pt, bold=True, italic=True, superscript=True),
         }
+        if kind.large_print:
+            formats.add(Format(sheet.cue_pt, bold=True, italic=True, superscript=True))
     if sheet.repeat_marker_pt is not None:
         formats.add(Format(sheet.repeat_marker_pt, bold=True))
     if sheet.blank_slide_note_pt is not None:
@@ -1121,10 +1243,49 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
 ```
 
-Expected: every test passes. The `local` test needs `SONGSHEETS_RULES_DOC` set; unset, it
-fails by design with a message saying so.
+Expected: every test passes. The `local` tests need `SONGSHEETS_RULES_DOC` set; unset, they
+fail by design with a message saying so. They also need the user's edit of rules section 4
+(the "large print only" row; the user is making it): until then `test_the_large_print_only_row`
+fails, and says what is missing.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [ ] **Step 5: Put the cue's ordinal ending on the line in the two chart fixtures**
+
+The keyed and numbers fixtures each hold one cue `1st` whose `st` is a bold italic
+superscript run. Rewrite each file with that run on the line, keeping every other byte of
+every other part and each part's place, name, date and compression:
+
+```bash
+uv run python - <<'EOF'
+"""Put the cue's ordinal ending on the line in the two Lorem chart fixtures."""
+import zipfile
+from pathlib import Path
+
+OLD = (
+    b'<w:b/><w:i/><w:vertAlign w:val="superscript"/></w:rPr>'
+    b'<w:t xml:space="preserve">st</w:t>'
+)
+NEW = b'<w:b/><w:i/></w:rPr><w:t xml:space="preserve">st</w:t>'
+for name in ("keyed", "numbers"):
+    path = Path("tests/fixtures") / f"lorem-sample-{name}.docx"
+    with zipfile.ZipFile(path) as archive:
+        parts = [(info, archive.read(info)) for info in archive.infolist()]
+    found = [data.count(OLD) for info, data in parts if info.filename == "word/document.xml"]
+    assert found == [1], (name, found)
+    with zipfile.ZipFile(path, "w") as archive:
+        for info, data in parts:
+            if info.filename == "word/document.xml":
+                data = data.replace(OLD, NEW)
+            archive.writestr(info, data)
+    print(name, "rewritten")
+EOF
+python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py tests/fitness -q --no-testmon
+```
+
+Expected: `keyed rewritten`, `numbers rewritten`; every test passes (the `docx_io` tests
+still find the numbers fixture's superscript `7` runs, and the Lorem-only fitness test reads
+the same words). Running the script a second time stops at its `assert`: run it once.
+
+- [ ] **Step 6: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -1134,10 +1295,10 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
+git add src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py tests/fixtures/lorem-sample-keyed.docx tests/fixtures/lorem-sample-numbers.docx
 ```
 
 ```bash
@@ -1986,6 +2147,45 @@ class TestCheckRuns:
         # Assert
         assert findings == []
 
+    @pytest.mark.parametrize(
+        ("kind", "superscript", "expected"),
+        [
+            pytest.param(KEYED, False, set(), id="regular, on the line"),
+            pytest.param(KEYED, True, {"6.3"}, id="regular, superscript"),
+            pytest.param(LARGE_KEYED, True, set(), id="large print, superscript"),
+            pytest.param(LARGE_KEYED, False, {"2.5 item 3"}, id="large print, on the line"),
+        ],
+    )
+    def test_ordinal_ending_in_a_cue(
+        self, kind: Kind, superscript: bool, expected: set[str]
+    ) -> None:
+        """When a cue holds 1st, check_runs should want st on the line, superscript in large print.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        body, cue, title = (14.0, 12.0, 18.0) if kind.large_print else (12.0, 11.0, 16.0)
+        label = line(
+            run("Verse 1  ", body, bold=True),
+            run("intro: 1", cue, bold=True, italic=True),
+            run("st", cue, bold=True, italic=True, superscript=superscript),
+            run(" linea", cue, bold=True, italic=True),
+        )
+        lines = (
+            line(run("Lorem Ipsum", title, bold=True)),
+            line(run("Dolor Sit", 10, italic=True)),
+            SPACER,
+            label,
+            line(run("Lorem ipsum", body)),
+            line(run("CCLI Song # 0000000", 6), break_size=6),
+        )
+
+        # Act
+        findings = check_runs(numbered_lines(document(lines)), kind)
+
+        # Assert
+        assert rules(findings) == expected
+
     def test_combined_file_fonts_only(self) -> None:
         """When a combined file has odd sizes, check_runs should check only its fonts.
 
@@ -2209,6 +2409,22 @@ def _is_ccli(line: Line) -> bool:
     return _text_of(line).lstrip().startswith("CCLI")
 
 
+_ORDINAL_ON_THE_LINE = re.compile(r"[0-9](?:st|nd|rd|th)\b")
+
+
+def _ordinal_on_the_line(line: Line, sheet: SheetProfile) -> bool:
+    """Whether a cue on ``line`` (bold italic at the cue size) has ``1st`` all on the line.
+
+    Runs in any other format count as a gap, so a superscript ``st`` after a cue's ``1`` is
+    not on the line.
+    """
+    cue = Format(sheet.cue_pt or sheet.body_pt, bold=True, italic=True)
+    text = "".join(
+        run.text if Format.of(run) == cue else "\0" * len(run.text) for run in line.runs
+    )
+    return _ORDINAL_ON_THE_LINE.search(text) is not None
+
+
 def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     """Check every run's font and format (rules 6 item 3; 2.3 chord line item 1).
 
@@ -2217,9 +2433,12 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     chart's CCLI line may also be smaller than its size (rules 2.6). On a chart, every run of
     a chord line that is not a cue is bold: a run of spaces at a fine-space size that is not
     bold is reported as a fine space that is not bold (spec 12.2), and any other one as a
-    chord line that is not bold throughout. Each kind of break is one finding, naming its
-    first line and how many more there are. A combined file's fonts are checked; its formats
-    are not, yet.
+    chord line that is not bold throughout. A cue's ordinal ending (the ``st`` of ``1st``) is
+    on the line in a regular chart, where a superscript one is a format break, and
+    superscript in a large print chart, where one on the line is reported under 2.5 item 3
+    (the user's answer of 2026-12-08). Each kind of break is one finding, naming its first
+    line and how many more there are. A combined file's fonts are checked; its formats are
+    not, yet.
     """
     tallies = _Tallies()
     allowed = None if kind.is_combined else allowed_formats(kind)
@@ -2262,6 +2481,12 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
                 continue
             tallies.add(
                 "6.3", f"{fmt.describe()} text, which a {kind.sheet.value} does not use", numbered
+            )
+        if kind.is_chart and kind.large_print and _ordinal_on_the_line(line, sheet):
+            tallies.add(
+                "2.5 item 3",
+                "an ordinal ending in a cue on the line; large print puts it superscript",
+                numbered,
             )
     return tallies.findings()
 ```
@@ -2311,8 +2536,10 @@ file's blank lines are not checked (rules 3A item 9 uses small ones for column f
 
 A combined file's paragraph spacing is checked (the user's answer to open question 3,
 2026-12-08): each reading and song is its own paragraph, single spaced with 8 pt after (rules
-3A item 2). A paragraph with 0 pt after also passes, because rules 3A item 9 lets "the space
-between paragraphs" be closed up to fit a column. A single chart or lyrics sheet's spacing is
+3A item 2). A smaller space after, down to 0 pt, also passes: rules 3A item 9 lets "the space
+between paragraphs" be closed up to fit a column (the user's answer of 2026-12-08, open
+question 6: anything from 0 pt up to and including 8 pt passes; more than 8 pt, or line
+spacing other than single, is a break). A single chart or lyrics sheet's spacing is
 not checked: its one paragraph's space after has no visible effect, and the user's samples
 carry Word's default 8 pt. `docx_io` reads both values, resolved through styles, into
 `Paragraph.spacing_after` and `Paragraph.line_spacing` (twentieths of a point; 240 is single
@@ -2493,8 +2720,12 @@ class TestCheckParagraphSpacing:
             pytest.param(COMBINED, 160, 240, [], id="chords file, house spacing"),
             pytest.param(COMBINED_LYRICS, 160, 240, [], id="lyrics file, house spacing"),
             pytest.param(COMBINED, 0, 240, [], id="a gap closed up to fit a column"),
+            pytest.param(COMBINED, 80, 240, [], id="a gap closed up part way"),
             pytest.param(
-                COMBINED, 240, 240, ["12 pt after a paragraph, not 8 pt"], id="12 pt after"
+                COMBINED, 240, 240, ["12 pt after a paragraph, more than 8 pt"], id="12 pt after"
+            ),
+            pytest.param(
+                COMBINED, 170, 240, ["8.5 pt after a paragraph, more than 8 pt"], id="8.5 pt"
             ),
             pytest.param(
                 COMBINED_LYRICS, 160, 259, ["line spacing 1.08, not single"], id="1.08 lines"
@@ -2532,7 +2763,9 @@ class TestCheckParagraphSpacing:
         # Assert
         assert findings == [
             Finding(
-                "3A item 2", "line 1 (Lorem ipsum) and 1 more", "12 pt after a paragraph, not 8 pt"
+                "3A item 2",
+                "line 1 (Lorem ipsum) and 1 more",
+                "12 pt after a paragraph, more than 8 pt",
             )
         ]
 
@@ -2727,10 +2960,11 @@ def check_paragraph_spacing(
 ) -> list[Finding]:
     """Check a combined file's paragraphs are single spaced with 8 pt after (rules 3A item 2).
 
-    0 pt after passes too: rules 3A item 9 lets the space between paragraphs be closed up to
-    fit a column. A single chart or lyrics sheet is not checked: its one paragraph's space
-    after has no visible effect, and the house samples carry Word's default 8 pt. Each kind
-    of break is one finding, naming the first line of its first paragraph.
+    Less than 8 pt after, down to 0 pt, passes too: rules 3A item 9 lets the space between
+    paragraphs be closed up to fit a column (the user's answer of 2026-12-08). A single chart
+    or lyrics sheet is not checked: its one paragraph's space after has no visible effect,
+    and the house samples carry Word's default 8 pt. Each kind of break is one finding,
+    naming the first line of its first paragraph.
     """
     if not kind.is_combined:
         return []
@@ -2744,8 +2978,8 @@ def check_paragraph_spacing(
             continue
         after = paragraph.spacing_after or 0
         spacing = paragraph.line_spacing or _SINGLE_SPACING
-        if after not in (0, _SPACE_AFTER):
-            tallies.add("3A item 2", f"{after / 20:g} pt after a paragraph, not 8 pt", first)
+        if after > _SPACE_AFTER:
+            tallies.add("3A item 2", f"{after / 20:g} pt after a paragraph, more than 8 pt", first)
         if spacing != _SINGLE_SPACING:
             ratio = round(spacing / _SINGLE_SPACING, 2)
             tallies.add("3A item 2", f"line spacing {ratio:g}, not single", first)
@@ -2844,7 +3078,10 @@ under a lyric line"), and 2.3 label line item 1 (the labels and their spellings)
 "`check` on single charts ... with the label `Turn` | ... reports that one break by name ...
 a chart with the label `Refrain` reports none", and the `Reading` label is not reported
 (spec 12.3). Item 7 is judged on bold against regular only; sizes are `check_runs`' job, so
-an 11 pt chart is reported once, under 6.3.
+an 11 pt chart is reported once, under 6.3. A chart whose lyric lines start before its first
+section label is reported once, as "words before the first section label" (the user's answer
+of 2026-12-08: the importer may guess a `Verse` label for a legacy chart, but a chart labels
+every section); a note or a chord-only line there is not reported.
 
 **Files:**
 
@@ -3018,6 +3255,39 @@ class TestCheckChartLines:
         assert len(findings) == expected
         assert all(finding.rule == "2.3 label line item 1" for finding in findings)
 
+    def test_words_before_the_first_label(self) -> None:
+        """When lyric lines come before the first section label, it should be reported once.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(CHORDS, LYRIC, LYRIC, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "2.3 label line", "line 6 (Lorem ipsum)", "words before the first section label"
+            )
+        ]
+
+    def test_a_note_and_chords_before_the_first_label(self) -> None:
+        """When only an intro note and a chord-only line come before the label, nothing is wrong.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        intro = line(run("intro:", 11, bold=True, italic=True), run("  A E | D", bold=True))
+        doc = chart(intro, line(run("A E | D", bold=True)), SPACER, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
     def test_note_with_chords(self) -> None:
         """When an outro note carries its chords, check_chart_lines should not want a lyric.
 
@@ -3092,20 +3362,31 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
     without a number. Every other bold line, apart from the header and a note (rules 2.7), is
     a chord line; it must be followed by a regular line (a lyric line), unless it is spaced as
     a chord-only line (one space between chords and bars, rules 2.4 item 3), which may stand
-    alone or sit under a lyric line. Sizes are not judged here; ``check_runs`` does that.
+    alone or sit under a lyric line. A lyric line before the first label is reported once:
+    every section of a chart is labeled (the user's answer of 2026-12-08). Sizes are not
+    judged here; ``check_runs`` does that.
     """
     if not kind.is_chart:
         return []
     findings: list[Finding] = []
     header = _header_numbers(lines)
+    labeled = False
+    words_before: NumberedLine | None = None
     for position, numbered in enumerate(lines):
         line = numbered.line
-        if numbered.number in header or not _is_bold_line(line) or _is_note(line):
+        if numbered.number in header:
+            continue
+        unlabeled_words = not labeled and _is_regular_line(line) and not _is_ccli(line)
+        if unlabeled_words and words_before is None:
+            words_before = numbered
+        if not _is_bold_line(line) or _is_note(line):
             continue
         text = _plain_text(line)
         if is_label(text):
+            labeled = True
             continue
         if looks_like_label(text):
+            labeled = True
             findings.append(
                 Finding(
                     "2.3 label line item 1",
@@ -3121,6 +3402,10 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
             findings.append(
                 Finding("6.7", _where(numbered), "a chord line with no lyric line under it")
             )
+    if words_before is not None:
+        findings.append(
+            Finding("2.3 label line", _where(words_before), "words before the first section label")
+        )
     return findings
 ```
 
@@ -3418,7 +3703,7 @@ from songsheets.docx_io import read_docx
 from tests.unit.test_profile_rules_document import RULES_DOC_ENV, _rules_text, _section
 ```
 
-Add after the `CUE_ORDINAL` docstring:
+Add after the `LARGE_PRINT_ONLY` docstring:
 
 ```python
 SAMPLES = (
@@ -3454,6 +3739,12 @@ class TestTheUsersSamples:
         assert findings == []
 ```
 
+The user's own two chart samples may still have a superscript `st` in a cue, as the Lorem
+fixtures did before Task 2, Step 5. If `test_sample_passes` then reports one 6.3 finding
+for a bold italic superscript 11 pt run on those two, the rule is right and the sample is
+older than the user's answer of 2026-12-08: report it to the user (open question 7), do not
+loosen the rule.
+
 - [ ] **Step 2: Run the tests and see them fail**
 
 ```bash
@@ -3475,9 +3766,10 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
 
     In this order: the page (6.2), the footer (1.1, 1.5), what the file holds that the house
     format never uses (6.1, 6.4, 1.2, 1.3), paragraphs and column breaks (6.1, 6.4), a
-    combined file's paragraph spacing (3A item 2), run fonts and formats (6.3), empty lines
-    (6.5, 1.4), the first and last lines (6.6), and a chart's labels and chord lines (2.3,
-    6.7). An empty list means the sheet passes.
+    combined file's paragraph spacing (3A item 2), run fonts and formats (6.3, and a cue's
+    ordinal ending, 2.5 item 3), empty lines (6.5, 1.4), the first and last lines (6.6), and a
+    chart's labels, words before the first label and chord lines (2.3, 6.7). An empty list
+    means the sheet passes.
     """
     lines = numbered_lines(document)
     return [
@@ -4262,8 +4554,10 @@ and a function that runs it. ``songsheets.cli`` lists every command and dispatch
 Conventions every command keeps (spec section 4.3):
 
 - Results go to standard output; notes and errors go to standard error.
-- A command that cannot do what was asked raises ``CommandError`` with a message that names
-  the file or option at fault; ``sheets`` prints it and exits with status 1.
+- A command that cannot do what was asked either raises ``CommandError`` with a message
+  that names the file or option at fault (``sheets`` prints it and exits with status 1), or,
+  when the command documents exit statuses of its own, prints such a message itself and
+  returns its own status (``sheets check`` returns 2 for "could not check").
 - A command never prints song words or Scripture beyond the first two words of a line
   (spec rule 7.1), and never edits the file it reads.
 """
@@ -4392,11 +4686,12 @@ conflict keep one copy of each line and every module both sides name.
    ```
 
 2. `pyproject.toml`, the `layers` list: `songsheets.cli` and then `songsheets.commands`
-   must be the two highest entries, above `songsheets.check` (which `commands` imports) and
-   above the line holding `songsheets.render`. If they are absent, add them as the first two
-   entries; if they are present but `"songsheets.check",` sits above them, move it below
-   `"songsheets.commands",`. The list then starts like this (other sibling modules may sit
-   between these lines):
+   must be the two highest entries, above the entry holding `songsheets.check` (which
+   `commands` imports) and above the line holding `songsheets.render`. If they are absent,
+   add them as the first two entries (Task 1 already put `check` below any entry they could
+   sit under). The list then starts like this (with sibling modules on the branch, the
+   `compose` entry and the rest of `check`'s entry are as "The wave-1 import layers" gives
+   them):
 
    ```toml
    layers = [
@@ -4406,14 +4701,21 @@ conflict keep one copy of each line and every module both sides name.
    ```
 
 3. `tests/fitness/test_pure_imports.py`: the expected set in
-   `test_the_real_rules_are_the_six_modules_and_the_placement_pair` must hold `"cli"` and
-   `"commands"` (add them if absent). In `TestAllowedInternal`, the rows for `check`,
-   `commands` and `cli` must each list every module in a lower layer. Add `"check"` to the
-   `commands` and `cli` rows, and add the `commands` and `cli` rows if absent. On a branch
-   holding only `main`, this plan and the `render` plan, the rows are:
+   `test_the_real_rules_are_the_six_modules_and_the_placement_pair` must hold `"commands"`
+   and `"cli"`, as its last two names (add them if absent). In `TestAllowedInternal`, the
+   rows for `check`, `commands` and `cli` must each list exactly the modules on the branch in
+   a lower entry, as "The wave-1 import layers" gives them. If the `commands` and `cli` rows
+   are present (the `paragraphs` plan ran first), Task 1 already gave them `"check"`; leave
+   them. If absent, add them as the last two rows, each written on one line, then run
+   `uv run ruff format tests/fitness/test_pure_imports.py`. On a branch holding only `main`,
+   this plan and the `render` plan, the formatted rows are:
 
    ```python
-            ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"}),
+            ("render", {"profile", "metrics", "chords"}),
+            (
+                "check",
+                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"},
+            ),
             (
                 "commands",
                 {
@@ -4444,9 +4746,9 @@ conflict keep one copy of each line and every module both sides name.
    ```
 
    With other sibling modules on the branch (`notes`, `compose` ...), each row also lists
-   those below it; the failing test's message gives the exact set `allowed_internal` returns.
-   (`check` gets `render` in its row only because `render` shares the `docx_io` line; `check`
-   never imports it.)
+   those below it, in the canonical order; the failing test's message gives the exact set
+   `allowed_internal` returns. (`check` gets `render` in its row only because `render` shares
+   the `docx_io` line; `check` never imports it.)
 
 - [ ] **Step 4: Install the entry point and run the tests**
 
@@ -4484,9 +4786,11 @@ lists only `Lorem Ipsum - G.docx`, so nothing was written beside the checked fil
 
 The `paragraphs` plan (its Task 4, Step 6) adds a `## Commands built so far` section to
 `README.md`, directly above `## Rules the toolkit keeps`, with a table of commands. If the
-section is there, add only this row to its table, below the header rows (keep any other
-command's row). If it is absent, add the section as that plan writes it, with this row as
-its only command row:
+section is there, add only this row to its table, keeping the rows in alphabetical order of
+command (this `sheets check` row directly below the header rows, above the `sheets
+paragraphs` row; keep any other command's row). If it is absent, add the section directly
+above `## Rules the toolkit keeps`, with the same heading, sentence and table header that
+plan writes, and this row as its only command row:
 
 ```markdown
 ## Commands built so far
@@ -4498,7 +4802,8 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 | `sheets check <file.docx>` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. Exit status 0 when it passes, 1 when it breaks a rule, 2 when it cannot be checked. Reads the file and changes nothing |
 ```
 
-On a merge with the `paragraphs` branch, keep both rows.
+On a merge with the `paragraphs` branch, keep one section and both rows, `sheets check`
+first, then `sheets paragraphs`.
 
 ```bash
 uv run pre-commit run markdownlint-cli2 --files README.md
@@ -4584,29 +4889,49 @@ Then check it landed: `git log --oneline -1` shows the message above.
    has no visible effect and the samples carry Word's default 8 pt.* Task 5's
    `check_paragraph_spacing` does this. It also passes a paragraph with 0 pt after, because
    3A item 9 lets the space between paragraphs be closed up to fit a column; see question 6.
-4. **The cue's superscript ending.** Rules 2.5 item 3 makes `st` in `1st` superscript bold
-   italic 11 pt, but the section 4 table has no row for it. `check` allows it. Add a row to
-   section 4 (a section 13 change to the rules document)?
+4. **The cue's superscript ending.** *Answered 2026-12-08: an ordinal ending in a cue is
+   superscript in large print (14 pt body) and on the line in a regular sheet (12 pt). The
+   user is changing rules 2.5 item 3 to "Ordinal endings inside a cue are on the line in a
+   regular chart, and superscript bold italic in a large print chart: 1 + superscript `st`."
+   and adding the section 4 row "| Ordinal ending in a cue, large print only | yes | yes |
+   12 | superscript |".* Folded into Task 2 (`allowed_formats`, the fixtures, the local
+   test) and Task 4 (`check_runs`). The question as first asked: rules 2.5 item 3 makes
+   `st` in `1st` superscript bold italic 11 pt, but the section 4 table has no row for it.
+   `check` allows it. Add a row to section 4 (a section 13 change to the rules document)?
 5. **Older congregation sheets named `- lyrics`.** Eight are named like slide sheets
    (decision D7). `check` goes by the name, so it checks them as slide sheets and says so in
    its first line. Is that enough, or should `check` look at the content when the name says
    `lyrics`, as `build` does? *Answered 2026-12-08: going by the file name is good enough; no
    change.*
-6. **A combined file's paragraph with no space after.** Rules 3A item 2 says 8 pt after each
+6. **A combined file's paragraph with no space after.** *Answered 2026-12-08: from 0 pt up to
+   and including 8 pt passes; more than 8 pt, or line spacing other than single, is a break.*
+   Folded into Task 5. The question as first asked: rules 3A item 2 says 8 pt after each
    paragraph, and item 9 lets "the space between paragraphs" be closed up when a song is a
    line or two too long for its column. `check_paragraph_spacing` therefore passes 0 pt as
    well as 8 pt, and reports any other value. Is 0 pt the only closed-up value, or should
    other small values (say 2 or 4 pt) pass too?
+7. **The user's own chart samples and the ordinal ending.** The Lorem chart fixtures had a
+   superscript `st` in a cue, copied from the user's samples beside the rules document; Task
+   2, Step 5 puts it on the line in the fixtures. If the user's own two chart samples still
+   have it superscript, the `local` test `test_sample_passes` reports one 6.3 break on each
+   until the samples are updated. Does the user plan to update the samples along with the
+   rules document?
+8. **Which rules item "words before the first section label" cites.** The user asked for the
+   check on 2026-12-08; the rules document has no item for it yet. Task 6 reports it under
+   `2.3 label line`. Should the rules document gain an item (2.3 label line item 2, say) for
+   the report to name?
 
 ## Resume State
 
 - Last completed task: none (no task started)
 - Commit SHA: none
-- Checkboxes: 0/64 ticked
+- Checkboxes: 0/65 ticked
 - Next task: Task 1, The kind of sheet from its file name
 - Known-failing tests / caveats: Tasks 1 to 8 need only `main`. Task 1, Step 1 adds
   `PACKET_LYRICS` to `profile.py`; its `local` test needs rules document 3A item 11 to state
-  the combined lyrics file's page (the user is adding it). Task 9 needs the `render`
+  the combined lyrics file's page (the user is adding it); Task 2's `local` test needs the
+  section 4 "large print only" row the user is adding, and Task 2, Step 5 rewrites the two
+  chart fixtures once (run it once only). Task 9 needs the `render`
   package's `convert`, `page_count` and `RenderError` on the branch (it stops BLOCKED
   without them), and creates `cli.py` and `commands/__init__.py` as the `paragraphs` plan
   writes them unless that plan has already run. Edits to `pyproject.toml`,

@@ -116,13 +116,20 @@ What sibling and later plans take from this one, so they can be written against 
   `judge_shortcut(path, target)` (Task 4): missing means write `shortcut_bytes(target)`
   through `files.write_new`; the same means leave it; different stops the run and names
   where it points, unless `--overwrite`, which goes through `files.replace_with_backup`.
-- **`paragraphs` (`songsheets.notes`)** checks a reading. The interface this plan expects:
-  `numbered_paragraphs(read_docx(path))` for the paragraphs, `pick(paragraphs,
-  ParagraphRange(p.first, p.last))` for the texts (an error past the end), and
+- **`paragraphs` (`songsheets.notes`)** checks a reading. The interface this plan expects,
+  as the `paragraphs` plan defines it: `read_notes(path).paragraphs` for the numbered
+  paragraphs (it reads a `.docx`, `.txt` or `.md` notes file, reads a tab as a space, and
+  raises `NotesError` naming the file for any file it cannot read), `pick(paragraphs,
+  ParagraphRange(p.first, p.last))` for the texts (`NotesError` past the end), and
   `reading_hash(texts)` compared with `p.hash`, where `p` is a `Paragraphs` of this plan.
-  `reading_hash` gives four lowercase hexadecimal digits, and this plan keeps `p.hash` in
-  lowercase, so the two compare directly. This plan does not import `notes`, so either can
-  land first.
+  The command must not call `numbered_paragraphs(read_docx(path))` itself: that drops tabs
+  and reads only `.docx`, so its hashes would differ from the ones `sheets paragraphs`
+  prints. `reading_hash` gives four lowercase hexadecimal digits, and this plan keeps
+  `p.hash` in lowercase, so the two compare directly. A range is written with the digits 0
+  to 9 only, in both plans (`[0-9]`, not `\d`, in Task 2's pattern), so a range one plan
+  accepts the other does too. A `readings-from` file of any kind is found here; `read_notes`
+  refuses a kind other than `.docx`, `.txt` or `.md`. This plan does not import `notes`, so
+  either can land first.
 - **`files`** writes the shortcut bytes. The interface this plan expects, as the `files`
   plan defines it: `write_new(target: Path, data: bytes) -> None` and
   `replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None`.
@@ -136,14 +143,12 @@ sibling plans also edit, each in its own step:
 - `tests/fitness/test_pure_imports.py`: one name in a set and one row in a table (Task 1,
   Step 6).
 
-When merging with a sibling that also adds modules, keep every sibling's module. `service`
-imports `profile`, `chords` and `chordpro`, and nothing else in the package, so it may share
-an entry with any module that neither imports it nor is imported by it (`notes`, `check`,
-`files`, `render`, `importers`). It must sit **below** `compose` and any command module
-(`commands`, `cli`), which import it or will. Every module's row in `TestAllowedInternal`
-lists every module in the entries below its own, so two independent modules stacked as two
-entries would each change the upper one's row: join independent modules in one entry
-instead. When `compose` sits in an entry above `service`'s, `compose`'s row gains
+When merging with a sibling that also adds modules, keep every sibling's module, as "The
+wave-1 import layers" (above "File Structure") says. `service` imports `profile`, `chords`
+and `chordpro`, and nothing else in the package, so it shares the entry
+`"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"` with
+the other modules that import only the core ones. It sits **below** `compose` and the
+command modules (`commands`, `cli`), which import it or will, and their rows gain
 `"service"` (Task 1, Steps 5 and 6 say how). This plan does not touch `profile.py`, `cli.py`
 or `README.md`.
 
@@ -181,6 +186,82 @@ user before changing one.
 - **A `chart:` variant** matches a `.docx` directly in the song folder whose name, less
   `.docx`, ends with a space and the note, or with the note in parentheses, letter case
   ignored. Exactly one must match.
+
+## The wave-1 import layers (the same text in all seven wave-1 plans)
+
+The `files`, `render`, `compose`, `importers`, `service`, `paragraphs` (`notes`, `commands`,
+`cli`) and rule checker (`check`) plans each add modules to the import-linter `layers`
+contract in `pyproject.toml` and to `tests/fitness/test_pure_imports.py`. They may run in
+parallel worktrees and merge in any order, or one after another on `main`. They all aim at
+one final layout, so any order gives the same two files.
+
+Once all seven have landed, the `layers` list reads:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.compose",
+    "songsheets.check | songsheets.importers | songsheets.notes | songsheets.service",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+Why each sits where it does: `files` and `render` import no `songsheets` module, so they join
+the `chordpro` entry. `check`, `importers`, `notes` and `service` import only the six core
+modules and none of each other, so they share one entry (two independent modules stacked as
+two entries would wrongly let the upper one import the lower). `compose` sits above `service`:
+its later combined-files work reads `service`'s `ResolvedService`. `commands` imports `notes`,
+`check` and `render` now and every module later; `cli` imports `commands`.
+
+In `tests/fitness/test_pure_imports.py`, the finished state is:
+
+- `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair` keeps its
+  name. Its docstring's first line is
+  `"""When the real pyproject.toml is read, LAYERS should hold every module.` and its
+  `assert names == {...}` set names every module on the branch, in this order (the
+  canonical order): `profile`, `metrics`, `chords`, `chordpro`, `placement`, `docx_io`,
+  `files`, `render`, `check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`.
+- `TestAllowedInternal.test_each_module_may_import_the_lower_layers` has these rows after
+  the `docx_io` row, in this order, each set's names in the canonical order. A row lists
+  exactly the modules in the entries below its module's entry:
+
+  ```python
+  ("files", {"profile", "metrics", "chords"}),
+  ("render", {"profile", "metrics", "chords"}),
+  ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service"}),
+  ("commands", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose"}),
+  ("cli", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose", "commands"}),
+  ```
+
+- `TestAllowedInternal.test_an_unknown_module_raises` asks for `"no_such_module"`, not
+  `"compose"` (the `compose` plan makes this change, since `compose` becomes a real module).
+
+**Merge recipe.** On any branch, the `layers` list and the rows are the final ones above with
+every module that is not on the branch left out, and an entry left empty dropped. A module is
+on the branch when its source is there or the step being carried out adds it. So the step
+that adds a module:
+
+1. puts it in the `layers` list in the entry the final list gives it, after the modules the
+   final list puts before it in that entry; if no module of that entry is on the branch yet,
+   it makes the entry, between the entries the final list puts around it;
+2. adds its name to the `assert names == {...}` set, at its place in the canonical order;
+3. adds its own row, at its place in the row order, listing only the modules on the branch
+   that its final row lists;
+4. adds its name, at its place in the canonical order, to the row of every module on the
+   branch whose final row holds it.
+
+Write a new or changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`, which splits the long ones. On a merge
+conflict in either file, keep both sides' modules and write the lines out again from the final
+layout; never pick one side.
 
 ## File Structure
 
@@ -657,17 +738,17 @@ layers = [
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
 ```
 
-If siblings have already added entries above the `chordpro` entry, look at the entry
-directly above it:
+If siblings have already added entries above the `chordpro` entry, follow "The wave-1
+import layers" (above "File Structure"):
 
-- It holds only modules that neither import `service` nor are imported by it
-  (`songsheets.notes`, `songsheets.check`): add `service` to that entry instead of a new
-  one, `"songsheets.notes | songsheets.service"`. A separate entry would put `service` in
-  the layers below `notes`, and `notes`'s `TestAllowedInternal` row would then be wrong.
-- It holds `songsheets.compose`, a command module (`songsheets.commands`, `songsheets.cli`)
-  or any module that imports `service`: keep it where it is and put `"songsheets.service",`
-  as a new entry directly above the `chordpro` entry, below it. Step 6 then adds
-  `"service"` to the rows of every module in the entries above.
+- An entry holding `songsheets.check`, `songsheets.importers` or `songsheets.notes` (the
+  entry `service` shares with them): add `| songsheets.service` at its end, for example
+  `"songsheets.notes | songsheets.service"`. A separate entry would let one of them import
+  the other, and one `TestAllowedInternal` row would then be wrong.
+- No such entry, only `songsheets.compose` or command modules (`songsheets.commands`,
+  `songsheets.cli`): keep them where they are and put `"songsheets.service",` as a new entry
+  directly above the `chordpro` entry, below them. Step 6 then adds `"service"` to their
+  rows.
 
 If a sibling added `songsheets.files` or `songsheets.render` to the `chordpro` entry, leave
 it there.
@@ -684,7 +765,11 @@ This edit may conflict with sibling plans too; keep every sibling's module when 
            assert names == {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}
    ```
 
-   with (keeping any names a sibling has added):
+   with (keeping any names a sibling has added, in the canonical order of "The wave-1
+   import layers", where `"service"` comes after `"notes"` and before `"compose"`), and
+   change the test's docstring first line to
+   `"""When the real pyproject.toml is read, LAYERS should hold every module.` (the wording
+   every wave-1 plan uses; leave the test's name as it is):
 
    ```python
            assert names == {
@@ -699,21 +784,23 @@ This edit may conflict with sibling plans too; keep every sibling's module when 
    ```
 
 2. In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add this row after
-   the `("docx_io", ...)` row:
+   the `("docx_io", ...)` row (after the `check`, `importers` and `notes` rows and before the
+   `compose` row, if those are there):
 
    ```python
                ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
    ```
 
    The set is every module in the layers below `service`'s entry: if a sibling added a
-   module to one of those layers (`files` or `render` in the `chordpro` entry, for
-   example), add its name to the set too.
+   module to one of those layers (`files` or `render` in the `chordpro` entry), add its name
+   to the set too, after `"docx_io"` (`"files"` before `"render"`).
 
-3. If Step 5 put `service` in an entry of its own below a sibling's entry (`compose`, for
-   example), add `"service"` to the expected set of each row for a module in the entries
-   above it. With `compose` directly above, its row becomes
+3. Add `"service"`, after `"notes"` (or wherever the canonical order puts it), to the row of
+   each of `compose`, `commands` and `cli` that is on the branch. With `compose` on the
+   branch alone, its row becomes
    `("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "service"})`.
-   If Step 5 joined `service` to a sibling's entry instead, no other row changes.
+   The rows of `check`, `importers` and `notes`, which share `service`'s entry, do not
+   change. Write a changed row on one line before the `ruff format` below.
 
 Run:
 
@@ -1194,6 +1281,12 @@ class TestParseDescription:
                 "'two @3f9a'",
                 id="paragraphs in words",
             ),
+            pytest.param(
+                " | paragraphs " + chr(0x664) + " @3f9a",
+                "line 3: the reading Psalm 1:1 ESV: paragraphs takes 4 or 4-6 and a hash, not "
+                "'" + chr(0x664) + " @3f9a'",
+                id="a digit of another script",
+            ),
         ],
     )
     def test_faulty_reading(self, option: str, expected: str) -> None:
@@ -1403,7 +1496,9 @@ _ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
 _READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
 _SEPARATOR = " | "
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_PARAGRAPHS = re.compile(r"(?P<first>\d+)(?:-(?P<last>\d+))?(?:\s+@(?P<hash>\S*))?")
+# [0-9], not \d: \d also matches other scripts' digits, which the paragraphs plan's
+# notes.parse_range refuses, so both read a range by one rule.
+_PARAGRAPHS = re.compile(r"(?P<first>[0-9]+)(?:-(?P<last>[0-9]+))?(?:\s+@(?P<hash>\S*))?")
 _HASH = re.compile(r"[0-9a-fA-F]{4}")
 _SKIP_LAST = re.compile(r"skip last (?P<count>\d+) songs?")
 _CAPO_WORD = re.compile(r"\bcapo\b\s*(?P<count>\d+)?", re.IGNORECASE)
@@ -1750,7 +1845,7 @@ uv run ruff format --check src/songsheets/service tests/unit/test_service_descri
 uv run mypy
 ```
 
-Expected: `51 passed`; ruff `All checks passed!` and
+Expected: `52 passed`; ruff `All checks passed!` and
 `4 files already formatted`; mypy `Success: no issues found`.
 
 - [ ] **Step 5: Commit**
@@ -3505,10 +3600,12 @@ uv run mypy
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -q -m "not local"
 ```
 
-Expected: every command passes. The five test files of this plan add 152 tests.
+Expected: every command passes. The five test files of this plan add 153 tests.
 The code of all five tasks was joined in one scratch copy of `main` on 2026-12-08 and passed
 ruff, mypy, `lint-imports`, the fitness tests and these tests; after the plan's review the
-same day, the revised code passed again, all 152 tests included.
+same day, the revised code passed again, all 152 tests included. (The 153rd, a digit of
+another script in `paragraphs`, and the `[0-9]` pattern it tests were added when the wave-1
+plans were reconciled, and have not been run.)
 
 ## Spec coverage
 
@@ -3537,6 +3634,6 @@ same day, the revised code passed again, all 152 tests included.
 - Checkboxes: 0/28 ticked
 - Next task: Task 1: The service data and the package's place in the import rules
 - Known-failing tests / caveats: none. The shared-file steps (Task 1, Steps 5 and 6) may
-  conflict with sibling wave-1 plans; merge by keeping every module, with `service` below
-  `compose` and joined to an independent sibling's entry where one sits directly above the
-  `chordpro` entry (see "Shared files" and Task 1, Steps 5 and 6).
+  conflict with sibling wave-1 plans; merge by keeping every module, with `service` in the
+  `check | importers | notes | service` entry below `compose` (see "The wave-1 import
+  layers", "Shared files" and Task 1, Steps 5 and 6).

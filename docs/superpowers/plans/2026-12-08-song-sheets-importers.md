@@ -84,15 +84,14 @@ they need `files`, `compose` and `render`.
   worktrees. This plan's edits to shared files are each one small step: the import-linter
   `layers` list in `pyproject.toml` and the module set in `tests/fitness/test_pure_imports.py`
   (Task 1), and one new function in `src/songsheets/chords.py` (Task 2; no sibling plan edits
-  `chords.py`). On a merge conflict there, keep every sibling's module and follow the rule the
-  sibling plans share: a new module joins an existing entry whose modules it neither imports
-  nor is imported by, otherwise it sits directly below the module that will import it.
-  `importers` imports only the six core modules and will be imported only by the command
-  modules (`songsheets.commands`, `songsheets.cli`), so it joins the entry of `compose`,
-  `notes`, `check` or `service` (`"songsheets.compose | songsheets.importers"`), never the
-  `chordpro` entry and never above the command modules. Its `TestAllowedInternal` row lists
-  every module in the entries below its own, and every module in an entry above it gets
-  `"importers"` in its row (Task 1, Steps 5 and 6 say how).
+  `chords.py`). On a merge conflict there, keep every sibling's module and follow "The
+  wave-1 import layers" (above "File Structure"), which all seven plans share. `importers`
+  imports only the six core modules, so it shares the entry
+  `"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"` with
+  the other modules that do, below `compose` and the command modules (which may import it)
+  and above the `chordpro` entry. Its `TestAllowedInternal` row lists every module in the
+  entries below its own, and the rows of `compose`, `commands` and `cli`, when present, get
+  `"importers"` (Task 1, Steps 5 and 6 say how).
 
 ## Scope
 
@@ -130,6 +129,82 @@ None of this plan's tasks waits for a sibling. Later pieces use it through these
 | `sheets catalog` (step 4) | the same, plus `read_chart_name` (keys, capo, note, `plain`) to pick the reference key of a numbers chart and to pass over large print and partial charts |
 | `compose` | reads what the importer writes. Two source forms here are new and must be read the same way by `compose`: chords, bars and cues after the last word are the lyric's trailing spaces with marks and `\|` characters in them (`Lorem ipsum  [A] [E] \| [D]`, spec 5 rule 3 and D28; the `compose` plan's decision 2 reads them so), and a bar line over the words is an annotation, `[*\|]`. The `compose` plan as written prints every annotation inside the words as a bold italic 11 pt cue, so `[*\|]` would print as a cue, not a bar (its open question 4, and open question 4 here); the answer settles both plans |
 | `sheets build` (for `compose`'s `FolderChart`) | `compose` takes the folder's charts as `FolderChart(name, labels)`. This plan defines no `FolderChart` and never imports `compose`: `sheets build` builds each one from the chart's file name and the section labels of `import_file(...).song` |
+
+## The wave-1 import layers (the same text in all seven wave-1 plans)
+
+The `files`, `render`, `compose`, `importers`, `service`, `paragraphs` (`notes`, `commands`,
+`cli`) and rule checker (`check`) plans each add modules to the import-linter `layers`
+contract in `pyproject.toml` and to `tests/fitness/test_pure_imports.py`. They may run in
+parallel worktrees and merge in any order, or one after another on `main`. They all aim at
+one final layout, so any order gives the same two files.
+
+Once all seven have landed, the `layers` list reads:
+
+```toml
+layers = [
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.compose",
+    "songsheets.check | songsheets.importers | songsheets.notes | songsheets.service",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
+    "songsheets.chords",
+    "songsheets.metrics",
+    "songsheets.profile",
+]
+```
+
+Why each sits where it does: `files` and `render` import no `songsheets` module, so they join
+the `chordpro` entry. `check`, `importers`, `notes` and `service` import only the six core
+modules and none of each other, so they share one entry (two independent modules stacked as
+two entries would wrongly let the upper one import the lower). `compose` sits above `service`:
+its later combined-files work reads `service`'s `ResolvedService`. `commands` imports `notes`,
+`check` and `render` now and every module later; `cli` imports `commands`.
+
+In `tests/fitness/test_pure_imports.py`, the finished state is:
+
+- `TestLoadRules.test_the_real_rules_are_the_six_modules_and_the_placement_pair` keeps its
+  name. Its docstring's first line is
+  `"""When the real pyproject.toml is read, LAYERS should hold every module.` and its
+  `assert names == {...}` set names every module on the branch, in this order (the
+  canonical order): `profile`, `metrics`, `chords`, `chordpro`, `placement`, `docx_io`,
+  `files`, `render`, `check`, `importers`, `notes`, `service`, `compose`, `commands`, `cli`.
+- `TestAllowedInternal.test_each_module_may_import_the_lower_layers` has these rows after
+  the `docx_io` row, in this order, each set's names in the canonical order. A row lists
+  exactly the modules in the entries below its module's entry:
+
+  ```python
+  ("files", {"profile", "metrics", "chords"}),
+  ("render", {"profile", "metrics", "chords"}),
+  ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("service", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render"}),
+  ("compose", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service"}),
+  ("commands", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose"}),
+  ("cli", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files", "render", "check", "importers", "notes", "service", "compose", "commands"}),
+  ```
+
+- `TestAllowedInternal.test_an_unknown_module_raises` asks for `"no_such_module"`, not
+  `"compose"` (the `compose` plan makes this change, since `compose` becomes a real module).
+
+**Merge recipe.** On any branch, the `layers` list and the rows are the final ones above with
+every module that is not on the branch left out, and an entry left empty dropped. A module is
+on the branch when its source is there or the step being carried out adds it. So the step
+that adds a module:
+
+1. puts it in the `layers` list in the entry the final list gives it, after the modules the
+   final list puts before it in that entry; if no module of that entry is on the branch yet,
+   it makes the entry, between the entries the final list puts around it;
+2. adds its name to the `assert names == {...}` set, at its place in the canonical order;
+3. adds its own row, at its place in the row order, listing only the modules on the branch
+   that its final row lists;
+4. adds its name, at its place in the canonical order, to the row of every module on the
+   branch whose final row holds it.
+
+Write a new or changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`, which splits the long ones. On a merge
+conflict in either file, keep both sides' modules and write the lines out again from the final
+layout; never pick one side.
 
 ## File Structure
 
@@ -440,11 +515,12 @@ Expected: `4 passed`; ruff `All checks passed!` and the files already formatted;
 This is the only change to `pyproject.toml` in this plan. It may conflict with sibling plans
 that add modules to the same list; keep every sibling's module when merging. In the
 `[[tool.importlinter.contracts]]` block named "The pure modules form layers and never import
-upward", look at the entries above the
-`"songsheets.chordpro | songsheets.placement | songsheets.docx_io",` line:
+upward", put `songsheets.importers` in the entry "The wave-1 import layers" gives it,
+`"songsheets.check | songsheets.importers | songsheets.notes | songsheets.service"`:
 
-- **None (as on `main`).** Add `"songsheets.importers",` as a new entry directly above that
-  line, so the list reads:
+- **No module of that entry is on the branch (as on `main`).** Add
+  `"songsheets.importers",` as a new entry directly above the `chordpro` entry (and below
+  `compose` and the command modules, if they are there). On `main` the list reads:
 
   ```toml
   layers = [
@@ -456,28 +532,23 @@ upward", look at the entries above the
   ]
   ```
 
-- **A sibling's entry holding `songsheets.compose`, `songsheets.notes`, `songsheets.check`
-  or `songsheets.service`.** `importers` neither imports those modules nor is imported by
-  them, so add it to one of those entries instead of a new one: the one holding
-  `songsheets.compose` when there is one (the `compose` plan names this pairing), else the
-  highest such entry, for example `"songsheets.compose | songsheets.importers",`. A
-  separate entry would put `importers` in the layers below that module (or that module below
-  `importers`), and one of the two `TestAllowedInternal` rows would then be wrong.
-- **Only command modules (`songsheets.cli`, `songsheets.commands`).** They will import
-  `importers` (`sheets import`), so add `"songsheets.importers",` as a new entry directly
-  above the `chordpro` line, below them.
+- **A sibling already made that entry** (it holds `songsheets.check`, `songsheets.notes` or
+  `songsheets.service`). Add `songsheets.importers` to it, after `songsheets.check` and
+  before `songsheets.notes` and `songsheets.service`, for example
+  `"songsheets.importers | songsheets.notes",`. A separate entry would let one of them
+  import the other, and one of the two `TestAllowedInternal` rows would then be wrong.
 
-Never add `importers` to the `chordpro` entry (it imports those modules) or above the
-command modules. If a sibling merged later adds its own entry directly above
-`"songsheets.importers",` with a module from the list above, join the two into one entry
-the same way.
+Never add `importers` to the `chordpro` entry (it imports those modules), to the `compose`
+entry, or above the command modules. If a sibling merged later makes its own entry for
+`check`, `notes` or `service`, join the two into one entry the same way.
 
 - [ ] **Step 6: Add `importers` to the fitness test's module sets (shared file)**
 
 In `tests/fitness/test_pure_imports.py`, `TestLoadRules`, replace the test
 `test_the_real_rules_are_the_six_modules_and_the_placement_pair`'s docstring first line (the
-wording the `files`, `compose` and `paragraphs` plans use; leave the test's name as it is)
-and its first assertion:
+wording every wave-1 plan uses; leave the test's name as it is) and its first assertion
+(keeping any name a sibling added, in the canonical order, where `"importers"` comes after
+`"check"` and before `"notes"`):
 
 ```python
     def test_the_real_rules_are_the_six_modules_and_the_placement_pair(self) -> None:
@@ -506,25 +577,23 @@ In `TestAllowedInternal.test_each_module_may_import_the_lower_layers`, add one r
 `docx_io` row:
 
 ```python
-            (
-                "importers",
-                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"},
-            ),
+            ("importers", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
 ```
 
-On a conflict with a sibling plan that added its own module to these sets, keep both
-modules, and keep the rows in step with the layers Step 5 chose (`allowed_internal` gives a
-module every module in the entries below its own, so the failing test's message gives the
-exact set):
+Place it after the `check` row and before the `notes` and `service` rows, if those are
+there. On a conflict with a sibling plan that added its own module to these sets, keep both
+modules, and keep the rows as "The wave-1 import layers" gives them, less the modules not on
+the branch:
 
 - The `importers` row lists every module in the entries below `importers`'s entry: the six
-  core modules on `main`, plus any sibling module there (`files` and `render` join the
-  `chordpro` entry; `service` may have its own entry below `compose`). When `importers`
-  shares an entry with `compose`, its row is the same set as `compose`'s row. A module in
-  `importers`'s own entry is never in its row.
-- Every module in an entry above `importers`'s entry (`commands` and `cli`, from the
-  `paragraphs` and rule checker plans) gets `"importers"` added to its row. A module that
-  shares `importers`'s entry does not.
+  core modules on `main`, plus `files` and `render` when they are on the branch (they join
+  the `chordpro` entry). A module in `importers`'s own entry (`check`, `notes`, `service`) is
+  never in its row.
+- The rows of `compose`, `commands` and `cli`, when present, get `"importers"`, after
+  `"check"` and before `"notes"`. A module that shares `importers`'s entry does not.
+
+Write a changed row on one line, then run
+`uv run ruff format tests/fitness/test_pure_imports.py`.
 
 - [ ] **Step 7: Run the import checks and the fitness tests**
 
@@ -4470,9 +4539,18 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 Spec section 4.1 (labels, road map tokens), 4.3 (telling a slide sheet from a congregation
 sheet by content) and 12.3 (the lyrics-sheet rows). Blocks of words are separated by blank
-lines; a bold block is a chorus (a second bold block with other words is `Chorus 2`, noted);
-each plain block is a verse of its own, numbered in order, noted as a guess (spec 12.3 row
-"Lyrics sheet imported with no chords"). Repeat markers give the road map: `(Chorus)` is
+lines; a bold block is a chorus (a second bold block with other words is `Chorus 2`, noted).
+On a slide sheet, plain blocks in a row run together into one verse until a chorus block, a
+repeat marker line or a blank-slide note (`[instrumental: blank slide]`) ends it, and the
+verses are numbered in order; the grouping is noted as a guess, so a hymn with no chorus that
+becomes one long verse is flagged for a person (the user's answer of 2026-12-08, open
+question 2, option B; it changes the spec 12.3 row "Lyrics sheet imported with no chords",
+which says each plain block is a verse of its own). The slide breaks inside a joined verse are
+kept as far as the source can keep them: the slide sheet cuts a section into slides of four
+lines (one or two left over join the slide before, the `compose` plan's `split_blocks`), so a
+verse whose slides follow that rule rebuilds the same, and one whose slides do not is noted
+(open question 5). On a congregation sheet each plain block is a verse of its own (it
+prints one block per section). Repeat markers give the road map: `(Chorus)` is
 `C`, `(Chorus x2)` is `CC`, `(x2)` doubles the block above it, through `profile`'s road map
 table. A sheet with markers is a slide sheet; one with no markers and a block longer than six
 lines is a congregation sheet and gets no road map, noted; one with neither is read as a slide
@@ -4517,6 +4595,11 @@ def words(text: str, *, bold: bool = False) -> DocxLine:
 def marker(text: str) -> DocxLine:
     """Return a bold 12 pt repeat marker line."""
     return DocxLine(runs=(Run(text, 12, bold=True),), break_size=7)
+
+
+def note(text: str) -> DocxLine:
+    """Return an italic 12 pt note line, such as a blank-slide note."""
+    return DocxLine(runs=(Run(text, 12, italic=True),), break_size=12)
 
 
 def sheet(*body: DocxLine) -> Document:
@@ -4650,6 +4733,91 @@ class TestReadLyricsSheet:
         # Assert
         assert [item.label for item in result.song.body] == ["Chorus", "Chorus 2"]  # type: ignore[union-attr]
         assert result.song.roadmap == "C-C2-C-V1"
+
+    def test_plain_slides_in_a_row_are_one_verse(self) -> None:
+        """When plain slides follow each other, they should be one verse until a chorus.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        first = [words(text) for text in ("Lorem", "Ipsum", "Dolor", "Sit")]
+        second = [words(text) for text in ("Amet", "Lorem", "Ipsum", "Dolor")]
+        document = sheet(
+            *first,
+            spacer(),
+            *second,
+            spacer(),
+            words("Sit amet", bold=True),
+            spacer(),
+            words("Lorem ipsum"),
+            marker("(Chorus)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        body = result.song.body
+        assert [(item.label, len(item.lines)) for item in body] == [  # type: ignore[union-attr]
+            ("Verse 1", 8),
+            ("Chorus", 1),
+            ("Verse 2", 1),
+        ]
+        assert result.song.roadmap == "V1-C-V2-C"
+        assert [found.kind for found in result.notes] == [NoteKind.GUESSED]
+
+    def test_a_blank_slide_ends_a_verse(self) -> None:
+        """When a blank-slide note sits between plain slides, it should end the verse.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem ipsum"),
+            spacer(),
+            note("[instrumental: blank slide]"),
+            spacer(),
+            words("Dolor sit"),
+            marker("(Verse 1)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert [item.label for item in result.song.body] == ["Verse 1", "Verse 2"]  # type: ignore[union-attr]
+        assert result.song.roadmap == "V1-V2-V1"
+        assert [found.kind for found in result.notes] == [NoteKind.LEFT_OUT, NoteKind.GUESSED]
+
+    def test_slide_breaks_the_four_line_rule_would_move_are_noted(self) -> None:
+        """When a joined verse's slides are not cut four lines at a time, it should be noted.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem"),
+            words("Ipsum"),
+            words("Dolor"),
+            spacer(),
+            words("Sit"),
+            words("Amet"),
+            words("Lorem"),
+            marker("(x2)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert [len(item.lines) for item in result.song.body] == [6]  # type: ignore[union-attr]
+        assert result.song.roadmap == "V1-V1"
+        assert [str(found) for found in result.notes] == [
+            "left out: Verse 1: its slide breaks (3, 3 lines) are not kept; a slide sheet built "
+            "from the source cuts it 6",
+            "guessed: plain slides in a row were joined into one verse, up to each chorus, "
+            "repeat marker or blank slide; check where the verses divide",
+        ]
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
@@ -4670,15 +4838,17 @@ Create `src/songsheets/importers/lyrics_sheet.py`:
 A lyrics sheet has a title, authors, blocks of words separated by blank lines, and the CCLI
 line. A bold block is the chorus. A slide sheet (rules document 3.1) also has repeat markers,
 ``(Chorus)``, ``(Chorus x2)`` or ``(x2)``, which become the road map; a congregation sheet
-(3.2) has none, so it gets no road map. Each plain block is a verse of its own, numbered in
-order: the sheet does not say which blocks are one section, so this is noted as a guess.
+(3.2) has none, so it gets no road map. On a slide sheet, plain blocks in a row are one verse
+until a chorus, a repeat marker or a blank-slide note ends it; on a congregation sheet each
+plain block is a verse of its own. Verses are numbered in order. The sheet does not say which
+blocks are one section, so this is noted as a guess.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.importers.ccli import read_ccli_line
@@ -4708,6 +4878,8 @@ class _Block:
     number: int
     lines: list[SourceLine] = field(default_factory=list)
     markers: list[tuple[str, int]] = field(default_factory=list)
+    ends_verse: bool = False
+    """A blank-slide note (or another note line) follows: the verse it is part of ends."""
 
     @property
     def bold(self) -> bool:
@@ -4753,6 +4925,9 @@ def _blocks(lines: Sequence[SourceLine], notes: NoteList) -> list[_Block]:
             continue
         if style.italic or text.startswith("["):
             notes.left_out(f"line {line.number}: a note on the lyrics sheet was not kept")
+            if blocks:
+                blocks[-1].ends_verse = True
+            current = None
             continue
         if current is None or current.markers:
             current = _Block(line.number)
@@ -4795,11 +4970,17 @@ def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Im
     if not slide and all(len(block.lines) <= _LONGEST_SLIDE for block in blocks):
         notes.guessed("read as a slide lyrics sheet: no repeat markers and no long blocks")
         slide = True
-    sections, roadmap = _sections(blocks, notes)
+    sections, roadmap = _sections(blocks, notes, join=slide)
     if not sections:
         raise SongImportError("the lyrics sheet holds no words")
     if any(section.kind is SectionKind.VERSE for section in sections):
-        notes.guessed("each plain block became a verse of its own, numbered in order")
+        if slide:
+            notes.guessed(
+                "plain slides in a row were joined into one verse, up to each chorus, "
+                "repeat marker or blank slide; check where the verses divide"
+            )
+        else:
+            notes.guessed("each plain block became a verse of its own, numbered in order")
     song = Song(
         title=title,
         composer=composer,
@@ -4814,12 +4995,43 @@ def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Im
     return Imported(song=checked_song(song), kind=kind, notes=notes.all())
 
 
-def _sections(blocks: list[_Block], notes: NoteList) -> tuple[list[Section], list[str]]:
-    """Return a section per block of words, and the road map the blocks and markers give."""
+def _slide_sizes(count: int) -> list[int]:
+    """Return how a slide sheet cuts ``count`` lines: fours, one or two left over join the last.
+
+    The ``compose`` plan's ``split_blocks`` rule (rules 3.1), restated here because
+    ``importers`` may not import ``compose``.
+    """
+    sizes = [min(4, count - start) for start in range(0, count, 4)]
+    if len(sizes) > 1 and sizes[-1] <= 2:
+        sizes[-2:] = [sizes[-2] + sizes[-1]]
+    return sizes
+
+
+def _close_verse(verse: Section | None, slides: list[int], notes: NoteList) -> None:
+    """Note a joined verse whose slide breaks the four-line rule would not rebuild."""
+    if verse is not None and slides != _slide_sizes(sum(slides)):
+        given = ", ".join(str(size) for size in slides)
+        built = ", ".join(str(size) for size in _slide_sizes(sum(slides)))
+        notes.left_out(
+            f"{verse.label}: its slide breaks ({given} lines) are not kept; a slide sheet "
+            f"built from the source cuts it {built}"
+        )
+
+
+def _sections(
+    blocks: list[_Block], notes: NoteList, *, join: bool
+) -> tuple[list[Section], list[str]]:
+    """Return the sections the blocks of words make, and the road map they and the markers give.
+
+    With ``join`` (a slide sheet), plain blocks in a row are one verse until a bold block, a
+    repeat marker or a note ends it; without it, each plain block is a verse of its own.
+    """
     sections: list[Section] = []
     roadmap: list[str] = []
     choruses: dict[str, str] = {}
     verses = 0
+    open_verse: int | None = None
+    slides: list[int] = []
     for block in blocks:
         token = ""
         if block.lines:
@@ -4831,6 +5043,8 @@ def _sections(blocks: list[_Block], notes: NoteList) -> tuple[list[Section], lis
                 lyric_lines.append(Line(kind=LineKind.LYRIC, lyric=clean.text))
             words = "\n".join(line.lyric for line in lyric_lines).casefold()
             if block.bold:
+                _close_verse(None if open_verse is None else sections[open_verse], slides, notes)
+                open_verse = None
                 if words in choruses:
                     token = choruses[words]
                 else:
@@ -4839,11 +5053,23 @@ def _sections(blocks: list[_Block], notes: NoteList) -> tuple[list[Section], lis
                     token = "C" if count == 1 else f"C{count}"
                     choruses[words] = token
                     sections.append(Section(SectionKind.CHORUS, label, tuple(lyric_lines)))
+                roadmap.append(token)
+            elif open_verse is not None:
+                verse = sections[open_verse]
+                sections[open_verse] = replace(verse, lines=verse.lines + tuple(lyric_lines))
+                slides.append(len(lyric_lines))
+                token = f"V{verses}"
             else:
                 verses += 1
                 token = f"V{verses}"
                 sections.append(Section(SectionKind.VERSE, f"Verse {verses}", tuple(lyric_lines)))
-            roadmap.append(token)
+                roadmap.append(token)
+                if join:
+                    open_verse = len(sections) - 1
+                    slides = [len(lyric_lines)]
+        if block.markers or block.ends_verse:
+            _close_verse(None if open_verse is None else sections[open_verse], slides, notes)
+            open_verse = None
         for label, times in block.markers:
             marked = _token(label) if label else token
             if not marked:
@@ -4853,6 +5079,7 @@ def _sections(blocks: list[_Block], notes: NoteList) -> tuple[list[Section], lis
                 roadmap.extend(_repeated(marked, times))
             else:
                 roadmap[-1:] = _repeated(marked, times)
+    _close_verse(None if open_verse is None else sections[open_verse], slides, notes)
     return sections, roadmap
 ```
 
@@ -4866,7 +5093,7 @@ uv run mypy
 uv run lint-imports
 ```
 
-Expected: `5 passed`; ruff, mypy and lint-imports clean.
+Expected: `8 passed`; ruff, mypy and lint-imports clean.
 
 - [ ] **Step 5: Commit**
 
@@ -5390,16 +5617,13 @@ class TestImportFileSamples:
         # Assert
         assert result.kind is SourceKind.SLIDE_SHEET
         assert result.song.key is None
-        assert result.song.roadmap == "V1-V2-C-V3-V4-C-V5-V6-CC"
-        assert labels(result) == [
-            "Verse 1",
-            "Verse 2",
-            "Chorus",
-            "Verse 3",
-            "Verse 4",
-            "Verse 5",
-            "Verse 6",
-        ]
+        verses = ["V1", "V2", "V3"]
+        choruses = ["C", "C", "CC"]
+        assert result.song.roadmap == "-".join(
+            token for pair in zip(verses, choruses, strict=True) for token in pair
+        )
+        assert labels(result) == ["Verse 1", "Chorus", "Verse 2", "Verse 3"]
+        assert [len(item.lines) for item in result.song.body] == [8, 4, 8, 8]  # type: ignore[union-attr]
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED]
 
     def test_the_congregation_sample(self, tmp_path: Path) -> None:
@@ -5808,8 +6032,9 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 - `compose` must read two forms this importer writes: chords, bars and cues after the last
   word are trailing spaces of the lyric with marks and `|` characters
   (`Lorem ipsum  [A] [E] | [D]`), and a bar line over the words is the annotation `[*|]`.
-  The first is read by the `compose` plan's decision 2; the second is open (open question 4
-  here, open question 4 there), since `compose` as written prints `[*|]` as a cue.
+  The first is read by the `compose` plan's decision 2; the second by its decision 1, which
+  prints an annotation that is exactly `|` as a bold body-size bar in the chord line, not as
+  a cue (the user's answer of 2026-12-08, open question 4 here and there).
 - A numbers chart's key change is not carried into the source (spec 4.5); the keyed chart of
   the same song is the file to import for a song that changes key.
 - `import_word` reads a loose chart's positions as Arial; a chart in another font gets a
@@ -5820,20 +6045,31 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 1. **Capo names (answered 2026-12-08).** A keyed chart named `Lorem - Eb (C capo 3)` with no
    `Key:` line takes the first key of its name (Eb) and notes the guess. Answer: keep the
    first key, as planned (Task 10); no change.
-2. **Slide sheets cut a section into several slides.** Following spec 12.3, every plain block
-   of a slide sheet becomes its own verse, so the Lorem sample's eight-line verses become
-   `Verse 1` and `Verse 2` (the source then has six verses). Joining two plain blocks that no
-   marker separates would match the chart better but is also a guess. Keep the spec's rule?
+2. **Slide sheets cut a section into several slides.** *Answered 2026-12-08: option B.*
+   Plain slides in a row run together into one verse until a chorus block, a repeat marker
+   or a blank-slide note ends it, noted as a guess (Task 11). The Lorem sample now gives three
+   eight-line verses, each followed by the chorus (twice after the third), not six (Task 13). The spec's 12.3 row "Lyrics
+   sheet imported with no chords" says each plain block is its own verse and is to be changed
+   to match (a spec change, not made here).
 3. **Joined words in the output (answered 2026-12-08).** Spec 12.3 says the import "lists
    each joined word". This plan names the place and the count ("Verse 1, line 3: joined 2
    word(s) split by spaced hyphens"), not the word, so that no output can hold a word from the
    file (rule 7.1). Answer: the place and count are enough; keep this behavior (Tasks 8 and
    11). The spec's 12.3 row is to be changed to match (a spec change, not made here).
 4. **Two choices the spec does not make**, made here and noted on every import that hits
-   them: a bar line over the words (not past them) becomes the annotation `[*|]`; words
-   before the first label go in a section named `Verse`. The `compose` plan as written prints
-   every annotation inside the words as a bold italic 11 pt cue, so a `[*|]` would print as a
-   cue, not as a bar (its open question 4); one answer settles both plans.
+   them. *Answered 2026-12-08:* a bar line over the words (not past them) stays the
+   annotation `[*|]`, and the `compose` plan prints an annotation that is exactly `|` as a
+   bold body-size bar in the chord line, not as a cue (its decision 1). Words before the first
+   label still go in a section named `Verse`, noted as a guess: fine for a legacy chart, but a
+   new chart labels every section, so the rule checker reports words before the first
+   section label as a rule break and `compose` notes them when it builds a chart.
+5. **Slide breaks that do not follow the four-line rule.** The song source has no way to
+   mark a slide break inside a section (the ChordPro writer drops blank lines inside a
+   section, and `{x_slides}` was removed from the design), and the slide sheet cuts every
+   section into slides of four. So a joined verse whose slides were cut otherwise (say 3 and
+   3) rebuilds with different slides; the import says so in a note. Keeping such breaks
+   exactly would need a source form for a slide break that `chordpro` and `compose` both
+   know. Is the note enough, or should a later plan add one?
 
 ## Resume State
 
@@ -5843,4 +6079,5 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 - Next task: Task 1: The `importers` package, its result types and its import layer
 - Known-failing tests / caveats: none. The shared-file steps (Task 1 Steps 5 and 6, Task 2
   Step 3) may conflict with sibling wave-1 plans; keep every sibling's module when merging,
-  with `importers` placed and its `TestAllowedInternal` rows set as Task 1 Steps 5 and 6 say.
+  with `importers` placed and its `TestAllowedInternal` rows set as Task 1 Steps 5 and 6 and
+  "The wave-1 import layers" say.

@@ -335,7 +335,8 @@ def typeset(chord: Chord) -> tuple[Piece, ...]:
     Extension numbers are superscript; ``sus``, ``maj``, ``add``, ``dim`` and ``aug`` are small
     words on the line, with any number after them superscript; a sharp or flat is superscript,
     before the number in a numbers chord. A numbers chord's flat is the flat sign in the symbol
-    font, a letter chord's flat a lowercase ``b``. ``m``, the slash and the bass's letter or
+    font, a letter chord's flat a lowercase ``b``; the flat sign before a root or bass number is
+    full size, not superscript (rules 2.4, item 0a). ``m``, the slash and the bass's letter or
     number are on the line. Neighboring runs of one style are joined.
 
     Open point: ``dim`` and ``aug`` are styled as small words by analogy with ``sus``, ``maj`` and
@@ -364,17 +365,23 @@ def _note_pieces(note: str, numbers: bool) -> list[Piece]:
     """Return the runs of a root or bass: the accidental before a number, after a letter."""
     if numbers:
         accidental, base = note[:-1], note[-1]
-        before = [_sign(accidental, numbers)] if accidental else []
+        before = [_sign(accidental, numbers, full_size_flat=True)] if accidental else []
         return [*before, Piece(base, PieceStyle.NORMAL)]
     accidental = note[1:]
     after = [_sign(accidental, numbers)] if accidental else []
     return [Piece(note[0], PieceStyle.NORMAL), *after]
 
 
-def _sign(accidental: str, numbers: bool) -> Piece:
-    """Return the superscript run for ``#`` or ``b``; a numbers flat is the flat sign."""
+def _sign(accidental: str, numbers: bool, *, full_size_flat: bool = False) -> Piece:
+    """Return the run for ``#`` or ``b``: superscript, but a numbers flat is the flat sign.
+
+    The flat sign before a root or bass number (``full_size_flat``) is full size, because the
+    symbol font's flat sign is too small to read as a superscript (rules 2.4, item 0a). Inside
+    an extension, as in ``7b9``, it stays superscript with the numbers around it.
+    """
     if accidental == "b" and numbers:
-        return Piece(_FLAT_SIGN, PieceStyle.SUPERSCRIPT, symbol_font=True)
+        style = PieceStyle.NORMAL if full_size_flat else PieceStyle.SUPERSCRIPT
+        return Piece(_FLAT_SIGN, style, symbol_font=True)
     return Piece(accidental, PieceStyle.SUPERSCRIPT)
 
 

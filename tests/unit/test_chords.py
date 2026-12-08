@@ -836,7 +836,10 @@ class TestTranspose:
 NORMAL = PieceStyle.NORMAL
 SUPERSCRIPT = PieceStyle.SUPERSCRIPT
 SMALL = PieceStyle.SMALL
-FLAT_PIECE = Piece(FLAT_SIGN, SUPERSCRIPT, symbol_font=True)
+FLAT_PIECE = Piece(FLAT_SIGN, NORMAL, symbol_font=True)
+"""A numbers chord's flat before a root or bass number: full size (rules 2.4, item 0a)."""
+FLAT_SUPERSCRIPT_PIECE = Piece(FLAT_SIGN, SUPERSCRIPT, symbol_font=True)
+"""A numbers chord's flat inside a superscript extension, as in 7-flat-9."""
 
 
 class TestTypeset:
@@ -941,7 +944,7 @@ class TestTypeset:
                 (
                     Piece("3m", NORMAL),
                     Piece("7", SUPERSCRIPT),
-                    FLAT_PIECE,
+                    FLAT_SUPERSCRIPT_PIECE,
                     Piece("5", SUPERSCRIPT),
                 ),
             ),
@@ -1032,7 +1035,12 @@ class TestTypeset:
             (Chord("C", "7#9"), (Piece("C", NORMAL), Piece("7#9", SUPERSCRIPT))),
             (
                 Chord("1", "7b9"),
-                (Piece("1", NORMAL), Piece("7", SUPERSCRIPT), FLAT_PIECE, Piece("9", SUPERSCRIPT)),
+                (
+                    Piece("1", NORMAL),
+                    Piece("7", SUPERSCRIPT),
+                    FLAT_SUPERSCRIPT_PIECE,
+                    Piece("9", SUPERSCRIPT),
+                ),
             ),
             (
                 Chord("A", "madd9"),

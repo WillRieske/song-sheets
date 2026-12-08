@@ -234,6 +234,8 @@ class TestLoadRules:
             "placement",
             "docx_io",
             "notes",
+            "commands",
+            "cli",
         }
         assert {"placement": frozenset({"metrics"})} == NEVER_IMPORTS
 
@@ -361,6 +363,23 @@ class TestAllowedInternal:
             ("placement", {"profile", "chords"}),
             ("docx_io", {"profile", "metrics", "chords"}),
             ("notes", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
+            (
+                "commands",
+                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "notes"},
+            ),
+            (
+                "cli",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "notes",
+                    "commands",
+                },
+            ),
         ],
     )
     def test_each_module_may_import_the_lower_layers(self, module: str, expected: set[str]) -> None:

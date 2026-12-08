@@ -6,6 +6,9 @@ requires-python = ">=3.12"
 # No runtime dependencies: every module in this plan uses the standard library only.
 dependencies = []
 
+[project.scripts]
+sheets = "songsheets.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",
@@ -78,6 +81,8 @@ root_package = "songsheets"
 name = "The pure modules form layers and never import upward"
 type = "layers"
 layers = [
+    "songsheets.cli",
+    "songsheets.commands",
     "songsheets.notes",
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
     "songsheets.chords",

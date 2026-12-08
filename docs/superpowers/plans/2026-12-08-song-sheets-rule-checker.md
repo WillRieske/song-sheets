@@ -3269,7 +3269,7 @@ class TestCheckChartLines:
         # Assert
         assert findings == [
             Finding(
-                "2.3 label line", "line 6 (Lorem ipsum)", "words before the first section label"
+                "2.3", "line 6 (Lorem ipsum)", "words before the first section label"
             )
         ]
 
@@ -3404,7 +3404,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
             )
     if words_before is not None:
         findings.append(
-            Finding("2.3 label line", _where(words_before), "words before the first section label")
+            Finding("2.3", _where(words_before), "words before the first section label")
         )
     return findings
 ```
@@ -4914,12 +4914,13 @@ Then check it landed: `git log --oneline -1` shows the message above.
    superscript `st` in a cue, copied from the user's samples beside the rules document; Task
    2, Step 5 puts it on the line in the fixtures. If the user's own two chart samples still
    have it superscript, the `local` test `test_sample_passes` reports one 6.3 break on each
-   until the samples are updated. Does the user plan to update the samples along with the
-   rules document?
+   until the samples are updated. **Answered 2026-12-08:** the user's four chart samples in
+   the Template folder (the two Lorem Ipsum samples and the two charts they model) were
+   updated that day, with each cue ordinal on the line; the `local` test passes.
 8. **Which rules item "words before the first section label" cites.** The user asked for the
-   check on 2026-12-08; the rules document has no item for it yet. Task 6 reports it under
-   `2.3 label line`. Should the rules document gain an item (2.3 label line item 2, say) for
-   the report to name?
+   check on 2026-12-08. **Answered 2026-12-08:** the rules document's 2.3 opening paragraph now
+   says every lyric line belongs to a section, so a chart's first lyric line comes after a
+   label; Task 6 reports the break under `2.3`.
 
 ## Resume State
 

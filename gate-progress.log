@@ -12,3 +12,4 @@ d2019f4 task 11: placement 91 passed; fitness 79
 2260ebe task 12: docx_io + fitness 163 passed
 f298150 task 13: docx_io 159 passed; fitness 79
 e813156 plan complete: full gate 1393 passed
+a7b6159 Task 1 (rule-checker): test_profile+rules_doc 95 passed; test_check+fitness 139 passed; local rules-doc 52 passed

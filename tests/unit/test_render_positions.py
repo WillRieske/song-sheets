@@ -124,7 +124,14 @@ class TestParseTxtwrite:
 
         Function under test: :func:`songsheets.render.positions.parse_txtwrite`
         """
-        assert parse_txtwrite("<page>\n</page>\n") == (Page(1, ()),)
+        # Arrange
+        text = "<page>\n</page>\n"
+
+        # Act
+        pages = parse_txtwrite(text)
+
+        # Assert
+        assert pages == (Page(1, ()),)
 
     def test_a_blank_page_between_pages_keeps_its_number(self) -> None:
         """When a blank page sits between two pages, parse_txtwrite should keep all three.

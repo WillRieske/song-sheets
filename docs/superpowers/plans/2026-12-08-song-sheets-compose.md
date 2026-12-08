@@ -4601,7 +4601,7 @@ chord, annotation, chord-only line, cue, note, label or indent reaches either sh
   - `slide_lyrics(song, *, skip=(), folder_charts=()) -> Built`
   - `congregation_lyrics(song, *, skip=(), folder_charts=()) -> Built`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_lyrics.py`:
 
@@ -4778,12 +4778,12 @@ class TestCongregationLyrics:
             congregation_lyrics(song_of(*source))
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.lyrics'`.
 
-- [ ] **Step 3: Write `lyrics.py`**
+- [x] **Step 3: Write `lyrics.py`**
 
 Create `src/songsheets/compose/lyrics.py`:
 
@@ -4906,17 +4906,17 @@ def _built(
     return Built(document, tuple(notes))
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: PASS (7 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/lyrics.py tests/unit/test_compose_lyrics.py
@@ -4925,6 +4925,8 @@ git add src/songsheets/compose/lyrics.py tests/unit/test_compose_lyrics.py
 ```bash
 git commit -m "feat(compose): build the slide and congregation lyrics sheets"
 ```
+
+> **As built (`d898ae0`):** matches plan.
 
 ---
 

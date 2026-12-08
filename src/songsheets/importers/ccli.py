@@ -10,12 +10,13 @@ adds it). A line in any other shape gives ``None``, so nothing from it lands in 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 COPYRIGHT_SIGN = chr(0xA9)
 _LICENSE = re.compile(r"\s*CCLI\s+License\s*(?::\s*#?|#|No\.?)\s*(?P<number>\d+)\s*$", re.I)
 _SONG = re.compile(r"^CCLI\s+Song\s*(?:#|No\.?)\s*(?P<number>\d+)", re.IGNORECASE)
 _SIGN = re.compile(rf"{COPYRIGHT_SIGN}|\(c\)", re.IGNORECASE)
+_LICENSE_WORDS = re.compile(r"CCLI\s+License", re.IGNORECASE)
 _WRITTEN_BY = re.compile(r"\bw\.\s*by\b", re.IGNORECASE)
 
 
@@ -26,7 +27,7 @@ class CcliLine:
     ccli: str | None
     copyright: str | None
     composer: str | None
-    license: str | None
+    license: str | None = field(repr=False)
 
 
 def _authors_and_rest(rest: str) -> tuple[str | None, str] | None:
@@ -53,6 +54,8 @@ def read_ccli_line(text: str) -> CcliLine | None:
     license_number = license_match["number"] if license_match is not None else None
     if license_match is not None:
         rest = rest[: license_match.start()]
+    if _LICENSE_WORDS.search(rest) is not None:
+        return None
     song = _SONG.match(rest)
     ccli = song["number"] if song is not None else None
     if song is not None:

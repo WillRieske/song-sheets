@@ -74,6 +74,9 @@ class TestReadCcliLine:
             "Lorem ipsum dolor sit amet",
             "CCLI License # 00000",
             f"CCLI Song # 0000000 Lorem w. by Ipsum {SIGN} 0000 Dolor",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI License # 00000.",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI License #: 00000",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI License # 00000 Dolor",
         ],
     )
     def test_an_unknown_shape_gives_none(self, text: str) -> None:

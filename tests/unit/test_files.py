@@ -25,6 +25,7 @@ from songsheets.files import (
     TEMP_SUFFIX,
     BackupError,
     FileLockedError,
+    FileSafetyError,
     LockFile,
     TargetExistsError,
     WriteError,
@@ -34,6 +35,7 @@ from songsheets.files import (
     lock_message,
     lock_path,
     make_backup,
+    replace_with_backup,
     write_new,
 )
 
@@ -809,6 +811,273 @@ class TestMakeBackup:
         # Act
         with pytest.raises(BackupError, match=r"could not back up Lorem Ipsum - G\.docx"):
             make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == []
+
+
+class TestReplaceWithBackup:
+    """Tests of :func:`songsheets.files.replace_with_backup`."""
+
+    @staticmethod
+    def _chart(folder: Path) -> Path:
+        """Write the existing chart the tests replace and return its path."""
+        target = folder / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+        return target
+
+    def test_a_different_file_is_backed_up_then_replaced(self, tmp_path: Path) -> None:
+        """When the new bytes differ, replace_with_backup should back up, then write.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        backup = replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert backup is not None
+        assert backup == tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert target.read_bytes() == b"dolor sit amet"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+        assert _names(backup.parent) == ["Lorem Ipsum - G 2026-12-05.docx"]
+
+    def test_the_same_bytes_write_nothing(self, tmp_path: Path) -> None:
+        """When the file already holds the new bytes, it should write and back up nothing.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        backup = replace_with_backup(target, b"lorem ipsum", now=_NOW)
+
+        # Assert
+        assert backup is None
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_locked_file_is_refused_before_any_backup(self, tmp_path: Path) -> None:
+        """When a lock sits beside the file, replace_with_backup should refuse, no backup.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        lock = _make_lock(tmp_path, target.name)
+
+        # Act
+        with pytest.raises(FileLockedError):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == sorted([lock.name, target.name])
+
+    def test_no_backup_means_no_write(self, tmp_path: Path) -> None:
+        """When the backup cannot be made, replace_with_backup should stop and write nothing.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        (tmp_path / "_backups").write_bytes(b"not a folder")
+
+        # Act
+        with pytest.raises(BackupError):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
+    def test_twice_in_one_day(self, tmp_path: Path) -> None:
+        """When a file is replaced twice in a day, there should be two backups, neither lost.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        later = datetime(2026, 12, 5, 16, 5)
+
+        # Act
+        first = replace_with_backup(target, b"dolor sit amet", now=_NOW)
+        second = replace_with_backup(target, b"consectetur", now=later)
+
+        # Assert
+        assert first is not None
+        assert second is not None
+        assert first.name == "Lorem Ipsum - G 2026-12-05.docx"
+        assert second.name == "Lorem Ipsum - G 2026-12-05 1605.docx"
+        assert first.read_bytes() == b"lorem ipsum"
+        assert second.read_bytes() == b"dolor sit amet"
+        assert target.read_bytes() == b"consectetur"
+
+    def test_a_write_that_fails_halfway(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the new file's write fails halfway, the original and folder should be as before.
+
+        The first flush is the backup's, the second the new file's.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(2))
+
+        # Act
+        with pytest.raises(WriteError, match="the backup just made was removed"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_failed_rename_removes_the_backup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the final rename fails, it should say the file may be open and undo the backup.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        monkeypatch.setattr(Path, "replace", _refuse)
+
+        # Act
+        with pytest.raises(WriteError, match="may be open in an editor") as caught:
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert "the backup just made was removed" in str(caught.value)
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_failed_rename_keeps_older_backups(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the final rename fails, older backups and the _backups folder should stay.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        folder = tmp_path / "_backups"
+        folder.mkdir()
+        older = folder / "Lorem Ipsum - G 2026-11-01.docx"
+        older.write_bytes(b"sit amet")
+        monkeypatch.setattr(Path, "replace", _refuse)
+
+        # Act
+        with pytest.raises(WriteError):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert _names(folder) == ["Lorem Ipsum - G 2026-11-01.docx"]
+        assert older.read_bytes() == b"sit amet"
+
+    def test_a_rename_refused_twice_succeeds_on_the_third_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the final rename is refused twice as in use, it should succeed on try three.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_replace = Path.replace
+        tries: list[Path] = []
+
+        def busy_twice(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) <= 2:
+                return _refuse(self, destination)
+            return real_replace(self, destination)
+
+        monkeypatch.setattr(Path, "replace", busy_twice)
+
+        # Act
+        backup = replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert tries == [target, target, target]
+        assert pauses == [files.RENAME_WAIT, files.RENAME_WAIT]
+        assert target.read_bytes() == b"dolor sit amet"
+        assert backup is not None
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
+    def test_a_rename_refused_every_time_gives_up_after_five_tries(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When every try is refused as in use, it should stop after 5 and leave nothing new.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        tries: list[Path] = []
+
+        def always_busy(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", always_busy)
+
+        # Act
+        with pytest.raises(WriteError, match="may be open in an editor") as caught:
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert len(tries) == 5
+        assert len(pauses) == 4
+        assert sum(pauses) == pytest.approx(2.0)
+        assert "the backup just made was removed" in str(caught.value)
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_another_rename_error_is_not_tried_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the final rename fails other than as in use, it should stop after one try.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        tries: list[Path] = []
+
+        def broken(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            raise OSError("lorem ipsum: the device is not ready")
+
+        monkeypatch.setattr(Path, "replace", broken)
+
+        # Act
+        with pytest.raises(WriteError, match="may be open in an editor"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert len(tries) == 1
+        assert pauses == []
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_missing_file(self, tmp_path: Path) -> None:
+        """When the file to replace is not there, replace_with_backup should write nothing.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+
+        # Act
+        with pytest.raises(FileSafetyError, match="does not exist"):
+            replace_with_backup(target, b"lorem ipsum", now=_NOW)
 
         # Assert
         assert _names(tmp_path) == []

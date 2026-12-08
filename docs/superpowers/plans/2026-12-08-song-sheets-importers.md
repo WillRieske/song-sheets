@@ -6069,7 +6069,8 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
    section into slides of four. So a joined verse whose slides were cut otherwise (say 3 and
    3) rebuilds with different slides; the import says so in a note. Keeping such breaks
    exactly would need a source form for a slide break that `chordpro` and `compose` both
-   know. Is the note enough, or should a later plan add one?
+   know. *Answered 2026-12-08: the note is enough; no slide-break marker will be added.* No
+   change to Task 11.
 
 ## Resume State
 

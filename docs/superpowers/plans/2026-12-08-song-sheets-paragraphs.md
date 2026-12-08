@@ -1108,7 +1108,7 @@ what `sheets paragraphs <notes file> 4-6` prints and the `service-files` skill c
   - `def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str`, for
     example `"paragraphs 2-3 @8bad"`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_notes.py`, replace the `from songsheets.notes import (...)` block with:
 
@@ -1287,7 +1287,7 @@ class TestServiceOption:
             service_option(SIX, ParagraphRange(7, 7))
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
@@ -1296,7 +1296,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.
 Expected: a collection error, `ImportError: cannot import name 'ParagraphRange' from
 'songsheets.notes'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Replace the whole of `src/songsheets/notes.py` with the file below. Compared with Task 1 it
 adds `import re`, `_RANGE`, the `ParagraphRange` class after `ParagraphRow`, and
@@ -1528,7 +1528,7 @@ def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str:
     return f"paragraphs {wanted} @{reading_hash(pick(paragraphs, wanted))}"
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
@@ -1541,7 +1541,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 Expected: `66 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
 `Success: no issues found in 2 source files`; every fitness test passes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/notes.py tests/unit/test_notes.py
@@ -1552,6 +1552,8 @@ git commit -m "feat(notes): read paragraph ranges and write the service line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`1d36f69`):** matches plan.
 
 ### Task 3: The `sheets` command line (`cli`, `commands`)
 

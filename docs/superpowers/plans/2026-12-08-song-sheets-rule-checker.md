@@ -904,7 +904,7 @@ samples for Task 7 to 9 (the `compose` plan's keyed comparison accepts either fo
   - `def allowed_formats(kind: Kind) -> frozenset[Format]` (raises `ValueError` for a
     combined file).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block (everything from
 `from __future__ import annotations` to the last `from songsheets...` line) with:
@@ -1138,7 +1138,7 @@ class TestAllowedFormatsAgainstTheRules:
         assert listed <= ours
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -1146,7 +1146,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: collection errors, `ImportError: cannot import name 'Format' from 'songsheets.check'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the import block with:
 
@@ -1239,7 +1239,7 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
     return frozenset(formats)
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -1250,7 +1250,7 @@ fail by design with a message saying so. They also need the user's edit of rules
 (the "large print only" row; the user is making it): until then `test_the_large_print_only_row`
 fails, and says what is missing.
 
-- [ ] **Step 5: Put the cue's ordinal ending on the line in the two chart fixtures**
+- [x] **Step 5: Put the cue's ordinal ending on the line in the two chart fixtures**
 
 The keyed and numbers fixtures each hold one cue `1st` whose `st` is a bold italic
 superscript run. Rewrite each file with that run on the line, keeping every other byte of
@@ -1287,7 +1287,7 @@ Expected: `keyed rewritten`, `numbers rewritten`; every test passes (the `docx_i
 still find the numbers fixture's superscript `7` runs, and the Lorem-only fitness test reads
 the same words). Running the script a second time stops at its `assert`: run it once.
 
-- [ ] **Step 6: Format, lint and type-check**
+- [x] **Step 6: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -1297,7 +1297,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py tests/fixtures/lorem-sample-keyed.docx tests/fixtures/lorem-sample-numbers.docx
@@ -1308,6 +1308,8 @@ git commit -m "feat(check): list the run formats each kind of sheet allows"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`89e80a9`):** matches plan.
 
 ### Task 3: Page setup, footer, and what the file holds that the format never uses
 

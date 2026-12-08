@@ -246,6 +246,10 @@ _ROAD_MAP_TOKEN = "(?:" + "|".join(f"{letter}+" for letter in ROAD_MAP_INITIALS)
 _ROAD_MAP_START = re.compile(rf"\s*{_ROAD_MAP_TOKEN}(?:\s*-\s*{_ROAD_MAP_TOKEN})+(?=\s|$)")
 # What may follow the road map on a header line: tempo, key, capo and time signature.
 _HEADER_WORD = re.compile(r"\d+(?:/\d+)?|bpm|key|capo|time|tempo", re.IGNORECASE)
+# A road map header's characters: anything else (quotes, brackets, commas) is punctuation
+# around it. The dashes that may join its initials (en dash, em dash, minus sign) become `-`.
+_NOT_HEADER_CHAR = re.compile(r"[^\w\s/#:-]")
+_DASHES = {0x2013: "-", 0x2014: "-", 0x2212: "-"}
 # `{name: value}`: group 1 is the name, group 2 the value (None for `{name}`).
 CHO_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
 BRACKET = re.compile(r"\[([^\]]*)\]")
@@ -339,12 +343,15 @@ def is_road_map_line(text: str) -> bool:
     The line starts with two or more road map initials (`ROAD_MAP_INITIALS`, each with an
     optional number) joined by hyphens, and the rest holds only numbers, `bpm`, `key`,
     `capo`, `time`, `tempo` and chord names. It names the order of the sections, not words,
-    and the same header could stand in a fixture and in a real song.
+    and the same header could stand in a fixture and in a real song. Punctuation around it
+    is ignored (`"V1-C-V2-C",` in code, `V1-C-V2 - Key: Eb (F)` with an en dash in a song
+    file), and an en dash, em dash or minus sign may join the initials.
     """
-    start = _ROAD_MAP_START.match(text)
+    bare = _NOT_HEADER_CHAR.sub(" ", text.translate(_DASHES))
+    start = _ROAD_MAP_START.match(bare)
     if start is None:
         return False
-    rest = text[start.end() :].replace(":", " ").split()
+    rest = [token for token in bare[start.end() :].replace(":", " ").split() if token.strip("-/")]
     return all(_HEADER_WORD.fullmatch(token) or is_chord_name(token) for token in rest)
 
 

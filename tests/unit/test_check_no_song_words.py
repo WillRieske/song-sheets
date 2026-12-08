@@ -305,7 +305,33 @@ class TestIsRoadMapLine:
     @pytest.mark.parametrize(
         "text",
         [
+            pytest.param('"V1-C-V2-C-V3-CC",', id="quoted, as in code"),
+            pytest.param("(V1-C-V2-C)  72 bpm", id="in parentheses"),
+            pytest.param(
+                f"V1-C-V2-C {chr(0x2013)} Key: Eb (F)", id="en dash and a key in parentheses"
+            ),
+            pytest.param(f"V1{chr(0x2013)}C{chr(0x2013)}V2", id="joined by en dashes"),
+            pytest.param("V1-C-V2-C-V3-CC.", id="a period after it"),
+            pytest.param("V1-C-V2   Key: G / Em, C Capo 2", id="two keys split by a slash"),
+        ],
+    )
+    def test_punctuation_around_a_road_map_is_ignored(self, text: str) -> None:
+        """When punctuation surrounds a road map header, is_road_map_line should still be True.
+
+        Function under test: :func:`check_no_song_words.is_road_map_line`
+        """
+        # Arrange & Act
+        result = check.is_road_map_line(text)
+
+        # Assert
+        assert result is True
+
+    @pytest.mark.parametrize(
+        "text",
+        [
             "Lorem ipsum dolor sit",
+            '"Lorem ipsum" V1-C-V2-C',
+            "(V-C) lorem ipsum dolor sit",
             "Come-and-see the Lord",
             "V1",
             "ALL-IN-ONE Lorem ipsum dolor sit amet",

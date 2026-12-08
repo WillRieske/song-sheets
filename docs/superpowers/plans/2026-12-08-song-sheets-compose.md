@@ -85,7 +85,8 @@ matching rows of section 12):
 
 - The **numbers chart** and the **keyed chart** of one song, in one key or (D12) a song that
   changes key: old key in column one, the sections after `{key}` in column two after a
-  column break, the `modulate to <key>` cue, the first label of column two level with the
+  column break, the `modulate to <key>` cue (on a numbers chart the distance instead,
+  `modulate up a whole step`), the first label of column two level with the
   first label of column one; a straight-down layout for the same song when asked. `--key G`
   moves every `{key}` by the same distance; `--key G,A` needs a source with two keys.
 - Chord placement on every chord line by `placement` (rules 1 to 3, 9 to 11): spreads,
@@ -102,8 +103,8 @@ matching rows of section 12):
   reported with their first two words.
 - The header and CCLI line, with every missing part left out and named (D10).
 - The four Lorem Ipsum samples rebuilt from one source (Task 8): both lyrics sheets run for
-  run; the keyed chart line for line and with every chord within 2.5 pt of the sample by
-  measured widths.
+  run; the keyed and numbers charts line for line and with every chord within 2.5 pt of the
+  sample by measured widths.
 
 Out of this plan: combined chords and lyrics files (they need `service`), large print, cutting
 a line wider than the column and moving chords that run past the column (`fit`, spec section
@@ -143,9 +144,16 @@ Each is small and kept in one place, so a different answer from the user changes
 5. **A `{comment}` outside any section** is an intro, instrumental or outro note (rules 2.7);
    one inside a section is a cue after the label when it is the section's first line, else a
    cue line of its own.
-6. **The `modulate to` cue on a numbers chart** names the source's new key letter, as the
-   keyed chart does: rules 2.4 item 1 says the two charts are the same document with the
-   chord symbols swapped, cues included. (`chart._body`; open question 1)
+6. **The key-change cue on a numbers chart** names the distance, not a key letter, because
+   a numbers chart is played in any key (the user's answer of 2026-12-08, open question 1).
+   The distance d is the source's new key less its old key, in half steps, mod 12. When d
+   is 1 the cue is `modulate up a half step`; when d is 2, the cue is the same with `whole`
+   for `half`; 11 and 10 give the same two cues with `down` for `up`. Any other d gives `modulate up <d> half steps` when d is
+   6 or less, else `modulate down <12 - d> half steps`. The keyed chart keeps
+   `modulate to <key>`, naming the key it is written in. A later `{key}` naming the key
+   already in force (d = 0) stops both charts with a `ComposeError` (`Chorus: {key: G} names
+   the key already in force, so there is no key change`), since there is no key change to
+   cue. (`chart._modulate_cue`, `chart._source_keys`)
 7. **Two repeat markers in a row** on the slide sheet stack directly, one per line, with one
    spacer after the last.
 8. **A `Reading` the road map does not name** stays, on the congregation sheet, after the
@@ -171,21 +179,21 @@ Each is small and kept in one place, so a different answer from the user changes
 
 ## Open questions for the user
 
-1. **The cue for a key change on a numbers chart.** This plan prints `modulate to A` (the
-   source's second key), the same cue as the keyed chart. On a numbers chart played in
-   another key that letter is wrong. Alternatives: `modulate up a whole step`, or the cue
-   with no key (`modulate`). Decision 6 is one line to change.
-2. **The chart fixtures' road map.** Both chart fixture copies name a bridge in their road
-   map (edited in the foundation plan's Task 12 so the song-word hook accepts them), but
-   neither chart has a bridge, and the lyrics samples sing the chorus right after the first
-   verse. The sample source follows the lyrics sheets, with an instrumental `I` after the
-   first chorus (the plain road map is a line of a real song, which the song-word hook
-   refuses), so the rebuilt keyed chart differs from its fixture in the road map line.
-   Should the chart fixtures (and the user's two chart samples) get a road map that matches
-   their sections?
-3. **The numbers fixture's chords** disagree with the keyed fixture's in several lines (for
-   example `4` where the keyed chart has `Am`). Task 8 compares the keyed chart only. Which
-   chart is right, so the numbers comparison can be added later?
+1. **The cue for a key change on a numbers chart.** *Answered 2026-12-08: the cue gives the
+   distance, not a key letter (for example `modulate up a half step`); the
+   keyed chart keeps `modulate to <key>`.* Folded into decision 6 and Task 6
+   (`chart._modulate_cue`, `test_a_key_change_cue_names_the_distance`).
+2. **The chart fixtures' road map.** *Answered 2026-12-08: the user's samples were always
+   consistent (`V1-C-V2-C-V3-CC`, no bridge); the foundation build had edited the fixture
+   copies to get past the song-word hook.* Commit 75b79b0 fixed the hook (it reads a quoted
+   road map as structure) and commit 136aa1e put both chart fixtures' road map back to
+   `V1-C-V2-C-V3-CC`. Folded into Task 8: the sample source has that road map, the slide
+   sheet reports nothing, and the keyed chart matches its fixture in every line but the
+   chord lines.
+3. **The numbers fixture's chords.** *Answered 2026-12-08: same cause; commit 136aa1e made
+   the numbers fixture agree with the keyed fixture, line for line.* Folded into Task 8
+   (`TestNumbersChart`, which compares the numbers chart with its fixture as the keyed chart
+   is compared).
 4. **A bar line over the words.** *Answered 2026-12-08: keep the importer's `[*|]`;
    `compose` prints an annotation that is exactly `|` as a bar in the chord line, bold at the
    body size like a bar after the last word, not as a bold italic cue.* Folded into decision
@@ -3713,8 +3721,11 @@ The key-change layout (rules 2.4, items 1b and 1c): column one holds the header 
 section before the first `{key}` change; column two starts with one empty line for each
 header line at that line's text size (title, authors, road map line) and one for each intro
 note, then one spacer, so its first label sits level with column one's; the first section
-printed in each new key carries `modulate to <key>`, joined to its own cue by a semicolon. The CCLI
-line ends column two.
+printed in each new key carries the key-change cue, joined to its own cue by a semicolon:
+`modulate to <key>` on a keyed chart, the distance (`modulate up a whole step`) on a numbers
+chart (decision 6). The CCLI line ends column two. The distance cue (`_modulate_cue`), the
+same-key error in `_source_keys` and their tests came after the rest of this plan's code was
+run and were not run themselves.
 
 **Files:**
 
@@ -3735,6 +3746,8 @@ Create `tests/unit/test_compose_chart.py`:
 
 ```python
 """Unit tests for :mod:`songsheets.compose.chart` (rules section 2; spec 4.1, D12, D27)."""
+
+import re
 
 import pytest
 
@@ -3800,6 +3813,9 @@ KEY_CHANGE = (
 )
 """Only the last chorus follows the key change, written again in A (D12)."""
 
+SAME_KEY = "Chorus: {key: G} names the key already in force, so there is no key change"
+"""The error for a second {key} that names the key already in force (decision 6)."""
+
 
 class TestNumbersChart:
     """Tests of :func:`songsheets.compose.chart.numbers_chart`."""
@@ -3861,8 +3877,47 @@ class TestNumbersChart:
         lines = texts(numbers_chart(song_of(*KEY_CHANGE)).document)
 
         # Assert
-        second = lines.index("Chorus  modulate to A")
+        second = lines.index("Chorus  modulate up a whole step")
         assert lines[second + 1].split() == ["4", "5"]
+
+    @pytest.mark.parametrize(
+        ("second", "cue"),
+        [
+            pytest.param("A", "modulate up a whole step", id="G to A"),
+            pytest.param("Ab", "modulate up a half step", id="G to Ab"),
+            pytest.param("C", "modulate up 5 half steps", id="G to C"),
+            pytest.param("Db", "modulate up 6 half steps", id="G to Db"),
+            pytest.param("D", "modulate down 5 half steps", id="G to D"),
+            pytest.param("F", "modulate down a whole step", id="G to F"),
+            pytest.param("F#", "modulate down a half step", id="G to F#"),
+        ],
+    )
+    def test_a_key_change_cue_names_the_distance(self, second: str, cue: str) -> None:
+        """When the key changes, numbers_chart should name the distance in the cue, not a key.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else f"{{key: {second}}}" for line in KEY_CHANGE]
+
+        # Act
+        printed = texts(numbers_chart(song_of(*lines)).document)
+
+        # Assert
+        assert f"Chorus  {cue}" in printed
+        assert not any("modulate to" in line for line in printed)
+
+    def test_a_second_key_the_same_as_the_first_is_refused(self) -> None:
+        """When the second {key} names the key in force, numbers_chart should stop and say so.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else "{key: G}" for line in KEY_CHANGE]
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=re.escape(SAME_KEY)):
+            numbers_chart(song_of(*lines))
 
     def test_a_words_only_source_has_no_chart(self) -> None:
         """When the source has no chords, numbers_chart should stop and say so.
@@ -4032,6 +4087,18 @@ class TestKeyedChart:
         second = lines.index("Chorus  modulate to B")
         assert lines[second + 1].split() == ["E", "F#"]
 
+    def test_a_second_key_the_same_as_the_first_is_refused(self) -> None:
+        """When the second {key} names the key in force, keyed_chart should stop and say so.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else "{key: G}" for line in KEY_CHANGE]
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=re.escape(SAME_KEY)):
+            keyed_chart(song_of(*lines), ("A",))
+
     def test_straight_down_has_the_cue_and_no_column_break(self) -> None:
         """When asked not to use columns, keyed_chart should run the song straight down.
 
@@ -4176,7 +4243,8 @@ def numbers_chart(
 
     Raises:
         ComposeError: the source has no chords, no ``{key}``, a key that is not a major key,
-            a chord that cannot be read, a ``skip`` name that matches nothing, or no title.
+            a later ``{key}`` naming the key already in force, a chord that cannot be read, a
+            ``skip`` name that matches nothing, or no title.
 
     """
     return _chart(song, None, skip, key_change_columns, CHART)
@@ -4208,16 +4276,25 @@ def keyed_chart(
 
 
 def _source_keys(song: Song) -> tuple[str, ...]:
-    """Return the song's key, then each later ``{key}``, every one checked."""
-    keys = [song.key] + [section.key for section in sections(song) if section.key is not None]
+    """Return the song's key, then each later ``{key}``, every one checked.
+
+    A later ``{key}`` must change the key: one naming the key already in force (the same
+    pitch, however spelled) has no key-change cue to print, so it is an error (decision 6).
+    """
+    keys: list[tuple[str | None, str | None]] = [(None, song.key)]
+    keys += [(section.label, section.key) for section in sections(song) if section.key is not None]
     checked: list[str] = []
-    for key in keys:
+    for label, key in keys:
         if key is None:
             raise ComposeError("the song source has chords but no {key}")
         try:
             checked.append(check_key(key))
         except ChordError as error:
             raise ComposeError(f"{{key: {key}}}: {error}") from error
+        if label is not None and _PITCH[checked[-1]] == _PITCH[checked[-2]]:
+            raise ComposeError(
+                f"{label}: {{key: {key}}} names the key already in force, so there is no key change"
+            )
     return tuple(checked)
 
 
@@ -4250,6 +4327,49 @@ def _moved(key: str, first: str, target: str) -> str:
             f"--key {target}: moving the source's {{key: {key}}} as far gives {root}, "
             "which is not a key the charts are written in"
         ) from error
+
+
+_PITCH = {
+    "C": 0,
+    "Db": 1,
+    "D": 2,
+    "Eb": 3,
+    "E": 4,
+    "F": 5,
+    "F#": 6,
+    "Gb": 6,
+    "G": 7,
+    "Ab": 8,
+    "A": 9,
+    "Bb": 10,
+    "B": 11,
+}
+"""Half steps above C of each key in ``chords.KEYS`` (``chords`` keeps its pitch helper private)."""
+
+_STEPS = {
+    1: "up a half step",
+    2: "up a whole step",
+    10: "down a whole step",
+    11: "down a half step",
+}
+"""The distances a numbers chart's key-change cue names in words (decision 6)."""
+
+
+def _modulate_cue(old: str, new: str, target: str | None) -> str:
+    """Return the cue of the first section printed in a new key (rules 2.4; decision 6).
+
+    A keyed chart (``target`` set) names the key it is written in: ``modulate to A``. A
+    numbers chart (``target`` None) names the distance from the source's ``old`` key to its
+    ``new`` one, because it is played in any key: ``modulate up a whole step``.
+    """
+    if target is not None:
+        return f"modulate to {target}"
+    distance = (_PITCH[new] - _PITCH[old]) % 12
+    if distance in _STEPS:
+        return f"modulate {_STEPS[distance]}"
+    if distance <= 6:
+        return f"modulate up {distance} half steps"
+    return f"modulate down {12 - distance} half steps"
 
 
 def _chart(
@@ -4340,7 +4460,9 @@ def _body(
             position += 1
             if item.key is not None:
                 key_number += 1
-                modulate = targets[key_number] or source_keys[key_number]
+                modulate = _modulate_cue(
+                    source_keys[key_number - 1], source_keys[key_number], targets[key_number]
+                )
                 if columns and key_number == 1:
                     current = second
             if index in skipped:
@@ -4370,10 +4492,13 @@ def _section(
     name: str,
     notes: list[str],
 ) -> list[Line]:
-    """Return a section: its label line with any cue, its lines, then a spacer (rules 2.3)."""
+    """Return a section: its label line with any cue, its lines, then a spacer (rules 2.3).
+
+    ``modulate`` is the key-change cue of the first section in a new key, else None.
+    """
     body = sheet.body_pt
     lines = list(section.lines)
-    cues = [] if modulate is None else [f"modulate to {modulate}"]
+    cues = [] if modulate is None else [modulate]
     if lines and lines[0].kind is LineKind.COMMENT:
         cues.append(lines.pop(0).text)
     label = [Run(section.label, body, bold=True)]
@@ -4426,7 +4551,7 @@ def _line(
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
-Expected: PASS (25 tests).
+Expected: PASS (34 tests).
 
 - [ ] **Step 5: Lint and type-check**
 
@@ -4801,7 +4926,25 @@ the rendered comparison is listed under "Later checks".
 The source fixture was worked out from the keyed fixture copy, each chord at the letter
 nearest its measured position, each chord after the words at its distance in whole spaces
 (rule 8). Every lyric word is on `tests/fixtures/lorem_words.txt`; cues, labels and the
-copyright are structure, which `tests/fitness/test_fixtures_lorem_only.py` allows.
+copyright are structure, which `tests/fitness/test_fixtures_lorem_only.py` allows. The road
+map `V1-C-V2-C-V3-CC` is the one both chart fixtures carry since commit 136aa1e (open
+question 2), and the numbers fixture's chords agree with the keyed fixture's since the same
+commit (open question 3).
+
+Both charts are compared with their fixtures the same way: every line but the chord lines
+matches run for run (the road map line too: `header.roadmap_line` prints the numbers chart's
+four spaces and `64 bpm`, then seven spaces, then a bold `Key:` and a space, as separate
+runs, and `with_format` merges the two regular runs into the fixture's single run of four
+spaces, `64 bpm` and seven spaces), and each chord line's
+chord names match the fixture's, each chord within `SAMPLE_ALLOWANCE` of it. The helpers
+`lines_that_differ` and `chord_lines_compared` do the work for both. These comparisons were
+written after the rest of this plan's code was run, and were not run themselves: the numbers
+chart's two (`test_every_line_but_the_chord_lines_matches` and
+`test_chords_are_within_the_sample_allowance` in `TestNumbersChart`) are new, and the keyed
+chart's were reworked into the helpers, the road map line now expected to match. The keyed
+chart's run had every line but the road map line and the chord lines matching, every chord
+name matching and every chord within the allowance. Expect to adjust the new assertions
+against the real output; report any line that differs rather than loosening a comparison.
 
 **Files:**
 
@@ -4828,7 +4971,7 @@ Create `tests/fixtures/lorem_sample_source.cho`:
 {meta: ccli 0000000}
 {key: G}
 {tempo: 64}
-{x_roadmap: V1-C-I-V2-C-V3-CC}
+{x_roadmap: V1-C-V2-C-V3-CC}
 
 {start_of_verse: Verse 1}
 {comment_italic: lorem & ipsum solum; intro: 1st linea x2}
@@ -4886,12 +5029,10 @@ The lyrics sheets are compared run for run. The charts are compared by measured 
 positions, from ``metrics`` widths: within 2.5 pt of the sample, and no chord reported off its
 syllable by more than 0.8 pt. The rendered comparison in LibreOffice comes with ``render``.
 
-The fixture copies differ from the user's samples in places, and from each other (Task 12 of
-the foundation plan): both chart copies name a bridge in their road map that no chart has,
-while the lyrics sheets sing the chorus after the first verse; and the numbers copy's chords
-disagree with the keyed copy's in several lines. The source follows the lyrics sheets and
-the keyed chart. Its road map has an instrumental (`I`, no section) after the first chorus,
-which makes no slide.
+Both chart copies carry the road map ``V1-C-V2-C-V3-CC`` and agree chord for chord, so
+each chart matches its copy in every line but the chord lines, and those are compared by
+chord names and positions. The chart copies were made before decision 12, so their cue
+ordinal endings are put on the line first (:func:`ordinals_on_the_line`).
 """
 
 from dataclasses import replace
@@ -4914,7 +5055,6 @@ pytestmark = pytest.mark.usefixtures("lorem_license")
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SOURCE = FIXTURES / "lorem_sample_source.cho"
-NO_SLIDE = "road map token I has no section, so it makes no slide"
 SAMPLE_ALLOWANCE = 2500
 """How far a rebuilt chord may sit from a hand-made sample's chord (spec section 5, rule 7)."""
 
@@ -4944,6 +5084,53 @@ def ordinals_on_the_line(document: Document) -> Document:
     )
 
 
+def bold_break_lines(fixture: Document) -> set[int]:
+    """Return the numbers of the fixture's lines after the header with a 12 pt bold break.
+
+    They are the chord lines and the section labels after the first.
+    """
+    return {
+        number
+        for number, line in enumerate(all_lines(fixture))
+        if line.break_bold and line.break_size == 12 and number > 4
+    }
+
+
+def lines_that_differ(built: Document, fixture: Document) -> set[int]:
+    """Return the numbers of the lines unlike the fixture's, run for run, chord lines left out.
+
+    The lines of :func:`bold_break_lines` are left out; :func:`chord_lines_compared` checks
+    their chords instead.
+    """
+    rebuilt = with_format(built)
+    sample = with_format(ordinals_on_the_line(fixture))
+    differ = {
+        number for number, (one, two) in enumerate(zip(rebuilt, sample, strict=True)) if one != two
+    }
+    return differ - bold_break_lines(fixture)
+
+
+def chord_lines_compared(
+    built: Document, fixture: Document
+) -> list[tuple[int, list[str], list[str], int]]:
+    """Return each chord line's number, its chord names built and in the fixture, and its move.
+
+    The move is the farthest, in millipoints, that a built chord starts from the fixture's
+    chord in the same place. Section labels are left out.
+    """
+    compared: list[tuple[int, list[str], list[str], int]] = []
+    chord_lines = bold_break_lines(fixture)
+    pairs = zip(all_lines(built), all_lines(fixture), strict=True)
+    for number, (ours, theirs) in enumerate(pairs):
+        if number not in chord_lines or text_of(theirs).startswith(("Verse", "Chorus")):
+            continue
+        mine, hand = chord_starts(ours), chord_starts(theirs)
+        moves = [abs(x - y) for (_, x), (_, y) in zip(mine, hand, strict=False)]
+        names = ([name for name, _ in mine], [name for name, _ in hand])
+        compared.append((number, *names, max(moves, default=0)))
+    return compared
+
+
 class TestSlideLyrics:
     """The slide lyrics sample rebuilt with :func:`songsheets.compose.slide_lyrics`."""
 
@@ -4962,7 +5149,7 @@ class TestSlideLyrics:
         rebuilt = from_bytes(to_bytes(built.document))
         assert with_format(rebuilt) == with_format(sample)
         assert rebuilt.page == sample.page
-        assert built.notes == (NO_SLIDE,)
+        assert built.notes == ()
 
 
 class TestCongregationLyrics:
@@ -4991,29 +5178,19 @@ class TestCongregationLyrics:
 class TestKeyedChart:
     """The keyed sample rebuilt with :func:`songsheets.compose.keyed_chart`."""
 
-    def test_every_line_but_the_road_map_and_chord_lines_matches(self) -> None:
-        """When the sample source is built in G, the other lines should match run for run.
+    def test_every_line_but_the_chord_lines_matches(self) -> None:
+        """When built in G, keyed_chart should match the sample but in chord lines.
 
         Function under test: :func:`songsheets.compose.chart.keyed_chart`
         """
         # Arrange
         fixture = read_docx(FIXTURES / "lorem-sample-keyed.docx")
-        sample = with_format(ordinals_on_the_line(fixture))
 
         # Act
-        built = with_format(keyed_chart(read_file(SOURCE), ("G",)).document)
+        built = keyed_chart(read_file(SOURCE), ("G",))
 
         # Assert
-        assert len(built) == len(sample)
-        differ = [
-            number
-            for number, (one, two) in enumerate(zip(built, sample, strict=True))
-            if one != two
-        ]
-        chord_lines = {
-            number for number, line in enumerate(sample) if line[2] and line[1] == 12 and number > 4
-        }
-        assert set(differ) - chord_lines == {2}
+        assert lines_that_differ(built.document, fixture) == set()
 
     def test_chords_are_within_the_sample_allowance(self) -> None:
         """When the sample source is built in G, each chord should be within 2.5 pt of the sample.
@@ -5021,30 +5198,22 @@ class TestKeyedChart:
         Function under test: :func:`songsheets.compose.chart.keyed_chart`
         """
         # Arrange
-        sample = all_lines(read_docx(FIXTURES / "lorem-sample-keyed.docx"))
+        fixture = read_docx(FIXTURES / "lorem-sample-keyed.docx")
 
         # Act
         built = keyed_chart(read_file(SOURCE), ("G",))
 
         # Assert
-        rebuilt = all_lines(built.document)
-        moves: list[tuple[int, str, int]] = []
-        for number, (ours, theirs) in enumerate(zip(rebuilt, sample, strict=True)):
-            if not (theirs.break_bold and theirs.break_size == 12 and number > 4):
-                continue
-            if text_of(theirs).startswith(("Verse", "Chorus")):
-                continue
-            mine, hand = chord_starts(ours), chord_starts(theirs)
-            assert [name for name, _ in mine] == [name for name, _ in hand], number
-            moves += [
-                (number, name, abs(x - y)) for (name, x), (_, y) in zip(mine, hand, strict=True)
-            ]
-        assert max(move for _, _, move in moves) <= SAMPLE_ALLOWANCE
+        compared = chord_lines_compared(built.document, fixture)
+        assert [(number, ours) for number, ours, _, _ in compared] == [
+            (number, theirs) for number, _, theirs, _ in compared
+        ]
+        assert max(move for _, _, _, move in compared) <= SAMPLE_ALLOWANCE
         assert built.notes == ()
 
 
 class TestNumbersChart:
-    """The numbers chart of the sample source, from :func:`songsheets.compose.numbers_chart`."""
+    """The numbers sample rebuilt with :func:`songsheets.compose.numbers_chart`."""
 
     def test_no_chord_is_off_its_syllable(self) -> None:
         """When the sample source is built in numbers, no chord should be reported.
@@ -5059,6 +5228,38 @@ class TestNumbersChart:
         assert len(all_lines(built.document)) == len(
             all_lines(read_docx(FIXTURES / "lorem-sample-numbers.docx"))
         )
+
+    def test_every_line_but_the_chord_lines_matches(self) -> None:
+        """When built in numbers, numbers_chart should match the sample but in chord lines.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        fixture = read_docx(FIXTURES / "lorem-sample-numbers.docx")
+
+        # Act
+        built = numbers_chart(read_file(SOURCE))
+
+        # Assert
+        assert lines_that_differ(built.document, fixture) == set()
+
+    def test_chords_are_within_the_sample_allowance(self) -> None:
+        """When built in numbers, numbers_chart should put each chord within 2.5 pt of the sample.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        fixture = read_docx(FIXTURES / "lorem-sample-numbers.docx")
+
+        # Act
+        built = numbers_chart(read_file(SOURCE))
+
+        # Assert
+        compared = chord_lines_compared(built.document, fixture)
+        assert [(number, ours) for number, ours, _, _ in compared] == [
+            (number, theirs) for number, _, theirs, _ in compared
+        ]
+        assert max(move for _, _, _, move in compared) <= SAMPLE_ALLOWANCE
 ```
 
 - [ ] **Step 3: Run the tests to verify they fail**
@@ -5141,6 +5342,10 @@ before this plan was saved: 174 compose tests passed, ruff and mypy (strict) cle
 plan review ran it again the same day with Task 1's shared-file edits applied: ruff, mypy
 and `lint-imports` clean, and the whole suite passed but for the three
 `test_no_home_paths.py` checks that need a git checkout (the scratch copy was not one).
+The changes for the user's answers to open questions 1 to 3 (decision 6's distance cue and
+its seven new tests, and the same-key error and its two tests, in Task 6; Task 8's road map
+and chart comparisons) came after those runs and were not run; with them the plan has 185
+compose tests.
 
 ## Later checks (once `render` exists)
 
@@ -5155,7 +5360,6 @@ are listed so nothing here has to change for them:
 - The key-change chart (`keyed_chart(..., ("G", "A"))` on a Lorem source where only the last
   chorus follows `{key: A}`) renders on one page, with column two's first label level with
   column one's (spec 12.4 row for D12).
-- The numbers chart against its fixture, once open question 3 is settled.
 
 ## Notes for the next plans
 
@@ -5185,5 +5389,7 @@ are listed so nothing here has to change for them:
 - Checkboxes: 0/55 ticked
 - Next task: Task 1: The `compose` package, its results, text helpers and import layer
 - Known-failing tests / caveats: shared-file edits in Task 1 (Steps 6 and 7) may conflict
-  with sibling plans of the same wave; open questions 1 to 3 are not settled and do not
-  block any task (4 to 6 were answered on 2026-12-08 and are folded in).
+  with sibling plans of the same wave. Every open question (1 to 6) was answered on
+  2026-12-08 and is folded in. The changes for questions 1 to 3 (Task 6's distance cue and
+  its tests; Task 8's road map and both chart comparisons) were not run when the plan was
+  written, so expect to adjust their assertions against the real output.

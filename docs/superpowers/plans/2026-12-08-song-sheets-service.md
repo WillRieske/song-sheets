@@ -154,12 +154,14 @@ or `README.md`.
 
 ## Design decisions this plan makes
 
-The spec leaves these open; each is the simplest reading of sections 4.3 and 4.4. Ask the
-user before changing one.
+The spec leaves these open; each is the simplest reading of sections 4.3 and 4.4, or the
+user's ruling of 2026-12-08 where one is noted. Ask the user before changing one.
 
-- **A shortcut opens the folder the `song` line names**, even for an `arrangement` whose
-  source sits in a version subfolder. The rules document (3A item 8) names the shortcut
-  `<order>-<song folder name> - Shortcut.lnk`.
+- **A shortcut opens the folder that holds the song source the service uses** (the user's
+  ruling of 2026-12-08): for a `song` line with an `arrangement` whose source sits in a
+  version subfolder of the song folder, that subfolder; otherwise the song folder. Either
+  way the shortcut is named from the song folder, as the rules document (3A item 8) gives
+  it: `<order>-<song folder name> - Shortcut.lnk`.
 - **Shortcut bytes are built here, not by a script.** The prototype used PowerShell's
   `WScript.Shell`. A probe on 2026-12-08 found that Windows opens a shortcut only when it
   holds the target's shell item list; with that list (from `SHParseDisplayName`) plus a
@@ -168,11 +170,18 @@ user before changing one.
   folder's times, so two shortcuts to one folder can differ in their bytes: an existing
   shortcut is judged by the folder it points at, never by comparing bytes.
 - **Every `song` line needs `key`**, even with `chart:`; the combined chords file always has
-  a chart in a key.
-- **A reading's last word is its translation**: `reading Psalm 1:1-2 ESV` is reference
-  `Psalm 1:1-2`, translation `ESV`. A reading of one word is an error.
-- **A capo moves both keys of a key change**, and its cue names both: `capo 3 (Bb,C)`. Of the
-  two spellings of one pitch, the one first in `chords.KEYS` is used (`F#`, not `Gb`).
+  a chart in a key (confirmed by the user 2026-12-08).
+- **A reading ends with a known translation code** (the user's ruling of 2026-12-08):
+  `reading Psalm 1:1-2 ESV` is reference `Psalm 1:1-2`, translation `ESV`. The codes are a
+  fixed list in `description.py` (`ESV`, `CSB`, `HCSB`, `NIV`, `NKJV`, `KJV`, `NASB`,
+  `NASB1995`, `LSB`, `NLT`, `NET`, `NRSV`, `NRSVUE`, `RSV`, `AMP`, `CEV`, `GNT`, `MSG`,
+  `ASV`, `WEB`), matched in any letter case and kept in capitals (`esv` gives `ESV`). A
+  reading whose last word is not one of them is an error that asks for a translation code
+  and gives examples; a reading of one word is an error too.
+- **A capo stays on the same fret through a key change** (the user's answer of 2026-12-08),
+  so it moves both keys, and its cue names both: `capo 3 (Bb,C)`.
+- **Of the two spellings of one pitch under a capo, the one first in `chords.KEYS` is used**
+  (`F#`, not `Gb`) (confirmed by the user 2026-12-08).
 - **`capo` takes a fret from 1 to 11; `lyrics-file: skip last N songs` takes N from 1 to the
   number of songs** (`skip last 1 song` is accepted too).
 - **A bare `reading` line is a service section headed `Reading`**, the heading the spec gives
@@ -839,7 +848,8 @@ Rows covered: `song Lorem's Ipsum (Dolor) | key D`; `note: capo 2` warns; `note:
 does not; `key Bb | capo 3` gives a G chart and the cue `capo 3 (Bb)`; `hymnal 140`;
 `arrangement blues`; `paragraphs 2-3` with no hash; `paragraphs 3-2`; a reading with neither
 `paragraphs` nor `text:`, and with both; `paragraphs 4 @<hash>` is one paragraph;
-`lyrics-file: skip last 9 songs` with fewer songs; `date: 2026-01-04`.
+`lyrics-file: skip last 9 songs` with fewer songs; `date: 2026-01-04`. A reading must end
+with a known translation code (see "Design decisions this plan makes").
 
 **Files:**
 
@@ -867,6 +877,7 @@ hold every message exactly):
 | Neither / both | `line N: the reading Psalm 1:1 ESV has neither paragraphs nor text:` / `... has both paragraphs and text:; give one` |
 | No hash | `line N: the reading Psalm 1:1 ESV: paragraphs 2-3 has no hash; copy it from ...` (then `sheets paragraphs` in backticks) |
 | No notes file named | `line N: the reading Psalm 1:1 ESV uses paragraphs, but there is no readings-from: line` |
+| No translation code | `line N: the reading 'Psalm 1:1 Lorem' must end with a translation code, such as ESV or CSB (Psalm 1:1-2 ESV)` |
 | Capo note (a warning) | `line N: <song>: the note 'capo 2' is printed as written and leaves the key alone; the option ... is what changes the chart`, with `capo 2` in backticks in the gap |
 
 - [ ] **Step 1: Write the failing tests**
@@ -1320,6 +1331,56 @@ class TestParseDescription:
             "(Psalm 1:1-2 ESV)",
         )
 
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [
+            pytest.param("esv", "ESV", id="lower case"),
+            pytest.param("Nasb1995", "NASB1995", id="mixed case with digits"),
+            pytest.param("CSB", "CSB", id="the rules document's example"),
+        ],
+    )
+    def test_reading_with_a_translation_code(self, written: str, expected: str) -> None:
+        """When a reading ends with a known code, parse_description should keep it in capitals.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"reading Psalm 1:1-2 {written} | text: Lorem.")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.items[1] == ServiceSection(
+            line=3,
+            heading="Reading",
+            reading=Reading("Psalm 1:1-2", expected, text="Lorem."),
+        )
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            pytest.param("Psalm 1:1-2 Lorem", id="an unknown last word"),
+            pytest.param("Psalm 1:1-2", id="no translation at all"),
+        ],
+    )
+    def test_reading_with_no_translation_code(self, written: str) -> None:
+        """When a reading does not end with a known code, parse_description should ask for one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"item Benediction | reading {written} | text: Lorem.")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            f"line 3: the reading {written!r} must end with a translation code, such as ESV "
+            "or CSB (Psalm 1:1-2 ESV)",
+        )
+
     def test_paragraphs_with_no_readings_from(self) -> None:
         """When paragraphs are used with no notes file, parse_description should raise.
 
@@ -1503,6 +1564,29 @@ _HASH = re.compile(r"[0-9a-fA-F]{4}")
 _SKIP_LAST = re.compile(r"skip last (?P<count>\d+) songs?")
 _CAPO_WORD = re.compile(r"\bcapo\b\s*(?P<count>\d+)?", re.IGNORECASE)
 _LOWEST_CAPO, _HIGHEST_CAPO = 1, 11
+_TRANSLATIONS = (
+    "ESV",
+    "CSB",
+    "HCSB",
+    "NIV",
+    "NKJV",
+    "KJV",
+    "NASB",
+    "NASB1995",
+    "LSB",
+    "NLT",
+    "NET",
+    "NRSV",
+    "NRSVUE",
+    "RSV",
+    "AMP",
+    "CEV",
+    "GNT",
+    "MSG",
+    "ASV",
+    "WEB",
+)
+"""The translation codes a reading may end with, in capitals; matched in any letter case."""
 
 
 @dataclass
@@ -1728,6 +1812,14 @@ def _reading(reader: _Reader, number: int, written: str, options: dict[str, str]
             f"the reading {written!r} needs a reference and then a translation (Psalm 1:1-2 ESV)",
         )
         return None
+    translation = translation.upper()
+    if translation not in _TRANSLATIONS:
+        reader.fail(
+            number,
+            f"the reading {written!r} must end with a translation code, such as ESV or CSB "
+            "(Psalm 1:1-2 ESV)",
+        )
+        return None
     name = f"the reading {written}"
     given = options.get("paragraphs"), options.get("text:")
     if given == (None, None):
@@ -1845,7 +1937,7 @@ uv run ruff format --check src/songsheets/service tests/unit/test_service_descri
 uv run mypy
 ```
 
-Expected: `52 passed`; ruff `All checks passed!` and
+Expected: `57 passed`; ruff `All checks passed!` and
 `4 files already formatted`; mypy `Success: no issues found`.
 
 - [ ] **Step 5: Commit**
@@ -3153,10 +3245,14 @@ a `Service` to the Songs folder: each song's folder, its song source (or the arr
 and the chart a `chart:` option names, plus the `readings-from` notes file in the service
 folder. It reports every song, chart or notes file it cannot find together, each naming its
 line, and nothing is written. `combined_file_names` gives the D16 names;
-`planned_shortcuts` gives one shortcut per song, numbered in service order.
+`planned_shortcuts` gives one shortcut per song, numbered in service order and named from
+the song folder. Each opens the folder that holds the song source the service uses: the song
+folder, or, for an arrangement whose source sits in a version subfolder, that subfolder (the
+user's ruling of 2026-12-08; see "Design decisions this plan makes").
 
 Rows covered: "`service`: one shortcut per song, numbered in order, each pointing at the
-song's folder (nested folders included)"; "Lorem service naming a song that has no source:
+song's folder (nested folders included)", with an arrangement's version subfolder in place
+of the song folder where the song's source sits there; "Lorem service naming a song that has no source:
 stops and names the song"; "`readings-from:` naming a file that is not there: stops and names
 the file"; "Lorem service with `date: 2026-01-04`: `1-4-26 chords.docx` and
 `1-4-26 chords (large print).docx`"; the service halves of the mashup and letter-case rows.
@@ -3181,7 +3277,8 @@ the file"; "Lorem service with `date: 2026-01-04`: `1-4-26 chords.docx` and
     (raises `ServiceError`)
   - `@dataclass(frozen=True) class CombinedNames: chords: str; large_print: str; lyrics: str`
   - `def combined_file_names(day: datetime.date) -> CombinedNames`
-  - `@dataclass(frozen=True) class PlannedShortcut: path: Path; target: Path`
+  - `@dataclass(frozen=True) class PlannedShortcut: path: Path; target: Path` (`target` is
+    the song folder, or the version subfolder that holds an arrangement's source)
   - `def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]`
 
 - [ ] **Step 1: Write the failing tests**
@@ -3399,6 +3496,26 @@ class TestPlannedShortcuts:
                 songs / "Christmas songs" / "Amet Consectetur",
             ),
         )
+
+    def test_an_arrangement_in_a_version_subfolder(self, songs: Path, service_folder: Path) -> None:
+        """When an arrangement's source is in a subfolder, planned_shortcuts should open it.
+
+        The shortcut is still named from the song folder.
+
+        Function under test: :func:`songsheets.service.resolve.planned_shortcuts`
+        """
+        # Arrange
+        version = songs / "Dolor Sit" / "Lorem version"
+        write_source(version, name="Dolor Sit jazz", arrangement="jazz")
+        resolved = resolved_service(
+            songs, service_folder, "date: 2026-01-04\nsong Dolor Sit | key G | arrangement jazz\n"
+        )
+
+        # Act
+        planned = planned_shortcuts(resolved)
+
+        # Assert
+        assert planned == (PlannedShortcut(service_folder / "1-Dolor Sit - Shortcut.lnk", version),)
 ```
 
 - [ ] **Step 2: Run the tests and see them fail**
@@ -3542,7 +3659,11 @@ def combined_file_names(day: date) -> CombinedNames:
 
 @dataclass(frozen=True)
 class PlannedShortcut:
-    """A shortcut a service run makes: where it goes and the song folder it opens."""
+    """A shortcut a service run makes: where it goes and the folder it opens.
+
+    ``target`` is the song folder, or the version subfolder that holds an arrangement's
+    song source.
+    """
 
     path: Path
     target: Path
@@ -3551,12 +3672,17 @@ class PlannedShortcut:
 def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]:
     """Return one shortcut per song, numbered in service order, in the service folder.
 
-    Each opens the song's folder (a mashup's or a container song's folder included), and is
-    named from that folder's own spelling.
+    Each opens the folder that holds the song source the service uses: the song's folder (a
+    mashup's or a container song's folder included), or, for an arrangement whose source
+    sits in a version subfolder, that subfolder. Each is named from the song folder's own
+    spelling (rules document 3A item 8).
     """
     return tuple(
         PlannedShortcut(
-            resolved.folder / shortcut_name(song.entry.number, song.folder.name), song.folder
+            resolved.folder / shortcut_name(song.entry.number, song.folder.name),
+            # The source is directly in the song folder or in one of its version
+            # subfolders (``song_source``), so its parent is the folder to open.
+            song.source.parent,
         )
         for song in resolved.songs
     )
@@ -3572,7 +3698,7 @@ uv run mypy
 uv run lint-imports
 ```
 
-Expected: `9 passed`; ruff `All checks passed!` and
+Expected: `10 passed`; ruff `All checks passed!` and
 `7 files already formatted`; mypy `Success: no issues found`;
 `Contracts: 2 kept, 0 broken.`
 
@@ -3600,12 +3726,14 @@ uv run mypy
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -q -m "not local"
 ```
 
-Expected: every command passes. The five test files of this plan add 153 tests.
+Expected: every command passes. The five test files of this plan add 159 tests.
 The code of all five tasks was joined in one scratch copy of `main` on 2026-12-08 and passed
 ruff, mypy, `lint-imports`, the fitness tests and these tests; after the plan's review the
 same day, the revised code passed again, all 152 tests included. (The 153rd, a digit of
 another script in `paragraphs`, and the `[0-9]` pattern it tests were added when the wave-1
-plans were reconciled, and have not been run.)
+plans were reconciled, and have not been run. Neither have the changes for the user's
+rulings of 2026-12-08: the translation codes, with five tests in Task 2, and the shortcut
+that opens an arrangement's version subfolder, with one test in Task 5.)
 
 ## Spec coverage
 
@@ -3624,7 +3752,7 @@ plans were reconciled, and have not been run.)
 | 4.3 a shortcut is the same when it already points at the right folder | Task 4 |
 | 8 shortcuts made fresh, never copied | Task 4 |
 | D16 `m-d-yy chords.docx`; rules document 3A items 8, 10 and 11 names | Tasks 4 and 5 |
-| 12.4 "one shortcut per song, numbered in order, each pointing at the song's folder" | Tasks 4 and 5 |
+| 12.4 "one shortcut per song, numbered in order, each pointing at the song's folder" (an arrangement's version subfolder where its source sits there, the user's ruling of 2026-12-08) | Tasks 4 and 5 |
 | 12.4 rows on printing, layout, column fitting, CCLI footers and `--overwrite` | Not here: `compose`, `fit` and the `sheets service` command |
 
 ## Resume State
@@ -3636,4 +3764,7 @@ plans were reconciled, and have not been run.)
 - Known-failing tests / caveats: none. The shared-file steps (Task 1, Steps 5 and 6) may
   conflict with sibling wave-1 plans; merge by keeping every module, with `service` in the
   `check | importers | notes | service` entry below `compose` (see "The wave-1 import
-  layers", "Shared files" and Task 1, Steps 5 and 6).
+  layers", "Shared files" and Task 1, Steps 5 and 6). The user ruled on the five open
+  design decisions on 2026-12-08 (see "Design decisions this plan makes"); the two changes
+  that followed (translation codes in Task 2, a shortcut opening an arrangement's version
+  subfolder in Task 5) have not been run yet.

@@ -74,13 +74,15 @@ own):
 |---|---|
 | `_backups` is on `profile`'s list of folders never read | Task 1 (a test ties `files.BACKUPS_FOLDER` to `profile.NEVER_READ_FOLDERS`) |
 | A `.~lock.<name>#` file stops a write; message names the file, the lock's date and how to clear a leftover; the lock is never deleted; a lock for another file does not stop it | Task 2 |
+| Word's own lock (`~$` owner file) stops a write the same way (user decision, 2026-12-08; not in the spec) | Task 2 |
 | `service` checks every output for a lock before writing any | Task 2 (`ensure_unlocked` takes many targets) |
 | Every file is written under a temporary name and renamed when complete; a stopped write leaves no file of the final name and no temporary file | Task 3 |
 | Song sources and `--as` targets are written only where no file exists | Task 3 (`write_new`) |
 | Dated backup names: date; then date and time with no colon; then a count; a backup is never replaced; if the copy cannot be made, stop | Task 4 |
 | `--overwrite` steps in order: lock check, same-check, backup, temporary write and rename; any failure leaves the original untouched | Task 5 |
-| `meta`: if the final rename fails, say the file may be open and remove the backup just made | Task 5 |
-| `--as` takes a bare file name with the right ending that does not exist; the `(new)` name `build` proposes | Task 6 |
+| `meta`: if the final rename fails, say the file may be open and remove the backup just made (for every command, user confirmed 2026-12-08) | Task 5 |
+| Every rename into place is tried again while Windows reports a file in use, up to 5 tries in about 2 seconds (user decision, 2026-12-08; not in the spec) | Task 3 (helper, `write_new`), Task 4 (backups), Task 5 (`--overwrite`) |
+| `--as` takes a bare file name with the right ending that does not exist; the `(new)` name `build` proposes, with a warning from `(new 2)` on (the warning is a user decision, 2026-12-08) | Task 6 |
 
 Out of scope, for the plans that call this module:
 
@@ -193,10 +195,13 @@ Public interface after the last task:
 BACKUPS_FOLDER: str = "_backups"
 LOCK_PREFIX: str = ".~lock."
 LOCK_SUFFIX: str = "#"
+WORD_LOCK_PREFIX: str = "~$"
 TEMP_PREFIX: str = "~songsheets-"
 TEMP_SUFFIX: str = ".tmp"
 NEW_NOTE: str = "new"
 MAX_NAME_TRIES: int = 1000
+RENAME_TRIES: int = 5
+RENAME_WAIT: float = 0.5
 
 class FileSafetyError(Exception): ...
 class FileLockedError(FileSafetyError):  # .locks: tuple[LockFile, ...]
@@ -211,6 +216,11 @@ class LockFile:
     target: Path
     modified: datetime
 
+@dataclass(frozen=True)
+class ProposedName:
+    name: str
+    warning: str | None
+
 def lock_path(target: Path) -> Path
 def find_lock(target: Path) -> LockFile | None
 def lock_message(lock: LockFile) -> str
@@ -220,7 +230,7 @@ def backup_names(name: str, now: datetime) -> Iterator[str]
 def make_backup(original: Path, *, now: datetime | None = None) -> Path
 def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None
 def check_as_name(name: str, *, folder: Path, suffix: str) -> Path
-def proposed_name(target: Path) -> str
+def proposed_name(target: Path) -> ProposedName
 ```
 
 ---
@@ -319,8 +329,8 @@ Three rules hold for every file this module writes:
 - A file that is already there is replaced only through :func:`replace_with_backup`, which
   the commands call only with ``--overwrite`` (and ``sheets meta``). It checks for a lock
   file, then copies the original into ``_backups`` under a dated name, then writes.
-- A LibreOffice lock file (``.~lock.<name>#``) beside a file stops every write to it. This
-  module never deletes a lock file.
+- A lock file beside a file, LibreOffice's (``.~lock.<name>#``) or Word's (``~$...``),
+  stops every write to it. This module never deletes or opens a lock file.
 
 Step 2 of section 7.2, comparing the existing file with the new one and printing how they
 differ, needs rendering, so the command does it before calling :func:`replace_with_backup`.
@@ -457,6 +467,20 @@ not stop a build; `<Song> - #.docx` with `.~lock.<Song> - #.docx#` is recognized
 date is the lock file's modified time; the file's contents (which name the user and the
 computer) are never read or printed.
 
+Word's own lock is checked too (the user's answer to open question 4, 2026-12-08; the spec
+names only LibreOffice's). Word marks an open document with an owner file, `~$` and the
+document's name: the whole name when the part before the ending is 6 characters or fewer
+(`Lorem.docx` gives `~$Lorem.docx`), the name less its first character when that part is 7
+(`Lorem I.docx` gives `~$orem I.docx`), and less its first two when it is 8 or more
+(`Lorem Ipsum - G.docx` gives `~$rem Ipsum - G.docx`). The check does not rely on that rule
+alone: any `~$` file in the same folder whose name after `~$` is the end of the target's
+name and at most two characters shorter, letter case ignored, is taken for Word's lock. Two
+documents whose names differ only in their first two characters share one owner-file name;
+a lock for either then stops a write to both, which errs on the safe side. Word's owner file
+is never opened (it holds a user name); the message is the same as for LibreOffice's lock,
+naming only the file names and the lock's modified date, plus one sentence saying the `~$`
+file is hidden and how to see it in File Explorer (added 2026-12-08).
+
 **Files:**
 
 - Modify: `src/songsheets/files.py` (append)
@@ -466,6 +490,7 @@ computer) are never read or printed.
 
 - Consumes: `LOCK_PREFIX`, `LOCK_SUFFIX`, `FileSafetyError` (Task 1).
 - Produces:
+  - `WORD_LOCK_PREFIX: str = "~$"`
   - `@dataclass(frozen=True) class LockFile: path: Path; target: Path; modified: datetime`
   - `def lock_path(target: Path) -> Path`
   - `def find_lock(target: Path) -> LockFile | None`
@@ -503,6 +528,18 @@ def _make_lock(folder: Path, name: str) -> Path:
     """Write a LibreOffice-style lock file for ``name`` in ``folder``, dated ``_LOCK_TIME``."""
     lock = folder / f".~lock.{name}#"
     lock.write_text(",lorem,ipsum,05.12.2026 14:32,file:///lorem;", encoding="utf-8")
+    stamp = _LOCK_TIME.timestamp()
+    os.utime(lock, (stamp, stamp))
+    return lock
+
+
+def _make_word_lock(folder: Path, lock_name: str) -> Path:
+    """Write a Word-style owner file called ``lock_name`` in ``folder``, dated ``_LOCK_TIME``.
+
+    Its contents stand in for the user name Word writes there.
+    """
+    lock = folder / lock_name
+    lock.write_bytes(b"sit amet")
     stamp = _LOCK_TIME.timestamp()
     os.utime(lock, (stamp, stamp))
     return lock
@@ -605,6 +642,71 @@ class TestFindLock:
         # Assert
         assert lock.read_bytes() == before
 
+    @pytest.mark.parametrize(
+        ("name", "lock_name"),
+        [
+            pytest.param("Lorem.docx", "~$Lorem.docx", id="6 characters or fewer"),
+            pytest.param("Lorem I.docx", "~$orem I.docx", id="7 characters"),
+            pytest.param("Lorem Ipsum - G.docx", "~$rem Ipsum - G.docx", id="8 or more"),
+        ],
+    )
+    def test_a_word_lock_for_the_file(self, tmp_path: Path, name: str, lock_name: str) -> None:
+        """When Word's owner file for the file is in the folder, find_lock should return it.
+
+        Function under test: :func:`songsheets.files.find_lock`
+        """
+        # Arrange
+        target = tmp_path / name
+        target.write_bytes(b"lorem ipsum")
+        lock = _make_word_lock(tmp_path, lock_name)
+
+        # Act
+        found = find_lock(target)
+
+        # Assert
+        assert found == LockFile(path=lock, target=target, modified=_LOCK_TIME)
+
+    @pytest.mark.parametrize(
+        "lock_name",
+        [
+            pytest.param("~$rem Ipsum - #.docx", id="another chart's lock"),
+            pytest.param("~$sum - G.docx", id="the lock of a shorter name"),
+        ],
+    )
+    def test_an_unrelated_word_lock(self, tmp_path: Path, lock_name: str) -> None:
+        """When a ``~$`` file is not the file's Word lock, find_lock should return None.
+
+        ``~$sum - G.docx`` is Word's lock for ``Ipsum - G.docx``: the end of the target's name,
+        but more than two characters shorter.
+
+        Function under test: :func:`songsheets.files.find_lock`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+        _make_word_lock(tmp_path, lock_name)
+
+        # Act
+        found = find_lock(target)
+
+        # Assert
+        assert found is None
+
+    def test_a_word_lock_in_other_letter_case(self, tmp_path: Path) -> None:
+        """When Word's lock differs only in letter case, find_lock should still find it.
+
+        Function under test: :func:`songsheets.files.find_lock`
+        """
+        # Arrange
+        lock = _make_word_lock(tmp_path, "~$REM IPSUM - G.DOCX")
+
+        # Act
+        found = find_lock(tmp_path / "Lorem Ipsum - G.docx")
+
+        # Assert
+        assert found is not None
+        assert found.path == lock
+
 
 class TestLockMessage:
     """Tests of :func:`songsheets.files.lock_message`."""
@@ -631,6 +733,28 @@ class TestLockMessage:
             "open, a crash left the lock behind; delete .~lock.Lorem Ipsum - G.docx# to "
             "clear it."
         )
+
+    def test_a_word_lock_says_it_is_hidden(self, tmp_path: Path) -> None:
+        """When Word's lock is described, it should say the lock is hidden, not its contents.
+
+        Function under test: :func:`songsheets.files.lock_message`
+        """
+        # Arrange
+        _make_word_lock(tmp_path, "~$rem Ipsum - G.docx")
+        lock = find_lock(tmp_path / "Lorem Ipsum - G.docx")
+        assert lock is not None
+
+        # Act
+        message = lock_message(lock)
+
+        # Assert
+        assert message == (
+            "Lorem Ipsum - G.docx is open in another program: its lock file "
+            "~$rem Ipsum - G.docx is dated 2026-12-05 14:32. If no program has it open, a "
+            "crash left the lock behind; delete ~$rem Ipsum - G.docx to clear it. It is a "
+            "hidden file: turn on Hidden items in File Explorer's View menu to see it."
+        )
+        assert "sit amet" not in message
 
 
 class TestEnsureUnlocked:
@@ -689,15 +813,22 @@ from datetime import datetime
 from pathlib import Path
 ```
 
+Below `LOCK_SUFFIX` and its docstring, add:
+
+```python
+WORD_LOCK_PREFIX: str = "~$"
+"""The start of Word's owner file, which marks a document open in Word."""
+```
+
 Append to `src/songsheets/files.py`:
 
 ```python
 @dataclass(frozen=True)
 class LockFile:
-    """A LibreOffice lock file found beside a file this module was asked to write.
+    """A LibreOffice or Word lock file found beside a file this module was asked to write.
 
     ``modified`` is the lock file's modified time, in local time. The lock's contents name
-    the user and the computer, so they are never read.
+    the user (and, for LibreOffice, the computer), so they are never read.
     """
 
     path: Path
@@ -719,30 +850,82 @@ def lock_path(target: Path) -> Path:
     return target.with_name(f"{LOCK_PREFIX}{target.name}{LOCK_SUFFIX}")
 
 
+def _is_word_lock_for(lock_name: str, target_name: str) -> bool:
+    """Return whether ``lock_name`` may be Word's owner file for a file called ``target_name``.
+
+    Word names it ``~$`` and the document's name, dropping the name's first character when
+    the part before the ending is 7 characters long and its first two when it is 8 or more
+    (``Lorem Ipsum - G.docx`` gives ``~$rem Ipsum - G.docx``). So a ``~$`` name counts when
+    the rest of it is the end of ``target_name`` and at most two characters shorter. Letter
+    case is ignored, as Windows ignores it.
+    """
+    if not lock_name.startswith(WORD_LOCK_PREFIX):
+        return False
+    rest = lock_name[len(WORD_LOCK_PREFIX) :].casefold()
+    name = target_name.casefold()
+    return rest != "" and len(rest) >= len(name) - 2 and name.endswith(rest)
+
+
+def _word_lock_path(target: Path) -> Path | None:
+    """Return Word's owner file for ``target`` in its folder, or None when there is none.
+
+    A missing folder holds no lock. Only names are compared; no file is opened.
+
+    Raises:
+        OSError: the folder exists but cannot be listed.
+
+    """
+    try:
+        entries = sorted(target.parent.iterdir())
+    except FileNotFoundError:
+        return None
+    for entry in entries:
+        if entry.name.casefold() != target.name.casefold() and _is_word_lock_for(
+            entry.name, target.name
+        ):
+            return entry
+    return None
+
+
 def find_lock(target: Path) -> LockFile | None:
     """Return the lock file beside ``target``, or None when there is none.
 
-    The lock file is only looked at, never opened or deleted.
+    LibreOffice's lock (:func:`lock_path`) is looked for first, then Word's owner file: any
+    ``~$`` file in the same folder whose name after ``~$`` is the end of ``target``'s name
+    and at most two characters shorter, letter case ignored (Word drops up to two leading
+    characters of a long name). A lock file is only looked at, never opened or deleted:
+    its contents name the user.
 
     Raises:
         OSError: the folder cannot be read, so whether a lock exists is unknown.
 
     """
-    lock = lock_path(target)
-    try:
-        modified = lock.stat().st_mtime
-    except FileNotFoundError:
-        return None
-    return LockFile(path=lock, target=target, modified=datetime.fromtimestamp(modified))
+    for lock in (lock_path(target), _word_lock_path(target)):
+        if lock is None:
+            continue
+        try:
+            modified = lock.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        return LockFile(path=lock, target=target, modified=datetime.fromtimestamp(modified))
+    return None
 
 
 def lock_message(lock: LockFile) -> str:
-    """Return what the user is told about ``lock``: the file, the lock's date and the fix."""
-    return (
+    """Return what the user is told about ``lock``: the file, the lock's date and the fix.
+
+    Word's owner file is hidden, so for a Word lock the message also says how to see it.
+    """
+    message = (
         f"{lock.target.name} is open in another program: its lock file {lock.path.name} is "
         f"dated {lock.modified:%Y-%m-%d %H:%M}. If no program has it open, a crash left the "
         f"lock behind; delete {lock.path.name} to clear it."
     )
+    if lock.path.name.startswith(WORD_LOCK_PREFIX):
+        message += (
+            " It is a hidden file: turn on Hidden items in File Explorer's View menu to see it."
+        )
+    return message
 
 
 def ensure_unlocked(targets: Iterable[Path]) -> None:
@@ -762,7 +945,7 @@ def ensure_unlocked(targets: Iterable[Path]) -> None:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
-Expected: all passed (7 from Task 1 and 11 new).
+Expected: all passed (7 from Task 1 and 18 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
@@ -792,9 +975,20 @@ cannot leave a copy half made. Tests make the write fail halfway by replacing th
 `_flush_to_disk` helper (the bytes are already written when it runs) and make the rename
 fail by replacing `Path.rename`.
 
+Every final rename this module makes is tried again while Windows reports a file in use
+(the user's answer to open question 3, 2026-12-08, widened the same day to every rename).
+Virus scanners, the Windows search indexer and cloud sync open a file for a moment, often a
+file just written, and Windows then refuses the rename with a sharing violation or "access
+denied", both raised as `PermissionError`. So `_rename_patiently` tries a rename up to
+`RENAME_TRIES` (5) times, waiting `RENAME_WAIT` (0.5 seconds) between tries, about 2 seconds
+in all. Any other error, `FileExistsError` included, ends it at once. The wait goes through
+the private `_pause` helper; an autouse `pauses` fixture in the tests replaces it with a
+recorder, so no test sleeps. This task uses it for `write_new`'s rename; Task 4 uses it for
+the backup's rename and Task 5 for the final replace.
+
 **Files:**
 
-- Modify: `src/songsheets/files.py` (imports; append)
+- Modify: `src/songsheets/files.py` (imports; constants; append)
 - Modify: `tests/unit/test_files.py` (imports; append)
 
 **Interfaces:**
@@ -802,10 +996,13 @@ fail by replacing `Path.rename`.
 - Consumes: `ensure_unlocked`, `FileLockedError` (Task 2); `TEMP_PREFIX`, `TEMP_SUFFIX`,
   `FileSafetyError` (Task 1).
 - Produces:
+  - `RENAME_TRIES: int = 5`, `RENAME_WAIT: float = 0.5`
   - `class TargetExistsError(FileSafetyError)`, `class WriteError(FileSafetyError)`
   - `def write_new(target: Path, data: bytes) -> None`
   - private helpers Tasks 4 and 5 use: `_flush_to_disk(handle: BufferedWriter) -> None`,
-    `_write_temp(folder: Path, data: bytes) -> Path`, `_remove_quietly(path: Path) -> None`
+    `_write_temp(folder: Path, data: bytes) -> Path`, `_remove_quietly(path: Path) -> None`,
+    `_pause(seconds: float) -> None`,
+    `_rename_patiently(move: Callable[[Path], object], destination: Path) -> None`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -848,6 +1045,14 @@ def _fail_on_call(number: int) -> Callable[[BufferedWriter], None]:
 def _refuse(self: Path, target: Path) -> Path:
     """Stand in for ``Path.rename`` or ``Path.replace`` when the file is open elsewhere."""
     raise PermissionError("lorem ipsum: the file is in use")
+
+
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record each wait between rename tries instead of sleeping, so no test waits."""
+    waited: list[float] = []
+    monkeypatch.setattr(files, "_pause", waited.append)
+    return waited
 
 
 class TestWriteNew:
@@ -981,6 +1186,35 @@ class TestWriteNew:
         # Assert
         assert _names(tmp_path) == []
 
+    def test_a_rename_refused_once_succeeds_on_the_next_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the rename is refused once as in use, write_new should try again and write.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        real_rename = Path.rename
+        tries: list[Path] = []
+
+        def busy_once(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) == 1:
+                return _refuse(self, destination)
+            return real_rename(self, destination)
+
+        monkeypatch.setattr(Path, "rename", busy_once)
+
+        # Act
+        write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert tries == [target, target]
+        assert pauses == [files.RENAME_WAIT]
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
     def test_a_missing_folder_is_a_write_error(self, tmp_path: Path) -> None:
         """When the folder does not exist, write_new should raise WriteError, not make it.
 
@@ -1010,11 +1244,23 @@ In `src/songsheets/files.py`, make the import block below `from __future__ impor
 import contextlib
 import os
 import tempfile
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from io import BufferedWriter
 from pathlib import Path
+```
+
+Below `TEMP_SUFFIX` and its docstring, add:
+
+```python
+RENAME_TRIES: int = 5
+"""How many times a rename into place is tried while Windows reports a file in use (a virus
+scanner, the search indexer or cloud sync holding it for a moment)."""
+
+RENAME_WAIT: float = 0.5
+"""Seconds to wait between those tries: four waits, about 2 seconds in all."""
 ```
 
 Append to `src/songsheets/files.py`:
@@ -1041,6 +1287,33 @@ def _remove_quietly(path: Path) -> None:
     """
     with contextlib.suppress(OSError):
         path.unlink()
+
+
+def _pause(seconds: float) -> None:
+    """Wait ``seconds`` between rename tries; the tests replace this so none of them sleeps."""
+    time.sleep(seconds)
+
+
+def _rename_patiently(move: Callable[[Path], object], destination: Path) -> None:
+    """Call ``move(destination)``, trying again while Windows reports a file in use.
+
+    ``move`` is a temporary file's bound ``rename`` or ``replace``. A sharing violation or
+    "access denied" (``PermissionError``) usually means another program has a file open for
+    a moment, so up to :data:`RENAME_TRIES` tries are made, :data:`RENAME_WAIT` seconds
+    apart. Any other error, ``FileExistsError`` included, ends it at once.
+
+    Raises:
+        OSError: the last try failed, or the rename failed for another reason.
+
+    """
+    for _ in range(RENAME_TRIES - 1):
+        try:
+            move(destination)
+        except PermissionError:
+            _pause(RENAME_WAIT)
+        else:
+            return
+    move(destination)
 
 
 def _write_temp(folder: Path, data: bytes) -> Path:
@@ -1074,7 +1347,8 @@ def write_new(target: Path, data: bytes) -> None:
 
     The bytes go to a temporary file in the same folder and are renamed to ``target`` only
     when complete, so a stopped run leaves no file of that name and no temporary file. The
-    folder is not made: a missing folder is a :class:`WriteError`.
+    rename is tried again while Windows reports a file in use (:func:`_rename_patiently`).
+    The folder is not made: a missing folder is a :class:`WriteError`.
 
     Raises:
         FileLockedError: a lock file sits beside ``target``.
@@ -1090,7 +1364,7 @@ def write_new(target: Path, data: bytes) -> None:
     except OSError as error:
         raise WriteError(f"could not write {target.name}: {error}") from error
     try:
-        temp.rename(target)
+        _rename_patiently(temp.rename, target)
     except FileExistsError as error:
         _remove_quietly(temp)
         raise TargetExistsError(_exists_message(target)) from error
@@ -1102,7 +1376,7 @@ def write_new(target: Path, data: bytes) -> None:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
-Expected: all passed (18 earlier and 8 new).
+Expected: all passed (25 earlier and 9 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
@@ -1132,8 +1406,11 @@ module writes (spec section 4.3), a backup is written under a temporary name ins
 `_backups` and then renamed to its dated name, so a run killed partway never leaves half a
 backup under a name that looks complete. `Path.rename` refuses a name that exists on
 Windows, so each dated name is tried in turn and a backup is never replaced, even by two
-runs at once. A backup that fails partway is removed, and so is a `_backups` folder this
-call made and left empty; a backup or folder that was already there is never touched.
+runs at once. Each rename goes through `_rename_patiently` (Task 3), so a name refused
+because Windows reports a file in use is tried again, while a name that exists
+(`FileExistsError`) moves straight on to the next name. A backup that fails partway is
+removed, and so is a `_backups` folder this call made and left empty; a backup or folder
+that was already there is never touched.
 
 Windows ignores the read-only attribute on a folder when files are made in it, so the
 "backup cannot be made" tests use a `_backups` that is a file, not a folder, and a write that
@@ -1146,7 +1423,8 @@ fails halfway.
 
 **Interfaces:**
 
-- Consumes: `BACKUPS_FOLDER` (Task 1); `_write_temp`, `_remove_quietly` (Task 3).
+- Consumes: `BACKUPS_FOLDER` (Task 1); `_write_temp`, `_remove_quietly`,
+  `_rename_patiently` (Task 3).
 - Produces:
   - `MAX_NAME_TRIES: int = 1000`
   - `class BackupError(FileSafetyError)`
@@ -1378,6 +1656,38 @@ class TestMakeBackup:
         # Assert
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_a_rename_refused_once_succeeds_on_the_next_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the backup's rename is refused once as in use, make_backup should try again.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        expected = tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        real_rename = Path.rename
+        tries: list[Path] = []
+
+        def busy_once(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) == 1:
+                return _refuse(self, destination)
+            return real_rename(self, destination)
+
+        monkeypatch.setattr(Path, "rename", busy_once)
+
+        # Act
+        backup = make_backup(original, now=_NOW)
+
+        # Assert
+        assert backup == expected
+        assert tries == [expected, expected]
+        assert pauses == [files.RENAME_WAIT]
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path / "_backups") == ["Lorem Ipsum - G 2026-12-05.docx"]
+
     def test_a_missing_original(self, tmp_path: Path) -> None:
         """When the file to back up is not there, make_backup should raise BackupError.
 
@@ -1408,14 +1718,15 @@ import contextlib
 import itertools
 import os
 import tempfile
-from collections.abc import Iterable, Iterator
+import time
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from io import BufferedWriter
 from pathlib import Path, PurePath
 ```
 
-Below `TEMP_SUFFIX` and its docstring, add:
+Below `TEMP_SUFFIX` and its docstring (above `RENAME_TRIES`), add:
 
 ```python
 MAX_NAME_TRIES: int = 1000
@@ -1480,7 +1791,9 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     The bytes go to a temporary file in ``_backups`` first, which is then renamed to each name
     from :func:`backup_names` in turn. ``Path.rename`` refuses a name that exists, so an
     existing backup is never replaced, and a stopped run never leaves half a backup under a
-    dated name. On failure, the temporary file and a folder this call made are removed.
+    dated name. A rename refused because a file is in use is tried again
+    (:func:`_rename_patiently`). On failure, the temporary file and a folder this call made
+    are removed.
 
     Raises:
         BackupError: the folder or the copy could not be made.
@@ -1497,7 +1810,7 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     for name in itertools.islice(backup_names(original.name, now), MAX_NAME_TRIES):
         backup = folder / name
         try:
-            temp.rename(backup)
+            _rename_patiently(temp.rename, backup)
         except FileExistsError:
             continue
         except OSError as error:
@@ -1531,7 +1844,7 @@ def make_backup(original: Path, *, now: datetime | None = None) -> Path:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
-Expected: all passed (26 earlier and 12 new).
+Expected: all passed (34 earlier and 13 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
@@ -1563,9 +1876,19 @@ step 2 for Word sheets before calling it, and prints the difference.
 
 When the temporary write or the final rename fails, the backup just made is removed for
 every caller, not only `meta`: the original is unchanged, so the backup would be a second
-copy of a file that is still there, and a failed run then leaves nothing behind. This is a
-choice the plan makes for `build` and `service` (the spec states it only for `meta`); see
-"Open questions".
+copy of a file that is still there, and a failed run then leaves nothing behind. The spec
+states it only for `meta`; the user confirmed it for `build` and `service` too on
+2026-12-08 (open question 3).
+
+The final rename is more tolerant of brief interruptions (the user's answer to open question
+3, 2026-12-08). Virus scanners, the Windows search indexer and cloud sync open a file for a
+moment, and Windows then refuses the rename with a sharing violation or "access denied",
+both raised as `PermissionError`. So the replace goes through Task 3's `_rename_patiently`:
+up to `RENAME_TRIES` (5) tries, `RENAME_WAIT` (0.5 seconds) apart, about 2 seconds in all.
+Any other error ends at once. When the last try fails, or another error comes, it ends as
+before: the temporary file and the backup just made are removed, and the message says the
+file may be open in an editor. The tests' autouse `pauses` fixture (Task 3) records the
+waits, so none of them sleeps.
 
 **Files:**
 
@@ -1574,8 +1897,9 @@ choice the plan makes for `build` and `service` (the spec states it only for `me
 
 **Interfaces:**
 
-- Consumes: `ensure_unlocked` (Task 2); `WriteError`, `_write_temp`, `_remove_quietly`
-  (Task 3); `_store_backup`, `_discard_backup` (Task 4).
+- Consumes: `ensure_unlocked` (Task 2); `WriteError`, `RENAME_WAIT`, `_write_temp`,
+  `_remove_quietly`, `_rename_patiently`, and the tests' `pauses` fixture (Task 3);
+  `_store_backup`, `_discard_backup` (Task 4).
 - Produces:
   `def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None`,
   which returns the backup's path, or None when nothing was written.
@@ -1755,6 +2079,93 @@ class TestReplaceWithBackup:
         assert _names(folder) == ["Lorem Ipsum - G 2026-11-01.docx"]
         assert older.read_bytes() == b"sit amet"
 
+    def test_a_rename_refused_twice_succeeds_on_the_third_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the final rename is refused twice as in use, it should succeed on try three.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_replace = Path.replace
+        tries: list[Path] = []
+
+        def busy_twice(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) <= 2:
+                return _refuse(self, destination)
+            return real_replace(self, destination)
+
+        monkeypatch.setattr(Path, "replace", busy_twice)
+
+        # Act
+        backup = replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert tries == [target, target, target]
+        assert pauses == [files.RENAME_WAIT, files.RENAME_WAIT]
+        assert target.read_bytes() == b"dolor sit amet"
+        assert backup is not None
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
+    def test_a_rename_refused_every_time_gives_up_after_five_tries(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When every try is refused as in use, it should stop after 5 and leave nothing new.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        tries: list[Path] = []
+
+        def always_busy(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", always_busy)
+
+        # Act
+        with pytest.raises(WriteError, match="may be open in an editor") as caught:
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert len(tries) == 5
+        assert len(pauses) == 4
+        assert sum(pauses) == pytest.approx(2.0)
+        assert "the backup just made was removed" in str(caught.value)
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_another_rename_error_is_not_tried_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the final rename fails other than as in use, it should stop after one try.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        tries: list[Path] = []
+
+        def broken(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            raise OSError("lorem ipsum: the device is not ready")
+
+        monkeypatch.setattr(Path, "replace", broken)
+
+        # Act
+        with pytest.raises(WriteError, match="may be open in an editor"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert len(tries) == 1
+        assert pauses == []
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
     def test_a_missing_file(self, tmp_path: Path) -> None:
         """When the file to replace is not there, replace_with_backup should write nothing.
 
@@ -1789,7 +2200,8 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
        and None is returned. (A command that compares Word sheets by rendering them does
        that before calling this.)
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
-    4. ``data`` is written under a temporary name and renamed over ``target``.
+    4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
+       reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
 
     If step 4 fails, the backup just made is removed, so a failed run leaves nothing behind
     and ``target`` is unchanged. ``now`` defaults to the current local time.
@@ -1829,7 +2241,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             "backup just made was removed."
         ) from error
     try:
-        temp.replace(target)
+        _rename_patiently(temp.replace, target)
     except OSError as error:
         _remove_quietly(temp)
         _discard_backup(backup)
@@ -1843,7 +2255,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
-Expected: all passed (38 earlier and 9 new).
+Expected: all passed (47 earlier and 12 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
@@ -1868,15 +2280,24 @@ ending in `.docx` (for `build`) or `.cho` (for `import`), written in the folder 
 would go in. It refuses a name with a path in it, a name that already exists (even with
 `--overwrite`), and a name with another ending; each refusal names the option.
 
-Two choices this plan makes (see "Open questions"):
+Choices beyond the spec:
 
 - If `(new)` is taken too (a second rebuild beside the old chart), `proposed_name` gives
   `(new 2)`, then `(new 3)`, the first that is free, so the name it proposes is always one
-  `--as` accepts.
+  `--as` accepts. The user confirmed this on 2026-12-08 (open question 2) and added a
+  warning: whenever the proposed name is `(new 2)` or higher, `proposed_name` also returns a
+  warning that names how many `(new)` copies of the file are already in the folder and the
+  file's name, and asks the user to tidy up those file names. It never mentions any file's
+  contents. So `proposed_name` returns a small `ProposedName(name, warning)` record, and
+  the command prints the warning (when it is not None) after the proposed name. The count
+  is every file in the folder named `<stem> (new)<suffix>` or `<stem> (new <number>)<suffix>`,
+  letter case ignored, so a gap such as a deleted `(new 2)` beside a kept `(new 3)` still
+  counts right.
 - `--as` also refuses names Windows cannot hold or would change: the characters
   `< > : " | ? *` and control characters, a leading or trailing space, a device name
   (`CON`, `NUL`, `COM1` and the like), and names that start like this module's lock or
-  temporary files. The ending is matched without regard to letter case.
+  temporary files or Word's lock files (`~$`, which Task 2 would then take for the lock of
+  another file). The ending is matched without regard to letter case.
 
 Refusing `--as` on a build of more than one sheet, and `import --as` in a folder with no
 source, are the commands' checks: this module cannot know either.
@@ -1888,20 +2309,21 @@ source, are the commands' checks: this module cannot know either.
 
 **Interfaces:**
 
-- Consumes: `LOCK_PREFIX`, `TEMP_PREFIX`, `FileSafetyError` (Task 1); `MAX_NAME_TRIES`
-  (Task 4).
+- Consumes: `LOCK_PREFIX`, `TEMP_PREFIX`, `FileSafetyError` (Task 1); `WORD_LOCK_PREFIX`
+  (Task 2); `MAX_NAME_TRIES` (Task 4).
 - Produces:
   - `NEW_NOTE: str = "new"`
   - `class AsNameError(FileSafetyError)`
+  - `@dataclass(frozen=True) class ProposedName: name: str; warning: str | None`
   - `def check_as_name(name: str, *, folder: Path, suffix: str) -> Path`
-  - `def proposed_name(target: Path) -> str`
+  - `def proposed_name(target: Path) -> ProposedName`
 
 - [ ] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
 ```python
-from songsheets.files import AsNameError, check_as_name, proposed_name
+from songsheets.files import AsNameError, ProposedName, check_as_name, proposed_name
 ```
 
 Append:
@@ -1944,6 +2366,7 @@ class TestCheckAsName:
             pytest.param("com1.docx", "a device", id="device name in lower case"),
             pytest.param("~songsheets-lorem.docx", "temporary", id="temporary prefix"),
             pytest.param(".~lock.Lorem.docx", "lock", id="lock prefix"),
+            pytest.param("~$Lorem.docx", "lock", id="Word lock prefix"),
         ],
     )
     def test_a_bad_name_is_refused(self, tmp_path: Path, name: str, message: str) -> None:
@@ -1991,7 +2414,7 @@ class TestProposedName:
         ],
     )
     def test_the_usual_name_with_new(self, tmp_path: Path, name: str, expected: str) -> None:
-        """When the name is taken, proposed_name should add `` (new)`` before the file type.
+        """When the name is taken, proposed_name should add `` (new)``, with no warning.
 
         Function under test: :func:`songsheets.files.proposed_name`
         """
@@ -2003,23 +2426,85 @@ class TestProposedName:
         proposed = proposed_name(target)
 
         # Assert
-        assert proposed == expected
+        assert proposed == ProposedName(name=expected, warning=None)
 
-    def test_new_is_taken_too(self, tmp_path: Path) -> None:
-        """When the ``(new)`` and ``(new 2)`` names are taken, it should propose ``(new 3)``.
+    @pytest.mark.parametrize(
+        ("existing", "expected_name", "expected_warning"),
+        [
+            pytest.param(
+                ["Lorem Ipsum - G (new 2).docx"],
+                "Lorem Ipsum - G (new).docx",
+                None,
+                id="(new) free",
+            ),
+            pytest.param(
+                ["Lorem Ipsum - G (new).docx"],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="(new 2)",
+            ),
+            pytest.param(
+                ["Lorem Ipsum - G (new).docx", "Lorem Ipsum - G (new 2).docx"],
+                "Lorem Ipsum - G (new 3).docx",
+                "2 (new) copies of Lorem Ipsum - G.docx already exist in this folder; "
+                "consider tidying up the file names.",
+                id="(new 3)",
+            ),
+            pytest.param(
+                [
+                    "Lorem Ipsum - G (new).docx",
+                    "Lorem Ipsum - G (new 2).docx",
+                    "Lorem Ipsum - G (new 4).docx",
+                ],
+                "Lorem Ipsum - G (new 3).docx",
+                "3 (new) copies of Lorem Ipsum - G.docx already exist in this folder; "
+                "consider tidying up the file names.",
+                id="a gap",
+            ),
+            pytest.param(
+                ["Lorem Ipsum - G (NEW).docx"],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="other letter case",
+            ),
+            pytest.param(
+                [
+                    "Lorem Ipsum - G (new).docx",
+                    "Lorem Ipsum - # (new).docx",
+                    "Lorem Ipsum - G (new) alt.docx",
+                ],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="other files not counted",
+            ),
+        ],
+    )
+    def test_other_new_copies(
+        self,
+        tmp_path: Path,
+        existing: list[str],
+        expected_name: str,
+        expected_warning: str | None,
+    ) -> None:
+        """When (new) copies exist, proposed_name should take the first free name and warn.
+
+        The warning comes from ``(new 2)`` on and counts every ``(new)`` copy of the file.
 
         Function under test: :func:`songsheets.files.proposed_name`
         """
         # Arrange
         target = tmp_path / "Lorem Ipsum - G.docx"
-        for name in [target.name, "Lorem Ipsum - G (new).docx", "Lorem Ipsum - G (new 2).docx"]:
+        for name in [target.name, *existing]:
             (tmp_path / name).write_bytes(b"lorem ipsum")
 
         # Act
         proposed = proposed_name(target)
 
         # Assert
-        assert proposed == "Lorem Ipsum - G (new 3).docx"
+        assert proposed == ProposedName(name=expected_name, warning=expected_warning)
 
     def test_the_proposed_name_passes_as(self, tmp_path: Path) -> None:
         """When the proposed name is given to ``--as``, check_as_name should accept it.
@@ -2032,7 +2517,7 @@ class TestProposedName:
         (tmp_path / "Lorem Ipsum - G (new).docx").write_bytes(b"lorem ipsum")
 
         # Act
-        proposed = proposed_name(target)
+        proposed = proposed_name(target).name
 
         # Assert
         assert check_as_name(proposed, folder=tmp_path, suffix=".docx") == tmp_path / proposed
@@ -2045,7 +2530,23 @@ Expected: collection error, `ImportError: cannot import name 'AsNameError'`.
 
 - [ ] **Step 3: Write the code**
 
-Below `MAX_NAME_TRIES` and its docstring in `src/songsheets/files.py`, add:
+In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
+
+```python
+import contextlib
+import itertools
+import os
+import re
+import tempfile
+import time
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from io import BufferedWriter
+from pathlib import Path, PurePath
+```
+
+Below `RENAME_WAIT` and its docstring, add:
 
 ```python
 NEW_NOTE: str = "new"
@@ -2070,6 +2571,19 @@ class AsNameError(FileSafetyError):
     """The name given to ``--as`` was refused; nothing was written."""
 
 
+@dataclass(frozen=True)
+class ProposedName:
+    """The name ``build`` proposes when the usual name is taken, and what to warn with it.
+
+    ``warning`` is None for the plain ``(new)`` name. From ``(new 2)`` on it is a sentence,
+    ready to print after the name, that says how many ``(new)`` copies of the file the
+    folder already holds and asks the user to tidy up their names. It names only files.
+    """
+
+    name: str
+    warning: str | None
+
+
 def _as_name_problem(name: str, suffix: str) -> str | None:
     """Return why ``name`` cannot be an ``--as`` name ending in ``suffix``, or None."""
     if "/" in name or "\\" in name:
@@ -2085,6 +2599,8 @@ def _as_name_problem(name: str, suffix: str) -> str | None:
         return "the name starts or ends with a space"
     if name.startswith(LOCK_PREFIX):
         return "names starting .~lock. are lock files"
+    if name.startswith(WORD_LOCK_PREFIX):
+        return f"names starting {WORD_LOCK_PREFIX} are Word's lock files"
     if name.startswith(TEMP_PREFIX):
         return f"names starting {TEMP_PREFIX} are kept for temporary files"
     if name.split(".")[0].rstrip().upper() in _WINDOWS_DEVICE_NAMES:
@@ -2116,22 +2632,52 @@ def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
     return target
 
 
-def proposed_name(target: Path) -> str:
-    """Return the name ``build`` proposes when ``target`` is taken.
+def _count_new_copies(target: Path) -> int:
+    """Count the files beside ``target`` named ``<stem> (new)`` or ``<stem> (new <number>)``.
+
+    The ending must be ``target``'s; letter case is ignored, as Windows ignores it.
+
+    Raises:
+        OSError: the folder cannot be listed.
+
+    """
+    pattern = re.compile(
+        rf"{re.escape(target.stem)} \({re.escape(NEW_NOTE)}(?: [0-9]+)?\)"
+        rf"{re.escape(target.suffix)}",
+        re.IGNORECASE,
+    )
+    return sum(1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name))
+
+
+def _new_copies_warning(target: Path, copies: int) -> str:
+    """Return the warning printed with a proposed ``(new 2)`` or higher name."""
+    if copies == 1:
+        counted = f"1 ({NEW_NOTE}) copy of {target.name} already exists"
+    else:
+        counted = f"{copies} ({NEW_NOTE}) copies of {target.name} already exist"
+    return f"{counted} in this folder; consider tidying up the file names."
+
+
+def proposed_name(target: Path) -> ProposedName:
+    """Return the name ``build`` proposes when ``target`` is taken, with any warning.
 
     The usual name with a space and ``(new)`` before the file type,
     ``<Song> - G (new).docx``. If that is taken too, ``(new 2)``, ``(new 3)`` and on: the
-    first name not in the folder, so ``--as`` accepts it.
+    first name not in the folder, so ``--as`` accepts it. From ``(new 2)`` on, the result
+    also carries a warning naming how many ``(new)`` copies of ``target`` the folder holds
+    (:class:`ProposedName`).
 
     Raises:
         FileSafetyError: :data:`MAX_NAME_TRIES` names are all taken.
+        OSError: the folder cannot be listed.
 
     """
     for count in range(1, MAX_NAME_TRIES + 1):
         note = NEW_NOTE if count == 1 else f"{NEW_NOTE} {count}"
         name = f"{target.stem} ({note}){target.suffix}"
         if not (target.parent / name).exists():
-            return name
+            warning = None if count == 1 else _new_copies_warning(target, _count_new_copies(target))
+            return ProposedName(name=name, warning=warning)
     raise FileSafetyError(
         f"no free name for a new copy of {target.name}: {MAX_NAME_TRIES} names are taken"
     )
@@ -2140,7 +2686,7 @@ def proposed_name(target: Path) -> str:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
-Expected: all passed (47 earlier and 26 new).
+Expected: all passed (59 earlier and 32 new).
 
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy; uv run lint-imports`
 Expected: clean.
@@ -2181,7 +2727,8 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 
 - **`sheets build`**: when the usual name is free, `write_new`. When it is taken and there is
   no `--overwrite`: compare by rendering (`check --against`), print the difference, print
-  `proposed_name(target)`, write nothing. With `--as`: `check_as_name(name, folder=...,
+  `proposed_name(target).name` and then its `.warning` when that is not None (from
+  `(new 2)` on), write nothing. With `--as`: `check_as_name(name, folder=...,
   suffix=".docx")`, then `write_new`; refuse `--as` with more than one sheet before calling
   either. With `--overwrite`: `ensure_unlocked([target])` before rendering, then compare and
   print, then `replace_with_backup` only if the rendered files differ.
@@ -2198,8 +2745,11 @@ the machine, as for the foundation plan; this plan adds no `local` test.
   `replace_own_file` that writes under a temporary name and calls `Path.replace`) together
   with its check that a `--report` path naming any other existing file is refused.
 - Every refusal and every failed write or backup is a `FileSafetyError` subclass whose
-  message is ready to print. Lock messages name only file names and a date, never the lock
-  file's contents. Looking for a lock or an existing name (`find_lock`, `Path.exists`) is
+  message is ready to print. Lock messages (LibreOffice's or Word's lock) name only file
+  names and a date, never the lock file's contents (a Word lock's message adds that the
+  `~$` file is hidden). `write_new`, `make_backup` and `replace_with_backup` may each take
+  up to about 2 seconds more on a file another program briefly holds, as they try the
+  rename into place again. Looking for a lock or an existing name (`find_lock`, `Path.exists`) is
   not wrapped: a folder that cannot be read at all (no permission to list it) raises a
   plain `OSError`, which the command reports like any other read error.
 
@@ -2208,16 +2758,33 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 1. **Third backup in one minute.** The spec says it "adds a count" without the form. This
    plan uses `<name> 2026-12-05 1432 (2).docx`. Another form is a one-line change in
    `backup_names`.
+   *Answered 2026-12-08: keep `<name> 2026-12-05 1432 (2).docx` as planned; no change
+   (Task 4).*
 2. **`(new)` already taken.** The spec proposes `<Song> - G (new).docx`. When that exists
    (a second rebuild), this plan proposes `(new 2)`, `(new 3)`, so the suggestion always
    works with `--as`. The alternative is to always propose `(new)` and let `--as` refuse it.
+   *Answered 2026-12-08: keep proposing `(new 2)`, `(new 3)`, and warn from `(new 2)` on
+   that the folder already holds that many `(new)` copies of the file and its names should
+   be tidied up. Folded into Task 6: `proposed_name` returns `ProposedName(name, warning)`,
+   with tests; the `sheets build` note above prints the warning.*
 3. **Removing the backup after a failed final rename, for `build` and `service` too.** The
    spec states it for `meta` only. This plan does it for every caller, so a failed run never
    leaves a backup of a file that was not changed.
+   *Answered 2026-12-08: keep removing the backup for every command, and make the
+   replacement more error-tolerant: the final rename is tried up to 5 times over about 2
+   seconds while Windows reports the file in use (`PermissionError`); later the same day
+   widened to every rename into place. Folded into Task 3 (`RENAME_TRIES`, `RENAME_WAIT`,
+   `_pause`, `_rename_patiently`, the tests' `pauses` fixture, one `write_new` test), Task 4
+   (the backup's rename, one test) and Task 5 (the final replace, three tests).*
 4. **Word's own lock files.** Word marks an open document with a `~$` file, not a
    `.~lock.` file. The spec names only LibreOffice's lock, so Word's is not checked; Word
    holds the file open, so the final rename then fails with "may be open in an editor"
    instead of the lock message. Checking `~$` files too would be a small addition to Task 2.
+   *Answered 2026-12-08: check Word's owner file too, without reading it. Folded into Task
+   2: `WORD_LOCK_PREFIX`, `find_lock` also matches a `~$` file whose rest is the end of the
+   target's name and at most two characters shorter (letter case ignored), the lock message
+   says a Word lock is a hidden file and how to see it, and seven tests; Task 6's `--as`
+   check also refuses `~$` names.*
 
 ## Resume State
 
@@ -2229,3 +2796,6 @@ the machine, as for the foundation plan; this plan adds no `local` test.
   `tests/fitness/test_pure_imports.py`, which sibling wave-1 plans also edit; merge by keeping
   every module listed, as "The wave-1 import layers" says, and add `"files"` to the
   `TestAllowedInternal` row of every module in an entry above `files`'s (Task 1, Step 5)
+- Plan changes before execution: on 2026-12-08 the four open questions were answered and
+  folded into Tasks 2 to 6 (Word lock files and their hidden-file note, retries of every
+  rename into place, the `(new)` copies warning); nothing is implemented yet

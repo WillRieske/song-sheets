@@ -2910,12 +2910,21 @@ In `src/songsheets/check.py`, add after `check_runs`:
 
 
 def _modulates(lines: Sequence[NumberedLine]) -> bool:
-    """Whether the first label line among ``lines`` carries a cue starting ``modulate to``."""
+    """Whether the first label line among ``lines`` carries a key change cue.
+
+    A keyed chart's cue names the new key (``modulate to A``); a numbers chart's names the
+    distance (``modulate up a whole step``, ``modulate down 5 half steps``), as the compose
+    plan's decision 6 builds it (the user's answer of 2026-12-08).
+    """
     for numbered in lines:
         line = numbered.line
         if _is_bold_line(line) and is_label(_plain_text(line)):
-            return _cue_text(line).lower().startswith("modulate to")
+            return _cue_text(line).lower().startswith(_KEY_CHANGE_CUES)
     return False
+
+
+_KEY_CHANGE_CUES = ("modulate to ", "modulate up ", "modulate down ")
+"""How a key change cue starts on a keyed chart and on a numbers chart."""
 
 
 def check_paragraphs(
@@ -3597,7 +3606,16 @@ class TestCheckDocument:
         # Assert
         assert rules(findings) == {"6.1"}
 
-    @pytest.mark.parametrize(("cue", "expected"), [("lorem", {"6.4"}), ("modulate to A", set())])
+    @pytest.mark.parametrize(
+        ("cue", "expected"),
+        [
+            ("lorem", {"6.4"}),
+            ("modulate to A", set()),
+            ("modulate up a whole step", set()),
+            ("modulate down 5 half steps", set()),
+            ("modulate", {"6.4"}),
+        ],
+    )
     def test_column_break(self, cue: str, expected: set[str]) -> None:
         """When a chart has a column break, only a break with no modulate cue is reported.
 

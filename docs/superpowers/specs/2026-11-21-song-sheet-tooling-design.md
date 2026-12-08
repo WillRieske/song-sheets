@@ -223,7 +223,7 @@ How each part of the house format is written:
 | Cue at the end of a lyric line | an annotation after the last word |
 | Intro, outro or instrumental passage (rules 2.7) | Import keeps the form the chart has. A label line followed by chord lines is a section: `{start_of_verse: Intro}` with its chord-only lines. A one-line italic note stays a note: `{comment_italic: instrumental: organ, last two lines of Bridge}`; the build bolds the label before the colon and any section name, which is any word or words equal to a label in the same source. A note's own chords are written in square brackets inside the comment, `{comment_italic: intro: [G] [C] [D] x2}`, and the build prints them bold, typeset as chords, on the same line |
 | Chord-only line | a line of chords and bars only: `[A] [E] \| [D]` |
-| Key change | `{key: A}` before the section that changes; the build adds the `modulate to A` cue. Only the sections played in the new key are written after it, which need not be the whole song (decision D12). The second `{key}` follows the same rule as the first: a major key, and a minor one (`{key: F#m}`, `{key: Bbm}`) does not build, with a message naming the relative major (`A`, `Db`). A numbers chart counts each section from the `{key}` above it, so the new key's sections start again from 1. `build --key G,A` needs a source with a second `{key}`: the first key is for the sections before it and the second for those after; on a source with one `{key}` two keys are an error. `build --key G` on a source with two keys moves both by the same distance (a source in D then E, built with `--key G`, is in G then A) and the file is named with both keys. The ChordPro program accepts a second `{key}` in strict mode and numbers each section from its own key (probe P7) |
+| Key change | `{key: A}` before the section that changes; the build adds the `modulate to A` cue. A numbers chart names the distance instead, since it may be played in any key: `modulate up a half step`, `modulate up a whole step`, `modulate down a whole step`, or `modulate up 3 half steps` (decided 2026-12-08). A second `{key}` naming the key already in force is an error. Only the sections played in the new key are written after it, which need not be the whole song (decision D12). The second `{key}` follows the same rule as the first: a major key, and a minor one (`{key: F#m}`, `{key: Bbm}`) does not build, with a message naming the relative major (`A`, `Db`). A numbers chart counts each section from the `{key}` above it, so the new key's sections start again from 1. `build --key G,A` needs a source with a second `{key}`: the first key is for the sections before it and the second for those after; on a source with one `{key}` two keys are an error. `build --key G` on a source with two keys moves both by the same distance (a source in D then E, built with `--key G`, is in G then A) and the file is named with both keys. The ChordPro program accepts a second `{key}` in strict mode and numbers each section from its own key (probe P7) |
 | Congregation lyrics sheet (rules 3.2) | nothing extra: every section that has words once, choruses bold, in the order each is first sung in the road map; a section the road map never names follows, in the order written. With no road map, the order written. A `Reading` section is printed in its place |
 | Order of slides on the lyrics sheet | Worked out from the road map; nothing extra is written (below) |
 | Arrangement | `{x_arrangement: blues}` in the arrangement's own file |
@@ -488,7 +488,9 @@ differs from this build: 3 chords moved, 1 line changed" (or "is the same"). Tha
 compares rendered files, so `build` first writes the new chart to a temporary folder and
 renders both. Then it
 proposes a new name and writes nothing over the old file. The name it proposes is the
-usual one with a space and `(new)` before the file type, `<Song> - G (new).docx`. To write the new
+usual one with a space and `(new)` before the file type, `<Song> - G (new).docx`; when that
+name is taken it proposes `(new 2)`, `(new 3)`, and warns that several `(new)` copies
+already exist and their names want tidying (decided 2026-12-08). To write the new
 chart beside the old one, run the same build again with `--as "<Song> - G (new).docx"`, or
 any other name. `--as` takes a bare file name ending in `.docx`, written in the folder the
 sheet would go in; it is for a build of one sheet. It refuses a name with a path in it, a
@@ -515,7 +517,8 @@ each one against what is already in the service folder:
 - **missing**: it will be written;
 - **there and the same**: left alone, and said to be the same. A Word file is the same
   when the comparison above finds no difference; a shortcut is the same when it already
-  points at the right song folder;
+  points at the right folder (the song folder, or the version subfolder that holds the
+  arrangement's song source);
 - **there and different**: the whole run stops before anything is written. It names each
   such file and says how it differs from the new build (for a shortcut, where it points).
 
@@ -579,7 +582,7 @@ bold, and it can carry:
 | Option | Meaning |
 |---|---|
 | `note: <text>` | Supplemental text after the heading in regular type: the presenter's name, the sermon's text or title. `item Sermon \| note: Lorem Ipsum, Romans 8`. |
-| `reading <reference> <translation>` | A Scripture reading that goes with the section. Printed as the rules document's reading heading (3A item 4): `Benediction:` then the reference, then the translation. |
+| `reading <reference> <translation>` | A Scripture reading that goes with the section. Printed as the rules document's reading heading (3A item 4): `Benediction:` then the reference, then the translation. The last word must be a known translation code (`ESV`, `CSB`, `NIV` and others), in any letter case; a line that does not end with one is an error (decided 2026-12-08). |
 | `paragraphs 4-6 @3f9a` | Where the reading's text is in the `readings-from` file (decision D18), with a short hash of that text. |
 | `text: <text>` | The reading's text given directly, for a reading that is not in the notes file (the 2026-12-06 benediction was given in chat). This is the one place Scripture text sits in a service description, which is a user file in the service folder and never in the repository. |
 | `lyrics-heading` | Print this section's heading in the combined lyrics file too (below). No value. `item Responsive Reading \| reading Psalm 100 ESV \| paragraphs 7 @91c2 \| lyrics-heading`. |
@@ -1009,17 +1012,23 @@ Renderers, from this session's experience:
      cannot be made, stop.
   4. Write the new file under a temporary name and rename it over the original.
 
-  `sheets meta` follows the same steps for the song source. If its final rename fails, it
-  stops, says the file may be open in an editor, and removes the backup it just made, so
-  failed runs leave nothing behind.
+  A rename that Windows refuses because something has the file open for a moment (a virus
+  scanner, the search indexer, cloud sync) is tried again, up to 5 times over about 2
+  seconds. If the final rename still fails, the command stops, says the file may be open
+  in an editor, and removes the backup it just made, so failed runs leave nothing behind.
+  This holds for every command that replaces a file, `sheets meta` included (decided
+  2026-12-08).
 - `_backups` is on `profile`'s list of folders never read (section 4.3), so a backup is
   never mistaken for a chart or a version of the song.
 - `build --as` and `import --as` write only a name that does not exist yet. Neither can
   replace, rename or delete a file, with or without `--overwrite`.
 - The catalog report is the tool's own file and is rewritten freely; a `--report` path
   naming any other existing file is refused (section 4.5).
-- A `.~lock.*#` file means the document is open; stop, and say which file, the lock's date,
-  and that a lock left by a crash is cleared by deleting that lock file. Two such leftovers
+- A `.~lock.*#` file (LibreOffice) or a `~$` owner file (Word, named from the document's
+  name with its first one or two letters replaced by `~$`) means the document is open;
+  stop, and say which file, the lock's date, and that a lock left by a crash is cleared by
+  deleting that lock file (Word's is hidden; decided 2026-12-08). The lock file is never
+  opened. Two such leftovers
   are in the song folders today. The tool never deletes one itself.
 - New files take the first part of their name from the folder's existing files and the
   rest from the rules document (`- #`, `- G`, `- D,E`, `(large print)`, `(no bridge)`;
@@ -1824,7 +1833,7 @@ mistakes made on 2026-12-05.
 | 2026-12-06 service, regular size, from its service description | 3 pages; songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3, right song 4 with no bridge and `capo 3 (Bb)`; page 3 song 5 verses 1-2 left, verse 3 right; each title followed by its hymnal number |
 | `build --key G --skip Bridge` | writes `- G (no bridge).docx`; the road map loses the bridge's letters; the source is unchanged; the output lists the dropped section with its first two words |
 | Lorem service: combined chords file (regular and large print) and combined lyrics file | no song's CCLI line contains `CCLI License #`; every page's footer is one line with `CCLI License # <number from profile>` centered in 6 pt and the page number right-aligned in 12 pt. A single chart built from the same source keeps the license number on its CCLI line |
-| `service` | one shortcut per song, numbered in order, each pointing at the song's folder (nested folders included) |
+| `service` | one shortcut per song, numbered in order, each pointing at the song's folder (nested folders included), or at the version subfolder that holds the arrangement's song source (decided 2026-12-08) |
 | A song name that matches no folder, and one that matches two | error naming the song; for two, both folders listed |
 | `build` in a folder with no song source | refuses and says "no song source; import one first" |
 | `build --overwrite` on a file in a song folder | the original is copied into `_backups` in that folder under a dated name first (section 7.2); the backup is not offered as a chart by any later command |
@@ -1856,7 +1865,7 @@ mistakes made on 2026-12-05.
 | A command stopped while writing a file (the write is made to fail halfway) | no file of the final name exists, and no temporary file is left in the folder; a later run writes it normally |
 | `import` into a folder with no source, and into one whose source has words | the first writes `<folder name>.cho`; the second refuses, and with `--as` writes that second file and leaves the source alone |
 | `import --as` naming a file that exists; a name not ending in `.cho`; a name with a folder in it; `--as` in a folder with no source; a `<file>` outside any song folder | each is refused with a message naming the option or the file; nothing is written |
-| `check` on a key-change chart (one column break, with a `modulate to` cue at the top of column two), and on a combined file | neither is reported for having a column break or more than one paragraph |
+| `check` on a key-change chart (one column break, with a `modulate to` cue, or a numbers chart's `modulate up` / `modulate down` cue, at the top of column two), and on a combined file | neither is reported for having a column break or more than one paragraph |
 | A song folder holding subfolders `mashup- Lorem + Ipsum`, `Mashup of Dolor`, `__MACOSX`, `thumbnail` (pictures only) and `Dolor version` (one chart) in the catalog fixture tree (decision D26) | the two mashup folders each get their own song source, named after the folder; `Dolor version` gets an arrangement source of the parent song; `__MACOSX` and `thumbnail` are not read; all five are listed in the report with what was done |
 | `build "mashup- Lorem + Ipsum"`; a service line `song mashup- Lorem + Ipsum \| key G` | both find the mashup folder inside its parent song folder and build from its own source |
 | The parent song's source is changed, then the mashup is built | the mashup's sheets are unchanged |
@@ -1864,11 +1873,11 @@ mistakes made on 2026-12-05.
 | `build lorem ipsum` and a service line `song LOREM IPSUM \| key G`, for the folder `Lorem Ipsum` | both find it: lookup ignores capital letters; the files written are named from the folder's own spelling |
 | A mashup folder with the same name inside two different song folders | `build` of that name is an error that lists both |
 | A service line with `chart: alt. 2` | that existing chart is pasted, not built, and its CCLI line stops before `CCLI License #` |
-| Rendering with Word, where Word does not answer (a stand-in program that sleeps) | stopped at the time limit and reported; no Word process is left running |
+| Rendering with Word, where Word does not answer (a stand-in program that sleeps) | stopped at the time limit and reported; no Word process is left running. If Word hung before its process id was known, the one new hidden Word started by automation is stopped; if several appeared, none is stopped and their ids are named in the error (decided 2026-12-08) |
 | A stand-in program named `chordpro` on the path that records every call, during the whole test run | it is never called |
 | Whole catalog, after the real run (local test group) | every song folder has a `.cho` or is listed in the report with the reason it has none; every imported chart's round trip is in the report; no source was read from a large print or partial chart where the folder had another chart with chords; every variant and subfolder is listed with what was done |
 | `service` where one of its output files already exists and differs (a hand-edited combined chords file) | that file is not written over: it is named, and how it differs from the new build is printed; its bytes are unchanged; none of the run's other files is written either |
-| `service` where a shortcut of the same name already points at the right song folder; and one that points somewhere else | the first counts as the same and does not stop the run; the second stops the run before anything is written and is named with where it points |
+| `service` where a shortcut of the same name already points at the right folder; and one that points somewhere else | the first counts as the same and does not stop the run; the second stops the run before anything is written and is named with where it points |
 | `service` run again after an earlier run was stopped with two of its three files written | the two files are found to be the same and left alone; the missing file and any missing shortcuts are written |
 | `service --overwrite` where the combined chords file already exists and differs | the old file is copied into `_backups` first; then every missing or differing file of the run is written; files that are the same are left alone and not backed up |
 | `service` where a `.~lock.` file sits beside one of the files it would write | stops before anything is written and names the lock file |
@@ -1922,7 +1931,7 @@ mistakes made on 2026-12-05.
 | Lorem service: `lyrics-file: skip last 9 songs` with five songs | an error naming the line |
 | `check --against` on a two-column Lorem chart whose first column ends with a chord line and whose second starts with a lyric line | no shift reported between them; each chord line is paired with the lyric under it in its own column and page |
 | `check --against` a copy with one word changed; with one chord added; with one chord removed | "1 line changed" and no chord moved; the chord reported as added; as removed, neither as a move |
-| `check` on single charts with 11 pt body text, with two paragraphs, with a column break and no `modulate to` cue, and with the label `Turn` | each reports that one break by name; the clean sample reports none; a chart with the label `Refrain` reports none |
+| `check` on single charts with 11 pt body text, with two paragraphs, with a column break and no key change cue, and with the label `Turn` | each reports that one break by name; the clean sample reports none; a chart with the label `Refrain` reports none |
 | `check --pages` | one image per page, in a new temporary folder whose path is printed; nothing is written in the song or service folder |
 | `check` on a file that is not there | an error naming the file, and a failing exit code |
 | `catalog` fixture tree: top-level folders `__About` and `__MACOSX` | neither is a song folder or gets a report row as one; `build __About` is "no such song" |
@@ -1937,7 +1946,7 @@ mistakes made on 2026-12-05.
 | The catalog dry run on a fixture tree with road map tokens `PC` and `X` | the report lists each token and how it was matched, or that it was not |
 | A tracked file holding a four-word line from a user song with its capitals changed and curly apostrophes (local pre-commit check, on a stand-in songs folder of Lorem text) | the check fails and names the file |
 | A fixture `.cho` containing a lyric word that is not on the Lorem Ipsum list | the CI check fails and names the word |
-| Every `.docx` and `.cho` in `tests/fixtures` | its lyric and reading text holds only words from the Lorem Ipsum list. Structural words are not checked: section labels, directive names, chord names, cues from the rules document (`modulate to`, `capo`), road map tokens and the fixed wording of the CCLI line |
+| Every `.docx` and `.cho` in `tests/fixtures` | its lyric and reading text holds only words from the Lorem Ipsum list. Structural words are not checked: section labels, directive names, chord names, cues from the rules document (`modulate to`, `modulate up a whole step`, `capo`), road map tokens and the fixed wording of the CCLI line |
 
 Notes on these:
 

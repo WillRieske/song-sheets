@@ -108,10 +108,15 @@ the plan was written; the tests pin the ones that matter.
 | Word through PowerShell COM (`Documents.Open(path, $false, $true, $false)`, `ExportAsFixedFormat(pdf, 17)`, `Close([ref]$false)`, `Quit([ref]$false)`) exports a PDF in about 8 s and Word exits | the script of Task 6 |
 | Passing plain `0` to `Close` or `Quit` fails ("should be a System.Management.Automation.PSReference") and **left WINWORD.EXE running**, so Word must be stopped by process id even when the script fails, not only on a time limit | first probe run |
 | `Get-Process -Name WINWORD ... ; exit 0` lists each process id with its window title, and exits 0 when none run; a hidden Word has an empty title | PowerShell probe |
+| Word's process id cannot be known before `New-Object -ComObject Word.Application` returns: starting `WINWORD.EXE /Automation -Embedding` first and then calling `New-Object` does not attach to it; COM started a second Word and the first was left running. So the pid file written right after `New-Object` stays the exact way to find the Word a run started | PowerShell probe, Word 16 |
+| A Word started by COM has the command line `"...\WINWORD.EXE" /Automation -Embedding` and its parent is `svchost.exe` (the COM launcher), not the script; a Word the user opens has no `/Automation` in its command line | `Get-CimInstance Win32_Process` |
+| A windowless `/Automation` Word started the day before by some other automation was still running; the "appeared during this run" test leaves such a process alone | `Get-CimInstance Win32_Process` |
+| Joining `Get-CimInstance Win32_Process -Filter 'Name=''<name>.exe'''` (CommandLine) with `Get-Process -Name <name>` (MainWindowTitle) in one PowerShell call prints `<id><TAB><title><TAB><command line>` per process and nothing, with exit 0, when none run | the `_running` command of Task 6, run from Python for `python.exe`, `WINWORD.EXE` and a name with no process |
+| `txtwrite` (`-dTextFormat=0 -r7200`) writes an empty `<page>` / `</page>` pair for a page with no text, and `pdfpagecount` counts that page | a LibreOffice 7.5.4 PDF of a `.docx` whose middle page is blank: count 3, three page elements, the middle one empty; a Ghostscript-made PDF of two blank pages: count 2, two empty page elements |
 
-Not probed: whether `txtwrite` writes an empty `<page></page>` for a page with no text.
-`render()` checks that the text pages and the page count agree and fails loudly if not
-(Task 7), so a surprise there shows up as an error, never as a wrong answer.
+So the text pages and the page count agree for blank pages too. `render()` still checks
+that they agree and fails loudly if not (Task 7), as a guard: a surprise there shows up as
+an error, never as characters on the wrong page.
 
 ## Parallel plans and shared files
 
@@ -232,9 +237,9 @@ layout; never pick one side.
 | `src/songsheets/render/libreoffice.py` | `convert`, `LibreOfficeProfile`, `libreoffice_profile` | 4 |
 | `src/songsheets/render/ghostscript.py` | `page_count`, `page_images`, `characters` | 5 |
 | `src/songsheets/render/word.py`, `src/songsheets/render/word_export.ps1` | `word_to_pdf`, `WordHost`; stopping Word afterward | 6 |
-| `tests/unit/test_render_programs.py` | `find_program` | 1 |
+| `tests/unit/test_render_programs.py` | `find_program`; the messages of `ProgramMissingError` and `RenderTimeoutError` | 1 |
 | `tests/unit/test_render_positions.py` | `parse_txtwrite` | 3 |
-| `tests/unit/test_render_word.py` | `parse_process_list`, `stray_pids`, `read_pid_file` | 6 |
+| `tests/unit/test_render_word.py` | `parse_process_list`, `stray_pids`, `pick_stray`, `read_pid_file` | 6 |
 | `tests/integration/__init__.py`, `tests/integration/render_helpers.py` | Shared helpers: stand-in paths, process-id waits, `contained` (a test's own kill-on-close job), a Lorem chart document | 2, 5 |
 | `tests/integration/stand_ins/__init__.py`, `tests/integration/stand_ins/sleeper.py`, `tests/integration/stand_ins/fake_word.py` | Stand-in programs | 2, 6 |
 | `tests/integration/test_render_process.py` | `run_limited`, `work_folder`, `copy_to_new_file`, `pid_alive`, `terminate_process` | 2 |
@@ -298,7 +303,7 @@ LibreOffice on `PATH`; on this machine it is found in `C:\Program Files\LibreOff
 - Produces, in `songsheets.render.errors`:
   - `class RenderError(Exception)`
   - `class ProgramMissingError(RenderError)`: `__init__(self, program: str, looked_in: Sequence[str], hint: str)`; attributes `.program`, `.looked_in: tuple[str, ...]`, `.hint`
-  - `class RenderTimeoutError(RenderError)`: `__init__(self, program: str, seconds: float)`; `.program`, `.seconds`
+  - `class RenderTimeoutError(RenderError)`: `__init__(self, program: str, seconds: float, *, left_running: Sequence[int] = ())`; `.program`, `.seconds`, `.left_running: tuple[int, ...]` (ids of processes that may belong to the run but could not be told apart from others, so were not stopped; only Word's fallback in Task 6 fills it)
   - `class RenderFailedError(RenderError)`: `__init__(self, program: str, exit_code: int | None, detail: str)`; `.program`, `.exit_code`, `.detail`
 - Produces, in `songsheets.render.programs`:
   - `@dataclass(frozen=True) class Program`: `name: str`, `env_var: str | None`, `path_names: tuple[str, ...]`, `install_folders: tuple[tuple[Path, str], ...]`, `hint: str`
@@ -318,7 +323,7 @@ from pathlib import Path
 
 import pytest
 
-from songsheets.render.errors import ProgramMissingError
+from songsheets.render.errors import ProgramMissingError, RenderTimeoutError
 from songsheets.render.programs import Program, find_program
 
 ENV_VAR = "SONGSHEETS_TEST_LOREM"
@@ -480,6 +485,38 @@ class TestProgramMissingError:
         assert str(ProgramMissingError("Lorem", [], "Ipsum.")) == (
             "Lorem was not found. Looked in: nowhere. Ipsum."
         )
+
+
+class TestRenderTimeoutError:
+    """Tests of RenderTimeoutError's message."""
+
+    def test_no_processes_left_says_everything_was_stopped(self) -> None:
+        """When nothing was left running, RenderTimeoutError should say all was stopped.
+
+        Function under test: :class:`songsheets.render.errors.RenderTimeoutError`
+        """
+        # Arrange & Act
+        error = RenderTimeoutError("Lorem", 2.5)
+
+        # Assert
+        assert error.left_running == ()
+        assert str(error) == (
+            "Lorem did not finish within 2.5 seconds and was stopped, "
+            "with every process it started."
+        )
+
+    def test_processes_left_running_are_named(self) -> None:
+        """When processes were left running, RenderTimeoutError should name their ids.
+
+        Function under test: :class:`songsheets.render.errors.RenderTimeoutError`
+        """
+        # Arrange & Act
+        error = RenderTimeoutError("Lorem", 120, left_running=[30, 40])
+
+        # Assert
+        assert error.left_running == (30, 40)
+        assert str(error).startswith("Lorem did not finish within 120 seconds and was stopped;")
+        assert "were not stopped: 30, 40. Check them in Task Manager." in str(error)
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -517,14 +554,27 @@ class ProgramMissingError(RenderError):
 
 
 class RenderTimeoutError(RenderError):
-    """A program ran past its time limit and was stopped, with every process it started."""
+    """A program ran past its time limit and was stopped, with every process it started.
 
-    def __init__(self, program: str, seconds: float) -> None:
+    ``left_running`` lists processes that may belong to the run but could not be told
+    apart from others, so were not stopped (Word's fallback, Task 6); the message names
+    them so the user can check them.
+    """
+
+    def __init__(self, program: str, seconds: float, *, left_running: Sequence[int] = ()) -> None:
         self.program = program
         self.seconds = seconds
+        self.left_running = tuple(left_running)
+        if self.left_running:
+            ids = ", ".join(str(pid) for pid in self.left_running)
+            ending = (
+                "; it may have left one of these processes running, which could not be told "
+                f"apart from others and were not stopped: {ids}. Check them in Task Manager."
+            )
+        else:
+            ending = ", with every process it started."
         super().__init__(
-            f"{program} did not finish within {seconds:g} seconds and was stopped, "
-            "with every process it started."
+            f"{program} did not finish within {seconds:g} seconds and was stopped{ending}"
         )
 
 
@@ -686,7 +736,7 @@ __all__ = [
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q --no-testmon`
-Expected: PASS (9 tests).
+Expected: PASS (11 tests).
 
 - [ ] **Step 5: Place `render` in the import rules (shared files; may conflict with sibling plans)**
 
@@ -1901,6 +1951,21 @@ class TestParseTxtwrite:
         """
         assert parse_txtwrite("<page>\n</page>\n") == (Page(1, ()),)
 
+    def test_a_blank_page_between_pages_keeps_its_number(self) -> None:
+        """When a blank page sits between two pages, parse_txtwrite should keep all three.
+
+        Function under test: :func:`songsheets.render.positions.parse_txtwrite`
+        """
+        # Arrange: probed 2026-12-08, txtwrite writes an empty page pair for a blank page.
+        text = _one_char("a") + "\n<page>\n</page>\n" + _one_char("b")
+
+        # Act
+        pages = parse_txtwrite(text)
+
+        # Assert
+        assert [page.number for page in pages] == [1, 2, 3]
+        assert [[char.text for char in page.chars] for page in pages] == [["a"], [], ["b"]]
+
     def test_no_output_is_no_pages(self) -> None:
         """When the output is empty, parse_txtwrite should return no pages.
 
@@ -2077,7 +2142,7 @@ and add `"Char"` and `"Page"` to `__all__`, keeping it sorted.
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
-Expected: PASS (16 tests).
+Expected: PASS (17 tests).
 
 - [ ] **Step 5: Run the checks**
 
@@ -3083,25 +3148,39 @@ against Word 16 while this plan was written. COM starts `WINWORD.EXE` itself, ou
 job object, so the job alone cannot stop it, and the probe showed that a script error
 leaves Word running. So:
 
-1. The script writes the process id of the Word it started to a pid file **before it
-   opens anything**. If no new Word appeared (COM attached to a Word that was already
-   running), it writes an empty file and does not call `Quit`, so it never closes a
-   user's Word.
+1. The script writes the process id of the Word it started to a pid file **right after
+   `New-Object` returns, before it opens anything**. That is the earliest the id can be
+   known: a probe that started `WINWORD.EXE /Automation -Embedding` first found that
+   `New-Object` does not attach to it but starts a second Word. If no new Word appeared
+   (COM attached to a Word that was already running), the script writes an empty file and
+   does not call `Quit`, so it never closes a user's Word.
 2. Whatever happens (success, failure, time limit), `word_to_pdf` then stops each listed
    process that is still running, after a short grace for Word to finish quitting.
    `terminate_process` checks the program name first.
-3. If the script was **stopped at the time limit** with no pid file (Word hung while
-   starting, before the script could write it), every Word process that appeared during
-   the run and has no window title is stopped. One the user opened has a window; one that
-   ran before is left alone. When the script ends by itself with no pid file, COM never
-   made a Word (exit 3), so nothing is stopped. This matters in the tests too: the
-   stand-in host's process name is `python.exe`, and the fallback must never sweep
-   unrelated `python.exe` processes. The hang test would reach it if the stand-in were
-   slower than its 3 s limit to write its pid file, and would then stop every windowless
-   `python.exe` started anywhere on the machine in those seconds (hooks, other tools). So
-   the integration tests' `host` fixture replaces `word.stray_pids` with one that finds
-   none, and the fallback's two pure parts (`parse_process_list`, `stray_pids`) are
-   unit-tested instead.
+3. If the script was **stopped at the time limit** with no pid file (Word hung inside
+   `New-Object`, before the script could write it), `word_to_pdf` looks for the stray
+   Word. A process is a candidate when it (a) was not running when the run began, (b) has
+   no window title, and (c) has `/Automation` in its command line (any case). A Word
+   started by COM is run as `WINWORD.EXE /Automation -Embedding` by `svchost.exe`; one the
+   user opens has a window and no `/Automation`; one that ran before (the probe found a
+   windowless `/Automation` Word left over from the day before) is left alone. If exactly
+   one process is a candidate, it is stopped. If more than one is, none is stopped:
+   another program may be automating Word at the same moment, and stopping its Word would
+   be worse than leaving ours. Their ids are then added to the `RenderTimeoutError`, so the
+   user can check them in Task Manager. When the script ends by itself with no pid file,
+   COM never made a Word (exit 3), so nothing is looked for.
+
+   In the tests, the stand-in host's process name is `python.exe`. The hang test reaches
+   the fallback only if the stand-in is slower than its 3 s limit to write its pid file.
+   With the `/Automation` rule the fallback can no longer stop an unrelated `python.exe`
+   (hooks, other tools), so the stub is no longer needed for safety; the integration
+   tests' `host` fixture still replaces `word.stray_pids` with one that finds none,
+   because a stand-in host's processes never have `/Automation`, so the real fallback
+   could only ever find nothing there and would prove nothing while adding a
+   machine-dependent step to a rare path. The fallback's pure parts
+   (`parse_process_list`, `stray_pids`, `pick_stray`) are unit-tested instead, and the
+   listing command itself runs in every integration test (`word_to_pdf` takes the
+   "before" list on each call).
 
 `word_to_pdf` takes a `WordHost`: the command that runs the script and the program name of
 Word's process. Tests pass a stand-in host, a Python script that sleeps or writes a PDF,
@@ -3118,8 +3197,9 @@ runs it once by hand.
 
 **Interfaces:**
 
-- Consumes: `POWERSHELL`, `find_program`, `ProgramMissingError`, `RenderFailedError`
-  (Task 1); `run_limited`, `work_folder`, `copy_to_new_file`, `terminate_process` (Task 2);
+- Consumes: `POWERSHELL`, `find_program`, `ProgramMissingError`, `RenderFailedError`,
+  `RenderTimeoutError` with its `left_running` keyword, which names the candidates the
+  fallback did not stop (Task 1); `run_limited`, `work_folder`, `copy_to_new_file`, `terminate_process` (Task 2);
   `FAKE_WORD`, `SLEEPER`, `contained`, `wait_for_pid`, `wait_for_gone` (Task 2's
   helpers).
 - Produces, in `songsheets.render.word`:
@@ -3128,8 +3208,10 @@ runs it once by hand.
   - `def default_word_host() -> WordHost`
   - `def word_to_pdf(docx: Path, out_dir: Path, *, timeout_s: float = WORD_TIMEOUT_S, host: WordHost | None = None) -> Path`
   - `def read_pid_file(path: Path) -> tuple[int, ...] | None` (`None` when there is no file)
-  - `def parse_process_list(text: str) -> dict[int, str]` (process id to window title)
-  - `def stray_pids(before: Mapping[int, str], after: Mapping[int, str]) -> list[int]`
+  - `@dataclass(frozen=True) class ProcessInfo`: `title: str` (window title, empty when hidden), `command_line: str` (empty when Windows does not give it)
+  - `def parse_process_list(text: str) -> dict[int, ProcessInfo]` (process id to title and command line)
+  - `def stray_pids(before: Mapping[int, ProcessInfo], after: Mapping[int, ProcessInfo]) -> list[int]` (new, windowless, `/Automation`; sorted)
+  - `def pick_stray(candidates: Sequence[int]) -> int | None` (the one candidate; `None` when there are none or more than one)
 
 - [ ] **Step 1: Write the failing unit tests**
 
@@ -3144,25 +3226,45 @@ from pathlib import Path
 
 import pytest
 
-from songsheets.render.word import parse_process_list, read_pid_file, stray_pids
+from songsheets.render.word import (
+    ProcessInfo,
+    parse_process_list,
+    pick_stray,
+    read_pid_file,
+    stray_pids,
+)
+
+COM_WORD = r'"C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE" /Automation -Embedding'
+USER_WORD = r'"C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE" /n "Lorem.docx"'
 
 
 class TestParseProcessList:
     """Tests of parse_process_list."""
 
-    def test_ids_and_titles_are_read(self) -> None:
-        """When PowerShell lists two processes, parse_process_list should map id to title.
+    def test_ids_titles_and_command_lines_are_read(self) -> None:
+        """When PowerShell lists two processes, parse_process_list should read all three fields.
 
         Function under test: :func:`songsheets.render.word.parse_process_list`
         """
         # Arrange
-        text = "36396\t\r\n1204\tLorem.docx - Word\r\n"
+        text = f"36396\t\t{COM_WORD}\r\n1204\tLorem.docx - Word\t{USER_WORD}\r\n"
 
         # Act
         processes = parse_process_list(text)
 
         # Assert
-        assert processes == {36396: "", 1204: "Lorem.docx - Word"}
+        assert processes == {
+            36396: ProcessInfo("", COM_WORD),
+            1204: ProcessInfo("Lorem.docx - Word", USER_WORD),
+        }
+
+    @pytest.mark.parametrize("text", ["36396\t\t\r\n", "36396\t\r\n", "36396\r\n"])
+    def test_a_missing_command_line_is_empty(self, text: str) -> None:
+        """When Windows gives no command line, parse_process_list should read it as empty.
+
+        Function under test: :func:`songsheets.render.word.parse_process_list`
+        """
+        assert parse_process_list(text) == {36396: ProcessInfo("", "")}
 
     @pytest.mark.parametrize("text", ["", "\r\n", "lorem\tipsum\r\n"])
     def test_no_process_lines_give_nothing(self, text: str) -> None:
@@ -3176,21 +3278,53 @@ class TestParseProcessList:
 class TestStrayPids:
     """Tests of stray_pids."""
 
-    def test_only_new_windowless_processes_are_strays(self) -> None:
-        """When processes came and went, stray_pids should pick new ones with no window.
+    def test_only_new_windowless_automation_processes_are_strays(self) -> None:
+        """When processes came and went, stray_pids should pick new hidden COM-started ones.
 
         Function under test: :func:`songsheets.render.word.stray_pids`
         """
-        # Arrange: 10 ran before (left alone even with no window); 20 is the user's new Word
-        # with a window; 30 and 40 are new and hidden.
-        before = {10: ""}
-        after = {10: "", 20: "Lorem.docx - Word", 40: "", 30: ""}
+        # Arrange: 10 ran before (left alone though hidden and started by COM); 20 is the
+        # user's new Word with a window; 25 is new and hidden but not started by COM;
+        # 30 and 40 are new, hidden and started by COM (40 with the switch in lower case).
+        before = {10: ProcessInfo("", COM_WORD)}
+        after = {
+            10: ProcessInfo("", COM_WORD),
+            20: ProcessInfo("Lorem.docx - Word", USER_WORD),
+            25: ProcessInfo("", USER_WORD),
+            40: ProcessInfo("", COM_WORD.lower()),
+            30: ProcessInfo("", COM_WORD),
+        }
 
         # Act
         strays = stray_pids(before, after)
 
         # Assert
         assert strays == [30, 40]
+
+    def test_a_process_with_no_command_line_is_not_a_stray(self) -> None:
+        """When a new hidden process has no command line, stray_pids should leave it alone.
+
+        Function under test: :func:`songsheets.render.word.stray_pids`
+        """
+        assert stray_pids({}, {30: ProcessInfo("", "")}) == []
+
+
+class TestPickStray:
+    """Tests of pick_stray."""
+
+    @pytest.mark.parametrize(
+        ("candidates", "expected"),
+        [([], None), ([30], 30), ([30, 40], None)],
+        ids=["none", "exactly one", "more than one stops none"],
+    )
+    def test_only_a_single_candidate_is_picked(
+        self, candidates: list[int], expected: int | None
+    ) -> None:
+        """When given candidates, pick_stray should return one only when it is the only one.
+
+        Function under test: :func:`songsheets.render.word.pick_stray`
+        """
+        assert pick_stray(candidates) == expected
 
 
 class TestReadPidFile:
@@ -3200,7 +3334,9 @@ class TestReadPidFile:
         ("content", "expected"),
         [("1234\r\n", (1234,)), ("1234,5678", (1234, 5678)), ("\r\n", ()), ("", ())],
     )
-    def test_the_ids_are_read(self, tmp_path: Path, content: str, expected: tuple[int, ...]) -> None:
+    def test_the_ids_are_read(
+        self, tmp_path: Path, content: str, expected: tuple[int, ...]
+    ) -> None:
         """When the file lists ids, or none, read_pid_file should return them.
 
         Function under test: :func:`songsheets.render.word.read_pid_file`
@@ -3322,8 +3458,10 @@ FAKE_PDF = b"%PDF-1.4\n% lorem ipsum stand-in\n"
 def host(monkeypatch: pytest.MonkeyPatch) -> WordHost:
     """The stand-in host: fake_word.py run by this Python, with python.exe as Word's name.
 
-    The stray-Word sweep is switched off: with ``python.exe`` as Word's name it would stop
-    any windowless Python started on this machine during a slow hang test.
+    The stray-Word fallback is switched off: the stand-in's processes never have
+    ``/Automation`` in their command line, so the real fallback could only find nothing
+    here, and the stub keeps a slow hang test from depending on what else runs on the
+    machine. The fallback's rules are unit-tested in ``tests/unit/test_render_word.py``.
     """
     monkeypatch.setattr(word, "stray_pids", lambda before, after: [])
     return WordHost(command=(sys.executable, str(FAKE_WORD)), image_name="python.exe")
@@ -3529,21 +3667,27 @@ Word is driven through COM by ``word_export.ps1`` in Windows PowerShell. COM sta
 WINWORD.EXE itself, outside the job object `run_limited` uses, so the job cannot stop it.
 The script writes the id of the Word it started to a file before it opens anything, and
 `word_to_pdf` stops that process if it still runs once the script has ended or been
-stopped (after a short grace, since Word may still be quitting). If the script was
-stopped at the time limit before it wrote that file (Word hung while starting), every
-Word process that appeared during the run and has no window title is stopped: a Word the
-user opened has a window, and one that ran before is left alone. A script that ended by
-itself without the file never made a Word, so nothing is stopped. Word automation hung
-three times on
-2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving Word
-running too.
+stopped (after a short grace, since Word may still be quitting). The id cannot be known
+any earlier: a probe on 2026-12-08 found that ``New-Object`` does not attach to a Word
+started beforehand but starts another.
+
+If the script was stopped at the time limit before it wrote that file (Word hung inside
+``New-Object``), the stray Word is looked for. A candidate was not running when the run
+began, has no window title, and has ``/Automation`` in its command line: COM starts Word
+as ``WINWORD.EXE /Automation -Embedding``, a Word the user opens has a window and no
+``/Automation``, and one that ran before is left alone. Exactly one candidate is stopped.
+Several are all left running, since another program may be automating Word at the same
+moment, and their ids go into the `RenderTimeoutError`. A script that ended by itself
+without the file never made a Word, so nothing is looked for. Word automation hung three
+times on 2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving
+Word running too.
 """
 
 from __future__ import annotations
 
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -3556,9 +3700,11 @@ __all__ = [
     "WORD_MISSING_EXIT",
     "WORD_SCRIPT",
     "WORD_TIMEOUT_S",
+    "ProcessInfo",
     "WordHost",
     "default_word_host",
     "parse_process_list",
+    "pick_stray",
     "read_pid_file",
     "stray_pids",
     "word_to_pdf",
@@ -3575,6 +3721,19 @@ _WORD_HINT = "Word is optional (decision D4): render with LibreOffice, the defau
 _WORD_QUIT_GRACE_S = 10.0
 _LIST_TIMEOUT_S = 60.0
 _IMAGE = re.compile(r"[A-Za-z0-9_]+\.exe", re.IGNORECASE)
+_AUTOMATION = "/automation"
+"""The switch COM puts on the command line of a Word it starts, compared in lower case."""
+
+
+@dataclass(frozen=True)
+class ProcessInfo:
+    """A running process: its window title (empty when hidden) and its command line.
+
+    The command line is empty when Windows does not give it (another user's process).
+    """
+
+    title: str
+    command_line: str
 
 
 @dataclass(frozen=True)
@@ -3619,54 +3778,88 @@ def read_pid_file(path: Path) -> tuple[int, ...] | None:
     return tuple(int(part) for part in parts)
 
 
-def parse_process_list(text: str) -> dict[int, str]:
-    """Return process id to window title from lines of ``<id><TAB><title>``."""
-    processes: dict[int, str] = {}
+def parse_process_list(text: str) -> dict[int, ProcessInfo]:
+    """Return process id to title and command line from ``<id><TAB><title><TAB><command line>``.
+
+    A missing title or command line reads as empty.
+    """
+    processes: dict[int, ProcessInfo] = {}
     for line in text.splitlines():
-        pid, _, title = line.partition("\t")
+        pid, _, rest = line.partition("\t")
+        title, _, command_line = rest.partition("\t")
         if pid.strip().isdigit():
-            processes[int(pid)] = title.strip()
+            processes[int(pid)] = ProcessInfo(title.strip(), command_line.strip())
     return processes
 
 
-def stray_pids(before: Mapping[int, str], after: Mapping[int, str]) -> list[int]:
-    """Return the ids in ``after`` that were not in ``before`` and have no window title."""
-    return sorted(pid for pid, title in after.items() if pid not in before and not title)
+def stray_pids(before: Mapping[int, ProcessInfo], after: Mapping[int, ProcessInfo]) -> list[int]:
+    """Return the ids in ``after`` that may be a Word this run's COM call started, sorted.
+
+    Each was not in ``before``, has no window title, and has ``/Automation`` (any case) in
+    its command line.
+    """
+    return sorted(
+        pid
+        for pid, info in after.items()
+        if pid not in before and not info.title and _AUTOMATION in info.command_line.lower()
+    )
 
 
-def _running(image_name: str) -> dict[int, str]:
-    """Return id to window title of every running process named ``image_name``."""
+def pick_stray(candidates: Sequence[int]) -> int | None:
+    """Return the one candidate to stop; None when there are none or more than one.
+
+    With more than one, another program may be automating Word at the same moment, and
+    stopping its Word would be worse than leaving ours, so none is stopped.
+    """
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _running(image_name: str) -> dict[int, ProcessInfo]:
+    """Return id to title and command line of every running process named ``image_name``."""
     if not _IMAGE.fullmatch(image_name):
         raise ValueError(f"not a program file name: {image_name!r}")
     name = image_name[: -len(".exe")]
+    # One call: command lines from CIM by id, then one line per process from Get-Process.
+    # The WQL filter is in single quotes, with its own quotes doubled, so that no double
+    # quote has to pass through the command line.
+    script = (
+        "$commandLines = @{}; "
+        f"Get-CimInstance Win32_Process -Filter 'Name=''{image_name}''' "
+        "-ErrorAction SilentlyContinue | "
+        "ForEach-Object { $commandLines[[int]$_.ProcessId] = $_.CommandLine }; "
+        f"Get-Process -Name {name} -ErrorAction SilentlyContinue | "
+        "ForEach-Object { [string]$_.Id + [char]9 + $_.MainWindowTitle + [char]9 + "
+        "$commandLines[$_.Id] }; exit 0"
+    )
     finished = run_limited(
         POWERSHELL.name,
-        [
-            str(find_program(POWERSHELL)),
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            f"Get-Process -Name {name} -ErrorAction SilentlyContinue | "
-            "ForEach-Object { [string]$_.Id + [char]9 + $_.MainWindowTitle }; exit 0",
-        ],
+        [str(find_program(POWERSHELL)), "-NoProfile", "-NonInteractive", "-Command", script],
         timeout_s=_LIST_TIMEOUT_S,
     )
     return parse_process_list(finished.stdout)
 
 
 def _stop_word(
-    pid_file: Path, before: Mapping[int, str], image_name: str, *, timed_out: bool
-) -> None:
-    """Stop the Word this run started, if it still runs (see the module docstring)."""
+    pid_file: Path, before: Mapping[int, ProcessInfo], image_name: str, *, timed_out: bool
+) -> tuple[int, ...]:
+    """Stop the Word this run started, if it still runs (see the module docstring).
+
+    Return the ids of the candidates left running because there was more than one;
+    empty otherwise.
+    """
     listed = read_pid_file(pid_file)
     if listed is not None:
         for pid in listed:
             terminate_process(pid, image_name, grace_s=_WORD_QUIT_GRACE_S)
-        return
+        return ()
     if not timed_out:
-        return  # the script ended by itself before COM made a Word: nothing to stop
-    for pid in stray_pids(before, _running(image_name)):
-        terminate_process(pid, image_name)
+        return ()  # the script ended by itself before COM made a Word: nothing to stop
+    candidates = stray_pids(before, _running(image_name))
+    stray = pick_stray(candidates)
+    if stray is None:
+        return tuple(candidates)  # none, or several that cannot be told apart
+    terminate_process(stray, image_name)
+    return ()
 
 
 def word_to_pdf(
@@ -3681,7 +3874,8 @@ def word_to_pdf(
     Word opens a copy, read-only, in a temporary folder. Raises `FileExistsError` when the
     target exists (before Word runs), `ProgramMissingError` when Word is not installed,
     `RenderTimeoutError`, or `RenderFailedError`. The Word it started is stopped in every
-    case.
+    case, except when it hung before its id was known and several new hidden Words could
+    not be told apart: those are left running and named in the `RenderTimeoutError`.
     """
     if not docx.is_file():
         raise FileNotFoundError(f"{docx} does not exist")
@@ -3697,22 +3891,29 @@ def word_to_pdf(
         shutil.copyfile(docx, copy)
         pdf = work / "output.pdf"
         pid_file = work / "word.pid"
-        timed_out = False
+        timeout: RenderTimeoutError | None = None
         try:
             run_limited(
                 WORD,
                 [*word_host.command, "-Docx", str(copy), "-Pdf", str(pdf), "-PidFile", str(pid_file)],
                 timeout_s=timeout_s,
             )
-        except RenderTimeoutError:
-            timed_out = True
-            raise
+        except RenderTimeoutError as error:
+            timeout = error  # raised below, once Word is stopped and what was left is known
         except RenderFailedError as error:
             if error.exit_code == WORD_MISSING_EXIT:
                 raise ProgramMissingError(WORD, ["the Word.Application COM class"], _WORD_HINT) from error
             raise
         finally:
-            _stop_word(pid_file, before, word_host.image_name, timed_out=timed_out)
+            left_running = _stop_word(
+                pid_file, before, word_host.image_name, timed_out=timeout is not None
+            )
+        if timeout is not None:
+            if left_running:
+                raise RenderTimeoutError(
+                    timeout.program, timeout.seconds, left_running=left_running
+                ) from timeout
+            raise timeout
         if not pdf.is_file() or not pdf.read_bytes().startswith(b"%PDF-"):
             raise RenderFailedError(WORD, 0, f"wrote no PDF for {docx.name}")
         copy_to_new_file(pdf, target)
@@ -3734,7 +3935,7 @@ and add `"WORD_TIMEOUT_S"`, `"WordHost"`, `"default_word_host"` and `"word_to_pd
 - [ ] **Step 6: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
-Expected: PASS (17 tests).
+Expected: PASS (24 tests).
 
 - [ ] **Step 7: Run the real script once by hand (only on a machine with Word)**
 

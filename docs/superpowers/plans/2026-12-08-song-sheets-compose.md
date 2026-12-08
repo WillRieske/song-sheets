@@ -2423,7 +2423,7 @@ left out, with nothing printed in its place, and the build's notes name it.
   - `roadmap_line(roadmap, tempo, sheet, *, numbers: bool) -> Line | None`
   - `closing_lines(lines, song, sheet) -> list[Line]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_header.py`:
 
@@ -2723,12 +2723,12 @@ class TestPageSetup:
         assert page == PageSetup(12240, 15840, 432, 288, 288, 288, 2, 144)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.header'`.
 
-- [ ] **Step 3: Write `header.py`**
+- [x] **Step 3: Write `header.py`**
 
 Create `src/songsheets/compose/header.py`:
 
@@ -2867,17 +2867,17 @@ def closing_lines(lines: list[Line], song: Song, sheet: SheetProfile) -> list[Li
     return ended
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q --no-testmon`
 Expected: PASS (23 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/header.py tests/unit/test_compose_header.py
@@ -2886,6 +2886,8 @@ git add src/songsheets/compose/header.py tests/unit/test_compose_header.py
 ```bash
 git commit -m "feat(compose): build the header, road map line and CCLI line"
 ```
+
+> **As built (`6ce09f9`):** matches plan.
 
 ---
 

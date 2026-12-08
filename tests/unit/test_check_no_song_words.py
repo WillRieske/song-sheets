@@ -400,6 +400,86 @@ class TestLineKey:
         # Assert
         assert result is None
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "modulate up a half step",
+            "(Modulate up a whole step)",
+            "Chorus  modulate to Ab",
+            "Final chorus: modulate down 2 half steps to F#",
+        ],
+    )
+    def test_a_key_change_cue_does_not_count(self, text: str) -> None:
+        """When a line is only a key change cue, line_key should be None.
+
+        Function under test: :func:`check_no_song_words.line_key`
+        """
+        # Arrange & Act
+        result = check.line_key(text)
+
+        # Assert
+        assert result is None
+
+    @pytest.mark.parametrize(
+        "text",
+        ["modulate lorem ipsum dolor sit", "up a half step lorem", "lorem up a whole step"],
+    )
+    def test_other_words_beside_a_cue_count(self, text: str) -> None:
+        """When a line holds words a cue never uses, or no `modulate`, line_key should count it.
+
+        Function under test: :func:`check_no_song_words.line_key`
+        """
+        # Arrange & Act
+        result = check.line_key(text)
+
+        # Assert
+        assert result is not None
+
+
+class TestIsKeyChangeCue:
+    """Tests of is_key_change_cue."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("modulate up a whole step", True, id="numbers chart cue"),
+            pytest.param("Bridge  Modulate to C#", True, id="label and keyed cue"),
+            pytest.param("up a whole step", False, id="no modulate"),
+            pytest.param("modulate lorem", False, id="another word"),
+        ],
+    )
+    def test_cue_words_only(self, text: str, expected: bool) -> None:
+        """When a line holds only key change cue words, is_key_change_cue should be True.
+
+        Function under test: :func:`check_no_song_words.is_key_change_cue`
+        """
+        # Arrange & Act
+        result = check.is_key_change_cue(text)
+
+        # Assert
+        assert result is expected
+
+
+class TestFindMatchesCue:
+    """Tests of find_matches with a key change cue line in a song file."""
+
+    def test_find_matches_skips_a_cue_line(self) -> None:
+        """When a song file has a cue line, a quoted copy of it should not be a match.
+
+        Function under test: :func:`check_no_song_words.find_matches`
+        """
+        # Arrange
+        song = ["modulate up a half step", "Lorem ipsum dolor sit amet"]
+        index = check.index_song_lines(
+            [key for key in map(check.line_key, song) if key], check.word_windows(song)
+        )
+
+        # Act
+        hits = check.find_matches(['    cue = "modulate up a half step"'], index)
+
+        # Assert
+        assert hits == []
+
 
 class TestDocxParagraphs:
     """Tests of docx_paragraphs."""

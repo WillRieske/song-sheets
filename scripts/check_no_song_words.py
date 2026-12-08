@@ -84,6 +84,7 @@ __all__ = [
     "index_song_lines",
     "is_chord_line",
     "is_chord_name",
+    "is_key_change_cue",
     "is_road_map_line",
     "line_key",
     "main",
@@ -250,6 +251,39 @@ _HEADER_WORD = re.compile(r"\d+(?:/\d+)?|bpm|key|capo|time|tempo", re.IGNORECASE
 # around it. The dashes that may join its initials (en dash, em dash, minus sign) become `-`.
 _NOT_HEADER_CHAR = re.compile(r"[^\w\s/#:-]")
 _DASHES = {0x2013: "-", 0x2014: "-", 0x2212: "-"}
+# The words of a key change cue, once normalized (section labels may come before it).
+_CUE_WORDS = frozenset(
+    [
+        "modulate",
+        "to",
+        "up",
+        "down",
+        "a",
+        "half",
+        "whole",
+        "step",
+        "steps",
+        "key",
+        "new",
+        "final",
+        "last",
+        "verse",
+        "chorus",
+        "prechorus",
+        "pre",
+        "bridge",
+        "refrain",
+        "tag",
+        "turn",
+        "interlude",
+        "instrumental",
+        "intro",
+        "ending",
+        "outro",
+    ]
+)
+# A key name once normalized: `C#` and `F#m` lose the `#`, so `c`, `ab`, `bbm`, `f`.
+_KEY_NAME = re.compile(r"[a-g]b?m?")
 # `{name: value}`: group 1 is the name, group 2 the value (None for `{name}`).
 CHO_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
 BRACKET = re.compile(r"\[([^\]]*)\]")
@@ -355,13 +389,27 @@ def is_road_map_line(text: str) -> bool:
     return all(_HEADER_WORD.fullmatch(token) or is_chord_name(token) for token in rest)
 
 
+def is_key_change_cue(text: str) -> bool:
+    """Return True when `text` is a key change cue (`modulate up a whole step`) and nothing else.
+
+    The line holds `modulate` and otherwise only the words such a cue uses (`to`, `up`,
+    `down`, `a`, `half`, `whole`, `step`, `key`), key names and section labels
+    (`Chorus  modulate to Ab`). Like a road map, it names structure, not words, and the same
+    cue stands in the rules document, the plans and real charts.
+    """
+    words = normalize_line(text).split()
+    return "modulate" in words and all(
+        word in _CUE_WORDS or _KEY_NAME.fullmatch(word) for word in words
+    )
+
+
 def line_key(text: str) -> str | None:
     """Return the normalized form of `text` when it counts as a song line, else None.
 
-    A line counts when it has `MIN_WORDS` or more words and is neither a chord-only line nor
-    a road map header line.
+    A line counts when it has `MIN_WORDS` or more words and is neither a chord-only line, a
+    road map header line nor a key change cue.
     """
-    if is_chord_line(text) or is_road_map_line(text):
+    if is_chord_line(text) or is_road_map_line(text) or is_key_change_cue(text):
         return None
     normalized = normalize_line(text)
     if len(normalized.split()) < MIN_WORDS:
@@ -632,8 +680,8 @@ def _files_under(
 
 
 def _carries_words(line: str) -> bool:
-    """Return False for a chord-only or road map header line, which holds no song words."""
-    return not (is_chord_line(line) or is_road_map_line(line))
+    """Return False for a chord-only line, road map header or key change cue: no song words."""
+    return not (is_chord_line(line) or is_road_map_line(line) or is_key_change_cue(line))
 
 
 def word_windows(lines: Iterable[str]) -> set[int]:

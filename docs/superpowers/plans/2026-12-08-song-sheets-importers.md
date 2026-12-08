@@ -1097,8 +1097,6 @@ from dataclasses import dataclass
 from songsheets.chordpro import SectionKind
 from songsheets.profile import LABELS
 
-> **As built (`a052000`):** matches plan.
-
 # The rules document's spellings, keyed by the first word with case and hyphens ignored.
 _SPELLINGS: dict[str, str] = {
     re.sub(r"[^a-z]", "", label.casefold()): label.rstrip(" 0123456789") for label in LABELS
@@ -1178,7 +1176,7 @@ def split_cue(text: str) -> tuple[str, str]:
     return parts[0], parts[1].strip() if len(parts) > 1 else ""
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_labels.py -q --no-testmon
@@ -1190,7 +1188,7 @@ uv run lint-imports
 
 Expected: `27 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/labels.py tests/unit/test_importers_labels.py
@@ -1201,6 +1199,8 @@ git commit -m "feat(importers): read section labels in the house spelling"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`a052000`):** matches plan.
 
 ### Task 4: The CCLI line
 

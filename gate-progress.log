@@ -15,3 +15,4 @@ e813156 plan complete: full gate 1393 passed
 a7b6159 Task 1 (rule-checker): test_profile+rules_doc 95 passed; test_check+fitness 139 passed; local rules-doc 52 passed
 89e80a9 Task 2 (rule-checker): check + rules-document 52 passed (local included); docx_io + fitness 401 passed
 8f3f77c Task 3 (rule-checker): test_check 70 passed
+d160da6 Task 4 (rule-checker): test_check 115 passed

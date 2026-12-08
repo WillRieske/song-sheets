@@ -1875,7 +1875,7 @@ or without a number, since rules 2.3 numbers verses and allows `Chorus 1`, `Chor
     `_is_regular_line`, `_is_note`, `_is_ccli`, `_Tallies` (with `add(rule, message, line)`
     and `findings()`).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block with:
 
@@ -2207,7 +2207,7 @@ class TestCheckRuns:
         assert [finding.message for finding in findings] == ["text in Calibri, not Arial"]
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -2215,7 +2215,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_runs'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the import block with:
 
@@ -2497,7 +2497,7 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     return tallies.findings()
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -2505,7 +2505,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -2516,7 +2516,7 @@ uv run lint-imports
 
 Expected: no errors; `check` now imports `chords`, which is a lower layer.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -2527,6 +2527,8 @@ git commit -m "feat(check): check each run's font and format, and fine spaces"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`d160da6`):** diverged — a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring ("how many more there are" lines); task review finding, controller ruling, confirmed by the coordinator. Commits `1e3b978`, `d160da6`.
 
 ### Task 5: Paragraphs, column breaks and spacers
 
@@ -4953,6 +4955,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 | Task | SHA | Divergence |
 |---|---|---|
 | 1 | `a7b6159` | the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." instead of "When every profile is read, ..."; reason: the brief's line is over ruff's 100-character limit (E501); implementer's ruling. Work is in two commits (`299ae87` profile, `a7b6159` check). |
+| 4 | `d160da6` | a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring ("how many more there are" lines); task review finding, controller ruling, confirmed by the coordinator. Commits `1e3b978`, `d160da6`. |
 
 ## Resume State
 

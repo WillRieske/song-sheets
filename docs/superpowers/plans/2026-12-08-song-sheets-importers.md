@@ -1454,7 +1454,7 @@ is the chart reader's decision (Task 10): only on a keyed or loose chart.
   - `@dataclass(frozen=True) class HeaderLine: roadmap: str | None; tempo: str | None; key: str | None; has_key_field: bool; unread: tuple[str, ...]`
   - `read_header_line(text: str) -> HeaderLine | None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_header.py`:
 
@@ -1533,7 +1533,7 @@ class TestReadHeaderLine:
         assert found is None
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_header.py -q --no-testmon
@@ -1541,7 +1541,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.header'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/header.py`:
 
@@ -1604,7 +1604,7 @@ def read_header_line(text: str) -> HeaderLine | None:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_header.py -q --no-testmon
@@ -1616,7 +1616,7 @@ uv run lint-imports
 
 Expected: `11 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/header.py tests/unit/test_importers_header.py
@@ -1627,6 +1627,8 @@ git commit -m "feat(importers): read a chart's road map line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`3cb402c`):** matches plan.
 
 ### Task 6: Cleaning a lyric line
 

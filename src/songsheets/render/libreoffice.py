@@ -28,7 +28,8 @@ class LibreOfficeProfile:
     """A LibreOffice user profile that several conversions share, to save ~12 s on each.
 
     Make one with `libreoffice_profile`. Conversions that share it take turns on ``lock``,
-    because two LibreOffice processes on one profile get in each other's way.
+    because two LibreOffice processes on one profile get in each other's way. Time spent
+    waiting for the lock does not count toward a conversion's ``timeout_s``.
     """
 
     folder: Path
@@ -57,7 +58,11 @@ def convert(
     temporary folder, so nothing is written next to ``source``. Raises `FileExistsError`
     when the target exists (before LibreOffice runs), `ProgramMissingError`,
     `RenderTimeoutError`, or `RenderFailedError` when LibreOffice wrote nothing.
-    Without ``profile`` the call builds and removes a profile of its own.
+    Without ``profile`` the call builds and removes a profile of its own; a ``profile``
+    whose `libreoffice_profile` block has ended raises `ValueError`. Time spent waiting for
+    a shared profile's lock does not count toward ``timeout_s``. If removing the work folder
+    fails after the result was copied, the target stays behind and a retry raises
+    `FileExistsError`.
     """
     suffix = source.suffix.lower()
     if suffix not in _SOURCES:
@@ -71,6 +76,8 @@ def convert(
     target = out_dir / f"{source.stem}.{extension}"
     if target.exists():
         raise FileExistsError(f"{target} already exists; render never replaces a file")
+    if profile is not None and not profile.folder.parent.is_dir():
+        raise ValueError(f"the LibreOffice profile at {profile.folder} was already removed")
     soffice = find_program(LIBREOFFICE)
     with work_folder() as work, contextlib.ExitStack() as turn:
         if profile is None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import zipfile
@@ -10,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from songsheets.render.errors import ProgramMissingError, RenderTimeoutError
+from songsheets.render import libreoffice
+from songsheets.render.errors import ProgramMissingError, RenderFailedError, RenderTimeoutError
 from songsheets.render.libreoffice import LibreOfficeProfile, convert, libreoffice_profile
+from songsheets.render.process import Finished
 from songsheets.render.programs import LIBREOFFICE, find_program
 from tests.integration.render_helpers import KEYED_SAMPLE
 
@@ -131,12 +134,16 @@ class TestConvert:
         assert existing.read_bytes() == b"lorem"
 
     @pytest.mark.parametrize(
-        ("name", "extension"),
-        [("lorem.docx", "html"), ("lorem.txt", "pdf"), ("lorem.docx", "docx")],
+        ("name", "extension", "fragment"),
+        [
+            ("lorem.docx", "html", "cannot convert lorem.docx to .html"),
+            ("lorem.txt", "pdf", "converts .docx and .doc files here, not lorem.txt"),
+            ("lorem.docx", "docx", "cannot convert lorem.docx to .docx"),
+        ],
         ids=["unsupported target", "unsupported source", "same kind"],
     )
     def test_an_unsupported_conversion_is_refused(
-        self, tmp_path: Path, name: str, extension: str
+        self, tmp_path: Path, name: str, extension: str, fragment: str
     ) -> None:
         """When the source or target kind is not supported, convert should raise ValueError.
 
@@ -147,7 +154,7 @@ class TestConvert:
         source.write_bytes(b"lorem")
 
         # Act & Assert
-        with pytest.raises(ValueError, match=r"\."):
+        with pytest.raises(ValueError, match=re.escape(fragment)):
             convert(source, tmp_path, extension)
 
     def test_a_missing_source_is_refused(self, tmp_path: Path) -> None:
@@ -179,6 +186,66 @@ class TestConvert:
         # Act & Assert
         with pytest.raises(ProgramMissingError, match="SONGSHEETS_SOFFICE"):
             convert(KEYED_SAMPLE, tmp_path, "pdf")
+
+    def test_a_silent_failure_is_reported_with_what_libreoffice_printed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When LibreOffice exits 0 but writes nothing, convert should raise RenderFailedError.
+
+        Function under test: :func:`songsheets.render.libreoffice.convert`
+        """
+        # Arrange
+        monkeypatch.setattr(
+            libreoffice,
+            "run_limited",
+            lambda *_args, **_kwargs: Finished("lorem stdout", "ipsum stderr", 0.1),
+        )
+        out_dir = _folder(tmp_path / "out")
+
+        # Act
+        with pytest.raises(RenderFailedError, match=r"wrote no \.pdf file") as raised:
+            convert(KEYED_SAMPLE, out_dir, "pdf")
+
+        # Assert
+        assert "lorem stdout" in str(raised.value)
+        assert "ipsum stderr" in str(raised.value)
+        assert list(out_dir.iterdir()) == []
+
+    def test_a_profile_whose_block_ended_is_refused(self, tmp_path: Path) -> None:
+        """When the profile's block has ended, convert should raise ValueError and make nothing.
+
+        Function under test: :func:`songsheets.render.libreoffice.convert`
+        """
+        # Arrange
+        with libreoffice_profile() as profile:
+            pass
+        out_dir = _folder(tmp_path / "out")
+
+        # Act
+        with pytest.raises(ValueError, match="already removed"):
+            convert(KEYED_SAMPLE, out_dir, "pdf", profile=profile)
+
+        # Assert
+        assert not profile.folder.parent.exists()
+        assert list(out_dir.iterdir()) == []
+
+    def test_a_shared_profile_still_works_after_a_timeout(self, tmp_path: Path) -> None:
+        """When a conversion on a shared profile times out, the next one should still work.
+
+        Function under test: :func:`songsheets.render.libreoffice.convert`
+        """
+        # Arrange
+        with libreoffice_profile() as profile:
+            with pytest.raises(RenderTimeoutError):
+                convert(
+                    KEYED_SAMPLE, _folder(tmp_path / "a"), "pdf", profile=profile, timeout_s=0.5
+                )
+
+            # Act
+            pdf = convert(KEYED_SAMPLE, _folder(tmp_path / "b"), "pdf", profile=profile)
+
+        # Assert
+        assert pdf.read_bytes().startswith(b"%PDF-")
 
     def test_a_conversion_past_its_limit_is_stopped(self, tmp_path: Path) -> None:
         """When LibreOffice outlasts its limit, convert should raise and write nothing.

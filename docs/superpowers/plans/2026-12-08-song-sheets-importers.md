@@ -647,7 +647,7 @@ one small, separate step, because `chords.py` is shared with sibling plans.
   - `major_key(written: str) -> tuple[str, bool]` (the major key, and whether `written`
     was minor; raises `ChordError`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_chords_relative_major.py`:
 
@@ -804,7 +804,7 @@ class TestMajorKey:
             major_key("C#")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords_relative_major.py tests/unit/test_importers_names.py -q --no-testmon
@@ -813,7 +813,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords
 Expected: two collection errors, `ImportError: cannot import name 'relative_major' from
 'songsheets.chords'` and `ModuleNotFoundError: No module named 'songsheets.importers.names'`.
 
-- [ ] **Step 3: Add `relative_major` to `chords` (shared file)**
+- [x] **Step 3: Add `relative_major` to `chords` (shared file)**
 
 In `src/songsheets/chords.py`, insert this function directly above
 `def _relative_major(tonic: str) -> str:` and change nothing else:
@@ -832,7 +832,7 @@ def relative_major(key: str) -> str:
     return _relative_major(tonic)
 ```
 
-- [ ] **Step 4: Write `names.py`**
+- [x] **Step 4: Write `names.py`**
 
 Create `src/songsheets/importers/names.py`:
 
@@ -918,7 +918,7 @@ def major_key(written: str) -> tuple[str, bool]:
     return check_key(written), False
 ```
 
-- [ ] **Step 5: Run the tests and checks and see them pass**
+- [x] **Step 5: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords_relative_major.py tests/unit/test_importers_names.py tests/unit/test_chords.py -q --no-testmon
@@ -931,7 +931,7 @@ uv run lint-imports
 Expected: every test passes (`36` in the two new files, plus `test_chords.py` unchanged);
 ruff, mypy and lint-imports clean.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/chords.py src/songsheets/importers/names.py tests/unit/test_chords_relative_major.py tests/unit/test_importers_names.py
@@ -942,6 +942,8 @@ git commit -m "feat(importers): read keys, capo and note from a chart's file nam
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`31f6671`):** matches plan.
 
 ### Task 3: Section labels: kind, house spelling and cue
 

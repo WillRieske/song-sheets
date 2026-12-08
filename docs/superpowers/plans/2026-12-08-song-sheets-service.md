@@ -1994,7 +1994,7 @@ arrangements found; `chart: alt. 2` finds `- C alt. 2.docx`.
   `def write_source(folder: Path, name: str | None = None, arrangement: str | None = None) -> Path`,
   `def make_songs_tree(root: Path) -> Path` (returns `root / "Songs"`).
 
-- [ ] **Step 1: Write the test tree and the failing tests**
+- [x] **Step 1: Write the test tree and the failing tests**
 
 Create `tests/service_tree.py`:
 
@@ -2415,7 +2415,7 @@ class TestFindVariantChart:
             find_variant_chart(folder, "alt. 2")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon
@@ -2423,7 +2423,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.service.songs'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/songs.py`:
 
@@ -2601,7 +2601,7 @@ def find_variant_chart(folder: Path, variant: str) -> Path:
     return found[0]
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon
@@ -2615,7 +2615,7 @@ Expected: `42 passed`; ruff `All checks passed!` and `6 files already formatted`
 mypy `Success: no issues found`; `Contracts: 2 kept, 0 broken.` (`songs` imports `chordpro`
 and `profile`, both lower layers).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/songs.py tests/service_tree.py tests/unit/test_service_songs.py
@@ -2626,6 +2626,8 @@ git commit -m "feat(service): find song folders, sources and charts by exact nam
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`eecd152`):** matches plan.
 
 ### Task 4: Song folder shortcuts
 

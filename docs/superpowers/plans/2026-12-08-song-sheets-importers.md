@@ -943,7 +943,7 @@ git commit -m "feat(importers): read keys, capo and note from a chart's file nam
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`31f6671`):** matches plan.
+> **As built (`743ba6f`):** diverged — `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling.
 
 ### Task 3: Section labels: kind, house spelling and cue
 
@@ -6086,6 +6086,7 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 
 | Task | SHA | Divergence |
 |---|---|---|
+| 2 | `743ba6f` | `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. |
 | 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). |
 
 ## Resume State

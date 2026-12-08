@@ -104,6 +104,23 @@ class TestResolve:
         assert resolved.folder == service_folder
         assert [song.entry.number for song in resolved.lyrics_songs] == [1, 2, 3]
 
+    def test_no_lyrics_file_gives_no_lyrics_songs(self, songs: Path, service_folder: Path) -> None:
+        """When the description has ``lyrics-file: none``, resolve should give no lyrics songs.
+
+        Every song is still resolved.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        text = SERVICE.replace("lyrics-file: skip last 1 song", "lyrics-file: none")
+
+        # Act
+        resolved = resolved_service(songs, service_folder, text)
+
+        # Assert
+        assert resolved.lyrics_songs == ()
+        assert [song.entry.number for song in resolved.songs] == [1, 2, 3, 4]
+
     def test_reports_every_song_it_cannot_find(self, songs: Path, service_folder: Path) -> None:
         """When songs are missing, resolve should raise, naming each line and song.
 

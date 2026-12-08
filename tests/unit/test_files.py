@@ -6,12 +6,14 @@ Every test works in pytest's ``tmp_path``; file names and contents are Lorem Ips
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from datetime import datetime
+from io import BufferedWriter
 from pathlib import Path
 
 import pytest
 
-from songsheets import profile
+from songsheets import files, profile
 from songsheets.files import (
     BACKUPS_FOLDER,
     LOCK_PREFIX,
@@ -20,10 +22,13 @@ from songsheets.files import (
     TEMP_SUFFIX,
     FileLockedError,
     LockFile,
+    TargetExistsError,
+    WriteError,
     ensure_unlocked,
     find_lock,
     lock_message,
     lock_path,
+    write_new,
 )
 
 
@@ -335,3 +340,215 @@ class TestEnsureUnlocked:
         assert second.name in str(caught.value)
         assert first.exists()
         assert second.exists()
+
+
+def _names(folder: Path) -> list[str]:
+    """Return the names of everything in ``folder``, sorted, temporary files included."""
+    return sorted(path.name for path in folder.iterdir())
+
+
+def _fail_on_call(number: int) -> Callable[[BufferedWriter], None]:
+    """Return a ``_flush_to_disk`` that raises on its ``number``-th call and works otherwise.
+
+    The bytes are already written when it raises, so the write fails halfway.
+    """
+    real = files._flush_to_disk
+    calls = 0
+
+    def flush(handle: BufferedWriter) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == number:
+            raise OSError("lorem ipsum: the disk is full")
+        real(handle)
+
+    return flush
+
+
+def _refuse(self: Path, target: Path) -> Path:
+    """Stand in for ``Path.rename`` or ``Path.replace`` when the file is open elsewhere."""
+    raise PermissionError("lorem ipsum: the file is in use")
+
+
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record each wait between rename tries instead of sleeping, so no test waits."""
+    waited: list[float] = []
+    monkeypatch.setattr(files, "_pause", waited.append)
+    return waited
+
+
+class TestWriteNew:
+    """Tests of :func:`songsheets.files.write_new`."""
+
+    def test_writes_the_file(self, tmp_path: Path) -> None:
+        """When the name is free, write_new should write the bytes and leave nothing else.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum.cho"
+
+        # Act
+        write_new(target, b"{title: Lorem Ipsum}\n")
+
+        # Assert
+        assert target.read_bytes() == b"{title: Lorem Ipsum}\n"
+        assert _names(tmp_path) == ["Lorem Ipsum.cho"]
+
+    def test_the_temporary_file_is_in_the_same_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a file is written, write_new should rename a temporary file from its folder.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        renamed: list[Path] = []
+        real_rename = Path.rename
+
+        def record(self: Path, target: Path) -> Path:
+            renamed.append(self)
+            return real_rename(self, target)
+
+        monkeypatch.setattr(Path, "rename", record)
+
+        # Act
+        write_new(tmp_path / "Lorem Ipsum - G.docx", b"lorem ipsum")
+
+        # Assert
+        assert len(renamed) == 1
+        assert renamed[0].parent == tmp_path
+        assert renamed[0].name.startswith("~songsheets-")
+        assert renamed[0].name.endswith(".tmp")
+
+    def test_an_existing_file_is_refused(self, tmp_path: Path) -> None:
+        """When the name is taken, write_new should refuse and leave the file as it was.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+
+        # Act
+        with pytest.raises(TargetExistsError, match=r"Lorem Ipsum - G\.docx already exists"):
+            write_new(target, b"dolor sit amet")
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_locked_name_is_refused(self, tmp_path: Path) -> None:
+        """When a lock file sits beside the name, write_new should refuse and write nothing.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        lock = _make_lock(tmp_path, "Lorem chords.docx")
+
+        # Act
+        with pytest.raises(FileLockedError):
+            write_new(tmp_path / "Lorem chords.docx", b"lorem ipsum")
+
+        # Assert
+        assert _names(tmp_path) == [lock.name]
+
+    def test_a_write_that_fails_halfway_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the write fails halfway, write_new should leave no file and no temporary file.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(1))
+
+        # Act
+        with pytest.raises(WriteError, match=r"could not write Lorem Ipsum - G\.docx"):
+            write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert _names(tmp_path) == []
+
+    def test_a_later_run_writes_normally(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a write failed halfway, write_new should write the file on the next run.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(1))
+        with pytest.raises(WriteError):
+            write_new(target, b"lorem ipsum")
+
+        # Act
+        write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_failed_rename_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the final rename fails, write_new should leave no file and no temporary file.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        monkeypatch.setattr(Path, "rename", _refuse)
+
+        # Act
+        with pytest.raises(WriteError, match=r"could not write Lorem Ipsum - G\.docx"):
+            write_new(tmp_path / "Lorem Ipsum - G.docx", b"lorem ipsum")
+
+        # Assert
+        assert _names(tmp_path) == []
+
+    def test_a_rename_refused_once_succeeds_on_the_next_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the rename is refused once as in use, write_new should try again and write.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        real_rename = Path.rename
+        tries: list[Path] = []
+
+        def busy_once(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) == 1:
+                return _refuse(self, destination)
+            return real_rename(self, destination)
+
+        monkeypatch.setattr(Path, "rename", busy_once)
+
+        # Act
+        write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert tries == [target, target]
+        assert pauses == [files.RENAME_WAIT]
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_missing_folder_is_a_write_error(self, tmp_path: Path) -> None:
+        """When the folder does not exist, write_new should raise WriteError, not make it.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum" / "Lorem Ipsum.cho"
+
+        # Act
+        with pytest.raises(WriteError, match=r"could not write Lorem Ipsum\.cho"):
+            write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert _names(tmp_path) == []

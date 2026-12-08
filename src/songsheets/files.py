@@ -20,9 +20,14 @@ Windows only, like the rest of the toolkit: :func:`write_new` relies on
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import contextlib
+import os
+import tempfile
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from io import BufferedWriter
 from pathlib import Path
 
 BACKUPS_FOLDER: str = "_backups"
@@ -44,6 +49,13 @@ TEMP_PREFIX: str = "~songsheets-"
 TEMP_SUFFIX: str = ".tmp"
 """The end of every temporary file this module writes: no command reads a ``.tmp`` file, so
 one left by a killed process is never taken for a sheet."""
+
+RENAME_TRIES: int = 5
+"""How many times a rename into place is tried while Windows reports a file in use (a virus
+scanner, the search indexer or cloud sync holding it for a moment)."""
+
+RENAME_WAIT: float = 0.5
+"""Seconds to wait between those tries: four waits, about 2 seconds in all."""
 
 
 class FileSafetyError(Exception):
@@ -167,3 +179,110 @@ def ensure_unlocked(targets: Iterable[Path]) -> None:
     locks = tuple(lock for target in targets if (lock := find_lock(target)) is not None)
     if locks:
         raise FileLockedError(locks)
+
+
+class TargetExistsError(FileSafetyError):
+    """The file to write already exists; it was left as it was."""
+
+
+class WriteError(FileSafetyError):
+    """The file could not be written; the original, if any, is unchanged."""
+
+
+def _flush_to_disk(handle: BufferedWriter) -> None:
+    """Push ``handle``'s bytes to the disk before the file is renamed or kept."""
+    handle.flush()
+    os.fsync(handle.fileno())
+
+
+def _remove_quietly(path: Path) -> None:
+    """Delete ``path`` if it is there; a failure is ignored so the first error is the one seen.
+
+    Only ever called on a file this module made in the same run.
+    """
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
+def _pause(seconds: float) -> None:
+    """Wait ``seconds`` between rename tries; the tests replace this so none of them sleeps."""
+    time.sleep(seconds)
+
+
+def _rename_patiently(move: Callable[[Path], object], destination: Path) -> None:
+    """Call ``move(destination)``, trying again while Windows reports a file in use.
+
+    ``move`` is a temporary file's bound ``rename`` or ``replace``. A sharing violation or
+    "access denied" (``PermissionError``) usually means another program has a file open for
+    a moment, so up to :data:`RENAME_TRIES` tries are made, :data:`RENAME_WAIT` seconds
+    apart. Any other error, ``FileExistsError`` included, ends it at once.
+
+    Raises:
+        OSError: the last try failed, or the rename failed for another reason.
+
+    """
+    for _ in range(RENAME_TRIES - 1):
+        try:
+            move(destination)
+        except PermissionError:
+            _pause(RENAME_WAIT)
+        else:
+            return
+    move(destination)
+
+
+def _write_temp(folder: Path, data: bytes) -> Path:
+    """Write ``data`` to a new temporary file in ``folder`` and return its path.
+
+    The file is removed again if writing fails.
+
+    Raises:
+        OSError: the file could not be made or written.
+
+    """
+    descriptor, name = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=TEMP_SUFFIX, dir=folder)
+    temp = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            _flush_to_disk(handle)
+    except BaseException:
+        _remove_quietly(temp)
+        raise
+    return temp
+
+
+def _exists_message(target: Path) -> str:
+    """Return the message for a name that is already taken."""
+    return f"{target.name} already exists; nothing was written over it"
+
+
+def write_new(target: Path, data: bytes) -> None:
+    """Write ``data`` as the new file ``target``, which must not exist yet.
+
+    The bytes go to a temporary file in the same folder and are renamed to ``target`` only
+    when complete, so a stopped run leaves no file of that name and no temporary file. The
+    rename is tried again while Windows reports a file in use (:func:`_rename_patiently`).
+    The folder is not made: a missing folder is a :class:`WriteError`.
+
+    Raises:
+        FileLockedError: a lock file sits beside ``target``.
+        TargetExistsError: ``target`` exists; it is left as it was.
+        WriteError: the file could not be written; nothing is left behind.
+
+    """
+    ensure_unlocked([target])
+    if target.exists():
+        raise TargetExistsError(_exists_message(target))
+    try:
+        temp = _write_temp(target.parent, data)
+    except OSError as error:
+        raise WriteError(f"could not write {target.name}: {error}") from error
+    try:
+        _rename_patiently(temp.rename, target)
+    except FileExistsError as error:
+        _remove_quietly(temp)
+        raise TargetExistsError(_exists_message(target)) from error
+    except OSError as error:
+        _remove_quietly(temp)
+        raise WriteError(f"could not write {target.name}: {error}") from error

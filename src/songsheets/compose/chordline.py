@@ -1,0 +1,321 @@
+"""A chart's chord and lyric lines: chords spelled for the sheet, measured, then placed.
+
+Spec section 5 rules 1 to 3, 9 to 11, and the source forms of section 4.1. ``placement`` does
+the arithmetic on widths; this module measures with ``metrics`` and builds the runs.
+"""
+
+import re
+from bisect import bisect_right
+from dataclasses import dataclass
+
+from songsheets import chordpro
+from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
+from songsheets.compose.model import ComposeError
+from songsheets.compose.text import SYMBOL_FONT, cue_runs, line_of, run_width
+from songsheets.docx_io import Line, Run
+from songsheets.metrics import Face, text_width
+from songsheets.placement import ChordSpot, LineSpec, Widths, layout_chord_only, layout_line
+from songsheets.profile import (
+    FINE_SPACE_SIZES_PT,
+    MIN_CHORD_GAP_SPACES,
+    SPACED_HYPHEN,
+    SheetProfile,
+)
+
+_BRACKET = re.compile(r"\[([^\]]*)\]")
+
+
+@dataclass(frozen=True)
+class Spelling:
+    """How one stretch of a chart writes the source's letter chords.
+
+    ``source_key`` is the key the chords are written in there; ``target_key`` is the key to
+    write them in, or None to write them in numbers.
+    """
+
+    source_key: str
+    target_key: str | None
+
+    def pieces(self, name: str) -> tuple[Piece, ...]:
+        """Return chord ``name`` spelled for the sheet and split into typeset pieces.
+
+        Raises:
+            ChordError: the name is not a supported chord, or cannot be spelled in the key.
+
+        """
+        chord = parse_letters(name)
+        if self.target_key is None:
+            return typeset(to_numbers(chord, self.source_key))
+        return typeset(transpose(chord, self.source_key, self.target_key))
+
+
+def chord_runs(name: str, spelling: Spelling, sheet: SheetProfile) -> tuple[Run, ...]:
+    """Return a chord as runs: bold at the body size, small words at the small size (2.4)."""
+    runs: list[Run] = []
+    for piece in spelling.pieces(name):
+        size = sheet.body_pt
+        if piece.style is PieceStyle.SMALL:
+            if sheet.small_word_pt is None:
+                raise ComposeError(f"the {sheet.name} sheet has no size for small chord words")
+            size = sheet.small_word_pt
+        runs.append(
+            Run(
+                piece.text,
+                size,
+                bold=True,
+                superscript=piece.style is PieceStyle.SUPERSCRIPT,
+                font=SYMBOL_FONT if piece.symbol_font else "Arial",
+            )
+        )
+    return tuple(runs)
+
+
+def sheet_widths(sheet: SheetProfile) -> Widths:
+    """Return the spacing widths of a chart: chord-line spaces, fine spaces, spaced hyphen."""
+    return Widths(
+        space=text_width(" ", sheet.body_pt, Face.BOLD),
+        fine=tuple((size, text_width(" ", size, Face.BOLD)) for size in FINE_SPACE_SIZES_PT),
+        hyphen=text_width(SPACED_HYPHEN, sheet.body_pt),
+    )
+
+
+def _cue_size(sheet: SheetProfile) -> float:
+    """Return the sheet's cue size, which a chart always has."""
+    if sheet.cue_pt is None:
+        raise ComposeError(f"the {sheet.name} sheet has no cue size")
+    return sheet.cue_pt
+
+
+@dataclass(frozen=True)
+class _Item:
+    """Something on the chord line: a chord, a bar or a cue, before lyric character ``index``."""
+
+    index: int
+    runs: tuple[Run, ...]
+
+
+def _settle(words: str, index: int) -> int:
+    """Move a mark that sits on a space to the start of the next word (or past the words)."""
+    while index < len(words) and words[index] == " ":
+        index += 1
+    return index
+
+
+def _word_starts(words: str) -> tuple[int, ...]:
+    """Return the index of each word's first letter."""
+    return tuple(
+        index
+        for index, letter in enumerate(words)
+        if letter != " " and (index == 0 or words[index - 1] == " ")
+    )
+
+
+def lyric_lines(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+) -> tuple[Line, ...]:
+    """Return a lyric line's chord line (when it has chords) and its lyric line.
+
+    Chords over words sit over their syllables (rules 1 to 3, 9, 10); a chord or bar after the
+    last word is placed as many spaces past the words as the source has characters past them
+    (rule 8's distance), and one space after the chord before it when crowded (D28). An
+    annotation inside the words is a cue placed like a chord, except ``[*|]``, a bar over the
+    words, which prints as a bold body-size bar; one after the words is a cue at
+    the end of the lyric line, after the spaces typed before it, at least two. A lead-in chord
+    indents the lyric (rule 11). A line with no chord line item prints its lyric line alone.
+
+    ``where`` names the line in notes and errors (``Verse 1, line 3``), never by its words.
+
+    Raises:
+        ComposeError: a chord cannot be spelled, a character has no width, or no lead-in
+            indent works; the message starts with ``where``.
+
+    """
+    try:
+        return _lyric_lines(line, spelling, sheet, where, notes)
+    except ComposeError:
+        raise
+    except ValueError as error:
+        raise ComposeError(f"{where}: {error}") from error
+
+
+def _lyric_lines(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+) -> tuple[Line, ...]:
+    """Do the work of :func:`lyric_lines`; errors are named by the caller."""
+    body = sheet.body_pt
+    lyric = line.lyric
+    words = lyric.rstrip(" |")
+    items: list[_Item] = []
+    cues: list[tuple[int, str]] = []
+    bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
+    for mark in line.chords:
+        if mark.annotation and mark.text == "|":
+            # [*|], a bar over the words (the importers plan writes it): printed as a bar,
+            # bold at the body size like a bar after the words, never as a cue (decision 1).
+            items.append(_Item(_settle(words, mark.index), (Run("|", body, bold=True),)))
+            continue
+        if mark.annotation and mark.index >= len(words):
+            marks_before = [other.index for other in line.chords if other.index < mark.index]
+            bars_before = [bar + 1 for bar in bars if bar < mark.index]
+            start = max([len(words), *marks_before, *bars_before])
+            cues.append((mark.index - start, mark.text))
+            continue
+        if mark.annotation:
+            mark_runs = tuple(cue_runs(mark.text, _cue_size(sheet)))
+        else:
+            mark_runs = chord_runs(mark.text, spelling, sheet)
+        items.append(_Item(_settle(words, mark.index), mark_runs))
+    items.extend(_Item(index, (Run("|", body, bold=True),)) for index in bars)
+    items.sort(key=lambda item: item.index)
+    lead = None if line.lead_in is None else chord_runs(line.lead_in.text, spelling, sheet)
+    if not items and lead is None:
+        return (line_of(_lyric_runs(words, cues, sheet), body),)
+    starts = _word_starts(words)
+    space = text_width(" ", body)
+    words_width = text_width(words, body)
+    spots: list[ChordSpot] = []
+    for item in items:
+        width = sum(run_width(run) for run in item.runs)
+        if item.index < len(words):
+            word = bisect_right(starts, item.index) - 1
+            break_at = item.index if item.index > starts[word] else None
+            offset = text_width(words[: item.index], body)
+            spots.append(ChordSpot(width, offset, word, break_at))
+        else:
+            past = words_width + (item.index - len(words)) * space
+            spots.append(ChordSpot(width, past, None))
+    spec = LineSpec(
+        lyric=words,
+        chords=tuple(spots),
+        word_starts=starts,
+        lyric_width=words_width,
+        space_lyric=space,
+        column=sheet.column_width,
+        lead_in=None if lead is None else sum(run_width(run) for run in lead),
+    )
+    layout = layout_line(spec, sheet_widths(sheet))
+    notes.extend(f"{where}: {report}" for report in layout.reports)
+    if layout.width > sheet.column_width:
+        notes.append(f"{where}: the line is wider than the column and is not cut")
+    runs: list[Run] = list(lead or ())
+    for item, placed in zip(items, layout.chords, strict=True):
+        runs.append(Run(" " * placed.gap.spaces, body, bold=True))
+        if placed.gap.fine_pt is not None:
+            runs.append(Run(" ", placed.gap.fine_pt, bold=True))
+        runs.extend(item.runs)
+    return (
+        line_of(runs, body, break_bold=True),
+        line_of(_lyric_runs(layout.lyric, cues, sheet), body),
+    )
+
+
+def _lyric_runs(text: str, cues: list[tuple[int, str]], sheet: SheetProfile) -> list[Run]:
+    """Return the lyric in regular type, then each end-of-line cue after its spaces."""
+    runs = [Run(text, sheet.body_pt)]
+    for typed, cue in cues:
+        runs.append(Run(" " * max(MIN_CHORD_GAP_SPACES, typed), sheet.body_pt))
+        runs.extend(cue_runs(cue, _cue_size(sheet)))
+    return runs
+
+
+def chords_only_line(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+) -> Line:
+    """Return a chord-only line: chords and bars one space apart, bold (rules 2.4, item 3).
+
+    An annotation token (``*cresc.``) is a cue two spaces after what comes before it.
+
+    Raises:
+        ComposeError: a chord cannot be spelled or measured; the message starts with ``where``.
+
+    """
+    body = sheet.body_pt
+    try:
+        items: list[tuple[bool, tuple[Run, ...]]] = []
+        for token in line.tokens:
+            if token == "|":
+                items.append((False, (Run("|", body, bold=True),)))
+            elif token.startswith("*"):
+                items.append((True, tuple(cue_runs(token[1:], _cue_size(sheet)))))
+            else:
+                items.append((False, chord_runs(token, spelling, sheet)))
+        widths = tuple(sum(run_width(run) for run in runs) for _, runs in items)
+        gaps = layout_chord_only(widths)
+    except ComposeError:
+        raise
+    except ValueError as error:
+        raise ComposeError(f"{where}: {error}") from error
+    runs: list[Run] = []
+    for (is_cue, item_runs), gap in zip(items, gaps, strict=True):
+        spaces = MIN_CHORD_GAP_SPACES if is_cue and runs else gap.spaces
+        runs.append(Run(" " * spaces, body, bold=True))
+        runs.extend(item_runs)
+    space = text_width(" ", body, Face.BOLD)
+    if sum(widths) + space * (len(widths) - 1) > sheet.column_width:
+        notes.append(f"{where}: the chord line is wider than the column and is not cut")
+    return line_of(runs, body, break_bold=True)
+
+
+def note_line(
+    text: str, spelling: Spelling, sheet: SheetProfile, labels: tuple[str, ...], where: str
+) -> Line:
+    """Return an intro, instrumental or outro note at the body size (rules 2.7).
+
+    The label up to the first colon is bold italic; the rest italic, with any section label of
+    the song bold italic; each bracketed chord is bold, not italic, spelled for the sheet.
+
+    Raises:
+        ComposeError: a chord cannot be spelled; the message starts with ``where``.
+
+    """
+    size = sheet.body_pt
+    runs: list[Run] = []
+    head, colon, rest = text.partition(":")
+    if colon and "[" not in head:
+        runs.append(Run(head + colon, size, bold=True, italic=True))
+        text = rest
+    position = 0
+    try:
+        for found in _BRACKET.finditer(text):
+            runs.extend(_note_words(text[position : found.start()], size, labels))
+            runs.extend(chord_runs(found.group(1), spelling, sheet))
+            position = found.end()
+    except ComposeError:
+        raise
+    except ValueError as error:
+        raise ComposeError(f"{where}: {error}") from error
+    runs.extend(_note_words(text[position:], size, labels))
+    return line_of(runs, size)
+
+
+def _note_words(text: str, size: float, labels: tuple[str, ...]) -> list[Run]:
+    """Return a note's words in italic, each section label in bold italic."""
+    if not labels:
+        return [Run(text, size, italic=True)]
+    names = "|".join(re.escape(label) for label in sorted(set(labels), key=len, reverse=True))
+    pattern = re.compile(rf"(?<!\w)(?:{names})(?!\w)")
+    runs: list[Run] = []
+    position = 0
+    for found in pattern.finditer(text):
+        runs.append(Run(text[position : found.start()], size, italic=True))
+        runs.append(Run(found.group(0), size, bold=True, italic=True))
+        position = found.end()
+    runs.append(Run(text[position:], size, italic=True))
+    return runs
+
+
+def cue_line(text: str, sheet: SheetProfile) -> Line:
+    """Return a cue on a line of its own: bold italic at the cue size (rules 2.5)."""
+    return line_of(cue_runs(text, _cue_size(sheet)), sheet.body_pt)

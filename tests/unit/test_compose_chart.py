@@ -1,0 +1,439 @@
+"""Unit tests for :mod:`songsheets.compose.chart` (rules section 2; spec 4.1, D12, D27)."""
+
+import re
+
+import pytest
+
+from songsheets.compose.chart import keyed_chart, numbers_chart
+from songsheets.compose.model import ComposeError
+from songsheets.compose.text import run_width
+from songsheets.docx_io import Line, Run, from_bytes, to_bytes
+from songsheets.profile import ALLOWANCE
+from tests.compose_helpers import (  # noqa: F401
+    LICENSE,
+    all_lines,
+    chord_starts,
+    lorem_license,
+    song_of,
+    text_of,
+    texts,
+)
+
+pytestmark = pytest.mark.usefixtures("lorem_license")
+
+FLAT_SIGN = chr(0x266D)
+
+LOREM = (
+    "{title: Lorem Ipsum}",
+    "{composer: Dolor Sit, Amet Lorem}",
+    "{copyright: 0000 Lorem Ipsum Publishing}",
+    "{meta: ccli 0000000}",
+    "{key: G}",
+    "{tempo: 64}",
+    "{x_roadmap: I-V1-C-B-C}",
+    "{comment_italic: intro: [G] [C] [D] x2}",
+    "{start_of_verse: Verse 1}",
+    "{comment_italic: lorem solum}",
+    "[G]Lorem ipsum dolor [G/B]sit am[C]et",
+    "[Em]Ut enim ad [C]minim [*cresc.]",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Dolor [D]sit amet [Em]lorem",
+    "[A] [E] | [F]",
+    "{end_of_chorus}",
+    "{start_of_bridge}",
+    "[Am]Excepteur sint [F]occaecat",
+    "{end_of_bridge}",
+)
+"""A Lorem source with an intro note, a cue after a label, an annotation and a chord-only line."""
+
+KEY_CHANGE = (
+    "{title: Lorem Ipsum}",
+    "{composer: Dolor Sit}",
+    "{meta: ccli 0000000}",
+    "{key: G}",
+    "{x_roadmap: V1-C-C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Lorem ipsum [C]dolor",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Dolor sit [D]amet",
+    "{end_of_chorus}",
+    "{key: A}",
+    "{start_of_chorus}",
+    "[D]Dolor sit [E]amet",
+    "{end_of_chorus}",
+)
+"""Only the last chorus follows the key change, written again in A (D12)."""
+
+SAME_KEY = "Chorus: {key: G} names the key already in force, so there is no key change"
+"""The error for a second {key} that names the key already in force (decision 6)."""
+
+
+class TestNumbersChart:
+    """Tests of :func:`songsheets.compose.chart.numbers_chart`."""
+
+    def test_the_house_layout(self) -> None:
+        """When a Lorem source is built in numbers, numbers_chart should follow rules 2.1 to 2.7.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(*LOREM)
+
+        # Act
+        built = numbers_chart(song)
+
+        # Assert
+        lines = texts(built.document)
+        assert lines[:4] == [
+            "Lorem Ipsum",
+            "Dolor Sit, Amet Lorem",
+            "I-V1-C-B-C    64 bpm       Key: ",
+            "",
+        ]
+        assert lines[4] == "intro: 1 4 5 x2"
+        assert lines[5] == "Verse 1  lorem solum"
+        assert lines[6].startswith("1") and lines[7] == "Lorem ipsum dolor sit amet"
+        assert lines[9] == "Ut enim ad minim  cresc."
+        assert lines[10] == ""
+        assert "2 6 | " + FLAT_SIGN + "7" in lines
+        assert lines[-3:] == [
+            "",
+            f"CCLI Song # 0000000 © 0000 Lorem Ipsum Publishing CCLI License # {LICENSE}",
+            "",
+        ]
+        assert built.notes == ()
+
+    def test_one_paragraph_with_house_spacing_and_page(self) -> None:
+        """When a single-key chart is built, it should be one paragraph, single spaced.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        document = numbers_chart(song_of(*LOREM)).document
+
+        # Assert
+        assert len(document.paragraphs) == 1
+        paragraph = document.paragraphs[0]
+        assert (paragraph.spacing_after, paragraph.line_spacing) == (0, 240)
+        assert paragraph.lines[-1] == Line((), 7)
+        assert document.page.columns == 2 and document.page.margin_bottom == 288
+        assert from_bytes(to_bytes(document)) == document
+
+    def test_numbers_restart_from_one_after_a_key_change(self) -> None:
+        """When the key changes, numbers_chart should count from the new key: D in A... is 4.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        lines = texts(numbers_chart(song_of(*KEY_CHANGE)).document)
+
+        # Assert
+        second = lines.index("Chorus  modulate up a whole step")
+        assert lines[second + 1].split() == ["4", "5"]
+
+    @pytest.mark.parametrize(
+        ("second", "cue"),
+        [
+            pytest.param("A", "modulate up a whole step", id="G to A"),
+            pytest.param("Ab", "modulate up a half step", id="G to Ab"),
+            pytest.param("C", "modulate up 5 half steps", id="G to C"),
+            pytest.param("Db", "modulate up 6 half steps", id="G to Db"),
+            pytest.param("D", "modulate down 5 half steps", id="G to D"),
+            pytest.param("F", "modulate down a whole step", id="G to F"),
+            pytest.param("F#", "modulate down a half step", id="G to F#"),
+        ],
+    )
+    def test_a_key_change_cue_names_the_distance(self, second: str, cue: str) -> None:
+        """When the key changes, numbers_chart should name the distance in the cue, not a key.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else f"{{key: {second}}}" for line in KEY_CHANGE]
+
+        # Act
+        printed = texts(numbers_chart(song_of(*lines)).document)
+
+        # Assert
+        assert f"Chorus  {cue}" in printed
+        assert not any("modulate to" in line for line in printed)
+
+    def test_a_second_key_the_same_as_the_first_is_refused(self) -> None:
+        """When the second {key} names the key in force, numbers_chart should stop and say so.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else "{key: G}" for line in KEY_CHANGE]
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=re.escape(SAME_KEY)):
+            numbers_chart(song_of(*lines))
+
+    def test_a_words_only_source_has_no_chart(self) -> None:
+        """When the source has no chords, numbers_chart should stop and say so.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{start_of_verse: Verse 1}", "Lorem ipsum", "{end_of_verse}"
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="no chords"):
+            numbers_chart(song)
+
+    def test_a_minor_key_names_the_relative_major(self) -> None:
+        """When the source says {key: Bm}, numbers_chart should stop and name D.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}",
+            "{key: Bm}",
+            "{start_of_verse: Verse 1}",
+            "[Bm]Lorem",
+            "{end_of_verse}",
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="relative major D"):
+            numbers_chart(song)
+
+    @pytest.mark.parametrize(("second", "major"), [("F#m", "A"), ("Bbm", "Db")])
+    def test_a_minor_second_key_names_its_relative_major(self, second: str, major: str) -> None:
+        """When the second key is minor, numbers_chart should stop and name its relative major.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else f"{{key: {second}}}" for line in KEY_CHANGE]
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=f"relative major {major}"):
+            numbers_chart(song_of(*lines))
+
+    def test_missing_details_are_left_out_and_named(self) -> None:
+        """When the source has no CCLI details, road map or tempo, they should be left out.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: G}", "{start_of_verse: Verse 1}", "[G]Lorem", "{end_of_verse}"
+        )
+
+        # Act
+        built = numbers_chart(song)
+
+        # Assert
+        assert texts(built.document) == ["Lorem", "Key: ", "", "Verse 1", "1", "Lorem", ""]
+        assert built.notes == (
+            "no {composer}: the authors line is left out",
+            "no {meta: ccli} and no {copyright}: the CCLI line is left out",
+            "no {x_roadmap}: the road map is left out",
+            "no {tempo}: the tempo is left out",
+        )
+
+
+class TestKeyedChart:
+    """Tests of :func:`songsheets.compose.chart.keyed_chart`."""
+
+    @pytest.mark.parametrize("key", ["Bb", "F#", "E"])
+    def test_every_chord_over_a_word_is_within_the_allowance(self, key: str) -> None:
+        """When the source is built in Bb, F# and E, no chord should be reported off its syllable.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(song_of(*LOREM), (key,))
+
+        # Assert
+        assert built.notes == ()
+
+    def test_the_first_chord_line_in_a_new_key(self) -> None:
+        """When the source in G is built in A, keyed_chart should respace the moved chords.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        lines = all_lines(keyed_chart(song_of(*LOREM), ("A",)).document)
+
+        # Assert
+        chords = lines[6]
+        lyric = text_of(lines[7])
+        assert [name for name, _ in chord_starts(chords)] == ["A", "A/C#", "D"]
+        sit = chord_starts(chords)[1][1]
+        assert abs(sit - _x(lyric, lyric.index("sit"))) <= ALLOWANCE
+        assert lines[3] == Line((), 7)
+        assert texts(keyed_chart(song_of(*LOREM), ("A",)).document)[2] == "I-V1-C-B-C    64 bpm"
+
+    def test_skipping_the_bridge_drops_it_and_its_road_map_letters(self) -> None:
+        """When the bridge is skipped, keyed_chart should drop it and say what it dropped.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(song_of(*LOREM), ("G",), skip=("Bridge",))
+
+        # Assert
+        lines = texts(built.document)
+        assert lines[2] == "I-V1-C-C    64 bpm"
+        assert "Bridge" not in lines
+        assert built.notes == ("dropped Bridge: Excepteur sint ...",)
+
+    @pytest.mark.parametrize(
+        ("keys", "message"),
+        [
+            pytest.param(("G", "A", "B"), "give one key, or two", id="three keys"),
+            pytest.param((), "give one key, or two", id="no key"),
+            pytest.param(
+                ("G", "A"), "two keys need a song source with two", id="two keys, one {key}"
+            ),
+            pytest.param(("H",), "not a major key", id="not a key"),
+        ],
+    )
+    def test_bad_keys_are_refused(self, keys: tuple[str, ...], message: str) -> None:
+        """When the keys asked for do not fit the source, keyed_chart should refuse.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match=message):
+            keyed_chart(song_of(*LOREM), keys)
+
+    def test_a_key_change_puts_the_new_key_in_column_two(self) -> None:
+        """When only the last chorus follows {key: A}, it should sit alone in column two.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(song_of(*KEY_CHANGE), ("G", "A"))
+
+        # Assert
+        first, second = built.document.paragraphs
+        assert not first.column_break_before and second.column_break_before
+        one = [text_of(line) for line in first.lines]
+        two = [text_of(line) for line in second.lines]
+        assert "Chorus" in one and "Chorus  modulate to A" not in one
+        assert two[:5] == ["", "", "", "", "Chorus  modulate to A"]
+        assert [line.break_size for line in second.lines[:4]] == [16, 10, 12, 7]
+        assert two[5].split() == ["D", "E"]
+        assert built.notes == (
+            "no {copyright}: the CCLI line has no copyright",
+            "no {tempo}: the tempo is left out",
+        )
+
+    def test_one_key_moves_both_keys_by_the_same_distance(self) -> None:
+        """When a source in G then A is built in A, keyed_chart should write A then B.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        lines = texts(keyed_chart(song_of(*KEY_CHANGE), ("A",)).document)
+
+        # Assert
+        second = lines.index("Chorus  modulate to B")
+        assert lines[second + 1].split() == ["E", "F#"]
+
+    def test_a_second_key_the_same_as_the_first_is_refused(self) -> None:
+        """When the second {key} names the key in force, keyed_chart should stop and say so.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        lines = [line if line != "{key: A}" else "{key: G}" for line in KEY_CHANGE]
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=re.escape(SAME_KEY)):
+            keyed_chart(song_of(*lines), ("A",))
+
+    def test_straight_down_has_the_cue_and_no_column_break(self) -> None:
+        """When asked not to use columns, keyed_chart should run the song straight down.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(song_of(*KEY_CHANGE), ("G", "A"), key_change_columns=False)
+
+        # Assert
+        assert len(built.document.paragraphs) == 1
+        assert "Chorus  modulate to A" in texts(built.document)
+
+    @pytest.mark.parametrize(
+        ("skip", "choruses"),
+        [
+            pytest.param(("Chorus",), ["Chorus  modulate to A"], id="drops only the G chorus"),
+            pytest.param(("Chorus", "Chorus#2"), [], id="drops both"),
+        ],
+    )
+    def test_skip_names_one_copy_or_both(self, skip: tuple[str, ...], choruses: list[str]) -> None:
+        """When --skip names Chorus or both copies, keyed_chart should follow D27.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        lines = texts(keyed_chart(song_of(*KEY_CHANGE), ("G", "A"), skip=skip).document)
+
+        # Assert
+        assert [line for line in lines if line.startswith("Chorus")] == choruses
+
+    def test_a_reading_prints_its_text_with_no_chord_line(self) -> None:
+        """When a Reading section is built, the chart should print label and text in regular type.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}",
+            "{key: G}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum",
+            "{end_of_verse}",
+            "{start_of_verse: Reading}",
+            "Dolor sit amet",
+            "{end_of_verse}",
+        )
+
+        # Act
+        lines = all_lines(keyed_chart(song, ("G",)).document)
+
+        # Assert
+        at = [text_of(line) for line in lines].index("Reading")
+        assert lines[at + 1] == Line((Run("Dolor sit amet", 12),), 12)
+        assert lines[at + 2] == Line((), 7)
+
+    def test_words_before_the_first_label_are_printed_and_noted(self) -> None:
+        """When words come before the first section, keyed_chart should print and note them.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(*LOREM[:8], "[G]Lorem ipsum dolor", *LOREM[8:])
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert any(text.startswith("Lorem ipsum dolor") for text in texts(built.document))
+        assert built.notes == ("words before the first section label, printed with no label",)
+
+    def test_a_capo_directive_changes_nothing(self) -> None:
+        """When the source holds {capo: 2}, the chart should be the same as without it.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        with_capo = song_of(*LOREM[:5], "{capo: 2}", *LOREM[5:])
+
+        # Act & Assert
+        assert keyed_chart(with_capo, ("G",)) == keyed_chart(song_of(*LOREM), ("G",))
+
+
+def _x(lyric: str, index: int) -> int:
+    """Return where character ``index`` of a regular 12 pt lyric starts."""
+    return run_width(Run(lyric[:index], 12)) if index else 0

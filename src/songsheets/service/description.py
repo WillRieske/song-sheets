@@ -1,0 +1,401 @@
+"""Read a service description into a :class:`~songsheets.service.model.Service` (section 4.4).
+
+Each line is a kind (``date:``, ``readings-from:``, ``song``, ``item``, ``reading``,
+``lyrics-file:``), then its value, then options separated by `` | ``. Blank lines are
+ignored. Every fault in the text is collected and reported together, each naming its line.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from songsheets.chords import ChordError, check_key
+from songsheets.service.model import (
+    Paragraphs,
+    Reading,
+    Service,
+    ServiceError,
+    ServiceSection,
+    SongEntry,
+)
+
+_HEADERS = ("date:", "readings-from:", "lyrics-file:")
+_KINDS = ("song", "item", "reading")
+_COLON_OPTIONS = ("note:", "chart:", "text:")
+_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "hymnal")
+_ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
+_READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
+_SEPARATOR = " | "
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# [0-9], not \d: \d also matches other scripts' digits, which the paragraphs plan's
+# notes.parse_range refuses, so both read a range by one rule.
+_PARAGRAPHS = re.compile(r"(?P<first>[0-9]+)(?:-(?P<last>[0-9]+))?(?:\s+@(?P<hash>\S*))?")
+_HASH = re.compile(r"[0-9a-fA-F]{4}")
+_SKIP_LAST = re.compile(r"skip last (?P<count>\d+) songs?")
+_CAPO_WORD = re.compile(r"\bcapo\b\s*(?P<count>\d+)?", re.IGNORECASE)
+_LOWEST_CAPO, _HIGHEST_CAPO = 1, 11
+_TRANSLATIONS = (
+    "ESV",
+    "CSB",
+    "HCSB",
+    "NIV",
+    "NKJV",
+    "KJV",
+    "NASB",
+    "NASB1995",
+    "LSB",
+    "NLT",
+    "NET",
+    "NRSV",
+    "NRSVUE",
+    "RSV",
+    "AMP",
+    "CEV",
+    "GNT",
+    "MSG",
+    "ASV",
+    "WEB",
+)
+"""The translation codes a reading may end with, in capitals; matched in any letter case."""
+
+
+@dataclass
+class _Reader:
+    """The state of one pass over a description's lines."""
+
+    problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    headers: dict[str, tuple[int, str]] = field(default_factory=dict)
+    items: list[SongEntry | ServiceSection] = field(default_factory=list)
+    song_count: int = 0
+
+    def fail(self, number: int, message: str) -> None:
+        """Record a fault on line ``number``."""
+        self.problems.append(f"line {number}: {message}")
+
+
+def parse_description(text: str) -> Service:
+    """Read a service description's text.
+
+    Raises:
+        ServiceError: The text has one or more faults; each is listed with its line number.
+
+    """
+    reader = _Reader()
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        header = next((name for name in _HEADERS if line.startswith(name)), None)
+        if header is not None:
+            _header(reader, number, header, line[len(header) :].strip())
+            continue
+        kind, _, rest = line.partition(" ")
+        if kind not in _KINDS:
+            reader.fail(
+                number,
+                f"{kind!r} is not a kind of line; a line starts with date:, readings-from:, "
+                "song, item, reading or lyrics-file:",
+            )
+            continue
+        parts = [part.strip() for part in rest.split(_SEPARATOR)]
+        if kind == "song":
+            _song(reader, number, parts)
+        else:
+            _section(reader, number, kind, parts)
+    return _finish(reader)
+
+
+def read_description(path: Path) -> Service:
+    """Read a service description file: UTF-8, with or without a byte order mark.
+
+    Raises:
+        ServiceError: The file is not UTF-8 or has faults; each problem starts with the
+            file's name.
+        OSError: The file cannot be opened or read.
+
+    """
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ServiceError((f"{path.name}: not UTF-8 text",)) from error
+    try:
+        return parse_description(text)
+    except ServiceError as error:
+        raise ServiceError(
+            tuple(f"{path.name}: {problem}" for problem in error.problems)
+        ) from error
+
+
+def _header(reader: _Reader, number: int, name: str, value: str) -> None:
+    """Record a ``date:``, ``readings-from:`` or ``lyrics-file:`` line."""
+    if name in reader.headers:
+        reader.fail(number, f"a second {name} line; the first is line {reader.headers[name][0]}")
+        return
+    # Kept even when empty, so the line is not also reported as missing.
+    reader.headers[name] = (number, value)
+    if not value:
+        reader.fail(number, f"{name} has no value")
+
+
+def _options(
+    reader: _Reader, number: int, kind: str, parts: list[str], allowed: tuple[str, ...]
+) -> dict[str, str] | None:
+    """Return a line's options by name, or ``None`` after recording each fault in them."""
+    options: dict[str, str] = {}
+    ok = True
+    for part in parts:
+        colon = next((name for name in _COLON_OPTIONS if part.startswith(name)), None)
+        if colon is not None:
+            name, value = colon, part[len(colon) :].strip()
+        else:
+            name, _, value = part.partition(" ")
+            value = value.strip()
+        if name not in allowed:
+            reader.fail(number, f"{kind} lines take {', '.join(allowed)}; not {part!r}")
+            ok = False
+        elif name in options:
+            reader.fail(number, f"{name} is given twice")
+            ok = False
+        elif name == "lyrics-heading" and value:
+            reader.fail(number, f"lyrics-heading takes no value, not {value!r}")
+            ok = False
+        elif name != "lyrics-heading" and not value:
+            reader.fail(number, f"{name} has no value")
+            ok = False
+        else:
+            options[name] = value
+    return options if ok else None
+
+
+def _song(reader: _Reader, number: int, parts: list[str]) -> None:
+    """Record a ``song`` line; it is counted as a song even when it is faulty."""
+    reader.song_count += 1
+    name, *rest = parts
+    if not name:
+        reader.fail(number, "song has no song name")
+        return
+    options = _options(reader, number, "song", rest, _SONG_OPTIONS)
+    if options is None:
+        return
+    before = len(reader.problems)
+    keys = _keys(reader, number, options.get("key"))
+    capo = _capo(reader, number, options.get("capo"))
+    hymnal = options.get("hymnal")
+    if hymnal is not None and not hymnal.isdecimal():
+        reader.fail(number, f"hymnal takes a number, not {hymnal!r}")
+    skip = tuple(part.strip() for part in options.get("skip", "").split(",") if part.strip())
+    if "skip" in options and len(skip) != len(options["skip"].split(",")):
+        reader.fail(number, f"skip {options['skip']!r} has an empty section name")
+    if len(reader.problems) > before:
+        return
+    note = options.get("note:")
+    if note is not None and (match := _CAPO_WORD.search(note)) is not None:
+        count = match.group("count") or "N"
+        reader.warnings.append(
+            f"line {number}: {name}: the note {note!r} is printed as written and leaves the "
+            f"key alone; the option `capo {count}` is what changes the chart"
+        )
+    reader.items.append(
+        SongEntry(
+            line=number,
+            number=reader.song_count,
+            name=name,
+            keys=keys,
+            arrangement=options.get("arrangement"),
+            capo=capo,
+            note=note,
+            chart=options.get("chart:"),
+            skip=skip,
+            hymnal=hymnal,
+        )
+    )
+
+
+def _keys(reader: _Reader, number: int, value: str | None) -> tuple[str, ...]:
+    """Return the keys of a ``key`` option, recording a fault for a missing or wrong one."""
+    if value is None:
+        reader.fail(number, "song has no key option (key D, or key D,E for a key change)")
+        return ()
+    keys = tuple(part.strip() for part in value.split(","))
+    if len(keys) > 2:
+        reader.fail(number, f"key takes one key or two, not {value!r}")
+        return ()
+    for key in keys:
+        try:
+            check_key(key)
+        except ChordError as error:
+            reader.fail(number, f"key: {error}")
+    return keys
+
+
+def _capo(reader: _Reader, number: int, value: str | None) -> int | None:
+    """Return a ``capo`` option's fret, recording a fault for one that is not 1 to 11."""
+    if value is None:
+        return None
+    if not value.isdecimal() or not _LOWEST_CAPO <= int(value) <= _HIGHEST_CAPO:
+        reader.fail(
+            number, f"capo takes a fret from {_LOWEST_CAPO} to {_HIGHEST_CAPO}, not {value!r}"
+        )
+        return None
+    return int(value)
+
+
+def _section(reader: _Reader, number: int, kind: str, parts: list[str]) -> None:
+    """Record an ``item`` line or a bare ``reading`` line."""
+    value, *rest = parts
+    if not value:
+        reader.fail(number, f"{kind} has no {'heading' if kind == 'item' else 'reference'}")
+        return
+    allowed = _ITEM_OPTIONS if kind == "item" else _READING_OPTIONS
+    options = _options(reader, number, kind, rest, allowed)
+    if options is None:
+        return
+    heading = value if kind == "item" else "Reading"
+    written = options.get("reading") if kind == "item" else value
+    if written is None:
+        for name in ("paragraphs", "text:"):
+            if name in options:
+                reader.fail(number, f"{name} needs a reading on the same line")
+        reading = None
+    else:
+        reading = _reading(reader, number, written, options)
+        if reading is None:
+            return
+    reader.items.append(
+        ServiceSection(
+            line=number,
+            heading=heading,
+            note=options.get("note:"),
+            reading=reading,
+            lyrics_heading="lyrics-heading" in options,
+        )
+    )
+
+
+def _reading(reader: _Reader, number: int, written: str, options: dict[str, str]) -> Reading | None:
+    """Return the reading a line describes, or ``None`` after recording its faults."""
+    reference, _, translation = written.rpartition(" ")
+    if not reference:
+        reader.fail(
+            number,
+            f"the reading {written!r} needs a reference and then a translation (Psalm 1:1-2 ESV)",
+        )
+        return None
+    translation = translation.upper()
+    if translation not in _TRANSLATIONS:
+        reader.fail(
+            number,
+            f"the reading {written!r} must end with a translation code, such as ESV or CSB "
+            "(Psalm 1:1-2 ESV)",
+        )
+        return None
+    name = f"the reading {written}"
+    given = options.get("paragraphs"), options.get("text:")
+    if given == (None, None):
+        reader.fail(number, f"{name} has neither paragraphs nor text:")
+        return None
+    if None not in given:
+        reader.fail(number, f"{name} has both paragraphs and text:; give one")
+        return None
+    paragraphs = None
+    if given[0] is not None:
+        paragraphs = _paragraphs(reader, number, name, given[0])
+        if paragraphs is None:
+            return None
+    return Reading(reference, translation, paragraphs=paragraphs, text=given[1])
+
+
+def _paragraphs(reader: _Reader, number: int, name: str, value: str) -> Paragraphs | None:
+    """Return a ``paragraphs`` option, or ``None`` after recording its fault."""
+    match = _PARAGRAPHS.fullmatch(value)
+    if match is None:
+        reader.fail(number, f"{name}: paragraphs takes 4 or 4-6 and a hash, not {value!r}")
+        return None
+    first = int(match.group("first"))
+    last = int(match.group("last") or first)
+    digest = match.group("hash")
+    if first < 1:
+        reader.fail(number, f"{name}: paragraphs are numbered from 1, not {value!r}")
+    elif last < first:
+        reader.fail(number, f"{name}: paragraphs {first}-{last} run backwards")
+    elif digest is None:
+        reader.fail(
+            number, f"{name}: paragraphs {value} has no hash; copy it from `sheets paragraphs`"
+        )
+    elif _HASH.fullmatch(digest) is None:
+        reader.fail(number, f"{name}: the hash @{digest} is not four hexadecimal digits")
+    else:
+        return Paragraphs(first, last, digest.lower())
+    return None
+
+
+def _finish(reader: _Reader) -> Service:
+    """Check the description as a whole and return it, or raise every fault found."""
+    day = _date(reader)
+    lyrics_file, skip_last = _lyrics_file(reader)
+    if reader.song_count == 0:
+        reader.problems.append("the description lists no songs")
+    readings_from = reader.headers.get("readings-from:")
+    if readings_from is None:
+        for item in reader.items:
+            if isinstance(item, ServiceSection) and item.reading and item.reading.paragraphs:
+                reader.fail(
+                    item.line,
+                    f"the reading {item.reading.name} uses paragraphs, but there is no "
+                    "readings-from: line",
+                )
+    if reader.problems or day is None:
+        raise ServiceError(tuple(reader.problems))
+    return Service(
+        date=day,
+        items=tuple(reader.items),
+        readings_from=None if readings_from is None else readings_from[1],
+        lyrics_file=lyrics_file,
+        skip_last=skip_last,
+        warnings=tuple(reader.warnings),
+    )
+
+
+def _date(reader: _Reader) -> date | None:
+    """Return the ``date:`` line's date, or ``None`` after recording its fault."""
+    if "date:" not in reader.headers:
+        reader.problems.append("the description has no date: line (date: 2026-01-04)")
+        return None
+    number, value = reader.headers["date:"]
+    if not value:
+        return None  # already reported as having no value
+    if _DATE.fullmatch(value) is not None:
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    reader.fail(number, f"date: takes a date written 2026-01-04, not {value!r}")
+    return None
+
+
+def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
+    """Return the ``lyrics-file:`` line as (a lyrics file is made, songs left off the end)."""
+    if "lyrics-file:" not in reader.headers:
+        return True, 0
+    number, value = reader.headers["lyrics-file:"]
+    if not value:
+        return True, 0  # already reported as having no value
+    if value == "none":
+        return False, 0
+    match = _SKIP_LAST.fullmatch(value)
+    if match is None:
+        reader.fail(number, f"lyrics-file: takes none or skip last N songs, not {value!r}")
+        return True, 0
+    count = int(match.group("count"))
+    if not 1 <= count <= reader.song_count:
+        reader.fail(
+            number,
+            f"lyrics-file: skip last N songs takes N from 1 to {reader.song_count}, the number "
+            f"of songs; not {count}",
+        )
+        return True, 0
+    return True, count

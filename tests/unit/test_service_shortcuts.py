@@ -205,11 +205,32 @@ class TestReadShortcutTarget:
         # Assert
         assert points_at is None
 
+    def test_no_local_path_flag(self, tmp_path: Path) -> None:
+        """When the link-info block says it holds no local path, read_shortcut_target gives None.
+
+        Function under test: :func:`songsheets.service.shortcuts.read_shortcut_target`
+        """
+        # Arrange
+        data = bytearray(shortcut_bytes(folder(tmp_path, "Songs/Lorem")))
+        (items_length,) = struct.unpack_from("<H", data, 0x4C)
+        flags_at = 0x4C + 2 + items_length + 8
+        struct.pack_into("<I", data, flags_at, 0)
+
+        # Act
+        points_at = read_shortcut_target(bytes(data))
+
+        # Assert
+        assert points_at is None
+
     @pytest.mark.parametrize(
         "data",
         [
             pytest.param(b"Lorem ipsum dolor sit amet", id="not a shortcut"),
             pytest.param(b"", id="empty"),
+            pytest.param(
+                struct.pack("<I16sI", 0x4C, bytes(16), 0) + bytes(0x4C - 24),
+                id="the right size and the wrong class id",
+            ),
         ],
     )
     def test_not_a_shortcut(self, data: bytes) -> None:

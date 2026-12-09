@@ -21,7 +21,9 @@ Windows only, like the rest of the toolkit: :func:`write_new` relies on
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import itertools
+import logging
 import os
 import re
 import stat
@@ -32,6 +34,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from io import BufferedWriter
 from pathlib import Path, PurePath
+
+_log = logging.getLogger(__name__)
 
 BACKUPS_FOLDER: str = "_backups"
 """The folder, inside a song or service folder, that holds dated backups. It is on
@@ -465,6 +469,40 @@ def _unchanged_check(target: Path, signature: tuple[int, int]) -> Callable[[], N
     return check
 
 
+_KEPT_ATTRIBUTES: int = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
+"""The only attributes a replaced file keeps: Hidden and System. Read-only is refused up
+front and no other attribute is copied."""
+
+
+def _set_attributes(path: Path, attributes: int) -> None:
+    """Set ``path``'s Windows file attributes to exactly ``attributes``.
+
+    Raises:
+        OSError: Windows refused; the error code is the call's last error.
+
+    """
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not kernel32.SetFileAttributesW(str(path), attributes):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _keep_attributes(target: Path, old_attributes: int) -> None:
+    """Give the new ``target`` the Hidden and System bits the file it replaced had.
+
+    The new file's other attributes are kept. This is best effort: the file is already
+    written correctly, so a failure only logs a warning and raises nothing.
+    """
+    wanted = old_attributes & _KEPT_ATTRIBUTES
+    if not wanted:
+        return
+    try:
+        _set_attributes(target, target.stat().st_file_attributes | wanted)
+    except OSError as error:
+        _log.warning(
+            "attributes not copied file=%s wanted=%#x error=%s", target.name, wanted, error
+        )
+
+
 def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None:
     """Replace ``target`` with ``data`` after a dated backup, in the order of spec section 7.2.
 
@@ -475,6 +513,10 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
+
+    If the file it replaced was Hidden or System, the new file is made so too, on the
+    best-effort basis of :func:`_keep_attributes`: a failure to set them is logged as a
+    warning and does not fail the replace. No other attribute is copied.
 
     The size and modified time of ``target`` are noted as it is read, and checked again
     immediately before every try at step 4. If another program has changed or deleted it
@@ -554,6 +596,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             _remove_quietly(temp)
             _discard_backup(backup)
         raise
+    _keep_attributes(target, info.st_file_attributes)
     return backup.path
 
 

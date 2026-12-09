@@ -5,7 +5,9 @@ Every test works in pytest's ``tmp_path``; file names and contents are Lorem Ips
 
 from __future__ import annotations
 
+import ctypes
 import itertools
+import logging
 import os
 import stat
 from collections.abc import Callable
@@ -489,6 +491,19 @@ def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     waited: list[float] = []
     monkeypatch.setattr(files, "_pause", waited.append)
     return waited
+
+
+def _set_attributes(path: Path, attributes: int) -> None:
+    """Set ``path``'s Windows attributes to exactly ``attributes`` (a test file only)."""
+    assert ctypes.windll.kernel32.SetFileAttributesW(str(path), attributes)
+
+
+_KEPT = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
+
+
+def _kept_attributes(path: Path) -> int:
+    """Return only the Hidden and System bits of ``path``'s attributes."""
+    return path.stat().st_file_attributes & _KEPT
 
 
 class TestWriteNew:
@@ -1521,6 +1536,78 @@ class TestReplaceWithBackup:
         assert backup is not None
         assert backup.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
+    def test_a_hidden_file_comes_back_hidden(self, tmp_path: Path) -> None:
+        """When the old file is Hidden, the new file should be Hidden and nothing more.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        _set_attributes(target, stat.FILE_ATTRIBUTE_HIDDEN)
+
+        # Act
+        replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"dolor sit amet"
+        assert _kept_attributes(target) == stat.FILE_ATTRIBUTE_HIDDEN
+
+    def test_a_hidden_system_file_comes_back_with_both(self, tmp_path: Path) -> None:
+        """When the old file is Hidden and System, the new file should have both.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        both = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
+        _set_attributes(target, both)
+
+        # Act
+        replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"dolor sit amet"
+        assert _kept_attributes(target) == both
+
+    def test_a_plain_file_stays_plain(self, tmp_path: Path) -> None:
+        """When the old file has neither attribute, the new file should have neither.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert _kept_attributes(target) == 0
+
+    def test_a_failing_attribute_call_does_not_fail_the_replace(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """When the attributes cannot be set, the replace should still succeed and warn.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        _set_attributes(target, stat.FILE_ATTRIBUTE_HIDDEN)
+
+        def refuse(path: Path, attributes: int) -> None:
+            raise OSError("lorem ipsum: access denied")
+
+        monkeypatch.setattr(files, "_set_attributes", refuse)
+
+        # Act
+        with caplog.at_level(logging.WARNING, logger="songsheets.files"):
+            backup = replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert backup is not None
+        assert target.read_bytes() == b"dolor sit amet"
+        assert any("Lorem Ipsum - G.docx" in record.getMessage() for record in caplog.records)
 
     def test_a_file_that_cannot_be_read(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

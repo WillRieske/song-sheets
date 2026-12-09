@@ -89,6 +89,14 @@ def _read_header(
     if not shown:
         raise SongImportError("the file holds no text")
     first = shown[0]
+    if roles[first] in (Role.CHORDS, Role.CCLI) or (
+        roles[first] is Role.LABEL and read_label(split_cue(lines[first].text)[0]).known
+    ):
+        what = {Role.CHORDS: "a chord line", Role.CCLI: "the CCLI line"}.get(
+            roles[first], "a section label"
+        )
+        notes.guessed(f"line {lines[first].number}: the file starts with {what}, not a title")
+        return header, first
     header.title = lines[first].text.strip()
     if not house:
         parts = _BY.split(header.title, maxsplit=1)
@@ -183,6 +191,8 @@ def _ccli(
         notes.left_out("CCLI line not read: the file has none")
         return None, len(lines)
     index = found[-1]
+    for earlier in found[:-1]:
+        notes.left_out(f"line {lines[earlier].number}: an earlier CCLI line was not kept")
     for line, role in zip(lines[index + 1 :], roles[index + 1 :], strict=True):
         if role is not Role.BLANK:
             notes.left_out(f"line {line.number}: a line after the CCLI line that was not placed")

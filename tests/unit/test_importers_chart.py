@@ -713,6 +713,146 @@ class TestReadChartKeyChange:
         assert result.song.body[0].key is None  # type: ignore[union-attr]
 
 
+def read_text(text: str, file_name: str = "Lorem Ipsum - G.txt") -> Imported:
+    """Return what read_chart gives for a chords-over-words text file."""
+    return read_chart(
+        text_lines(text),
+        house=False,
+        kind=SourceKind.TEXT_CHART,
+        file_name=file_name,
+        options=ImportOptions(),
+    )
+
+
+class TestReadChartLooseEnds:
+    """Tests of the smaller rules of read_chart: what it notes, skips and closes."""
+
+    def test_a_no_chord_mark_does_not_decide_the_spelling(self) -> None:
+        """When a letters chart starts with ``N.C.``, it should still be read in letters.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem Ipsum\nKey: G\n\nVerse\nN.C.   G\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.numbers is False
+        assert result.song.body[0].lines == (  # type: ignore[union-attr]
+            lyric_line("Lorem ipsum", (0, "N.C."), (7, "G")),
+        )
+
+    def test_a_line_after_the_ccli_line_is_noted_by_line(self) -> None:
+        """When a line follows the CCLI line, read_chart should note it was not placed.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), lyric("Lorem")), ccli(), spacer(), lyric("Dolor"))
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "line 9: a line after the CCLI line that was not placed")
+        ]
+
+    def test_an_earlier_ccli_line_in_the_body_is_noted_by_line(self) -> None:
+        """When the body holds a CCLI line before the last one, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Verse 1"), lyric("Lorem")),
+            ccli(),
+            spacer(),
+            label("Verse 2"),
+            lyric("Dolor"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [item.label for item in result.song.body] == ["Verse 1", "Verse 2"]  # type: ignore[union-attr]
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "line 7: an earlier CCLI line was not kept")
+        ]
+
+    def test_a_key_change_with_no_section_after_it_is_noted(self) -> None:
+        """When the last thing in a chart is a ``modulate to`` note, it should be noted.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus"), lyric("Lorem")), spacer(), note("modulate to A"), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "a key change to A with no section after it")
+        ]
+
+    def test_an_authors_line_wins_over_the_ccli_authors(self) -> None:
+        """When both an authors line and a CCLI ``w. by`` give authors, the authors line wins.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = f"CCLI Song # 0000000 w. by Amet Lorem {chr(0xA9)} 0000 Lorem CCLI License # 00000"
+        document = chart(*verse(label("Verse 1"), lyric("Lorem")), ccli(line))
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+
+    def test_a_blank_line_closes_the_section(self) -> None:
+        """When words follow a blank line with no new label, they should not join the section.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Chorus"), lyric("Lorem"), spacer(), lyric("Ipsum")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [item.label for item in result.song.body] == ["Chorus", "Verse"]  # type: ignore[union-attr]
+        assert notes_of(result) == [
+            (NoteKind.GUESSED, "line 8: words outside any section put in a Verse")
+        ]
+
+    def test_a_file_that_starts_with_a_label_has_no_title(self) -> None:
+        """When the first line is a section label, it should not be taken as the title.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Verse\nG     C\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.title is None
+        assert [item.label for item in result.song.body] == ["Verse"]  # type: ignore[union-attr]
+        assert (NoteKind.GUESSED, "line 1: the file starts with a section label, not a title") in (
+            notes_of(result)
+        )
+
+
 class TestReadChartBracketsAndBraces:
     """Tests of how read_chart turns brackets and braces into parentheses."""
 

@@ -235,6 +235,9 @@ class TestLoadRules:
             "docx_io",
             "render",
             "check",
+            "notes",
+            "commands",
+            "cli",
         }
         assert {"placement": frozenset({"metrics"})} == NEVER_IMPORTS
 
@@ -365,6 +368,39 @@ class TestAllowedInternal:
             (
                 "check",
                 {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"},
+            ),
+            (
+                "notes",
+                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"},
+            ),
+            (
+                "commands",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "render",
+                    "check",
+                    "notes",
+                },
+            ),
+            (
+                "cli",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "render",
+                    "check",
+                    "notes",
+                    "commands",
+                },
             ),
         ],
     )

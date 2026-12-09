@@ -33,6 +33,14 @@ The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraph
 `catalog` and `check`. Three Claude skills (`song-chart`, `service-files`,
 `chart-format`) will tell Claude which command to run and what to check afterward.
 
+## Commands built so far
+
+Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
+
+| Command | What it does |
+|---|---|
+| `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
+
 ## Rules the toolkit keeps
 
 - **No song words or Scripture in the repository.** Tests and fixtures use only Lorem

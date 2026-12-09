@@ -737,6 +737,121 @@ class TestSlideOrder:
         assert shape(items) == ["Lorem two", "*Dolor starred", "Lorem one"]
         assert notes == []
 
+    def test_a_guessed_token_is_reported_in_the_notes(self) -> None:
+        """When T is matched to Tag by a guess, slide_order should pass the note on.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song("V1-T", VERSE_1, section("verse", "Tag", "Dolor sit"))
+        notes: list[str] = []
+
+        # Act
+        slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert notes == ["road map token T is taken to mean Tag"]
+
+    def test_two_choruses_with_different_words_stop(self) -> None:
+        """When two kept choruses differ in words, slide_order should stop and name the label.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        other = section("chorus", "", "Dolor sit lorem")
+        source = song("V1-C", VERSE_1, CHORUS, other)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="labeled Chorus"):
+            slide_order(source, NONE, (), [])
+
+    def test_a_road_map_naming_only_sections_with_no_words_stops(self) -> None:
+        """When the road map names only a chords-only section, slide_order should say so.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        interlude = section("verse", "Interlude", "[G] [C] | [D]")
+        source = song("Int", VERSE_1, interlude)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="no section the road map names has words"):
+            slide_order(source, NONE, (), [])
+
+    def test_a_song_with_no_words_and_no_road_map_stops(self) -> None:
+        """When no section has words and there is no road map, slide_order should stop.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song(None, section("verse", "Interlude", "[G] [C] | [D]"))
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="no section of the song source has words"):
+            slide_order(source, NONE, (), [])
+
+    def test_a_section_the_road_map_never_names_gets_a_note(self) -> None:
+        """When the bridge is not in the road map, slide_order should note it by its label.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song("V1-C", VERSE_1, CHORUS, BRIDGE)
+        notes: list[str] = []
+
+        # Act
+        slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert notes == ["Bridge is not in the road map, so it has no slide"]
+
+    def test_only_a_kept_section_with_words_that_is_not_named_gets_a_note(self) -> None:
+        """When unnamed sections are skipped or have no words, slide_order should not note them.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        interlude = section("verse", "Interlude", "[G] [C]")
+        source = song("V1", VERSE_1, VERSE_2, BRIDGE, interlude)
+        notes: list[str] = []
+
+        # Act
+        slide_order(source, frozenset({1}), (), notes)
+
+        # Assert
+        assert notes == ["Bridge is not in the road map, so it has no slide"]
+
+    def test_a_road_map_naming_every_section_needs_no_note(self) -> None:
+        """When every section is named, slide_order should add no note.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song("V1-V2", VERSE_1, VERSE_2)
+        notes: list[str] = []
+
+        # Act
+        slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert notes == []
+
+    def test_a_chorus_written_twice_and_named_needs_no_note(self) -> None:
+        """When a chorus is written twice and named, slide_order should not call it unnamed.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        again = section("chorus", "", "DOLOR sit amet", "Lorem ipsum")
+        source = song("V1-C", VERSE_1, CHORUS, again)
+        notes: list[str] = []
+
+        # Act
+        slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert notes == []
+
 
 class TestCongregationOrder:
     """Tests of :func:`songsheets.compose.roadmap.congregation_order`."""
@@ -817,3 +932,116 @@ class TestCongregationOrder:
         # Act & Assert
         with pytest.raises(ComposeError, match="labeled Chorus"):
             congregation_order(source, NONE, (), [])
+
+    def test_a_skipped_unnamed_section_is_left_out(self) -> None:
+        """When an unnamed section is skipped, congregation_order should leave it out.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        source = song("V1", VERSE_1, VERSE_2, BRIDGE)
+
+        # Act
+        blocks = congregation_order(source, frozenset({1}), (), [])
+
+        # Assert
+        assert [block.lines[0] for block in blocks] == ["Lorem ipsum", "Excepteur sint"]
+
+    def test_an_unnamed_section_written_twice_prints_the_kept_copy(self) -> None:
+        """When the first copy of an unnamed chorus is skipped, the kept copy is printed.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        again = section("chorus", "", "DOLOR, sit amet!", "Lorem ipsum")
+        source = song("V1", VERSE_1, CHORUS, again)
+
+        # Act
+        blocks = congregation_order(source, frozenset({1}), (), [])
+
+        # Assert
+        assert [block.lines[0] for block in blocks] == ["Lorem ipsum", "DOLOR, sit amet!"]
+
+    def test_a_named_section_written_twice_prints_the_kept_copy(self) -> None:
+        """When the first copy of a named chorus is skipped, the kept copy is printed.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        again = section("chorus", "", "DOLOR, sit amet!", "Lorem ipsum")
+        source = song("V1-C", VERSE_1, CHORUS, again)
+
+        # Act
+        blocks = congregation_order(source, frozenset({1}), (), [])
+
+        # Assert
+        assert [block.lines[0] for block in blocks] == ["Lorem ipsum", "DOLOR, sit amet!"]
+
+    def test_two_unnamed_readings_after_one_section_keep_their_order(self) -> None:
+        """When two readings follow a verse unnamed, congregation_order keeps them in order.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        first = section("verse", "Reading 1", "Dolor one")
+        second = section("verse", "Reading 2", "Dolor two")
+        source = song("V1-V2", VERSE_1, first, second, VERSE_2)
+
+        # Act
+        blocks = congregation_order(source, NONE, (), [])
+
+        # Assert
+        assert [block.lines[0] for block in blocks] == [
+            "Lorem ipsum",
+            "Dolor one",
+            "Dolor two",
+            "Amet lorem",
+        ]
+
+    def test_a_reading_written_before_every_named_section_stays_first(self) -> None:
+        """When readings come before the first named section, congregation_order keeps them first.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        first = section("verse", "Reading 1", "Dolor one")
+        second = section("verse", "Reading 2", "Dolor two")
+        source = song("V1-V2", first, second, VERSE_1, VERSE_2)
+
+        # Act
+        blocks = congregation_order(source, NONE, (), [])
+
+        # Assert
+        assert [block.lines[0] for block in blocks] == [
+            "Dolor one",
+            "Dolor two",
+            "Lorem ipsum",
+            "Amet lorem",
+        ]
+
+    def test_a_song_with_no_words_stops(self) -> None:
+        """When no section has words, congregation_order should stop.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        source = song("Int", section("verse", "Interlude", "[G] [C] | [D]"))
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="no section of the song source has words"):
+            congregation_order(source, NONE, (), [])
+
+    def test_road_map_notes_are_passed_on(self) -> None:
+        """When a token is guessed, congregation_order should pass the note on.
+
+        Function under test: :func:`songsheets.compose.roadmap.congregation_order`
+        """
+        # Arrange
+        source = song("V1-T", VERSE_1, section("verse", "Tag", "Dolor sit"))
+        notes: list[str] = []
+
+        # Act
+        congregation_order(source, NONE, (), notes)
+
+        # Assert
+        assert notes == ["road map token T is taken to mean Tag"]

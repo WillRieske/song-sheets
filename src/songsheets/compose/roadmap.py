@@ -243,11 +243,13 @@ def _walk(
 
 
 def _written_order(song: Song, skipped: frozenset[int]) -> list[int]:
-    """Return each kept group once, at its first copy's place in the order written."""
-    removed = removed_groups(song, skipped)
-    return [
-        index for index, group in enumerate(groups(song)) if group == index and group not in removed
-    ]
+    """Return each kept group's first kept section, in the order written."""
+    group_of = groups(song)
+    first_kept: dict[int, int] = {}
+    for index, group in enumerate(group_of):
+        if index not in skipped:
+            first_kept.setdefault(group, index)
+    return sorted(first_kept.values())
 
 
 def split_blocks(lines: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
@@ -281,8 +283,11 @@ def slide_order(
     check_repeated_labels(song, skipped)
     found_sections = sections(song)
     walked = _walk(song, skipped, folder_charts, notes)
+    named = walked is not None
     if walked is None:
-        walked = [(Found(index, index), 1) for index in _written_order(song, skipped)]
+        walked = [(Found(index, groups(song)[index]), 1) for index in _written_order(song, skipped)]
+    else:
+        _note_unnamed(song, skipped, walked, notes)
     items: list[Block | Marker] = []
     seen: set[int] = set()
     for found, count in walked:
@@ -303,8 +308,24 @@ def slide_order(
         if count > 1:
             items.append(Marker(f"(x{count})"))
     if not any(isinstance(item, Block) for item in items):
-        raise ComposeError("no section of the song source has words to print")
+        raise ComposeError(
+            "no section the road map names has words to print"
+            if named
+            else "no section of the song source has words to print"
+        )
     return tuple(items)
+
+
+def _note_unnamed(
+    song: Song, skipped: frozenset[int], walked: list[tuple[Found, int]], notes: list[str]
+) -> None:
+    """Add a note, by label, for each kept section with words the road map never names."""
+    found_sections = sections(song)
+    named = {found.group for found, _ in walked}
+    for index in _written_order(song, skipped):
+        section = found_sections[index]
+        if groups(song)[index] not in named and word_lines(section):
+            notes.append(f"{section.label} is not in the road map, so it has no slide")
 
 
 def congregation_order(
@@ -328,25 +349,29 @@ def congregation_order(
     group_of = groups(song)
     walked = _walk(song, skipped, folder_charts, notes)
     order: list[int] = []
-    if walked is not None:
-        for found, _ in walked:
-            if found.group not in order:
-                order.append(found.group)
-    placed_after: dict[int, int] = {}
+    printed: dict[int, int] = {}
+    for found, _ in walked or ():
+        if found.group not in printed:
+            order.append(found.group)
+            printed[found.group] = found.section
     for index in _written_order(song, skipped):
-        if index in order:
+        group = group_of[index]
+        if group in printed:
             continue
-        before = [group_of[earlier] for earlier in range(index) if group_of[earlier] in order]
-        if found_sections[index].kind is SectionKind.READING and before:
-            anchor = before[-1]
-            placed_after[anchor] = placed_after.get(anchor, 0) + 1
-            order.insert(order.index(anchor) + placed_after[anchor], index)
+        before = [group_of[earlier] for earlier in range(index) if group_of[earlier] in printed]
+        if found_sections[index].kind is SectionKind.READING:
+            # After the section written just before it; with none before it, first.
+            order.insert(order.index(before[-1]) + 1 if before else 0, group)
         else:
-            order.append(index)
+            order.append(group)
+        printed[group] = index
     blocks = tuple(
-        Block(word_lines(found_sections[group]), found_sections[group].kind is SectionKind.CHORUS)
+        Block(
+            word_lines(found_sections[printed[group]]),
+            found_sections[printed[group]].kind is SectionKind.CHORUS,
+        )
         for group in order
-        if word_lines(found_sections[group])
+        if word_lines(found_sections[printed[group]])
     )
     if not blocks:
         raise ComposeError("no section of the song source has words to print")

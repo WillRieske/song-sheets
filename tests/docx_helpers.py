@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-__all__ = ["WORD_NAMESPACE", "word_part", "write_docx"]
+__all__ = ["WORD_NAMESPACE", "word_part", "write_body", "write_docx"]
 
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
@@ -34,3 +34,8 @@ def write_docx(
     with zipfile.ZipFile(path, "w") as archive:
         for name, text in members.items():
             archive.writestr(name, text)
+
+
+def write_body(path: Path, body: str) -> None:
+    """Write a minimal `.docx` whose `<w:body>` holds `body`, given as raw WordprocessingML."""
+    write_docx(path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")})

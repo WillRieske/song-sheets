@@ -74,7 +74,7 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 | **Reference key** | The key a song source's letter chords are written in. Numbers charts are built relative to it. |
 | **Chord placement** | Where a chord sits horizontally. Charts position chords with space characters only. |
 | **Fine space** | One smaller-font space added before a chord when whole spaces land it visibly off. |
-| **Column fitting** | Making each song start at the top of a column and not straddle columns or pages. |
+| **Column fitting** | Laying a combined file out in two passes: first each song starts at the top of a column and does not straddle columns or pages; then, only if it saves a page, space is trimmed (section 4.4). |
 
 ## 1. What the session did, and what was repeated
 
@@ -367,7 +367,7 @@ exists).
 | `docx_io` | Read a .docx into paragraphs, lines and formatted runs, resolving text with no size of its own from `styles.xml`; write one back | `build_large_print.read`, `run_xml`, `build_1206.source_lines`, `default_size` |
 | `compose` | Chart, lyrics sheet, combined chords, combined lyrics, large print, from a song source | `songkit`, `build_songs.packet`, `build_large_print`, `build_1206.chart_segments` |
 | `importers` | House chart (numbers or letters), loosely spaced Word chart, lyrics sheet, chords-over-words text; each produces a song source | `build_1206.parse` (charts in the rules' line order only), `build_1206.LABEL`, `build_songs.spaced`, `songkit.mono`, `build_1206.emmanuel_segments` (idea only; song-specific paths) |
-| `fit` | Split lines too wide for the column; plan which column each song starts in; close up a column that is a line or two too long (section 4.4); keep a title with a hymnal number on one line (section 4.4) | `build_large_print.split_wide`, `apply_breaks` |
+| `fit` | Split lines too wide for the column; plan which column each song starts in; close up a column that is a line or two too long, then trim space when that saves a page (the two passes of section 4.4); keep a title with a hymnal number on one line (section 4.4) | `build_large_print.split_wide`, `apply_breaks` |
 | `check` | Compare a file with the rules; compare chord positions between two files | `verify_pdf.py` (PDF positions only); the rules checks have no code yet, and section 6 of the rules lists them |
 | `service` | Read a service description; put its songs, readings and service sections in order for `compose`; make the song folder shortcuts (`.lnk`) | none; the prototypes typed each service in |
 | `render` | Run LibreOffice and Ghostscript (and Word, when asked) in their own processes with a time limit: a `.docx` to PDF, page count, page images, character positions | parts of `verify_pdf.py` |
@@ -648,16 +648,62 @@ fit, it is set in bold 14 pt. `fit` measures the title with the Arial widths in 
 against the column width. The user did this by hand for a hymn with a long title
 on 2026-12-05 (bold 16 pt plus two spaces and `(130)`, wrapped in the 3.8 in column).
 
-**Closing up when space is tight.** By default a section's heading is on its own line and
-its reading text starts on the next. When a column is a line or two too long, `fit` may
-close up, in this order, before it moves a song to another column:
+**Fitting in two passes** (rules document 3A item 9; refined by the user on 2026-12-09 from
+the hand edits to the 2026-12-13 large print file, which went from five pages to four).
+
+*First pass: every song at the top of a column.* `fit` starts each song at the top of a
+column with a column break (decision D5) and keeps it in one column where it can. A song too
+long for one column is divided at a section label. By default a section's heading is on its
+own line and its reading text starts on the next. When a column is a line or two too long,
+`fit` may close up, in this order, before it moves a song to another column:
 
 1. Start a section's reading text or note on the same line as its heading, removing the
    line between them.
 2. Remove the small blank lines at the edges of a song's chart: the spacer after its header
    lines and the spacer before its CCLI line.
 
-It reports each line it closed up. It never removes a line inside a song's sections.
+*Second pass: shorten only to save a page.* `fit` then looks at the rendered result. If the
+last page is less than half full and there is white space earlier in the file, it trims
+space one step at a time, rendering after each step, to bring the page count down by one.
+It stops as soon as the count drops. If the count cannot drop within the limits below, it
+puts back the first-pass layout and reports that it did. The steps:
+
+1. Line breaks inside readings, the prime candidates: a reading's lines are run together as
+   prose, and a lead-in sentence goes on the same line as the quotation. A reading the
+   congregation reads together may have its short lines joined too.
+2. After that, as needed and in no fixed order: let a song start under the item before it
+   instead of at the top of a column (its column break is removed); and the two close-ups
+   of the first pass, wherever they were not already used.
+
+*Limits, in both passes.* A chord line is never separated from the lyric line under it, by
+a column or a page. A verse is not split across a page boundary where that can be avoided;
+it may be when that is what saves the page. No line inside a song's sections is removed.
+
+`fit` reports each line it closed up, each reading it ran together and each song it moved
+off the top of a column.
+
+The column starts expected of the 2026-11-22 and 2026-12-06 files in section 12 were
+measured before there was a second pass. Whether the second pass would change any of them
+is not yet known; it is measured when `fit` is planned, and those rows are corrected then.
+
+**Laying out the combined lyrics file** (rules document 3A items 11a to 11c; from the
+user's hand edits to the 2026-12-13 lyrics file, added 2026-12-09).
+
+1. A song printed in full starts at the top of a column, with a column break, and is not
+   split across columns: the first pass above.
+2. The second pass runs the other way. When the page count is already as low as it can go
+   and there is room to spare, `fit` adds space instead of trimming it: one blank line at
+   the text size before each reading's reference line and each hymn title, so the white
+   space is not left in one block at the end. It adds them only while the page count stays
+   the same, and reports how many it added.
+3. A note meant for whoever builds the slides, such as `[instrumental: blank slide]`, is
+   never printed in a combined lyrics file. The build does not produce that line
+   (section 4.1); where a person has added it to a song's slide lyrics, the combined
+   lyrics file leaves it out and the song's own slide lyrics sheet keeps it.
+
+Open point for the `service` plan: the 2026-12-13 lyrics file also lists each hymnal song
+as a line of its own, title and number, between the readings. The service description has
+no way to ask for that yet: `hymnal` assumes the service has no combined lyrics file.
 
 ### 4.5 Catalog conversion
 
@@ -955,7 +1001,7 @@ These were worked out and confirmed during the session.
 | File opens, page count | Render to PDF, count pages; `check` prints the count | Works |
 | Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt | Works (`verify_pdf.py`); 0.01 pt resolution |
 | Follows the rules | Read runs, compare each to the profile | Not built; the rules document's section 6 lists the tests. `check` picks its rule set by the kind of sheet, taken from the file name: section 6's "exactly one paragraph" and "no column or page breaks" hold for a single chart or lyrics sheet, but not for a chart that changes key (one column break, rules 2.4 item 1b) or a combined file (many paragraphs, rules 3A item 2). A chord line need not have a lyric line under it: a chord-only line is allowed before a lyric line (an intro) and directly after one (chords that ran past the column, section 5 rule 6). Paragraph spacing is checked on combined files only, where 8 pt after each paragraph separates the items (rules 3A item 2); on a single sheet the one paragraph's spacing has no visible effect (decided 2026-12-08). The combined lyrics file is checked against its own page setup, 3A item 11 |
-| Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned |
+| Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned. The second pass of section 4.4 uses the same loop: trim one step, render, read the page count |
 | Round trip | Import a chart, build it again, compare chord positions of the two rendered files | Not built. Needs `check` to handle more than `verify_pdf.py` does (section 4.2): any body size, real column edges, one page at a time |
 | Valid ChordPro, apart from `ccli` | A unit test, not a command: our `chordpro` module reads every file it writes, and writes only directive forms that the ChordPro program accepted in strict mode in probes P2 and P7. `{meta: ccli N}` is the one exception: strict mode warns about it unless the config line of section 4.1 is used. Chord names are not limited to the list probe P3 tried; that list is the tested subset, and a quality outside it is written as our `chords` module spells it. The program itself is not run (decision D22) | Not built. The probes were one-time; their results are in section 10.1 |
 | Unit tests | Lorem Ipsum sources as fixtures; expected run lists stored as text | Not built |
@@ -1107,6 +1153,13 @@ lost hand edits turn out to be a real problem.
 | **A. Column breaks (chosen)** | Holds in every program. Differs from the blank-line edits made by hand on 2026-11-21; a later hand edit above a break does not disturb it. |
 | B. Blank lines, as edited by hand | Matches current habit and is easy to nudge. Breaks when anything above changes or another program measures a line differently. |
 | C. Column breaks for songs, blank lines only for lining up two key columns | Each tool where it is strongest. Two mechanisms to explain. |
+
+**Amended 2026-12-09: both are permissible, column breaks first.** While bringing the
+2026-12-13 large print file down a page, the user removed seven of its eight column breaks
+and used blank lines where a section still needed pushing to the next column. The user's
+rule: start with column breaks; blank lines are also allowed.
+`fit` still writes column breaks. `check` does not report blank lines used to push a section
+in a combined file.
 
 ### D6. Are flats superscript like sharps? (decided 2026-12-05: A)
 
@@ -1556,7 +1609,7 @@ importer has been used on real songs for a few weeks (decided 2026-12-05).
 5. The `service` module, the combined chords file, `sheets service` and
    `sheets paragraphs`. The command never imports; a song is imported with `sheets import`
    the first time a service needs it.
-6. `fit`: column fitting by render-and-adjust.
+6. `fit`: column fitting by render-and-adjust, in the two passes of section 4.4.
 7. Large print: every sheet laid out again from the source at 14 pt, with its own line
    cuts.
 8. Rule checker against the rules document (`sheets check` without `--against`). It comes
@@ -1826,10 +1879,18 @@ mistakes made on 2026-12-05.
 | 2026-11-22 service, regular size | 3 pages; each song starts in the column it does in the hand-edited `11-22-26 chords.docx`: songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3 then song 4; page 3 left song 5, right song 6 |
 | 2026-11-22 service, large print | 4 pages; column starts as in the file built on 2026-11-21 (songs numbered in service order: song 2 p.1 right; song 3 p.2 left; song 4 p.2 right, its Verse 3 p.3 left; song 5 p.3 right, its Verse 4 p.4 left; song 6's verse p.4 right) |
 | 2026-11-22 combined lyrics file | 1 page; three songs and four readings, each reading under its reference and translation with no section heading (no `CTW:`, `Benediction:` or `Reading:`); Prayer and the other sections with no reading are not printed; no chord symbols |
+| Lorem service whose combined lyrics file fits one page with room to spare: several readings, then one song printed in full | the song starts at the top of a column after a column break and stays in that column; one blank line at the text size stands before each reading's reference line; still one page; the output gives the number of blank lines added |
+| The same, where the blank lines would push the file onto another page | only as many are added as keep the page count; none if one more would add a page |
+| A song whose slide lyrics hold a `[instrumental: blank slide]` line, in a combined lyrics file | the line is not printed and no empty block is left where it was; the song's own slide lyrics sheet still has it |
 | Lorem service: an `item` with a reading, a bare `reading`, an `item` with no reading, and an `item` with a reading and `lyrics-heading` | combined lyrics file: the first two print the reference line and the text, with no heading; the third prints nothing; the fourth prints its heading, then the reference and text. Combined chords file: all four headings print |
 | `item Sermon \| note: Lorem Ipsum` and `item Benediction \| reading <ref> NIV \| text: lorem ipsum` (fixture text) | the heading bold, the note after it in regular type; the reading printed as a reading heading with the given text under it |
 | A combined file one line too long for its column, with a section heading and its reading text on separate lines | `fit` starts the reading text on the heading's line and reports it; no song moves column |
 | The same, still too long after that | the spacer after a song's header lines and the one before its CCLI line are removed, and reported; no line inside a section is removed |
+| Lorem service whose first-pass layout ends on a page less than half full, with white space earlier and a reading typed as several short lines | second pass: the reading's lines are run together first, and reported; if that is not enough, the other steps of the second pass are used; trimming stops as soon as the page count has dropped by one |
+| The same, where no trimming within the limits drops the page count | the first-pass layout is written, every song at the top of a column, and the output says the second pass was tried and undone |
+| A first-pass layout whose last page is half full or more | no second pass; nothing is trimmed |
+| Any combined file after either pass | no chord line is the last line of a column or page with its lyric line at the top of the next |
+| A second pass that could save the page only by splitting a verse across a page boundary | allowed, and reported with the verse's label; splits at a section label are tried first |
 | 2026-12-06 service, regular size, from its service description | 3 pages; songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3, right song 4 with no bridge and `capo 3 (Bb)`; page 3 song 5 verses 1-2 left, verse 3 right; each title followed by its hymnal number |
 | `build --key G --skip Bridge` | writes `- G (no bridge).docx`; the road map loses the bridge's letters; the source is unchanged; the output lists the dropped section with its first two words |
 | Lorem service: combined chords file (regular and large print) and combined lyrics file | no song's CCLI line contains `CCLI License #`; every page's footer is one line with `CCLI License # <number from profile>` centered in 6 pt and the page number right-aligned in 12 pt. A single chart built from the same source keeps the license number on its CCLI line |
@@ -2016,6 +2077,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 2.2 item 1 | Initials `V`, `C`, `B`, `I`, `E`; a doubled letter means twice | `V` alone, `C1`/`C2`, `P`/`P1`, `O`, `R` (a reading) and letters repeated three or four times added; the road map also sets the slide order | none (done) |
 | 3A items 4 and 7 | Reading headings (`CTW:`, `Benediction:`) and other items (`Prayer`, `Sermon`) are separate kinds | One kind, the service section: a bold heading that may carry a note (presenter, sermon text) and a reading | none |
 | 3A item 9 | Close up a spacer or the space between paragraphs when a song is a line or two too long | Also: start a section's text on its heading's line, and remove the small blank lines at the edges of a song's chart | none |
+| 3A item 9 | One pass: songs at the top of a column, gaps closed when a column is a line or two long | Two passes (9a-9d): songs at column tops first; then, if the last page is under half full, trim to save a page, reading line breaks first; a chord line never leaves its lyric line; a verse may cross a page only when it must | user rule, 2026-12-09 (done) |
 | 3.1 item 5 | A repeat marker for the chorus: `(Chorus)`, `(Chorus x2)`, `(x2)` | The same for any section sung again: `(Verse 1)`, `(Bridge x2)` | none |
 | 2.9 (new), 2.3 chord line item 5, 2.3 lyric line item 2 | (nothing) | Packed lines in chord sheets: spread words, chords one space apart, two short phrases per line, spaced hyphens inside a crowded word; never in lyrics sheets | user rule and D24, made 2026-12-05 |
 | 2.3 label list | Eleven labels, `Tag` included | `Reading` added, for a reading inside a song: no chords, regular type, printed in place on the congregation sheet (section 4.1) | 2026-12-06, 7; made 2026-12-06 |
@@ -2030,5 +2092,6 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 3A items 4 and 7 (combined lyrics file) | Reading headings and other items print in both combined files | In the combined lyrics file a reading prints under its reference with no section heading, and a section with no reading is left out; a heading (`Responsive Reading`) prints only when asked for | 2026-12-06, 20; made 2026-12-06 |
 | 2.2 item 1 | `I`, `E`, `O` name sections | `I`, `E` and `O` may stand for a passage written only as a note; they then make no slide | 2026-12-06, 8; made 2026-12-06 |
 | 3A item 11 (combined lyrics file) | No page setup | **Page:** US Letter, two columns with a 0.1 in gap; margins top 0.3 in, left 0.2 in, right 0.2 in, bottom 0.3 in (as `11-22-26 Lyrics.docx`); footer as the packet's | 2026-12-08; made 2026-12-08 |
+| 3A item 11 (combined lyrics file) | Nothing on layout | 11a: a song printed in full starts at the top of a column; 11b: when no page can be saved, a blank line before each reading heading and hymn title spreads the page; 11c: no slide-only notes | user rule, 2026-12-09 (done) |
 | 2.5 item 3, and 4 | Ordinal endings in a cue are superscript bold italic | On the line in a regular chart (12 pt); superscript bold italic in a large print chart (14 pt), with a section 4 row for it | 2026-12-08; made 2026-12-08 |
 | 2.3 opening paragraph | A section is a label line followed by chord and lyric lines | Every lyric line belongs to a section, so a chart's first lyric line comes after a label; an older chart that starts with words is imported with them in a `Verse` section, flagged | 2026-12-08; made 2026-12-08 |

@@ -1398,7 +1398,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): write new files under a temporary name and rename"
 ```
 
-> **As built (`0e2967d`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`).
+> **As built (`0e2967d`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_rename_patiently` takes an optional `before_try` check, called before every try (commit `5a0c0bb`).
 
 ---
 
@@ -2390,7 +2390,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): replace a file only after a lock check and a dated backup"
 ```
 
-> **As built (`94a198f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code.
+> **As built (`94a198f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: a change during the read itself (size or modified time differ when stat'ed again right after it) stops with nothing written and no backup made, and the changed-during-the-wait message now says a copy of the file as it was read is in `_backups` (commit `3113580`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code.
 
 ---
 
@@ -2919,15 +2919,15 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 3 | `0e2967d` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). |
+| 3 | `0e2967d` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_rename_patiently` takes an optional `before_try` check, called before every try (commit `5a0c0bb`). |
 | 4 | `32f021f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_store_backup` decides `made_folder` from `mkdir` itself (deep review Minor 3, `7fd4cc0`). |
-| 5 | `94a198f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code. |
+| 5 | `94a198f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: a change during the read itself (size or modified time differ when stat'ed again right after it) stops with nothing written and no backup made, and the changed-during-the-wait message now says a copy of the file as it was read is in `_backups` (commit `3113580`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code. |
 | 6 | `420af84` | `_count_new_copies` counts only files, not a folder with such a name (`entry.is_file()`); reason: found while covering the untested cases (fix `71a770f`); that fix left it out of the code block above, now added. |
 
 ## Resume State
 
 - Last completed task: Task 6: `--as` names and the proposed `(new)` name
-- Commit SHA: 0b77e31
+- Commit SHA: 4df91a1
 - Checkboxes: 34/34 ticked
 - Next task: none (plan complete)
-- Known-failing tests / caveats: full gate green at 0b77e31 (1967 passed / 51 deselected; fitness 154 passed; local 51 passed); this repo has no scripts/plan_end_gate.py, so the plan's After-the-last-task gate served as the plan-boundary backstop. Task 3 parked for the user: write_new (and the same pattern in make_backup/replace_with_backup) catches only OSError around the rename, so Ctrl+C during the rename or its retry wait can leave a ~songsheets-*.tmp file. Shared files pyproject.toml and tests/fitness/test_pure_imports.py list only files plus the six core modules; merge per The wave-1 import layers.
+- Known-failing tests / caveats: full gate green at 0b77e31 (1967 passed / 51 deselected; fitness 154 passed; local 51 passed); this repo has no scripts/plan_end_gate.py, so the plan's After-the-last-task gate served as the plan-boundary backstop. Shared files pyproject.toml and tests/fitness/test_pure_imports.py list only files plus the six core modules; merge per The wave-1 import layers.

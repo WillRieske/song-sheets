@@ -10,9 +10,11 @@ from pathlib import Path
 import pytest
 
 from songsheets.docx_io import to_bytes
+from songsheets.render import ghostscript
 from songsheets.render.errors import ProgramMissingError, RenderFailedError
 from songsheets.render.ghostscript import characters, page_count, page_images
 from songsheets.render.libreoffice import LibreOfficeProfile, convert, libreoffice_profile
+from songsheets.render.process import copy_to_new_file
 from songsheets.render.programs import GHOSTSCRIPT, find_program
 from tests.integration.render_helpers import FLAT, KEYED_SAMPLE, lorem_chart
 
@@ -99,6 +101,41 @@ class TestPageCount:
         # Assert
         assert count == 1
 
+    def test_a_non_ascii_folder_name_is_read(self, tmp_path: Path, sample_pdf: Path) -> None:
+        """When the folder name holds non-ASCII letters, page_count should still read the file.
+
+        Function under test: :func:`songsheets.render.ghostscript.page_count`
+        """
+        # Arrange
+        folder = tmp_path / "lörem ipsum"
+        folder.mkdir()
+        pdf = folder / "x.pdf"
+        shutil.copyfile(sample_pdf, pdf)
+
+        # Act
+        count = page_count(pdf)
+
+        # Assert
+        assert count == 1
+
+    def test_nothing_is_left_in_the_temporary_folder(
+        self, tmp_path: Path, sample_pdf: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When page_count has run, it should leave nothing in the temporary folder.
+
+        Function under test: :func:`songsheets.render.ghostscript.page_count`
+        """
+        # Arrange
+        temp = tmp_path / "temp"
+        temp.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+        # Act
+        page_count(sample_pdf)
+
+        # Assert
+        assert list(temp.iterdir()) == []
+
     def test_a_damaged_pdf_is_a_failure(self, tmp_path: Path) -> None:
         """When the file is not a PDF, page_count should raise RenderFailedError.
 
@@ -161,6 +198,44 @@ class TestPageImages:
         # Assert
         assert sorted(path.name for path in tmp_path.iterdir()) == ["chart-2.png"]
         assert taken.read_bytes() == b"lorem"
+
+    @pytest.mark.parametrize("dpi", ["50", 50.0, True])
+    def test_a_resolution_that_is_not_an_int_is_refused(
+        self, tmp_path: Path, sample_pdf: Path, dpi: object
+    ) -> None:
+        """When the resolution is not an int (or is a bool), page_images should raise TypeError.
+
+        Function under test: :func:`songsheets.render.ghostscript.page_images`
+        """
+        with pytest.raises(TypeError, match="dpi"):
+            page_images(sample_pdf, tmp_path, dpi=dpi)  # type: ignore[arg-type]
+
+    def test_a_failed_copy_removes_the_images_already_written(
+        self, tmp_path: Path, chart_pdf: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the second copy fails, page_images should leave out_dir as it found it.
+
+        Function under test: :func:`songsheets.render.ghostscript.page_images`
+        """
+        # Arrange
+        (tmp_path / "lorem.txt").write_bytes(b"lorem")
+        real_copy = copy_to_new_file
+        calls: list[Path] = []
+
+        def failing_copy(source: Path, dest: Path) -> None:
+            calls.append(dest)
+            if len(calls) == 2:
+                raise OSError("disk full")
+            real_copy(source, dest)
+
+        monkeypatch.setattr(ghostscript, "copy_to_new_file", failing_copy)
+
+        # Act
+        with pytest.raises(OSError, match="disk full"):
+            page_images(chart_pdf, tmp_path, dpi=20)
+
+        # Assert
+        assert [path.name for path in tmp_path.iterdir()] == ["lorem.txt"]
 
     @pytest.mark.parametrize("dpi", [9, 601])
     def test_a_resolution_out_of_range_is_refused(
@@ -265,6 +340,23 @@ class TestCharacters:
         # Assert
         assert all(0 <= c.left <= c.right <= LETTER_WIDTH for c in chars)
         assert all(0 < c.baseline < LETTER_HEIGHT for c in chars)
+
+    def test_a_non_ascii_folder_name_is_read(self, tmp_path: Path, sample_pdf: Path) -> None:
+        """When the folder name holds non-ASCII letters, characters should still read the file.
+
+        Function under test: :func:`songsheets.render.ghostscript.characters`
+        """
+        # Arrange
+        folder = tmp_path / "lörem ipsum"
+        folder.mkdir()
+        pdf = folder / "x.pdf"
+        shutil.copyfile(sample_pdf, pdf)
+
+        # Act
+        pages = characters(pdf)
+
+        # Assert
+        assert [page.number for page in pages] == [1]
 
     def test_a_damaged_pdf_is_a_failure(self, tmp_path: Path) -> None:
         """When the file is not a PDF, characters should raise RenderFailedError.

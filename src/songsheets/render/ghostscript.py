@@ -54,18 +54,20 @@ def page_count(pdf: Path, *, timeout_s: float = GHOSTSCRIPT_TIMEOUT_S) -> int:
     _require_pdf(pdf)
     gs = find_program(GHOSTSCRIPT)
     path = pdf.resolve().as_posix()
-    finished = run_limited(
-        GHOSTSCRIPT.name,
-        [
-            str(gs),
-            "-q",
-            "-dNODISPLAY",
-            f"--permit-file-read={path}",
-            "-c",
-            f"({_postscript_string(path)}) (r) file runpdfbegin pdfpagecount = quit",
-        ],
-        timeout_s=timeout_s,
-    )
+    with work_folder() as work:
+        finished = run_limited(
+            GHOSTSCRIPT.name,
+            [
+                str(gs),
+                "-q",
+                "-dNODISPLAY",
+                f"--permit-file-read={path}",
+                "-c",
+                f"({_postscript_string(path)}) (r) file runpdfbegin pdfpagecount = quit",
+            ],
+            timeout_s=timeout_s,
+            temp_dir=work,
+        )
     text = finished.stdout.strip()
     if not text.isdigit():
         raise RenderFailedError(GHOSTSCRIPT.name, 0, f"gave {text!r} as the page count")
@@ -78,9 +80,12 @@ def page_images(
     """Write one PNG per page into ``out_dir`` as ``<pdf stem>-<page>.png``; return them in order.
 
     Writes all or nothing: when any of the names is taken, `FileExistsError` names them
-    and no image is written.
+    and no image is written; when a copy fails partway, the images this call already
+    wrote are removed.
     """
     _require_pdf(pdf)
+    if isinstance(dpi, bool) or not isinstance(dpi, int):
+        raise TypeError(f"dpi must be an int, not {type(dpi).__name__}")
     if not MIN_IMAGE_DPI <= dpi <= MAX_IMAGE_DPI:
         raise ValueError(f"dpi must be {MIN_IMAGE_DPI} to {MAX_IMAGE_DPI}, not {dpi}")
     if not out_dir.is_dir():
@@ -105,7 +110,7 @@ def page_images(
                 "-sDEVICE=png16m",
                 f"-r{dpi}",
                 f"-sOutputFile={_output_name(work, 'page-%d.png')}",
-                str(pdf),
+                str(pdf.resolve()),
             ],
             timeout_s=timeout_s,
             temp_dir=work,
@@ -115,8 +120,15 @@ def page_images(
             raise RenderFailedError(
                 GHOSTSCRIPT.name, 0, f"did not make exactly {count} page images"
             )
-        for image, target in zip(made, targets, strict=True):
-            copy_to_new_file(image, target)
+        written: list[Path] = []
+        try:
+            for image, target in zip(made, targets, strict=True):
+                copy_to_new_file(image, target)
+                written.append(target)
+        except BaseException:
+            for target in written:
+                target.unlink(missing_ok=True)
+            raise
     return tuple(targets)
 
 
@@ -137,7 +149,7 @@ def characters(pdf: Path, *, timeout_s: float = GHOSTSCRIPT_TIMEOUT_S) -> tuple[
                 "-dTextFormat=0",
                 f"-r{POSITION_DPI}",
                 f"-sOutputFile={_output_name(work, 'text.xml')}",
-                str(pdf),
+                str(pdf.resolve()),
             ],
             timeout_s=timeout_s,
             temp_dir=work,

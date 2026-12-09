@@ -502,11 +502,22 @@ def is_label(text: str) -> bool:
     return base in _LABEL_BASES
 
 
-def _is_chord(token: str) -> bool:
-    """Whether a token reads as a letter or numbers chord, or is a bar line."""
+def _is_chord(token: str, sheet: Sheet | None = None) -> bool:
+    """Whether a token reads as a chord, or is a bar line.
+
+    With a chart's ``sheet`` the chord must be in that chart's spelling (letters on a keyed
+    chart, numbers on a numbers chart); without one, either spelling counts.
+    """
     if token == "|":
         return True
-    for parse in (chords.parse_letters, chords.parse_numbers):
+    parsers: tuple[Callable[[str], chords.Chord], ...]
+    if sheet is Sheet.KEYED_CHART:
+        parsers = (chords.parse_letters,)
+    elif sheet is Sheet.NUMBERS_CHART:
+        parsers = (chords.parse_numbers,)
+    else:
+        parsers = (chords.parse_letters, chords.parse_numbers)
+    for parse in parsers:
         try:
             parse(token)
         except chords.ChordError:
@@ -525,13 +536,19 @@ def looks_like_label(text: str) -> bool:
     )
 
 
-def is_chord_only(text: str) -> bool:
-    """Whether a chord line's text is spaced like a chord-only line: one space between tokens.
+def is_chord_only(text: str, sheet: Sheet) -> bool:
+    """Whether a chord line's text is a chord-only line (rules 2.4 item 3) on a ``sheet`` chart.
 
-    A chord line over a lyric is spaced to its syllables, so it has a run of spaces somewhere
-    or starts with spaces; a chord-only line (rules 2.4 item 3) does not.
+    It has one space between tokens and every token is a chord or a bar in the chart's
+    spelling. A chord line over a lyric is spaced to its syllables, so it has a run of spaces
+    somewhere or starts with spaces. One chord alone counts: a turnaround or a hold.
     """
-    return bool(text.strip()) and not text.startswith(" ") and "  " not in text.strip()
+    return (
+        bool(text.strip())
+        and not text.startswith(" ")
+        and "  " not in text.strip()
+        and all(_is_chord(token, sheet) for token in text.split())
+    )
 
 
 # ---------- run formats (rules 6, item 3) ----------
@@ -836,10 +853,10 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
     A bold line shaped like a label must be one of the rules document's labels, with or
     without a number. Every other bold line, apart from the header and a note (rules 2.7), is
     a chord line; it must be followed by a regular line (a lyric line), unless it is spaced as
-    a chord-only line (one space between chords and bars, rules 2.4 item 3), which may stand
-    alone or sit under a lyric line. A lyric line before the first label is reported once:
-    every section of a chart is labeled (the user's answer of 2026-12-08). Sizes are not
-    judged here; ``check_runs`` does that.
+    a chord-only line (one space between chords and bars, all in the chart's spelling, rules
+    2.4 item 3), which may stand alone or sit under a lyric line. A lyric line before the
+    first label is reported once: every section of a chart is labeled (the user's answer of
+    2026-12-08). Sizes are not judged here; ``check_runs`` does that.
     """
     if not kind.is_chart:
         return []
@@ -870,7 +887,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
                 )
             )
             continue
-        if is_chord_only(text):
+        if is_chord_only(text, kind.sheet):
             continue
         following = lines[position + 1].line if position + 1 < len(lines) else None
         if following is None or _is_ccli(following) or not _is_regular_line(following):

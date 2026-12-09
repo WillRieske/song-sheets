@@ -867,23 +867,30 @@ class TestIsChordOnly:
     """Tests of :func:`songsheets.check.is_chord_only`."""
 
     @pytest.mark.parametrize(
-        ("text", "expected"),
+        ("text", "sheet", "expected"),
         [
-            ("A E | D", True),
-            ("G", True),
-            ("G          C", False),
-            ("   G", False),
-            ("4  | 1", False),
-            ("", False),
+            ("A E | D", Sheet.KEYED_CHART, True),
+            ("G", Sheet.KEYED_CHART, True),
+            ("N.C. | G", Sheet.KEYED_CHART, True),
+            ("1 4 | 5", Sheet.NUMBERS_CHART, True),
+            ("1", Sheet.NUMBERS_CHART, True),
+            ("A E | D", Sheet.NUMBERS_CHART, False),
+            ("1 4 | 5", Sheet.KEYED_CHART, False),
+            ("Lorem, ipsum dolor", Sheet.KEYED_CHART, False),
+            ("G dolor", Sheet.KEYED_CHART, False),
+            ("G          C", Sheet.KEYED_CHART, False),
+            ("   G", Sheet.KEYED_CHART, False),
+            ("4  | 1", Sheet.NUMBERS_CHART, False),
+            ("", Sheet.KEYED_CHART, False),
         ],
     )
-    def test_spacing(self, text: str, expected: bool) -> None:
-        """When a chord line is read, is_chord_only should accept single spaces only.
+    def test_spacing_and_spelling(self, text: str, sheet: Sheet, expected: bool) -> None:
+        """When a chord line is read, is_chord_only should want single spaces and chords only.
 
         Function under test: :func:`songsheets.check.is_chord_only`
         """
         # Act & Assert
-        assert is_chord_only(text) is expected
+        assert is_chord_only(text, sheet) is expected
 
 
 class TestCheckRuns:
@@ -1865,6 +1872,46 @@ class TestCheckChartLines:
 
         # Assert
         assert findings == []
+
+    def test_single_chord_alone_is_allowed(self) -> None:
+        """When one chord stands alone on a bold line, it should not need a lyric under it.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, line(run("G", bold=True)))
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize(
+        ("kind", "text", "expected"),
+        [
+            pytest.param(KEYED, "Lorem, ipsum dolor", ["6.7"], id="words"),
+            pytest.param(KEYED, "G dolor", ["6.7"], id="a chord and a word"),
+            pytest.param(KEYED, "1 4 | 5", ["6.7"], id="numbers on a keyed chart"),
+            pytest.param(NUMBERS, "1 4 | 5", [], id="numbers on a numbers chart"),
+            pytest.param(NUMBERS, "A E | D", ["6.7"], id="letters on a numbers chart"),
+        ],
+    )
+    def test_single_spaced_bold_line_is_judged(
+        self, kind: Kind, text: str, expected: list[str]
+    ) -> None:
+        """When a single spaced bold line is not all chords, it should be judged as a chord line.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, line(run(text, bold=True)))
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), kind)
+
+        # Assert
+        assert [finding.rule for finding in findings] == expected
 
     def test_note_with_chords(self) -> None:
         """When an outro note carries its chords, check_chart_lines should not want a lyric.

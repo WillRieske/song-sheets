@@ -343,3 +343,57 @@ class TestPageSetup:
 
         # Assert
         assert page == PageSetup(12240, 15840, 432, 288, 288, 288, 2, 144)
+
+
+class TestHeaderText:
+    """Tests of the header's refusal of text a Word file cannot hold."""
+
+    @pytest.mark.parametrize(
+        ("directives", "place"),
+        [
+            pytest.param(["{title: Lorem\x01Ipsum}"], r"\{title\}", id="title"),
+            pytest.param(
+                ["{title: Lorem}", "{composer: Lorem\x01Ipsum}"], r"\{composer\}", id="composer"
+            ),
+        ],
+    )
+    def test_the_title_lines_refuse_a_control_character(
+        self, directives: list[str], place: str
+    ) -> None:
+        """When the title or composer holds a control character, title_lines should name it.
+
+        Function under test: :func:`songsheets.compose.header.title_lines`
+        """
+        # Arrange
+        song = song_of(*directives)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=rf"^{place}: .*U\+0001"):
+            title_lines(song, CHART, authors_break_italic=False)
+
+    def test_the_ccli_line_refuses_a_control_character(self) -> None:
+        """When the copyright holds a control character, ccli_line should name it.
+
+        Function under test: :func:`songsheets.compose.header.ccli_line`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{copyright: 0000 Lorem\x01}")
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^\{copyright\}: .*U\+0001"):
+            ccli_line(song)
+
+    @pytest.mark.parametrize(
+        ("roadmap", "tempo", "place"),
+        [("V1\x01", None, r"\{x_roadmap\}"), (None, "64\x01", r"\{tempo\}")],
+    )
+    def test_the_road_map_line_refuses_a_control_character(
+        self, roadmap: str | None, tempo: str | None, place: str
+    ) -> None:
+        """When the road map or tempo holds a control character, roadmap_line should name it.
+
+        Function under test: :func:`songsheets.compose.header.roadmap_line`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match=rf"^{place}: .*U\+0001"):
+            roadmap_line(roadmap, tempo, CHART, numbers=False)

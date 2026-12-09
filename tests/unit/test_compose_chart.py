@@ -611,3 +611,144 @@ class TestKeyChangeCue:
 
         # Assert
         assert "outro: 1 4" in lines
+
+
+def one_section_song(*lines: str, label: str = "Verse 1", directive: str = "verse") -> Song:
+    """Return a Lorem song in G whose one section has ``lines``."""
+    return song_of(
+        "{title: Lorem Ipsum}",
+        "{key: G}",
+        f"{{start_of_{directive}: {label}}}",
+        *lines,
+        f"{{end_of_{directive}}}",
+    )
+
+
+class TestChartText:
+    """Tests of how a chart refuses text a Word file cannot hold, and names its places."""
+
+    @pytest.mark.parametrize(
+        ("lines", "place"),
+        [
+            pytest.param(("[G]Lorem ipsum", "Dolor\x0bsit"), "Verse 1, line 2", id="lyric"),
+            pytest.param(
+                ("[G]Lorem ipsum", "{comment_italic: a\x0bb}"), "Verse 1, line 2", id="cue"
+            ),
+            pytest.param(
+                ("{comment_italic: a\x0bb}", "[G]Lorem ipsum"), "Verse 1, line 1", id="label cue"
+            ),
+            pytest.param(("[G] [C] [*a\x0bb]",), "Verse 1, line 1", id="chord line cue"),
+        ],
+    )
+    def test_a_control_character_names_its_line_and_code_point(
+        self, lines: tuple[str, ...], place: str
+    ) -> None:
+        """When a section holds a vertical tab, numbers_chart should name the line and the code.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = one_section_song(*lines)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=rf"^{place}: .*U\+000B") as caught:
+            numbers_chart(song)
+        assert "Lorem" not in str(caught.value) and "Dolor" not in str(caught.value)
+
+    def test_a_reading_with_a_control_character_names_its_line(self) -> None:
+        """When a reading holds a vertical tab, numbers_chart should name the line.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem Ipsum}",
+            "{key: G}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum",
+            "{end_of_verse}",
+            "{start_of_verse: Reading}",
+            "Lorem ipsum",
+            "Dolor\x0bsit",
+            "{end_of_verse}",
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^Reading, line 2: .*U\+000B"):
+            numbers_chart(song)
+
+    def test_a_loose_note_is_numbered_in_errors(self) -> None:
+        """When the second loose item is a bad note, numbers_chart should say item 2.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem Ipsum}",
+            "{key: G}",
+            "{comment_italic: intro: [G]}",
+            "{comment_italic: outro: [Hm7]}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem",
+            "{end_of_verse}",
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^item 2 outside the sections: "):
+            numbers_chart(song)
+
+    def test_a_loose_note_with_a_control_character_is_refused(self) -> None:
+        """When a note outside the sections holds a vertical tab, numbers_chart should refuse.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem Ipsum}",
+            "{key: G}",
+            "{comment_italic: intro: a\x0bb}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem",
+            "{end_of_verse}",
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^item 1 outside the sections: .*U\+000B"):
+            numbers_chart(song)
+
+    def test_line_numbers_count_a_cue_that_is_the_first_line(self) -> None:
+        """When a section's first line is a cue, a bad chord on line 2 should say line 2.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = one_section_song("{comment_italic: lorem solum}", "[Hm]Lorem ipsum")
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^Verse 1, line 2: "):
+            numbers_chart(song)
+
+    def test_a_directive_inside_a_section_is_noted_not_printed(self) -> None:
+        """When a section holds a directive the chart does not print, it should be noted.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = one_section_song("[G]Lorem ipsum", "{x_unknown: lorem}")
+
+        # Act
+        built = numbers_chart(song)
+
+        # Assert
+        assert "Verse 1, line 2: {x_unknown: lorem} is not printed" in built.notes
+
+    def test_the_chart_default_size_is_eleven_points(self) -> None:
+        """When a chart is built, numbers_chart should set the default text size to 11 pt.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        document = numbers_chart(one_section_song("[G]Lorem ipsum")).document
+
+        # Assert
+        assert document.default_size == 11

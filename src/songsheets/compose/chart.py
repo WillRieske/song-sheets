@@ -26,7 +26,7 @@ from songsheets.compose.sections import (
     sections,
     skipped_sections,
 )
-from songsheets.compose.text import cue_runs, is_blank, line_of, present, spacer
+from songsheets.compose.text import check_text, cue_runs, is_blank, line_of, present, spacer
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CHART, MIN_CHORD_GAP_SPACES, SheetProfile
 
@@ -258,6 +258,7 @@ def _body(
     lead = 0
     labeled = False
     words_noted = False
+    loose = 0
     for item in song.body:
         if isinstance(item, Section):
             index = position
@@ -277,7 +278,8 @@ def _body(
             labeled = True
         else:
             spelling = Spelling(source_keys[key_number], targets[key_number])
-            printed = _loose(item, spelling, sheet, labels, notes)
+            loose += 1
+            printed = _loose(item, spelling, sheet, labels, loose, notes)
             current.extend(printed)
             if not labeled:
                 lead += len(printed)
@@ -304,6 +306,7 @@ def _section(
     lines = list(section.lines)
     cues = [] if modulate is None else [modulate]
     if lines and lines[0].kind is LineKind.COMMENT:
+        check_text(lines[0].text, f"{name}, line 1")
         cues.append(lines.pop(0).text)
     label = [Run(section.label, body, bold=True)]
     if cues:
@@ -313,6 +316,7 @@ def _section(
     for number, line in enumerate(lines, start=1):
         where = f"{name}, line {number + (len(section.lines) - len(lines))}"
         if section.kind is SectionKind.READING and line.kind is LineKind.LYRIC:
+            check_text(line.lyric, where)
             printed.append(line_of([Run(" ".join(line.lyric.split()), body)], body))
         else:
             printed.extend(_line(line, spelling, sheet, labels, where, notes))
@@ -325,12 +329,17 @@ def _loose(
     spelling: Spelling,
     sheet: SheetProfile,
     labels: tuple[str, ...],
+    number: int,
     notes: list[str],
 ) -> list[Line]:
-    """Return a line written outside any section: a note, or chords and words with no label."""
+    """Return a line written outside any section: a note, or chords and words with no label.
+
+    ``number`` counts the lines outside the sections from 1; errors and notes name it.
+    """
+    where = f"item {number} outside the sections"
     if line.kind is LineKind.COMMENT:
-        return [note_line(line.text, spelling, sheet, labels, "a note")]
-    return _line(line, spelling, sheet, labels, "a line outside the sections", notes)
+        return [note_line(line.text, spelling, sheet, labels, where)]
+    return _line(line, spelling, sheet, labels, where, notes)
 
 
 def _line(
@@ -347,6 +356,7 @@ def _line(
     if line.kind is LineKind.CHORDS_ONLY:
         return [chords_only_line(line, spelling, sheet, where, notes)]
     if line.kind is LineKind.COMMENT:
+        check_text(line.text, where)
         return [cue_line(line.text, sheet)]
     notes.append(f"{where}: {line.text} is not printed")
     return []

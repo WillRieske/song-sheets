@@ -1,11 +1,17 @@
 """The slide lyrics sheet and the congregation lyrics sheet (rules document section 3)."""
 
-from songsheets.chordpro import Song
+from songsheets.chordpro import LineKind, Song
 from songsheets.compose.header import closing_lines, missing_notes, page_setup, title_lines
-from songsheets.compose.model import Built, FolderChart
+from songsheets.compose.model import Built, ComposeError, FolderChart
 from songsheets.compose.roadmap import Block, Marker, congregation_order, slide_order
-from songsheets.compose.sections import dropped_notes, skipped_sections
-from songsheets.compose.text import is_blank, line_of, spacer
+from songsheets.compose.sections import (
+    dropped_notes,
+    lyric_words,
+    section_names,
+    sections,
+    skipped_sections,
+)
+from songsheets.compose.text import check_text, is_blank, line_of, spacer
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CONGREGATION_LYRICS, SLIDE_LYRICS, SheetProfile
 
@@ -34,11 +40,13 @@ def slide_lyrics(
 
     Raises:
         ComposeError: no title, a ``skip`` name that matches nothing, two sections with one
-            label and different words, a road map token that names no section, or no words.
+            label and different words, a road map token that names no section, no words, or a
+            character a Word file cannot hold.
 
     """
     sheet = SLIDE_LYRICS
     skipped = skipped_sections(song, skip)
+    _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
     items = slide_order(song, skipped, folder_charts, notes)
@@ -68,6 +76,7 @@ def congregation_lyrics(
     """
     sheet = CONGREGATION_LYRICS
     skipped = skipped_sections(song, skip)
+    _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
     blocks = congregation_order(song, skipped, folder_charts, notes)
@@ -76,6 +85,22 @@ def congregation_lyrics(
     for block in blocks:
         _add_block(lines, block, sheet)
     return _built(lines, song, sheet, notes, _CONGREGATION_SPACING, _CONGREGATION_DEFAULT_SIZE)
+
+
+def _check_words(song: Song, skipped: frozenset[int]) -> None:
+    """Refuse a kept section whose words hold a character a Word file cannot hold.
+
+    Raises:
+        ComposeError: naming the section and the line (``Verse 1, line 3``), never its words.
+
+    """
+    names = section_names(song)
+    for index, section in enumerate(sections(song)):
+        if index in skipped:
+            continue
+        for number, line in enumerate(section.lines, start=1):
+            if line.kind is LineKind.LYRIC:
+                check_text(lyric_words(line), f"{names[index]}, line {number}")
 
 
 def _add_block(lines: list[Line], block: Block, sheet: SheetProfile) -> None:
@@ -89,7 +114,7 @@ def _add_block(lines: list[Line], block: Block, sheet: SheetProfile) -> None:
 def _add_marker(lines: list[Line], marker: Marker, sheet: SheetProfile) -> None:
     """Add a repeat marker directly under the slide before it, then a spacer (rules 3.1, 5)."""
     if sheet.repeat_marker_pt is None or sheet.repeat_marker_break_pt is None:
-        raise ValueError(f"the {sheet.name} sheet has no repeat marker sizes")
+        raise ComposeError(f"the {sheet.name} sheet has no repeat marker sizes")
     if lines and is_blank(lines[-1]):
         lines.pop()
     lines.append(

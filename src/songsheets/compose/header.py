@@ -4,7 +4,7 @@ import re
 
 from songsheets.chordpro import Song
 from songsheets.compose.model import ComposeError
-from songsheets.compose.text import is_blank, line_of, present, spacer
+from songsheets.compose.text import check_text, is_blank, line_of, present, spacer
 from songsheets.docx_io import Line, PageSetup, Run
 from songsheets.profile import SheetProfile, ccli_license
 
@@ -43,13 +43,16 @@ def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
     combined file prints it (rules 1.5, item 4).
 
     Raises:
-        ComposeError: the license number is wanted and not set (see ``profile.ccli_license``).
+        ComposeError: the license number is wanted and not set (see ``profile.ccli_license``), or
+            a part holds a character a Word file cannot hold.
 
     """
     parts: list[str] = []
     if (ccli := present(song.ccli)) is not None:
+        check_text(ccli, "{meta: ccli}")
         parts.append(f"CCLI Song # {ccli}")
     if (copyright_text := present(song.copyright)) is not None:
+        check_text(copyright_text, "{copyright}")
         parts.append(f"{_COPYRIGHT_SIGN} {copyright_text}")
     if not parts:
         return None
@@ -80,12 +83,16 @@ def title_lines(song: Song, sheet: SheetProfile, *, authors_break_italic: bool) 
     """Return the title line and, when the source has a composer, the authors line.
 
     Raises:
-        ComposeError: the source has no ``{title}``.
+        ComposeError: the source has no ``{title}``, or the title or composer holds a character a
+            Word file cannot hold.
 
     """
     title, composer = present(song.title), present(song.composer)
     if title is None:
         raise ComposeError("the song source has no {title}")
+    check_text(title, "{title}")
+    if composer is not None:
+        check_text(composer, "{composer}")
     lines = [
         line_of([Run(title, sheet.title_pt, bold=True)], sheet.title_break_pt, break_bold=True)
     ]
@@ -111,8 +118,10 @@ def roadmap_line(
     size = sheet.body_pt
     runs: list[Run] = []
     if roadmap and roadmap.strip():
+        check_text(roadmap, "{x_roadmap}")
         runs.append(Run(roadmap, size, bold=True))
     if (text := present(tempo)) is not None:
+        check_text(text, "{tempo}")
         if _BPM.search(text) is None:
             text += " bpm"
         runs.append(Run((_TEMPO_GAP if runs else "") + text, size))

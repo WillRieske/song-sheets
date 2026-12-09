@@ -3726,7 +3726,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -3777,14 +3777,8 @@ that opens an arrangement's version subfolder, with one test in Task 5.)
 
 ## Resume State
 
-- Last completed task: none (plan not started)
-- Commit SHA: none
-- Checkboxes: 0/28 ticked
-- Next task: Task 1: The service data and the package's place in the import rules
-- Known-failing tests / caveats: none. The shared-file steps (Task 1, Steps 5 and 6) may
-  conflict with sibling wave-1 plans; merge by keeping every module, with `service` in the
-  `check | importers | notes | service` entry below `compose` (see "The wave-1 import
-  layers", "Shared files" and Task 1, Steps 5 and 6). The user ruled on the five open
-  design decisions on 2026-12-08 (see "Design decisions this plan makes"); the two changes
-  that followed (translation codes in Task 2, a shortcut opening an arrangement's version
-  subfolder in Task 5) have not been run yet.
+- Last completed task: Task 5: Resolving a service, the combined file names and the planned shortcuts
+- Commit SHA: f61cac3
+- Checkboxes: 28/28 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none. Final gate (the plan's "After the last task"; the repo has no scripts/plan_end_gate.py): ruff, mypy, lint-imports clean; 2052 passed with -m "not local". Tasks 2, 4 and 5 diverged after review (see their as-built notes). The shared files (pyproject.toml layers, tests/fitness/test_pure_imports.py) hold only `service` among the wave-1 modules; on merge keep every module per "The wave-1 import layers". gate-progress.log is appended on every wave-1 branch: keep all lines on merge.

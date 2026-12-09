@@ -685,7 +685,7 @@ class TestWriteNew:
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
     def test_a_name_taken_just_before_the_rename_is_refused(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
     ) -> None:
         """When another program makes the file just before the rename, write_new should refuse.
 
@@ -705,6 +705,7 @@ class TestWriteNew:
             write_new(target, b"lorem ipsum")
 
         # Assert
+        assert pauses == []
         assert target.read_bytes() == b"sit amet"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
@@ -806,7 +807,7 @@ class TestMakeBackup:
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
         assert _names(tmp_path / "_backups") == ["Lorem Ipsum - G 2026-12-05.docx"]
 
-    def test_three_backups_in_one_minute(self, tmp_path: Path) -> None:
+    def test_three_backups_in_one_minute(self, tmp_path: Path, pauses: list[float]) -> None:
         """When a file is backed up three times in a minute, none should be replaced.
 
         Function under test: :func:`songsheets.files.make_backup`
@@ -827,6 +828,7 @@ class TestMakeBackup:
             "Lorem Ipsum - G 2026-12-05 1432.docx",
             "Lorem Ipsum - G 2026-12-05 1432 (2).docx",
         ]
+        assert pauses == []
         assert [backup.read_bytes() for backup in backups] == contents
         assert _names(tmp_path / "_backups") == sorted(backup.name for backup in backups)
 
@@ -1506,6 +1508,89 @@ class TestReplaceWithBackup:
         assert backup.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["_backups"]
 
+    def test_a_target_changed_before_the_last_try_is_not_replaced(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the file changes after four refused tries, the fifth should not be made.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        tries: list[Path] = []
+
+        def other_program_writes_last(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) == files.RENAME_TRIES - 1:
+                destination.write_bytes(b"consectetur adipiscing")
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", other_program_writes_last)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert len(tries) == files.RENAME_TRIES - 1
+        assert len(pauses) == files.RENAME_TRIES - 1
+        assert target.read_bytes() == b"consectetur adipiscing"
+        backup = tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
+    def test_the_same_size_with_a_new_modified_time_counts_as_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file is rewritten at the same length, the changed time should be noticed.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        old = target.stat()
+
+        def other_program_writes(self: Path, destination: Path) -> Path:
+            destination.write_bytes(b"lorem ipsuX")
+            os.utime(destination, ns=(old.st_atime_ns, old.st_mtime_ns + 5_000_000_000))
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", other_program_writes)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsuX"
+        assert target.stat().st_size == old.st_size
+
+    def test_a_new_size_with_the_old_modified_time_counts_as_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file's length changes but its time is put back, the change should be noticed.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        old = target.stat()
+
+        def other_program_writes(self: Path, destination: Path) -> Path:
+            destination.write_bytes(b"consectetur adipiscing")
+            os.utime(destination, ns=(old.st_atime_ns, old.st_mtime_ns))
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", other_program_writes)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"consectetur adipiscing"
+        assert target.stat().st_mtime_ns == old.st_mtime_ns
+
     def test_an_unchanged_target_is_replaced_after_one_refused_try(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
     ) -> None:
@@ -1552,6 +1637,29 @@ class TestReplaceWithBackup:
         # Assert
         assert target.read_bytes() == b"dolor sit amet"
         assert _kept_attributes(target) == stat.FILE_ATTRIBUTE_HIDDEN
+        assert target.stat().st_file_attributes == (
+            stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_ARCHIVE
+        )
+
+    def test_an_attribute_other_than_hidden_and_system_is_not_copied(self, tmp_path: Path) -> None:
+        """When the old file is also not content indexed, the new file should not be.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        _set_attributes(
+            target, stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
+        )
+
+        # Act
+        replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"dolor sit amet"
+        assert target.stat().st_file_attributes == (
+            stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_ARCHIVE
+        )
 
     def test_a_hidden_system_file_comes_back_with_both(self, tmp_path: Path) -> None:
         """When the old file is Hidden and System, the new file should have both.

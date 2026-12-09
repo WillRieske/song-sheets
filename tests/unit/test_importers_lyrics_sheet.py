@@ -155,6 +155,9 @@ class TestReadLyricsSheet:
         # Assert
         assert [item.label for item in result.song.body] == ["Chorus", "Chorus 2"]  # type: ignore[union-attr]
         assert result.song.roadmap == "C-C2-C-V1"
+        assert [(found.kind, found.text) for found in result.notes] == [
+            (NoteKind.GUESSED, "line 6: a bold block with other words read as Chorus 2")
+        ]
 
     def test_plain_slides_in_a_row_are_one_verse(self) -> None:
         """When plain slides follow each other, they should be one verse until a chorus.

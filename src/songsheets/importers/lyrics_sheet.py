@@ -217,6 +217,10 @@ def _sections(
                     label = "Chorus" if count == 1 else f"Chorus {count}"
                     token = "C" if count == 1 else f"C{count}"
                     choruses[words] = token
+                    if count > 1:
+                        notes.guessed(
+                            f"line {block.number}: a bold block with other words read as {label}"
+                        )
                     sections.append(Section(SectionKind.CHORUS, label, tuple(lyric_lines)))
                 roadmap.append(token)
             elif open_verse is not None:

@@ -15,6 +15,7 @@ from .ghostscript import GHOSTSCRIPT_TIMEOUT_S, characters, page_count, page_ima
 from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, libreoffice_profile
 from .positions import Char, Page
 from .programs import GHOSTSCRIPT, LIBREOFFICE, POWERSHELL, Program, find_program
+from .word import WORD_TIMEOUT_S, WordHost, default_word_host, word_to_pdf
 
 __all__ = [
     "GHOSTSCRIPT",
@@ -22,6 +23,7 @@ __all__ = [
     "LIBREOFFICE",
     "LIBREOFFICE_TIMEOUT_S",
     "POWERSHELL",
+    "WORD_TIMEOUT_S",
     "Char",
     "LibreOfficeProfile",
     "Page",
@@ -30,10 +32,13 @@ __all__ = [
     "RenderError",
     "RenderFailedError",
     "RenderTimeoutError",
+    "WordHost",
     "characters",
     "convert",
+    "default_word_host",
     "find_program",
     "libreoffice_profile",
     "page_count",
     "page_images",
+    "word_to_pdf",
 ]

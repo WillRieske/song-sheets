@@ -1027,11 +1027,11 @@ class Report:
         return printed
 
 
-def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) -> Report:
+def check_file(path: Path, *, count_pages: Callable[[Path], int | None] | None = None) -> Report:
     """Read ``path`` and check it against the rules for the kind its name gives.
 
-    ``count_pages`` renders the file and returns its page count; ``None`` leaves the page
-    count out. The file is read only, never written.
+    ``count_pages`` renders the file and returns its page count, or ``None`` when it could
+    not count; no ``count_pages`` leaves the page count out. The file is read only, never written.
 
     Raises:
         CheckError: The path is not a file, its kind is not known from its name, or it is not

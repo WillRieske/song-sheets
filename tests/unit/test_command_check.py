@@ -243,15 +243,28 @@ class TestRun:
         assert str(path) in captured.err
         assert message in captured.err
 
+    @pytest.mark.parametrize(
+        ("name", "last_line"),
+        [
+            ("Lorem Ipsum - G.docx", "no rule breaks"),
+            ("Lorem Ipsum - G (large print).docx", "rule breaks"),
+        ],
+        ids=["clean", "breaks"],
+    )
     def test_no_renderer(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        name: str,
+        last_line: str,
     ) -> None:
-        """When LibreOffice cannot be run, it should name the file and the cause and return 2.
+        """When LibreOffice cannot be run, it should print the findings, then the error, return 2.
 
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = sample(tmp_path)
+        path = sample(tmp_path, name)
         monkeypatch.setattr(
             check_command, "count_pages", raising(render.RenderError("LibreOffice was not found"))
         )
@@ -261,11 +274,15 @@ class TestRun:
 
         # Assert
         captured = capsys.readouterr()
+        out = captured.out.splitlines()
         assert code == 2
-        assert captured.out == ""
+        assert out[0].startswith(f"{name}: checked as a ")
+        assert not any(text.startswith("pages:") for text in out)
+        assert out[-1].endswith(last_line)
         assert captured.err.startswith("sheets check: ")
         assert str(path) in captured.err
         assert "LibreOffice was not found" in captured.err
+        assert len(captured.err.splitlines()) == 1
 
     @pytest.mark.parametrize(
         ("counter", "message"),

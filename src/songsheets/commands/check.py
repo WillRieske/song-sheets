@@ -6,8 +6,9 @@ rendered in LibreOffice into a new work folder (``render``'s), which is removed 
 nothing is written beside the file. ``--against``, ``--all`` and ``--pages`` come in a later plan.
 
 Exit status, as the repository's other checks: 0 when the sheet passes, 1 when it breaks a
-rule, 2 when it cannot be checked. Unlike the other commands, ``check`` does not raise
-``CommandError`` (which ``sheets`` turns into status 1); it prints the same
+rule, 2 when it cannot be checked. When only the render fails, the rule findings are printed
+first, then the one-line render error, and the status is 2. Unlike the other commands,
+``check`` does not raise ``CommandError`` (which ``sheets`` turns into status 1); it prints the same
 ``sheets check: <message>`` line itself and returns 2, also for an unexpected exception
 (which adds its traceback). ``KeyboardInterrupt`` is not caught.
 """
@@ -71,12 +72,20 @@ def _run(args: argparse.Namespace) -> int:
     Returns 0 when the sheet passes, 1 when it breaks a rule, and 2 when it cannot be checked.
     """
     path: Path = args.file
+    render_errors: list[render.RenderError] = []
+
+    def counter(docx: Path) -> int | None:
+        """Count the pages; a render failure is kept, so the rule findings still print."""
+        try:
+            return count_pages(docx)
+        except render.RenderError as error:
+            render_errors.append(error)
+            return None
+
     try:
-        report = check_file(path, count_pages=count_pages)
+        report = check_file(path, count_pages=counter)
     except CheckError as error:
         return _cannot_check(str(error))
-    except render.RenderError as error:
-        return _cannot_check(f"{path}: the page count needs a rendered file: {error}")
     except ValueError as error:
         return _cannot_check(f"{path}: the check could not run: {error}")
     except OSError as error:
@@ -89,6 +98,8 @@ def _run(args: argparse.Namespace) -> int:
         return status
     for text in report.lines(path.name):
         print(text)
+    if render_errors:
+        return _cannot_check(f"{path}: the page count needs a rendered file: {render_errors[0]}")
     return 1 if report.findings else 0
 
 

@@ -1864,7 +1864,7 @@ say that positions measured as Arial are a guess.
   - `other_fonts(document: Document) -> tuple[str, ...]`
   - `text_lines(text: str) -> tuple[SourceLine, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_lines.py`:
 
@@ -1989,7 +1989,7 @@ class TestTextLines:
         assert (lines[0].space, lines[0].allowance) == (1, 0)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lines.py -q --no-testmon
@@ -1997,7 +1997,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.lines'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/lines.py`:
 
@@ -2146,7 +2146,7 @@ def text_lines(text: str) -> tuple[SourceLine, ...]:
     return tuple(lines)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lines.py -q --no-testmon
@@ -2158,7 +2158,7 @@ uv run lint-imports
 
 Expected: `5 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/lines.py tests/unit/test_importers_lines.py
@@ -2169,6 +2169,8 @@ git commit -m "feat(importers): measure each character of a Word or text line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`80810bb`):** matches plan.
 
 ### Task 8: Putting chords and cues on the letters of a lyric
 

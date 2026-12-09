@@ -598,6 +598,26 @@ class TestCheckFooter:
             "the page number is 10 pt; the rules say 12 pt",
         ]
 
+    def test_license_text_font_and_bold(self) -> None:
+        """When the license text is bold and in Calibri, check_footer should say each.
+
+        Function under test: :func:`songsheets.check.check_footer`
+        """
+        # Arrange
+        footer = Footer(
+            center=(run("CCLI License # 00000", 6, bold=True, font="Calibri"),),
+            page_number_size=12.0,
+        )
+
+        # Act
+        findings = check_footer(document(chart_lines(), footer=footer), COMBINED)
+
+        # Assert
+        assert findings == [
+            Finding("6.3", "footer", "the license text is in Calibri, not Arial"),
+            Finding("1.5 item 4", "footer", "the license text is bold"),
+        ]
+
     def test_no_page_number(self) -> None:
         """When a combined file's footer has no page number, check_footer should say so.
 

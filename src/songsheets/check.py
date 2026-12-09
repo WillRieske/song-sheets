@@ -290,7 +290,8 @@ def check_page(page: PageSetup, kind: Kind) -> list[Finding]:
 def check_footer(document: Document, kind: Kind) -> list[Finding]:
     """Check the footer: none on a single sheet (1.1), the license line on a combined file (1.5).
 
-    The license number itself is never printed.
+    The license text is Arial and not bold (rules document 6, item 3). The license number
+    itself is never printed.
     """
     footer = document.footer
     if not kind.is_combined:
@@ -316,6 +317,13 @@ def check_footer(document: Document, kind: Kind) -> list[Finding]:
                 f"the license text is {found} pt; the rules say {wanted.footer_license_pt:g} pt",
             )
         )
+    fonts = sorted({run.font for run in footer.center if run.font != _HOUSE_FONT})
+    if fonts:
+        findings.append(
+            Finding("6.3", "footer", f"the license text is in {', '.join(fonts)}, not Arial")
+        )
+    if any(run.bold for run in footer.center):
+        findings.append(Finding("1.5 item 4", "footer", "the license text is bold"))
     if footer.page_number_size is None:
         findings.append(Finding("1.5 item 4", "footer", "the footer has no page number"))
     elif footer.page_number_size != wanted.footer_page_number_pt:

@@ -11,15 +11,24 @@ input file, and no existing file is replaced. LibreOffice is the reference rende
 from __future__ import annotations
 
 import enum
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import ProgramMissingError, RenderError, RenderFailedError, RenderTimeoutError
-from .ghostscript import GHOSTSCRIPT_TIMEOUT_S, characters, page_count, page_images
+from .ghostscript import (
+    GHOSTSCRIPT_TIMEOUT_S,
+    characters,
+    check_image_dpi,
+    page_count,
+    page_images,
+)
 from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, libreoffice_profile
 from .positions import Char, Page
 from .programs import GHOSTSCRIPT, LIBREOFFICE, POWERSHELL, Program, find_program
 from .word import WORD_TIMEOUT_S, WordHost, default_word_host, word_to_pdf
+
+_log = logging.getLogger("songsheets.render")
 
 __all__ = [
     "GHOSTSCRIPT",
@@ -83,8 +92,12 @@ def render(
     no existing file is replaced. ``profile`` is used by LibreOffice, ``word_host`` by
     Word. Raises `RenderFailedError` when the page count and the pages of text disagree.
     When a step after the conversion fails, the PDF this call wrote is removed (and
-    `page_images` removes its own images), so a retry does not hit `FileExistsError`.
+    `page_images` removes its own images), so a retry does not hit `FileExistsError`; a PDF
+    that cannot be removed is logged (``pdf-left``) and the original error is raised. A bad
+    ``image_dpi`` raises `TypeError` or `ValueError` before any program runs.
     """
+    if image_dpi is not None:
+        check_image_dpi(image_dpi)
     if engine is Engine.LIBREOFFICE:
         pdf = convert(docx, out_dir, "pdf", profile=profile)
     else:
@@ -100,6 +113,9 @@ def render(
             )
         images = () if image_dpi is None else page_images(pdf, out_dir, dpi=image_dpi)
     except BaseException:
-        pdf.unlink(missing_ok=True)
+        try:
+            pdf.unlink(missing_ok=True)
+        except OSError:
+            _log.warning("pdf-left", extra={"pdf": str(pdf)})
         raise
     return Rendering(pdf, count, pages, images)

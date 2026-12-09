@@ -109,10 +109,11 @@ class TestRender:
         monkeypatch.setattr(render_package, "page_count", lambda pdf, **_: 2)
         out_dir = _out(tmp_path)
 
-        # Act & Assert
+        # Act
         with pytest.raises(RenderFailedError, match="2 pages"):
             render(KEYED_SAMPLE, out_dir, profile=profile)
 
+        # Assert
         assert list(out_dir.iterdir()) == []
 
     def test_rendering_twice_into_one_folder_replaces_nothing(
@@ -127,8 +128,9 @@ class TestRender:
         first = render(KEYED_SAMPLE, out_dir, profile=profile)
         before = first.pdf.read_bytes()
 
-        # Act & Assert
+        # Act
         with pytest.raises(FileExistsError):
             render(KEYED_SAMPLE, out_dir, profile=profile)
 
+        # Assert
         assert first.pdf.read_bytes() == before

@@ -4591,7 +4591,7 @@ sheet, noted. The source has no `{key}` (spec 4.1: a words-only source).
     (kind `SLIDE_SHEET` or `CONGREGATION_SHEET`; raises `SongImportError` for a sheet with
     no words)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_lyrics_sheet.py`:
 
@@ -4840,7 +4840,7 @@ class TestReadLyricsSheet:
         ]
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyrics_sheet.py -q --no-testmon
@@ -4848,7 +4848,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.lyrics_sheet'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/lyrics_sheet.py`:
 
@@ -5103,7 +5103,7 @@ def _sections(
     return sections, roadmap
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyrics_sheet.py -q --no-testmon
@@ -5115,7 +5115,7 @@ uv run lint-imports
 
 Expected: `8 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/lyrics_sheet.py tests/unit/test_importers_lyrics_sheet.py
@@ -5126,6 +5126,8 @@ git commit -m "feat(importers): read a slide or congregation lyrics sheet"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`68699e2`):** diverged — a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding).
 
 ### Task 12: Chords from one file, words from another; lines a lyrics sheet divides
 
@@ -6101,6 +6103,7 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 | 2 | `743ba6f` | `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. |
 | 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). |
 | 10 | `fef72dc` | `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). |
+| 11 | `68699e2` | a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). |
 
 ## Resume State
 

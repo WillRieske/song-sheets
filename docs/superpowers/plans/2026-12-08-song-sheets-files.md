@@ -253,7 +253,7 @@ its own step so a merge conflict with a sibling plan is easy to see and settle.
 - Produces: `BACKUPS_FOLDER`, `LOCK_PREFIX`, `LOCK_SUFFIX`, `TEMP_PREFIX`, `TEMP_SUFFIX`
   (all `str`), and `class FileSafetyError(Exception)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_files.py`:
 
@@ -310,12 +310,12 @@ class TestNames:
         assert not TEMP_PREFIX.startswith(LOCK_PREFIX)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ModuleNotFoundError: No module named 'songsheets.files'`.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/songsheets/files.py`:
 
@@ -364,7 +364,7 @@ class FileSafetyError(Exception):
     """A write was refused or could not be finished; the file it was for is unchanged."""
 ```
 
-- [ ] **Step 4: List `files` in the import-linter layers contract (shared file)**
+- [x] **Step 4: List `files` in the import-linter layers contract (shared file)**
 
 This edit may conflict with sibling plans that add modules to the same line; keep every
 module when merging, as "The wave-1 import layers" (above "File Structure") says. In
@@ -388,7 +388,7 @@ and with `render` on the branch it is
 need it sits in an entry above. Entries sibling plans added above this line stay as they
 are.
 
-- [ ] **Step 5: Add `files` to the import-rule fitness tests (shared file)**
+- [x] **Step 5: Add `files` to the import-rule fitness tests (shared file)**
 
 This edit may conflict with sibling plans too; keep every sibling's module when merging. In
 `tests/fitness/test_pure_imports.py`:
@@ -434,7 +434,7 @@ This edit may conflict with sibling plans too; keep every sibling's module when 
    an entry. Then run `uv run ruff format tests/fitness/test_pure_imports.py`. The rows must
    match "The wave-1 import layers" less the modules not on the branch.
 
-- [ ] **Step 6: Run the tests and checks**
+- [x] **Step 6: Run the tests and checks**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: 7 passed.
@@ -446,7 +446,7 @@ Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py tests/
 Expected: no changes after formatting, no lint errors, `Success: no issues found`, and both
 import-linter contracts kept.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -455,6 +455,8 @@ git add src/songsheets/files.py tests/unit/test_files.py pyproject.toml tests/fi
 ```bash
 git commit -m "feat(files): add the file-safety module and list it in the import rules"
 ```
+
+> **As built (`3c393fd`):** matches plan.
 
 ---
 
@@ -498,7 +500,7 @@ file is hidden and how to see it in File Explorer (added 2026-12-08).
   - `class FileLockedError(FileSafetyError)` with `locks: tuple[LockFile, ...]`
   - `def ensure_unlocked(targets: Iterable[Path]) -> None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -797,12 +799,12 @@ class TestEnsureUnlocked:
         assert second.exists()
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'FileLockedError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, below `from __future__ import annotations`, add:
 
@@ -942,7 +944,7 @@ def ensure_unlocked(targets: Iterable[Path]) -> None:
         raise FileLockedError(locks)
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (7 from Task 1 and 18 new).
@@ -950,7 +952,7 @@ Expected: all passed (7 from Task 1 and 18 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -959,6 +961,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): find lock files and stop a write to an open file"
 ```
+
+> **As built (`78383a3`):** matches plan.
 
 ---
 
@@ -1004,7 +1008,7 @@ the backup's rename and Task 5 for the final replace.
     `_pause(seconds: float) -> None`,
     `_rename_patiently(move: Callable[[Path], object], destination: Path) -> None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -1231,12 +1235,12 @@ class TestWriteNew:
         assert _names(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'TargetExistsError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
 
@@ -1371,9 +1375,12 @@ def write_new(target: Path, data: bytes) -> None:
     except OSError as error:
         _remove_quietly(temp)
         raise WriteError(f"could not write {target.name}: {error}") from error
+    except BaseException:
+        _remove_quietly(temp)
+        raise
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (25 earlier and 9 new).
@@ -1381,7 +1388,7 @@ Expected: all passed (25 earlier and 9 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -1390,6 +1397,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): write new files under a temporary name and rename"
 ```
+
+> **As built (`0e2967d`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_rename_patiently` takes an optional `before_try` check, called before every try (commit `5a0c0bb`).
 
 ---
 
@@ -1434,7 +1443,7 @@ fails halfway.
     `_store_backup(original: Path, data: bytes, now: datetime) -> _Backup`,
     `_discard_backup(backup: _Backup) -> None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -1704,12 +1713,12 @@ class TestMakeBackup:
         assert _names(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'BackupError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
 
@@ -1793,7 +1802,7 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     existing backup is never replaced, and a stopped run never leaves half a backup under a
     dated name. A rename refused because a file is in use is tried again
     (:func:`_rename_patiently`). On failure, the temporary file and a folder this call made
-    are removed.
+    are removed, whether it failed or the run was interrupted.
 
     Raises:
         BackupError: the folder or the copy could not be made.
@@ -1807,6 +1816,9 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     except OSError as error:
         _remove_folder_if_made(folder, made_folder)
         raise BackupError(_backup_failed(original, error)) from error
+    except BaseException:
+        _remove_folder_if_made(folder, made_folder)
+        raise
     for name in itertools.islice(backup_names(original.name, now), MAX_NAME_TRIES):
         backup = folder / name
         try:
@@ -1817,6 +1829,10 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
             _remove_quietly(temp)
             _remove_folder_if_made(folder, made_folder)
             raise BackupError(_backup_failed(original, error)) from error
+        except BaseException:
+            _remove_quietly(temp)
+            _remove_folder_if_made(folder, made_folder)
+            raise
         return _Backup(path=backup, made_folder=made_folder)
     _remove_quietly(temp)
     _remove_folder_if_made(folder, made_folder)
@@ -1841,7 +1857,7 @@ def make_backup(original: Path, *, now: datetime | None = None) -> Path:
     return _store_backup(original, data, datetime.now() if now is None else now).path
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (34 earlier and 13 new).
@@ -1849,7 +1865,7 @@ Expected: all passed (34 earlier and 13 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -1858,6 +1874,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): make dated backups in _backups that are never replaced"
 ```
+
+> **As built (`32f021f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_store_backup` decides `made_folder` from `mkdir` itself (deep review Minor 3, `7fd4cc0`).
 
 ---
 
@@ -1904,7 +1922,7 @@ waits, so none of them sleeps.
   `def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None`,
   which returns the backup's path, or None when nothing was written.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -2182,29 +2200,105 @@ class TestReplaceWithBackup:
         assert _names(tmp_path) == []
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'replace_with_backup'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 Append to `src/songsheets/files.py`:
 
+Also add `import ctypes` and `import logging` to the imports and, after them,
+`_log = logging.getLogger(__name__)`. `_rename_patiently` (Task 3) takes a third argument,
+`before_try: Callable[[], None] | None = None`, called immediately before every try.
+
 ```python
+class _TargetChangedError(Exception):
+    """The file being replaced was changed or deleted by another program after it was read."""
+
+
+def _stat_signature(info: os.stat_result) -> tuple[int, int]:
+    """Return a file's size and modified time in nanoseconds, the pair that shows a change."""
+    return (info.st_size, info.st_mtime_ns)
+
+
+def _unchanged_check(target: Path, signature: tuple[int, int]) -> Callable[[], None]:
+    """Return a check that raises :class:`_TargetChangedError` unless ``target`` is as read.
+
+    The check stats ``target`` again and compares its size and modified time with
+    ``signature``; a file that has vanished counts as changed.
+    """
+
+    def check() -> None:
+        try:
+            now = _stat_signature(target.stat())
+        except FileNotFoundError as error:
+            raise _TargetChangedError from error
+        if now != signature:
+            raise _TargetChangedError
+
+    return check
+
+
+_KEPT_ATTRIBUTES: int = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
+"""The only attributes a replaced file keeps: Hidden and System. Read-only is refused up
+front and no other attribute is copied."""
+
+
+def _set_attributes(path: Path, attributes: int) -> None:
+    """Set ``path``'s Windows file attributes to exactly ``attributes``.
+
+    Raises:
+        OSError: Windows refused; the error code is the call's last error.
+
+    """
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not kernel32.SetFileAttributesW(str(path), attributes):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _keep_attributes(target: Path, old_attributes: int) -> None:
+    """Give the new ``target`` the Hidden and System bits the file it replaced had.
+
+    The new file's other attributes are kept. This is best effort: the file is already
+    written correctly, so a failure only logs a warning and raises nothing.
+    """
+    wanted = old_attributes & _KEPT_ATTRIBUTES
+    if not wanted:
+        return
+    try:
+        _set_attributes(target, target.stat().st_file_attributes | wanted)
+    except OSError as error:
+        _log.warning(
+            "attributes not copied file=%s wanted=%#x error=%s", target.name, wanted, error
+        )
+
+
 def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None:
     """Replace ``target`` with ``data`` after a dated backup, in the order of spec section 7.2.
 
     1. A lock file beside ``target`` stops it.
     2. If ``target`` already holds exactly ``data``, nothing is written, no backup is made,
        and None is returned. (A command that compares Word sheets by rendering them does
-       that before calling this.)
+       that before calling this.) A read-only ``target`` is refused here, before any backup.
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
 
-    If step 4 fails, the backup just made is removed, so a failed run leaves nothing behind
-    and ``target`` is unchanged. ``now`` defaults to the current local time.
+    If the file it replaced was Hidden or System, the new file is made so too, on the
+    best-effort basis of :func:`_keep_attributes`: a failure to set them is logged as a
+    warning and does not fail the replace. No other attribute is copied.
+
+    The size and modified time of ``target`` are noted as it is read, and checked again
+    immediately before every try at step 4. If another program has changed or deleted it
+    since, nothing is written: the temporary file is removed, ``target`` is left as that
+    program wrote it, and the backup just made is kept, as a true copy of what ``target``
+    was when it was read.
+
+    If step 4 fails or the run is interrupted before ``target`` is replaced, the backup just
+    made is removed, so a stopped run leaves nothing behind and ``target`` is unchanged. ``now``
+    defaults to the current local time.
 
     Returns:
         The backup's path, or None when nothing was written.
@@ -2214,13 +2308,17 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         FileSafetyError: ``target`` does not exist (a missing file is written with
             :func:`write_new`).
         BackupError: the backup could not be made; nothing is written.
-        WriteError: ``target`` could not be read or replaced (it may be open in an editor);
-            it is unchanged and no backup is left.
+        WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
+            in an editor); it is unchanged and no backup is left. Or ``target`` changed while
+            it was being replaced; it is as the other program left it and the backup is kept.
 
     """
     ensure_unlocked([target])
     try:
+        # Stat before reading: a change during the read then shows up as a mismatch later.
+        info = target.stat()
         existing = target.read_bytes()
+        read_only = bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
     except FileNotFoundError as error:
         raise FileSafetyError(
             f"{target.name} does not exist, so there is nothing to replace"
@@ -2231,6 +2329,11 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         ) from error
     if existing == data:
         return None
+    if read_only:
+        raise WriteError(
+            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
+            "file's Properties to replace it"
+        )
     backup = _store_backup(target, existing, datetime.now() if now is None else now)
     try:
         temp = _write_temp(target.parent, data)
@@ -2240,8 +2343,17 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             f"could not write the new {target.name}: {error}. It is unchanged, and the "
             "backup just made was removed."
         ) from error
+    except BaseException:
+        _discard_backup(backup)
+        raise
     try:
-        _rename_patiently(temp.replace, target)
+        _rename_patiently(temp.replace, target, _unchanged_check(target, _stat_signature(info)))
+    except _TargetChangedError as error:
+        _remove_quietly(temp)
+        raise WriteError(
+            f"{target.name} changed while it was being replaced; nothing was written. A "
+            f"backup of the earlier version is in {BACKUPS_FOLDER}. Run the command again."
+        ) from error
     except OSError as error:
         _remove_quietly(temp)
         _discard_backup(backup)
@@ -2249,10 +2361,18 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             f"could not replace {target.name}; it may be open in an editor ({error}). It is "
             "unchanged, and the backup just made was removed."
         ) from error
+    except BaseException:
+        # An interrupt can arrive just after the replace worked. The temporary file being
+        # gone is then the only proof the target was replaced, and the backup must stay.
+        if temp.exists():
+            _remove_quietly(temp)
+            _discard_backup(backup)
+        raise
+    _keep_attributes(target, info.st_file_attributes)
     return backup.path
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (47 earlier and 12 new).
@@ -2260,7 +2380,7 @@ Expected: all passed (47 earlier and 12 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -2269,6 +2389,8 @@ git add src/songsheets/files.py tests/unit/test_files.py
 ```bash
 git commit -m "feat(files): replace a file only after a lock check and a dated backup"
 ```
+
+> **As built (`94a198f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: a change during the read itself (size or modified time differ when stat'ed again right after it) stops with nothing written and no backup made, and the changed-during-the-wait message now says a copy of the file as it was read is in `_backups` (commit `3113580`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code.
 
 ---
 
@@ -2318,7 +2440,7 @@ source, are the commands' checks: this module cannot know either.
   - `def check_as_name(name: str, *, folder: Path, suffix: str) -> Path`
   - `def proposed_name(target: Path) -> ProposedName`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports at the top of `tests/unit/test_files.py`:
 
@@ -2523,12 +2645,12 @@ class TestProposedName:
         assert check_as_name(proposed, folder=tmp_path, suffix=".docx") == tmp_path / proposed
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: collection error, `ImportError: cannot import name 'AsNameError'`.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `src/songsheets/files.py`, make the import block below `from __future__ import annotations`:
 
@@ -2635,7 +2757,8 @@ def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
 def _count_new_copies(target: Path) -> int:
     """Count the files beside ``target`` named ``<stem> (new)`` or ``<stem> (new <number>)``.
 
-    The ending must be ``target``'s; letter case is ignored, as Windows ignores it.
+    The ending must be ``target``'s; letter case is ignored, as Windows ignores it. A folder
+    with such a name is not counted.
 
     Raises:
         OSError: the folder cannot be listed.
@@ -2646,7 +2769,9 @@ def _count_new_copies(target: Path) -> int:
         rf"{re.escape(target.suffix)}",
         re.IGNORECASE,
     )
-    return sum(1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name))
+    return sum(
+        1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name) and entry.is_file()
+    )
 
 
 def _new_copies_warning(target: Path, copies: int) -> str:
@@ -2683,7 +2808,7 @@ def proposed_name(target: Path) -> ProposedName:
     )
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_files.py -q --no-testmon`
 Expected: all passed (59 earlier and 32 new).
@@ -2691,7 +2816,7 @@ Expected: all passed (59 earlier and 32 new).
 Run: `uv run ruff format src/songsheets/files.py tests/unit/test_files.py; uv run ruff check --fix src tests; uv run mypy; uv run lint-imports`
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/files.py tests/unit/test_files.py
@@ -2701,11 +2826,13 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): check --as names and propose a (new) name"
 ```
 
+> **As built (`420af84`):** diverged — `_count_new_copies` counts only files, not a folder with such a name (`entry.is_file()`); reason: found while covering the untested cases (fix `71a770f`); that fix left it out of the code block above, now added.
+
 ---
 
 ## After the last task
 
-- [ ] Run the whole gate once, by its parts (each line of `.claude/gate.json`):
+- [x] Run the whole gate once, by its parts (each line of `.claude/gate.json`):
 
 ```bash
 uv run ruff format --check .
@@ -2720,7 +2847,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon 
 Expected: every line clean or passed. The `local` line needs `SONGSHEETS_RULES_DOC` set on
 the machine, as for the foundation plan; this plan adds no `local` test.
 
-- [ ] Check the module against spec section 7.2 once more: no function in `files.py` deletes
+- [x] Check the module against spec section 7.2 once more: no function in `files.py` deletes
   a file it did not make in the same call, and nothing in it opens a lock file.
 
 ## Notes for the plans that use this module
@@ -2786,16 +2913,21 @@ the machine, as for the foundation plan; this plan adds no `local` test.
    says a Word lock is a hidden file and how to see it, and seven tests; Task 6's `--as`
    check also refuses `~$` names.*
 
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 3 | `0e2967d` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_rename_patiently` takes an optional `before_try` check, called before every try (commit `5a0c0bb`). |
+| 4 | `32f021f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_store_backup` decides `made_folder` from `mkdir` itself (deep review Minor 3, `7fd4cc0`). |
+| 5 | `94a198f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: a change during the read itself (size or modified time differ when stat'ed again right after it) stops with nothing written and no backup made, and the changed-during-the-wait message now says a copy of the file as it was read is in `_backups` (commit `3113580`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code. |
+| 6 | `420af84` | `_count_new_copies` counts only files, not a folder with such a name (`entry.is_file()`); reason: found while covering the untested cases (fix `71a770f`); that fix left it out of the code block above, now added. |
+
 ## Resume State
 
-- Last completed task: none (plan not started)
-- Commit SHA: none yet
-- Checkboxes: 0 ticked
-- Next task: Task 1: The `files` module, its constants and its place in the import rules
-- Known-failing tests / caveats: Task 1 edits `pyproject.toml` and
-  `tests/fitness/test_pure_imports.py`, which sibling wave-1 plans also edit; merge by keeping
-  every module listed, as "The wave-1 import layers" says, and add `"files"` to the
-  `TestAllowedInternal` row of every module in an entry above `files`'s (Task 1, Step 5)
-- Plan changes before execution: on 2026-12-08 the four open questions were answered and
-  folded into Tasks 2 to 6 (Word lock files and their hidden-file note, retries of every
-  rename into place, the `(new)` copies warning); nothing is implemented yet
+- Last completed task: Task 6: `--as` names and the proposed `(new)` name
+- Commit SHA: 4df91a1
+- Checkboxes: 34/34 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: full gate green at 0b77e31 (1967 passed / 51 deselected; fitness 154 passed; local 51 passed); this repo has no scripts/plan_end_gate.py, so the plan's After-the-last-task gate served as the plan-boundary backstop. Shared files pyproject.toml and tests/fitness/test_pure_imports.py list only files plus the six core modules; merge per The wave-1 import layers.

@@ -1628,7 +1628,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | Piece | Build step | Plan | State |
 |---|---|---|---|
 | Repository setup and core library | 1 | `2026-12-06-song-sheets-foundation.md` | Built |
-| `files` | 2 | `2026-12-08-song-sheets-files.md` | Plan written |
+| `files` | 2 | `2026-12-08-song-sheets-files.md` | Built |
 | `render` | 2 | `2026-12-08-song-sheets-render.md` | Built |
 | `compose` (single-song charts and lyrics sheets) | 2 | `2026-12-08-song-sheets-compose.md` | Plan written |
 | `importers` (reading one chart, lyrics sheet or text file) | 3 | `2026-12-08-song-sheets-importers.md` | Plan written |

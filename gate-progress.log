@@ -36,3 +36,10 @@ ac61c5f task 3: test_cli + fitness 173 passed
 after-last-task: final gate 1986 not-local + 162 fitness + 51 local passed at 48d39ef
 ae1fa3e Task 9 (rule-checker): test_command_check + test_check + test_pure_imports + test_cli 348 passed; test_command_check 10 passed after fixes
 81aa963 rule-checker plan end: full gate 2421 passed (no testmon, -n auto, local included); ruff, lint-imports, mypy clean
+3c393fd task 1 (files plan): files + fitness 106 passed
+78383a3 task 2 (files plan): test_files 25 passed
+0e2967d task 3 (files plan): test_files 34 passed
+32f021f task 4 (files plan): test_files 47 passed
+94a198f task 5 (files plan): test_files 59 passed
+420af84 task 6 (files plan): test_files 91 passed
+0b77e31 files plan complete: full gate 1967 passed (51 local deselected); fitness 154; local 51

@@ -930,6 +930,19 @@ class TestIsChordOnly:
             ("   G", Sheet.KEYED_CHART, False),
             ("4  | 1", Sheet.NUMBERS_CHART, False),
             ("", Sheet.KEYED_CHART, False),
+            ("G C | D x2", Sheet.KEYED_CHART, True),
+            ("G C | D X3", Sheet.KEYED_CHART, True),
+            ("G x1", Sheet.KEYED_CHART, True),
+            ("6m 1 | 4 x2", Sheet.NUMBERS_CHART, True),
+            ("x2 G C", Sheet.KEYED_CHART, False),
+            ("G x2 C", Sheet.KEYED_CHART, False),
+            ("x2", Sheet.KEYED_CHART, False),
+            ("| x2", Sheet.KEYED_CHART, False),
+            ("G C x2 x2", Sheet.KEYED_CHART, False),
+            ("G C 2x", Sheet.KEYED_CHART, False),
+            ("G C (x2)", Sheet.KEYED_CHART, False),
+            ("G C x", Sheet.KEYED_CHART, False),
+            ("G - C - D", Sheet.KEYED_CHART, False),
         ],
     )
     def test_spacing_and_spelling(self, text: str, sheet: Sheet, expected: bool) -> None:
@@ -952,6 +965,21 @@ class TestCheckRuns:
         # Arrange
         cue = line(run("Verse 1  ", bold=True), run("lorem", 11, bold=True, italic=True))
         doc = chart(cue, CHORDS, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_repeat_count_ends_a_chord_line(self) -> None:
+        """When a bold chord line ends with a repeat count, check_runs should report nothing.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        chords = line(run("G C | D x2", bold=True), break_bold=True)
+        doc = chart(VERSE, chords, VERSE, LYRIC)
 
         # Act
         findings = check_runs(numbered_lines(doc), KEYED)
@@ -1951,6 +1979,51 @@ class TestCheckChartLines:
 
         # Assert
         assert findings == []
+
+    @pytest.mark.parametrize(
+        ("kind", "text"),
+        [
+            pytest.param(KEYED, "G C | D x2", id="keyed"),
+            pytest.param(NUMBERS, "6m 1 | 4 x2", id="numbers"),
+        ],
+    )
+    def test_chord_only_line_with_a_repeat_count(self, kind: Kind, text: str) -> None:
+        """When a chord-only line ends with a repeat count, nothing should be reported.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, line(run(text, bold=True)), VERSE, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), kind)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize(
+        ("text", "rule"),
+        [
+            pytest.param("x2 G C", "6.7", id="count first"),
+            pytest.param("G x2 C", "6.7", id="count in the middle"),
+            pytest.param("x2", "2.3", id="count alone"),
+            pytest.param("G C x2 x2", "6.7", id="two counts"),
+            pytest.param("G - C - D", "6.7", id="dashes"),
+        ],
+    )
+    def test_chord_line_with_a_misplaced_repeat_count(self, text: str, rule: str) -> None:
+        """When a repeat count is not the last token, check_chart_lines should judge as before.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, line(run(text, bold=True)), VERSE, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.rule for finding in findings] == [rule]
 
     @pytest.mark.parametrize(("label", "expected"), [("Turn", 1), ("Refrain", 0), ("Reading", 0)])
     def test_labels(self, label: str, expected: int) -> None:

@@ -596,6 +596,9 @@ def looks_like_label(text: str) -> bool:
     )
 
 
+_REPEAT_COUNT = re.compile(r"[xX][0-9]+")
+
+
 def _holds_a_chord(text: str, sheet: Sheet) -> bool:
     """Whether some token of ``text`` is a chord (not a bar) in the ``sheet`` chart's spelling.
 
@@ -609,13 +612,16 @@ def is_chord_only(text: str, sheet: Sheet) -> bool:
 
     It has one space between tokens and every token is a chord or a bar in the chart's
     spelling. A chord line over a lyric is spaced to its syllables, so it has a run of spaces
-    somewhere or starts with spaces. One chord alone counts: a turnaround or a hold.
+    somewhere or starts with spaces. One chord alone counts: a turnaround or a hold. One
+    repeat count (``x2``) may be the last token, after at least one chord.
     """
-    return (
-        bool(text.strip())
-        and not text.startswith(" ")
-        and "  " not in text.strip()
-        and all(_is_chord(token, sheet) for token in text.split())
+    if not text.strip() or text.startswith(" ") or "  " in text.strip():
+        return False
+    tokens = text.split()
+    if len(tokens) > 1 and _REPEAT_COUNT.fullmatch(tokens[-1]):
+        tokens = tokens[:-1]
+    return any(token != "|" for token in tokens) and all(
+        _is_chord(token, sheet) for token in tokens
     )
 
 

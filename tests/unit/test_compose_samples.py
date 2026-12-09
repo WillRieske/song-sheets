@@ -6,8 +6,11 @@ syllable by more than 0.8 pt. The rendered comparison in LibreOffice comes with 
 
 Both chart copies carry the road map ``V1-C-V2-C-V3-CC`` and agree chord for chord, so
 each chart matches its copy in every line but the chord lines, and those are compared by
-chord names and positions. The chart copies were made before decision 12, so their cue
-ordinal endings are put on the line first (:func:`ordinals_on_the_line`).
+chord names and positions. The numbers sample does not agree on the lines of
+``NUMBERS_FIXTURE_OFF_SYLLABLE``: its hand-placed chords sit off their syllables there, so those
+lines are bounded by ``NUMBERS_FIXTURE_LARGEST_MOVE`` instead. The chart copies were made
+before decision 12, so their cue ordinal endings are put on the line first
+(:func:`ordinals_on_the_line`).
 """
 
 from dataclasses import replace
@@ -40,6 +43,9 @@ On these lines a chord of the numbers sample starts up to 4.0 pt from the syllab
 to, so a chord rebuilt on its syllable is up to 4.5 pt from the sample's. The rebuilt chart is
 the one on its syllables (``test_no_chord_is_off_its_syllable``); the sample is not changed.
 """
+
+NUMBERS_FIXTURE_LARGEST_MOVE = 4448
+"""The farthest, in millipoints, a rebuilt numbers chord may start from the sample's chord."""
 
 
 def ordinals_on_the_line(document: Document) -> Document:
@@ -248,3 +254,4 @@ class TestNumbersChart:
         ]
         over = {number for number, _, _, move in compared if move > SAMPLE_ALLOWANCE}
         assert over == NUMBERS_FIXTURE_OFF_SYLLABLE
+        assert max(move for _, _, _, move in compared) <= NUMBERS_FIXTURE_LARGEST_MOVE

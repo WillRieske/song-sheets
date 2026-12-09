@@ -3874,7 +3874,7 @@ plan. The file is only read.
   - `def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) -> Report`
     (raises `CheckError` whose message holds `str(path)`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, add `Report,` (after `Kind,`), `check_file,` (after
 `check_ends,`) and `check_page_count,` (after `check_page,`) to the names imported from
@@ -4043,7 +4043,7 @@ class TestCheckFile:
         assert str(caught.value).startswith(str(path))
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -4051,7 +4051,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'Report'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the import block with:
 
@@ -4132,7 +4132,7 @@ def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) 
     return Report(kind, pages, tuple(findings))
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -4140,7 +4140,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -4150,7 +4150,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -4161,6 +4161,8 @@ git commit -m "feat(check): count pages, build the report and check a file by pa
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ba7fec7`):** matches plan.
 
 ### Task 9: The `sheets check` command (depends on the `render` plan)
 

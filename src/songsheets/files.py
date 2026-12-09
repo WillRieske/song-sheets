@@ -24,6 +24,7 @@ import contextlib
 import itertools
 import os
 import re
+import stat
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -432,7 +433,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     1. A lock file beside ``target`` stops it.
     2. If ``target`` already holds exactly ``data``, nothing is written, no backup is made,
        and None is returned. (A command that compares Word sheets by rendering them does
-       that before calling this.)
+       that before calling this.) A read-only ``target`` is refused here, before any backup.
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
@@ -449,13 +450,14 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         FileSafetyError: ``target`` does not exist (a missing file is written with
             :func:`write_new`).
         BackupError: the backup could not be made; nothing is written.
-        WriteError: ``target`` could not be read or replaced (it may be open in an editor);
-            it is unchanged and no backup is left.
+        WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
+            in an editor); it is unchanged and no backup is left.
 
     """
     ensure_unlocked([target])
     try:
         existing = target.read_bytes()
+        read_only = bool(target.stat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
     except FileNotFoundError as error:
         raise FileSafetyError(
             f"{target.name} does not exist, so there is nothing to replace"
@@ -466,6 +468,11 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         ) from error
     if existing == data:
         return None
+    if read_only:
+        raise WriteError(
+            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
+            "file's Properties to replace it"
+        )
     backup = _store_backup(target, existing, datetime.now() if now is None else now)
     try:
         temp = _write_temp(target.parent, data)

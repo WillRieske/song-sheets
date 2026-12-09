@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import stat
 from collections.abc import Callable
 from datetime import datetime
 from io import BufferedWriter
@@ -1366,6 +1367,30 @@ class TestReplaceWithBackup:
 
         # Assert
         assert len(tries) == 1
+        assert pauses == []
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_read_only_file_is_refused_before_any_backup(
+        self, tmp_path: Path, pauses: list[float]
+    ) -> None:
+        """When the file is read-only, replace_with_backup should say so and make no backup.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        target.chmod(stat.S_IREAD)
+
+        # Act
+        try:
+            with pytest.raises(WriteError, match=r"Lorem Ipsum - G\.docx is read-only") as caught:
+                replace_with_backup(target, b"dolor sit amet", now=_NOW)
+        finally:
+            target.chmod(stat.S_IWRITE)
+
+        # Assert
+        assert "nothing was written" in str(caught.value)
         assert pauses == []
         assert target.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]

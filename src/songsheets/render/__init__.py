@@ -10,6 +10,10 @@ input file, and no existing file is replaced. LibreOffice is the reference rende
 
 from __future__ import annotations
 
+import enum
+from dataclasses import dataclass
+from pathlib import Path
+
 from .errors import ProgramMissingError, RenderError, RenderFailedError, RenderTimeoutError
 from .ghostscript import GHOSTSCRIPT_TIMEOUT_S, characters, page_count, page_images
 from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, libreoffice_profile
@@ -25,6 +29,7 @@ __all__ = [
     "POWERSHELL",
     "WORD_TIMEOUT_S",
     "Char",
+    "Engine",
     "LibreOfficeProfile",
     "Page",
     "Program",
@@ -32,6 +37,7 @@ __all__ = [
     "RenderError",
     "RenderFailedError",
     "RenderTimeoutError",
+    "Rendering",
     "WordHost",
     "characters",
     "convert",
@@ -40,5 +46,54 @@ __all__ = [
     "libreoffice_profile",
     "page_count",
     "page_images",
+    "render",
     "word_to_pdf",
 ]
+
+
+class Engine(enum.Enum):
+    """Which program turns the ``.docx`` into a PDF (decision D4)."""
+
+    LIBREOFFICE = "LibreOffice"
+    WORD = "Microsoft Word"
+
+
+@dataclass(frozen=True)
+class Rendering:
+    """What `render` made: the PDF, its page count, its characters, and any page images."""
+
+    pdf: Path
+    page_count: int
+    pages: tuple[Page, ...]
+    images: tuple[Path, ...]
+
+
+def render(
+    docx: Path,
+    out_dir: Path,
+    *,
+    engine: Engine = Engine.LIBREOFFICE,
+    image_dpi: int | None = None,
+    profile: LibreOfficeProfile | None = None,
+    word_host: WordHost | None = None,
+) -> Rendering:
+    """Render ``docx`` into ``out_dir``: the PDF, its pages and characters, and maybe images.
+
+    ``out_dir`` gets ``<stem>.pdf`` and, when ``image_dpi`` is given, ``<stem>-<n>.png``;
+    no existing file is replaced. ``profile`` is used by LibreOffice, ``word_host`` by
+    Word. Raises `RenderFailedError` when the page count and the pages of text disagree.
+    """
+    if engine is Engine.LIBREOFFICE:
+        pdf = convert(docx, out_dir, "pdf", profile=profile)
+    else:
+        pdf = word_to_pdf(docx, out_dir, host=word_host)
+    count = page_count(pdf)
+    pages = characters(pdf)
+    if len(pages) != count:
+        raise RenderFailedError(
+            GHOSTSCRIPT.name,
+            None,
+            f"{pdf.name} has {count} pages but text was read from {len(pages)}",
+        )
+    images = () if image_dpi is None else page_images(pdf, out_dir, dpi=image_dpi)
+    return Rendering(pdf, count, pages, images)

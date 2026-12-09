@@ -3223,7 +3223,7 @@ runs it once by hand.
   - `def stray_pids(before: Mapping[int, ProcessInfo], after: Mapping[int, ProcessInfo]) -> list[int]` (new, windowless, `/Automation`; sorted)
   - `def pick_stray(candidates: Sequence[int]) -> int | None` (the one candidate; `None` when there are none or more than one)
 
-- [ ] **Step 1: Write the failing unit tests**
+- [x] **Step 1: Write the failing unit tests**
 
 Create `tests/unit/test_render_word.py`:
 
@@ -3378,7 +3378,7 @@ class TestReadPidFile:
         assert read_pid_file(path) is None
 ```
 
-- [ ] **Step 2: Write the stand-in host and the failing integration tests**
+- [x] **Step 2: Write the stand-in host and the failing integration tests**
 
 Create `tests/integration/stand_ins/fake_word.py`:
 
@@ -3621,12 +3621,12 @@ class TestWordToPdf:
         assert existing.read_bytes() == b"lorem"
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.word'`.
 
-- [ ] **Step 4: Write the PowerShell script**
+- [x] **Step 4: Write the PowerShell script**
 
 Create `src/songsheets/render/word_export.ps1` (this is the script probed on 2026-12-08;
 note `[ref]$false` in `Close` and `Quit`, which plain `0` does not satisfy):
@@ -3666,7 +3666,7 @@ try {
 exit 0
 ```
 
-- [ ] **Step 5: Write `word.py`**
+- [x] **Step 5: Write `word.py`**
 
 Create `src/songsheets/render/word.py`:
 
@@ -3942,12 +3942,12 @@ from .word import WORD_TIMEOUT_S, WordHost, default_word_host, word_to_pdf
 and add `"WORD_TIMEOUT_S"`, `"WordHost"`, `"default_word_host"` and `"word_to_pdf"` to
 `__all__`, keeping it sorted.
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
 Expected: PASS (24 tests).
 
-- [ ] **Step 7: Run the real script once by hand (only on a machine with Word)**
+- [x] **Step 7: Run the real script once by hand (only on a machine with Word)**
 
 Word is optional and not in CI, so this is a manual check, not a test. Skip it, and say so
 in the task report, when `reg query HKCR\Word.Application\CurVer` finds nothing. Otherwise
@@ -3961,7 +3961,7 @@ Expected: it prints a path ending in `lorem-sample-keyed.pdf` in about 10 s, and
 `powershell -NoProfile -Command "Get-Process WINWORD -ErrorAction SilentlyContinue"`
 lists no Word process that was not running before. Delete the printed folder afterward.
 
-- [ ] **Step 8: Run the checks**
+- [x] **Step 8: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -3972,7 +3972,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: all pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add src/songsheets/render/word.py src/songsheets/render/word_export.ps1 src/songsheets/render/__init__.py tests/integration/stand_ins/fake_word.py tests/unit/test_render_word.py tests/integration/test_render_word.py
@@ -3981,6 +3981,8 @@ git add src/songsheets/render/word.py src/songsheets/render/word_export.ps1 src/
 ```bash
 git commit -m "feat(render): export with Word as an optional second opinion, with a time limit"
 ```
+
+> **As built (`2fbabfa`):** diverged — `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks.
 
 ---
 
@@ -4356,6 +4358,7 @@ process that was running before the run started is the user's; leave it.
 | 3 | `cd9372b` | `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff. |
 | 4 | `146b287` | `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff. |
 | 5 | `c085579` | `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff. |
+| 6 | `2fbabfa` | `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks. |
 
 ## Resume State
 

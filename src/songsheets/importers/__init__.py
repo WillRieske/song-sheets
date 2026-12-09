@@ -67,6 +67,16 @@ def import_word(
     else:
         result = read_lyrics_sheet(lines, options)
     notes = list(result.notes)
+    tabs = document.left_behind.get("tabs", 0)
+    if tabs:
+        notes.append(
+            Note(
+                NoteKind.GUESSED,
+                f"the file held {tabs} {'tab' if tabs == 1 else 'tabs'}, which "
+                "were not read; the Word reader does not say which lines, so check the chords "
+                "on every chord line",
+            )
+        )
     fonts = other_fonts(document)
     if fonts:
         notes.append(

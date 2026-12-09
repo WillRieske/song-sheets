@@ -403,6 +403,48 @@ class TestImportWord:
         # Assert
         assert result.kind is SourceKind.LOOSE_CHART
 
+    @pytest.mark.parametrize(("tabs", "count"), [(1, "1 tab"), (3, "3 tabs")])
+    def test_tabs_in_the_file_are_noted_as_a_guess(self, tabs: int, count: str) -> None:
+        """When the Word file held tabs, import_word should note them, never their line text.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            authors("Ipsum"),
+            roadmap("V1"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "G"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+        document = replace(document, left_behind={"tabs": tabs})
+
+        # Act
+        result = import_word(document, "Lorem - G.docx")
+
+        # Assert
+        tab_notes = [found for found in result.notes if "tab" in found.text]
+        assert [found.kind for found in tab_notes] == [NoteKind.GUESSED]
+        assert tab_notes[0].text.startswith(f"the file held {count}, which")
+        assert "check the chords" in tab_notes[0].text
+
+    def test_a_file_with_no_tabs_has_no_tab_note(self) -> None:
+        """When the Word file held no tab, import_word should make no note about tabs.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = chart(title("Lorem"), authors("Ipsum"), spacer(), lyric("Dolor sit"), ccli())
+
+        # Act
+        result = import_word(document, "Lorem - lyrics.docx")
+
+        # Assert
+        assert not [found for found in result.notes if "tab" in found.text]
+
     def test_a_lyrics_sheet_is_told_from_a_chart(self) -> None:
         """When a Word file has no chord lines, import_word should read it as a lyrics sheet.
 

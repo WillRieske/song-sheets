@@ -25,7 +25,18 @@ from songsheets.importers import (
     import_word,
 )
 from songsheets.importers.lines import TAB_MARKER, word_lines
-from tests.chart_helpers import authors, ccli, chart, chords, label, lyric, roadmap, spacer, title
+from tests.chart_helpers import (
+    authors,
+    ccli,
+    chart,
+    chord_line,
+    chords,
+    label,
+    lyric,
+    roadmap,
+    spacer,
+    title,
+)
 from tests.docx_helpers import write_body, write_docx
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -598,6 +609,50 @@ class TestImportWord:
         with pytest.raises(SongImportError) as raised:
             import_word(document, "Lorem - G.docx")
         assert str(raised.value) == expected
+
+    def test_a_tab_on_a_chord_only_line_with_nothing_under_it_is_refused(self) -> None:
+        """When an intro chord line holds a tab, import_word should refuse it, naming the line.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem ipsum"),
+            spacer(),
+            label("Intro"),
+            tabbed(chord_line("G C")),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem ipsum dolor", {0: "G", 6: "C"}),
+            lyric("Lorem ipsum dolor"),
+        )
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match=r"^line 4 holds a tab, so the chords"):
+            import_word(document, "Lorem - G.docx")
+
+    def test_a_tab_on_a_label_under_a_chord_only_line_is_noted_not_refused(self) -> None:
+        """When a label under a chord-only line holds a tab, import_word should note it.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem ipsum"),
+            spacer(),
+            label("Intro"),
+            chord_line("G C"),
+            tabbed(label("Verse 1 amet")),
+            chords("Lorem ipsum dolor", {0: "G", 6: "C"}),
+            lyric("Lorem ipsum dolor"),
+        )
+
+        # Act
+        result = import_word(document, "Lorem - G.docx")
+
+        # Assert
+        tab_notes = [found.text for found in result.notes if "tab" in found.text]
+        assert tab_notes == ["line 5 held a tab, read as a space"]
 
     def test_a_tab_on_a_loose_chart_chord_line_is_refused(self) -> None:
         """When a loose chart's chord line holds a tab, import_word should refuse it too.

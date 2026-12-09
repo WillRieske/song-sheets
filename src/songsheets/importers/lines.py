@@ -138,7 +138,7 @@ def other_fonts(document: Document) -> tuple[str, ...]:
         for paragraph in document.paragraphs
         for line in paragraph.lines
         for run in line.runs
-        if run.text.strip() and run.font not in ("Arial", _SYMBOL_FONT)
+        if run.text.replace(TAB_MARKER, "").strip() and run.font not in ("Arial", _SYMBOL_FONT)
     }
     return tuple(sorted(found))
 

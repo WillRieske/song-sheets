@@ -54,7 +54,8 @@ class Imported:
 
     ``numbers`` says the chart was written in numbers. ``key_origin`` says where ``{key}``
     came from (``None`` for a words-only source). ``left_behind`` counts what the Word file
-    held that a song source cannot (pictures, comments, highlights: ``docx_io`` keys).
+    held that a song source cannot (pictures, comments, highlights: ``docx_io`` keys). ``tabs``
+    is counted there even when the tabs were read as spaces and named in a note.
     """
 
     song: Song

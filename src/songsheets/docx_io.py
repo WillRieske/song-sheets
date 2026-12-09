@@ -26,6 +26,8 @@ cannot carry (a count is also the sign that a size or format may have been read 
 A tab in a run's text is dropped and counted under ``tabs``. A reader that needs the gap
 (``notes``, where a reading may hold a tab) passes ``tab_text=" "`` to ``read_docx`` or
 ``from_bytes``; the tab is then read as that text and still counted.
+The importers pass a marker character (a private-use one) as ``tab_text`` so that they can
+name the lines that held a tab.
 """
 
 import io

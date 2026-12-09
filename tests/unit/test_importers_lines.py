@@ -195,6 +195,20 @@ class TestOtherFonts:
         # Assert
         assert found == ()
 
+    def test_a_run_holding_only_a_tab_is_not_a_font_in_use(self) -> None:
+        """When a run of another font holds only a tab marker, other_fonts should not name it.
+
+        Function under test: :func:`songsheets.importers.lines.other_fonts`
+        """
+        # Arrange
+        doc = document((Run("Lorem", 12), Run(TAB_MARKER, 12, font="Calibri")))
+
+        # Act
+        found = other_fonts(doc)
+
+        # Assert
+        assert found == ()
+
 
 class TestTextLines:
     """Tests of :func:`songsheets.importers.lines.text_lines`."""

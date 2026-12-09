@@ -272,7 +272,7 @@ back the same, so no later command writes a source that `chordpro.read` would re
   - `class NoteList` with `guessed(text)`, `changed(text)`, `left_out(text)`, `all() -> tuple[Note, ...]`
   - `def checked_song(song: Song) -> Song` (raises `SongImportError`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_result.py`:
 
@@ -361,7 +361,7 @@ class TestCheckedSong:
             checked_song(song)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_result.py -q --no-testmon
@@ -369,7 +369,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers'`.
 
-- [ ] **Step 3: Write the package and `result.py`**
+- [x] **Step 3: Write the package and `result.py`**
 
 Create `src/songsheets/importers/__init__.py` (Task 13 adds the entry points):
 
@@ -498,7 +498,7 @@ def checked_song(song: Song) -> Song:
     return song
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_result.py -q --no-testmon
@@ -510,7 +510,7 @@ uv run mypy
 Expected: `4 passed`; ruff `All checks passed!` and the files already formatted; mypy
 `Success`. (mypy may also pass before Step 5: it does not read the import-linter contract.)
 
-- [ ] **Step 5: Add `importers` to the import layers (shared file: `pyproject.toml`)**
+- [x] **Step 5: Add `importers` to the import layers (shared file: `pyproject.toml`)**
 
 This is the only change to `pyproject.toml` in this plan. It may conflict with sibling plans
 that add modules to the same list; keep every sibling's module when merging. In the
@@ -542,7 +542,7 @@ Never add `importers` to the `chordpro` entry (it imports those modules), to the
 entry, or above the command modules. If a sibling merged later makes its own entry for
 `check`, `notes` or `service`, join the two into one entry the same way.
 
-- [ ] **Step 6: Add `importers` to the fitness test's module sets (shared file)**
+- [x] **Step 6: Add `importers` to the fitness test's module sets (shared file)**
 
 In `tests/fitness/test_pure_imports.py`, `TestLoadRules`, replace the test
 `test_the_real_rules_are_the_six_modules_and_the_placement_pair`'s docstring first line (the
@@ -595,7 +595,7 @@ the branch:
 Write a changed row on one line, then run
 `uv run ruff format tests/fitness/test_pure_imports.py`.
 
-- [ ] **Step 7: Run the import checks and the fitness tests**
+- [x] **Step 7: Run the import checks and the fitness tests**
 
 ```bash
 uv run lint-imports
@@ -606,7 +606,7 @@ Expected: `Contracts: 2 kept, 0 broken.`; every fitness test passes, with
 `importers/__init__.py` and `importers/result.py` now checked for standard-library-only
 imports.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/songsheets/importers/__init__.py src/songsheets/importers/result.py tests/unit/test_importers_result.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -618,6 +618,8 @@ git commit -m "feat(importers): add the importers package, its result types and 
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
+> **As built (`fa4dae2`):** diverged — `checked_song` no longer prints the underlying `ChordProError` text: it names the failing header field, or the section and line, and the kind of character, never a word; `ImportOptions.ccli_license` is `field(repr=False)`; new `withhold_license` drops and notes a title, composer or copyright holding the church's license number; reason: deep review part A Important 1 (`25bb328`), Important 3 and Important 2 backstop (`2cc969a`). Later, `place_of` is the one place helper (a house label in full, an unknown one never printed: "line N", or "section K, line N"), `checked_song`'s errors use it, and `parenthesize_header`, `has_brackets` and `parenthesized` write brackets and braces as parentheses with one CHANGED note per field or line; reason: deep review part B Important 5 and part A's brackets finding, the user's decisions of 2026-12-09 (`b4ce172`, `b49161e`).
+
 ### Task 2: Keys in a chart's file name, and the relative major of a minor key
 
 Spec section 4.5 (the reference key) and 12.3 (plain-chart names, names with a note, minor
@@ -628,7 +630,7 @@ one small, separate step, because `chords.py` is shared with sibling plans.
 
 **Files:**
 
-- Modify (shared): `src/songsheets/chords.py` (add `relative_major` above `_relative_major`)
+- Modify: `src/songsheets/chords.py` (shared; add `relative_major` above `_relative_major`)
 - Create: `src/songsheets/importers/names.py`
 - Test: `tests/unit/test_chords_relative_major.py`, `tests/unit/test_importers_names.py`
   (create both; the first is a file of its own so `tests/unit/test_chords.py` is not touched)
@@ -645,7 +647,7 @@ one small, separate step, because `chords.py` is shared with sibling plans.
   - `major_key(written: str) -> tuple[str, bool]` (the major key, and whether `written`
     was minor; raises `ChordError`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_chords_relative_major.py`:
 
@@ -802,7 +804,7 @@ class TestMajorKey:
             major_key("C#")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords_relative_major.py tests/unit/test_importers_names.py -q --no-testmon
@@ -811,7 +813,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords
 Expected: two collection errors, `ImportError: cannot import name 'relative_major' from
 'songsheets.chords'` and `ModuleNotFoundError: No module named 'songsheets.importers.names'`.
 
-- [ ] **Step 3: Add `relative_major` to `chords` (shared file)**
+- [x] **Step 3: Add `relative_major` to `chords` (shared file)**
 
 In `src/songsheets/chords.py`, insert this function directly above
 `def _relative_major(tonic: str) -> str:` and change nothing else:
@@ -830,7 +832,7 @@ def relative_major(key: str) -> str:
     return _relative_major(tonic)
 ```
 
-- [ ] **Step 4: Write `names.py`**
+- [x] **Step 4: Write `names.py`**
 
 Create `src/songsheets/importers/names.py`:
 
@@ -916,7 +918,7 @@ def major_key(written: str) -> tuple[str, bool]:
     return check_key(written), False
 ```
 
-- [ ] **Step 5: Run the tests and checks and see them pass**
+- [x] **Step 5: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chords_relative_major.py tests/unit/test_importers_names.py tests/unit/test_chords.py -q --no-testmon
@@ -929,7 +931,7 @@ uv run lint-imports
 Expected: every test passes (`36` in the two new files, plus `test_chords.py` unchanged);
 ruff, mypy and lint-imports clean.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/chords.py src/songsheets/importers/names.py tests/unit/test_chords_relative_major.py tests/unit/test_importers_names.py
@@ -940,6 +942,8 @@ git commit -m "feat(importers): read keys, capo and note from a chart's file nam
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`743ba6f`):** diverged — `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. Later, `same_key` compares keys by major key, so `F#` and `Gb`, or `Bm` and `D`, are no clash; the tail reads `G, A` (a space after the comma), `capo3`, several parenthesized notes joined with a semicolon and an en or em dash before the keys; reason: deep review part A Minor 1 (`be9421c`) and Minor 5 (`af76149`).
 
 ### Task 3: Section labels: kind, house spelling and cue
 
@@ -965,7 +969,7 @@ loose charts and text files, which have no bold to tell a label from a lyric.
     more spaces
   - `looks_like_label(text: str) -> bool`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_labels.py`:
 
@@ -1063,7 +1067,7 @@ class TestLooksLikeLabel:
         assert not looks_like_label(text)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_labels.py -q --no-testmon
@@ -1071,7 +1075,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.labels'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/labels.py`:
 
@@ -1172,7 +1176,7 @@ def split_cue(text: str) -> tuple[str, str]:
     return parts[0], parts[1].strip() if len(parts) > 1 else ""
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_labels.py -q --no-testmon
@@ -1184,7 +1188,7 @@ uv run lint-imports
 
 Expected: `27 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/labels.py tests/unit/test_importers_labels.py
@@ -1195,6 +1199,8 @@ git commit -m "feat(importers): read section labels in the house spelling"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`a052000`):** diverged — `_squashed` is the one key normalization for the spellings table, with a test for an unknown label's changed flag; reason: deep review part A Minor 7 and Minor 8 (`29978a9`). Later, `is_house_label` says whether a label is a known word with at most a number and a `*`, so a line of the song's words that starts with a label word is not printed as one; reason: deep review part B Important 5, the user's decision of 2026-12-09 (open question 1, option C) (`b4ce172`).
 
 ### Task 4: The CCLI line
 
@@ -1218,7 +1224,7 @@ returned only so the caller can compare it with the church's; it never reaches t
   - `read_ccli_line(text: str) -> CcliLine | None`
   - `COPYRIGHT_SIGN = chr(0xA9)`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_ccli.py`:
 
@@ -1313,7 +1319,7 @@ class TestReadCcliLine:
         assert found is None
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_ccli.py -q --no-testmon
@@ -1321,7 +1327,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.ccli'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/ccli.py`:
 
@@ -1401,7 +1407,7 @@ def read_ccli_line(text: str) -> CcliLine | None:
     return CcliLine(ccli=ccli, copyright=copyright_text, composer=composer, license=license_number)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_ccli.py -q --no-testmon
@@ -1413,7 +1419,7 @@ uv run lint-imports
 
 Expected: `12 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/ccli.py tests/unit/test_importers_ccli.py
@@ -1424,6 +1430,8 @@ git commit -m "feat(importers): read the CCLI line's number, copyright and autho
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`760a593`):** diverged — `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). Later, `read_ccli_line` instead returns `None` when the leftover copyright or authors text holds a license label in any spelling (`licen[cs]e`, `lic.`, `CCLI`) or `#` and a digit, six more near shapes are tested, `CcliLine` and `ImportOptions` reprs are tested, and the dead authors check is gone; reason: deep review part A Important 2 (`2cc969a`), Important 3 and Minor 7 (`29978a9`).
 
 ### Task 5: The road map line: road map, tempo and `Key:`
 
@@ -1446,7 +1454,7 @@ is the chart reader's decision (Task 10): only on a keyed or loose chart.
   - `@dataclass(frozen=True) class HeaderLine: roadmap: str | None; tempo: str | None; key: str | None; has_key_field: bool; unread: tuple[str, ...]`
   - `read_header_line(text: str) -> HeaderLine | None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_header.py`:
 
@@ -1525,7 +1533,7 @@ class TestReadHeaderLine:
         assert found is None
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_header.py -q --no-testmon
@@ -1533,7 +1541,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.header'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/header.py`:
 
@@ -1596,7 +1604,7 @@ def read_header_line(text: str) -> HeaderLine | None:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_header.py -q --no-testmon
@@ -1608,7 +1616,7 @@ uv run lint-imports
 
 Expected: `11 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/header.py tests/unit/test_importers_header.py
@@ -1619,6 +1627,8 @@ git commit -m "feat(importers): read a chart's road map line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`3cb402c`):** diverged — the key is read case-sensitively (`key: g` is not read and the file name's key is used), the road map may be written with spaced hyphens or en and em dashes and may follow the tempo or `Key:`, and the parts removed are cut by span; reason: deep review part A Important 4 (`f848922`) and Minor 2 (`82910cc`).
 
 ### Task 6: Cleaning a lyric line
 
@@ -1641,7 +1651,7 @@ two letters is a spaced hyphen; the CCLI line is never cleaned (Task 4 reads it 
   - `clean_lyric(raw: str) -> CleanLyric`
   - `CURLY_APOSTROPHE = chr(0x2019)`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_lyric.py`:
 
@@ -1721,7 +1731,7 @@ class TestCleanLyric:
         assert clean.index[len(raw)] == len(clean.text)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyric.py -q --no-testmon
@@ -1729,7 +1739,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.lyric'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/lyric.py`:
 
@@ -1797,7 +1807,7 @@ def clean_lyric(raw: str) -> CleanLyric:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyric.py -q --no-testmon
@@ -1809,7 +1819,7 @@ uv run lint-imports
 
 Expected: `11 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/lyric.py tests/unit/test_importers_lyric.py
@@ -1820,6 +1830,8 @@ git commit -m "feat(importers): clean lyric lines for a song source"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`adc48ec`):** diverged — `clean_lyric` turns tabs and no-break spaces into spaces and drops zero-width spaces; reason: deep review part A Minor 3 (`37ba0a5`).
 
 ### Task 7: Measured lines from a Word file or a text file
 
@@ -1852,7 +1864,7 @@ say that positions measured as Arial are a guess.
   - `other_fonts(document: Document) -> tuple[str, ...]`
   - `text_lines(text: str) -> tuple[SourceLine, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_lines.py`:
 
@@ -1977,7 +1989,7 @@ class TestTextLines:
         assert (lines[0].space, lines[0].allowance) == (1, 0)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lines.py -q --no-testmon
@@ -1985,7 +1997,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.lines'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/lines.py`:
 
@@ -2134,7 +2146,7 @@ def text_lines(text: str) -> tuple[SourceLine, ...]:
     return tuple(lines)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lines.py -q --no-testmon
@@ -2146,7 +2158,7 @@ uv run lint-imports
 
 Expected: `5 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/lines.py tests/unit/test_importers_lines.py
@@ -2157,6 +2169,8 @@ git commit -m "feat(importers): measure each character of a Word or text line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`80810bb`):** diverged — `Spelling.name` takes the item's position on the chord line and names it ("line 4: the 3rd item on the chord line is not a chord"), never the word; `Spelling.reads` says whether a word is a chord of the chart's own spelling and `note_text` brackets only those; `chord_only_line` takes `notes` and `where`; a chord goes to the nearest non-space letter; a bar at the end of the words follows at least one space; a lead-in is the first chord token, even after a bar; one note covers all bars over the words of a line; brackets and braces in the words, and brackets in a cue, are written as parentheses with one CHANGED note per line; reason: deep review part B Important 6 and Minor 3, 4, 5, 8, the user's decision of 2026-12-09 (open question 2, option B) and part A's brackets finding (decision 5 of 2026-12-09) (`abca06e`, `b49161e`); the lead-in allowance, half-space rounding and `^one beat` cue are now tested (Important 8, `abca06e`). Later, a lyric line's cue is never positioned (`positioned=False`), as it always lands after the words; reason: re-review of the review fixes, 2026-12-09.
 
 ### Task 8: Putting chords and cues on the letters of a lyric
 
@@ -2204,7 +2218,7 @@ the test; two tests build Word-measured lines by hand.
   - `chord_only_line(chords: SourceLine, spelling: Spelling) -> chordpro.Line`
   - `note_text(line: SourceLine, spelling: Spelling) -> str`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_marks.py`:
 
@@ -2660,7 +2674,7 @@ class TestNoteText:
         assert result == "instrumental: lorem, Chorus"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_marks.py -q --no-testmon
@@ -2668,7 +2682,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.marks'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/marks.py`:
 
@@ -2936,7 +2950,7 @@ def note_text(line: SourceLine, spelling: Spelling) -> str:
     return " ".join(words)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_marks.py -q --no-testmon
@@ -2948,7 +2962,7 @@ uv run lint-imports
 
 Expected: `49 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/marks.py tests/unit/test_importers_marks.py
@@ -2959,6 +2973,8 @@ git commit -m "feat(importers): place chords and cues on the letters of a lyric"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`53234f6`):** diverged — `tests/chart_helpers.chords` raises `ValueError` when a mark cannot start within 0.8 pt of its letter, the spaced hyphen width is the named `SPACED_HYPHEN`, and `section` and `sections_of` narrow a song's body for tests; reason: deep review part B Minor 10 and Minor 11 (`64943c3`, `06183fd`).
 
 ### Task 9: What each line of a chart is, and a helper that builds house charts
 
@@ -2997,7 +3013,7 @@ most one fine space, using `placement.fill_gap`, as a hand-made chart does.
     `ccli(text="")`, each returning a `docx_io.Line`, and
     `chart(*lines, column_break_at=None) -> docx_io.Document`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/chart_helpers.py`:
 
@@ -3292,7 +3308,7 @@ class TestIsHouseChart:
         assert not has_chord_lines(lines, house=house)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_classify.py -q --no-testmon
@@ -3300,7 +3316,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.classify'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/classify.py`:
 
@@ -3390,7 +3406,7 @@ def has_chord_lines(lines: Sequence[SourceLine], *, house: bool) -> bool:
     return any(classify(line, house=house) is Role.CHORDS for line in lines[1:])
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_classify.py -q --no-testmon
@@ -3402,7 +3418,7 @@ uv run lint-imports
 
 Expected: `8 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/classify.py tests/chart_helpers.py tests/unit/test_importers_classify.py
@@ -3413,6 +3429,8 @@ git commit -m "feat(importers): tell label, chord, lyric, note and CCLI lines ap
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`d70fa0f`):** diverged — a bold line is a chord line only when every non-italic word is a chord-line word (`_all_chord_words`); reason: deep review part A Minor 6 (`be9421c`).
 
 ### Task 10: Reading a chart into a song source
 
@@ -3462,7 +3480,7 @@ the chart rows of 12.3. `read_chart` puts the earlier tasks together:
     `"<key>, from the file name"`, `"<key>, from <minor> in the file name"`,
     `"<key>, from the keyed chart given"`, `"C, no keyed chart given"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_chart.py`:
 
@@ -4127,7 +4145,7 @@ class TestReadChartHeaderAndCcli:
         assert result.song.copyright == "0000 Lorem"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_chart.py -q --no-testmon
@@ -4135,7 +4153,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.chart'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/chart.py`:
 
@@ -4511,7 +4529,7 @@ def read_chart(
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_chart.py -q --no-testmon
@@ -4523,7 +4541,7 @@ uv run lint-imports
 
 Expected: `26 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/chart.py tests/unit/test_importers_chart.py
@@ -4534,6 +4552,8 @@ git commit -m "feat(importers): read a chart into a song source"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`fef72dc`):** diverged — `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). Later, the key clash note uses `same_key`; a major key the house list spells another way (`G#`) is respelled (`Ab`) with a CHANGED note; `read_chart` runs `withhold_license`; reason: deep review part A Minor 1 (`be9421c`), Minor 5 (`af76149`) and Important 2 (`2cc969a`). Later, `_shown` is gone: notes use `place_of` and an unknown label is "the label on line N is unknown; kept as written" (open question 1, option C); a `modulate to` cue reads the flat and sharp symbols (Important 4); a file starting with a chord line, the CCLI line or a line that is a section label alone (a label word with at most a number, `*`, a note in parentheses or a colon, and a cue) has no title and is noted; an earlier CCLI line in the body is noted (Minor 7); brackets and braces in the title, authors, label, cue, note and words become parentheses with a CHANGED note; reason: deep review part B Important 4, 5, 8 and Minor 7, the user's decisions of 2026-12-09 (`b4ce172`, `b49161e`, `c8d7094`, `a85eb65`). Later, a title that starts with a section word (`Bridge Lorem Ipsum`) stays the title, since only a whole line that is a label has none, and a file starting with a chord line is tested; `_header_end` uses the same whole-line check, so a bold header line starting with a section word does not end the header; reason: re-review of the review fixes, 2026-12-09.
 
 ### Task 11: Reading a lyrics sheet
 
@@ -4571,7 +4591,7 @@ sheet, noted. The source has no `{key}` (spec 4.1: a words-only source).
     (kind `SLIDE_SHEET` or `CONGREGATION_SHEET`; raises `SongImportError` for a sheet with
     no words)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_lyrics_sheet.py`:
 
@@ -4820,7 +4840,7 @@ class TestReadLyricsSheet:
         ]
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyrics_sheet.py -q --no-testmon
@@ -4828,7 +4848,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.lyrics_sheet'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/lyrics_sheet.py`:
 
@@ -5083,7 +5103,7 @@ def _sections(
     return sections, roadmap
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_lyrics_sheet.py -q --no-testmon
@@ -5095,7 +5115,7 @@ uv run lint-imports
 
 Expected: `8 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/lyrics_sheet.py tests/unit/test_importers_lyrics_sheet.py
@@ -5106,6 +5126,8 @@ git commit -m "feat(importers): read a slide or congregation lyrics sheet"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`68699e2`):** diverged — a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). Later, `read_lyrics_sheet` runs `withhold_license`; reason: deep review part A Important 2 (`2cc969a`). Later, a line wholly in parentheses is a marker only when its label resolves to a road map token or it is just a count (`x2`, `2x`), otherwise a lyric line; a count after a blank line repeats the block above; a marker naming a missing section is noted; a chorus differing only by case or punctuation is the same chorus; a block longer than a slide is a verse of its own; brackets and braces in the words become parentheses with a CHANGED note; reason: deep review part B Important 7, Important 8 and Minor 6, the user's decision of 2026-12-09 (open question 4, option A) (`ad06277`, `b49161e`). Later, a count may be spelled with a space (`x 2`, `2 x`); a bare count right after a label marker repeats that marker's section; a wholly parenthesized line kept as words that holds a label word adds one GUESSED note naming its line; reason: re-review of the review fixes, 2026-12-09.
 
 ### Task 12: Chords from one file, words from another; lines a lyrics sheet divides
 
@@ -5134,7 +5156,7 @@ sheet has as two lines.
   - `lines_divided_by(chart: Song, sheet: Song) -> tuple[str, ...]` (one
     `"<label>, line <n>: the lyrics sheet divides this line in two"` per line)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_words.py`:
 
@@ -5284,7 +5306,7 @@ class TestLinesDividedBy:
         assert found == ()
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_words.py -q --no-testmon
@@ -5292,7 +5314,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.words'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/words.py`:
 
@@ -5429,7 +5451,7 @@ def lines_divided_by(chart: Song, sheet: Song) -> tuple[str, ...]:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_words.py -q --no-testmon
@@ -5441,7 +5463,7 @@ uv run lint-imports
 
 Expected: `7 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/words.py tests/unit/test_importers_words.py
@@ -5452,6 +5474,8 @@ git commit -m "feat(importers): join chords and words from two files"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`d5ade39`):** diverged — `merge_words` raises `SongImportError` (naming the place) for a letterless fragment that carries chords, bars or a lead-in, always keeps the last fragment's tail, clamps a chord on trailing punctuation to after the word, and keeps a lead-in's annotation flag, with four tests; reason: the plan code silently dropped or misplaced chords and bars (task review finding). Later, `merge_words` returns an `Imported` (kind `TEXT_CHART`, with notes) and carries the chords file's chord-only lines, comments, cues, sections of chords alone and section keys across, matched by section order, noting what it carried or could not place; a first-fragment lead-in stays a lead-in, a later one goes to its fragment's first letter with a note; a bar ending a middle fragment becomes an annotation `[*|]` on the next fragment's first letter with a note; a sheet line with no letters passes through; letters are compared one for one; a chords line the sheet divides is named so; a chord over a kept space stays put; errors use `place_of`; `lines_divided_by` pairs sheet lines only within a section; reason: deep review part B Important 1, 2, 3, 5, 8 and Minor 1, 2, 3, 9, the user's decisions of 2026-12-09 (open question 1 and 3) (`a6683ec`, `b4ce172`). Later, the exact-offset check ignores case; a bar then a chord ending a middle fragment keep their order on the next letter (several bars still make one annotation); a letterless chords-file lyric line with no chords is left out with a note naming its place; the carry paths and the punctuation move are tested; reason: re-review of the review fixes, 2026-12-09.
 
 ### Task 13: The entry points, and the four Lorem samples imported whole
 
@@ -5485,7 +5509,7 @@ first two words of a line).
   - re-exported: `ImportOptions`, `Imported`, `Note`, `NoteKind`, `SongImportError`,
     `SourceKind`, `merge_words`, `lines_divided_by`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers.py`:
 
@@ -5834,7 +5858,7 @@ class TestImportText:
             import_text("Lorem\n\nIpsum dolor\n", "Lorem.txt")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers.py -q --no-testmon
@@ -5842,7 +5866,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ImportError: cannot import name 'Imported' from 'songsheets.importers'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Replace the whole of `src/songsheets/importers/__init__.py` with:
 
@@ -5977,7 +6001,7 @@ def import_file(path: Path, options: ImportOptions | None = None) -> Imported:
     raise SongImportError(f"{path.name}: import reads .docx and .txt files only")
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers.py -q --no-testmon
@@ -5989,7 +6013,7 @@ uv run lint-imports
 
 Expected: `16 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/__init__.py tests/unit/test_importers.py
@@ -6001,9 +6025,11 @@ git commit -m "feat(importers): import a Word or text file by its type and conte
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
+> **As built (`6a3f30b`):** diverged — `import_file` raises `SongImportError` starting with the file name for a missing file, a folder or an unreadable file, never the folder or OS text (Important 6, `071d067`); `import_word` adds a GUESSED note counting the tabs the file held, because `docx_io` gives no per-line tab data (Important 5 stopgap, `0a2dffb`); a text file that is not UTF-8 is noted as read as Windows-1252, with a note per line holding an undefined byte, and UTF-16 is read by its byte order mark (Minor 4, `639bfdb`); reason: deep review part A Important 5, Important 6 and Minor 4.
+
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -6025,6 +6051,12 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
   and the counts in `Imported.left_behind`, and writes `chordpro.write(imported.song)` with
   `newline="\n"` through `files`. `--words` reads both files and calls `merge_words`; where
   the folder has a lyrics sheet, it imports it and prints `lines_divided_by(chart, sheet)`.
+  **`merge_words(chords: Song, words: Song) -> Imported`** (changed 2026-12-09, deep review
+  part B, `a6683ec`): it no longer returns a bare `Song`. The result is an `Imported` with
+  `kind=SourceKind.TEXT_CHART`, `key_origin="the chords file"` and `notes`; `sheets import`
+  prints those notes like any other import's and writes `result.song`. The notes say what was
+  carried from the chords file (chord-only lines, comments, cues, sections of chords alone,
+  section keys, matched by section order) and what could not be placed.
 - `sheets catalog` picks the file to read and, for a numbers chart, the plain keyed chart
   whose first key becomes `ImportOptions.numbers_key` (decision D20), using
   `read_chart_name(...).plain` and `.keys`; it also passes over `(large print)` and partial
@@ -6072,13 +6104,30 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
    know. *Answered 2026-12-08: the note is enough; no slide-break marker will be added.* No
    change to Task 11.
 
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `fa4dae2` | `checked_song` no longer prints the underlying `ChordProError` text: it names the failing header field, or the section and line, and the kind of character, never a word; `ImportOptions.ccli_license` is `field(repr=False)`; new `withhold_license` drops and notes a title, composer or copyright holding the church's license number; reason: deep review part A Important 1 (`25bb328`), Important 3 and Important 2 backstop (`2cc969a`). Later, `place_of` is the one place helper (a house label in full, an unknown one never printed: "line N", or "section K, line N"), `checked_song`'s errors use it, and `parenthesize_header`, `has_brackets` and `parenthesized` write brackets and braces as parentheses with one CHANGED note per field or line; reason: deep review part B Important 5 and part A's brackets finding, the user's decisions of 2026-12-09 (`b4ce172`, `b49161e`). |
+| 2 | `743ba6f` | `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. Later, `same_key` compares keys by major key, so `F#` and `Gb`, or `Bm` and `D`, are no clash; the tail reads `G, A` (a space after the comma), `capo3`, several parenthesized notes joined with a semicolon and an en or em dash before the keys; reason: deep review part A Minor 1 (`be9421c`) and Minor 5 (`af76149`). |
+| 3 | `a052000` | `_squashed` is the one key normalization for the spellings table, with a test for an unknown label's changed flag; reason: deep review part A Minor 7 and Minor 8 (`29978a9`). Later, `is_house_label` says whether a label is a known word with at most a number and a `*`, so a line of the song's words that starts with a label word is not printed as one; reason: deep review part B Important 5, the user's decision of 2026-12-09 (open question 1, option C) (`b4ce172`). |
+| 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). Later, `read_ccli_line` instead returns `None` when the leftover copyright or authors text holds a license label in any spelling (`licen[cs]e`, `lic.`, `CCLI`) or `#` and a digit, six more near shapes are tested, `CcliLine` and `ImportOptions` reprs are tested, and the dead authors check is gone; reason: deep review part A Important 2 (`2cc969a`), Important 3 and Minor 7 (`29978a9`). |
+| 5 | `3cb402c` | the key is read case-sensitively (`key: g` is not read and the file name's key is used), the road map may be written with spaced hyphens or en and em dashes and may follow the tempo or `Key:`, and the parts removed are cut by span; reason: deep review part A Important 4 (`f848922`) and Minor 2 (`82910cc`). |
+| 6 | `adc48ec` | `clean_lyric` turns tabs and no-break spaces into spaces and drops zero-width spaces; reason: deep review part A Minor 3 (`37ba0a5`). |
+| 7 | `80810bb` | `Spelling.name` takes the item's position on the chord line and names it ("line 4: the 3rd item on the chord line is not a chord"), never the word; `Spelling.reads` says whether a word is a chord of the chart's own spelling and `note_text` brackets only those; `chord_only_line` takes `notes` and `where`; a chord goes to the nearest non-space letter; a bar at the end of the words follows at least one space; a lead-in is the first chord token, even after a bar; one note covers all bars over the words of a line; brackets and braces in the words, and brackets in a cue, are written as parentheses with one CHANGED note per line; reason: deep review part B Important 6 and Minor 3, 4, 5, 8, the user's decision of 2026-12-09 (open question 2, option B) and part A's brackets finding (decision 5 of 2026-12-09) (`abca06e`, `b49161e`); the lead-in allowance, half-space rounding and `^one beat` cue are now tested (Important 8, `abca06e`). Later, a lyric line's cue is never positioned (`positioned=False`), as it always lands after the words; reason: re-review of the review fixes, 2026-12-09. |
+| 8 | `53234f6` | `tests/chart_helpers.chords` raises `ValueError` when a mark cannot start within 0.8 pt of its letter, the spaced hyphen width is the named `SPACED_HYPHEN`, and `section` and `sections_of` narrow a song's body for tests; reason: deep review part B Minor 10 and Minor 11 (`64943c3`, `06183fd`). |
+| 9 | `d70fa0f` | a bold line is a chord line only when every non-italic word is a chord-line word (`_all_chord_words`); reason: deep review part A Minor 6 (`be9421c`). |
+| 10 | `fef72dc` | `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). Later, the key clash note uses `same_key`; a major key the house list spells another way (`G#`) is respelled (`Ab`) with a CHANGED note; `read_chart` runs `withhold_license`; reason: deep review part A Minor 1 (`be9421c`), Minor 5 (`af76149`) and Important 2 (`2cc969a`). Later, `_shown` is gone: notes use `place_of` and an unknown label is "the label on line N is unknown; kept as written" (open question 1, option C); a `modulate to` cue reads the flat and sharp symbols (Important 4); a file starting with a chord line, the CCLI line or a line that is a section label alone (a label word with at most a number, `*`, a note in parentheses or a colon, and a cue) has no title and is noted; an earlier CCLI line in the body is noted (Minor 7); brackets and braces in the title, authors, label, cue, note and words become parentheses with a CHANGED note; reason: deep review part B Important 4, 5, 8 and Minor 7, the user's decisions of 2026-12-09 (`b4ce172`, `b49161e`, `c8d7094`, `a85eb65`). Later, a title that starts with a section word (`Bridge Lorem Ipsum`) stays the title, since only a whole line that is a label has none, and a file starting with a chord line is tested; `_header_end` uses the same whole-line check, so a bold header line starting with a section word does not end the header; reason: re-review of the review fixes, 2026-12-09. |
+| 11 | `68699e2` | a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). Later, `read_lyrics_sheet` runs `withhold_license`; reason: deep review part A Important 2 (`2cc969a`). Later, a line wholly in parentheses is a marker only when its label resolves to a road map token or it is just a count (`x2`, `2x`), otherwise a lyric line; a count after a blank line repeats the block above; a marker naming a missing section is noted; a chorus differing only by case or punctuation is the same chorus; a block longer than a slide is a verse of its own; brackets and braces in the words become parentheses with a CHANGED note; reason: deep review part B Important 7, Important 8 and Minor 6, the user's decision of 2026-12-09 (open question 4, option A) (`ad06277`, `b49161e`). Later, a count may be spelled with a space (`x 2`, `2 x`); a bare count right after a label marker repeats that marker's section; a wholly parenthesized line kept as words that holds a label word adds one GUESSED note naming its line; reason: re-review of the review fixes, 2026-12-09. |
+| 12 | `d5ade39` | `merge_words` raises `SongImportError` (naming the place) for a letterless fragment that carries chords, bars or a lead-in, always keeps the last fragment's tail, clamps a chord on trailing punctuation to after the word, and keeps a lead-in's annotation flag, with four tests; reason: the plan code silently dropped or misplaced chords and bars (task review finding). Later, `merge_words` returns an `Imported` (kind `TEXT_CHART`, with notes) and carries the chords file's chord-only lines, comments, cues, sections of chords alone and section keys across, matched by section order, noting what it carried or could not place; a first-fragment lead-in stays a lead-in, a later one goes to its fragment's first letter with a note; a bar ending a middle fragment becomes an annotation `[*\|]` on the next fragment's first letter with a note; a sheet line with no letters passes through; letters are compared one for one; a chords line the sheet divides is named so; a chord over a kept space stays put; errors use `place_of`; `lines_divided_by` pairs sheet lines only within a section; reason: deep review part B Important 1, 2, 3, 5, 8 and Minor 1, 2, 3, 9, the user's decisions of 2026-12-09 (open question 1 and 3) (`a6683ec`, `b4ce172`). Later, the exact-offset check ignores case; a bar then a chord ending a middle fragment keep their order on the next letter (several bars still make one annotation); a letterless chords-file lyric line with no chords is left out with a note naming its place; the carry paths and the punctuation move are tested; reason: re-review of the review fixes, 2026-12-09. |
+| 13 | `6a3f30b` | `import_file` raises `SongImportError` starting with the file name for a missing file, a folder or an unreadable file, never the folder or OS text (Important 6, `071d067`); `import_word` adds a GUESSED note counting the tabs the file held, because `docx_io` gives no per-line tab data (Important 5 stopgap, `0a2dffb`); a text file that is not UTF-8 is noted as read as Windows-1252, with a note per line holding an undefined byte, and UTF-16 is read by its byte order mark (Minor 4, `639bfdb`); reason: deep review part A Important 5, Important 6 and Minor 4. |
+
 ## Resume State
 
-- Last completed task: none (no task started)
-- Commit SHA: none
-- Checkboxes: 0 ticked
-- Next task: Task 1: The `importers` package, its result types and its import layer
-- Known-failing tests / caveats: none. The shared-file steps (Task 1 Steps 5 and 6, Task 2
-  Step 3) may conflict with sibling wave-1 plans; keep every sibling's module when merging,
-  with `importers` placed and its `TestAllowedInternal` rows set as Task 1 Steps 5 and 6 and
-  "The wave-1 import layers" say.
+- Last completed task: Task 13: The entry points, and the four Lorem samples imported whole
+- Commit SHA: 92072c4
+- Checkboxes: 70/70 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none failing. Final gate: ruff, ruff format, lint-imports and mypy clean; full suite 2162 passed. scripts/plan_end_gate.py does not exist in this repo, so the plan's "After the last task" gate stood in for the plan-boundary backstop. Divergences (Tasks 2, 4, 10, 11, 12) are in their as-built notes. Parked for the user: Task 10's `_shown` prints a label's first two words in notes (rule 7.1). Shared files (`pyproject.toml`, `tests/fitness/test_pure_imports.py`, `gate-progress.log`) may conflict with sibling wave-1 plans on merge; follow "The wave-1 import layers".

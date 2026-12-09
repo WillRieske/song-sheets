@@ -236,6 +236,7 @@ class TestLoadRules:
             "files",
             "render",
             "check",
+            "importers",
             "notes",
             "service",
             "commands",
@@ -376,6 +377,19 @@ class TestAllowedInternal:
                 {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "files"},
             ),
             (
+                "importers",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "files",
+                    "render",
+                },
+            ),
+            (
                 "notes",
                 {
                     "profile",
@@ -413,6 +427,7 @@ class TestAllowedInternal:
                     "files",
                     "render",
                     "check",
+                    "importers",
                     "notes",
                     "service",
                 },
@@ -429,6 +444,7 @@ class TestAllowedInternal:
                     "files",
                     "render",
                     "check",
+                    "importers",
                     "notes",
                     "service",
                     "commands",

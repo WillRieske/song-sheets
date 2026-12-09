@@ -1,0 +1,1119 @@
+"""Unit tests for :mod:`songsheets.importers.chart` (spec sections 4.1, 4.5 and 12.3).
+
+Every chart is built in code from Lorem Ipsum lines (``tests/chart_helpers.py``).
+"""
+
+from dataclasses import replace
+
+import pytest
+
+from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
+from songsheets.docx_io import Document
+from songsheets.docx_io import Line as DocxLine
+from songsheets.importers.chart import read_chart
+from songsheets.importers.lines import text_lines, word_lines
+from songsheets.importers.result import (
+    Imported,
+    ImportOptions,
+    NoteKind,
+    SongImportError,
+    SourceKind,
+)
+from tests.chart_helpers import (
+    authors,
+    ccli,
+    chart,
+    chord_line,
+    chords,
+    label,
+    lyric,
+    note,
+    roadmap,
+    section,
+    sections_of,
+    spacer,
+    title,
+)
+
+HOUSE = SourceKind.HOUSE_CHART
+DEGREE_SIGN = chr(0xB0)
+FLAT_SIGN = chr(0x266D)
+SHARP_SIGN = chr(0x266F)
+
+
+def imported(
+    document: Document, file_name: str = "Lorem Ipsum - G.docx", **options: str
+) -> Imported:
+    """Return what read_chart gives for a house chart."""
+    return read_chart(
+        word_lines(document),
+        house=True,
+        kind=HOUSE,
+        file_name=file_name,
+        options=ImportOptions(**options),
+    )
+
+
+def lyric_line(text: str, *marks: tuple[int, str]) -> Line:
+    """Return a song source lyric line with chords at the given indexes."""
+    return Line(LineKind.LYRIC, text, tuple(ChordMark(i, name) for i, name in marks))
+
+
+def notes_of(result: Imported) -> list[tuple[NoteKind, str]]:
+    """Return each note as (kind, text)."""
+    return [(found.kind, found.text) for found in result.notes]
+
+
+def verse(*lines: DocxLine) -> tuple[DocxLine, ...]:
+    """Return a header (title, authors, road map, spacer) followed by ``lines``."""
+    return (title("Lorem Ipsum"), authors("Dolor Sit"), roadmap("V1-C"), spacer(), *lines)
+
+
+def read_text(text: str, file_name: str = "Lorem Ipsum - G.txt") -> Imported:
+    """Return what read_chart gives for a chords-over-words text file."""
+    return read_chart(
+        text_lines(text),
+        house=False,
+        kind=SourceKind.TEXT_CHART,
+        file_name=file_name,
+        options=ImportOptions(),
+    )
+
+
+class TestReadChart:
+    """Tests of :func:`songsheets.importers.chart.read_chart`."""
+
+    def test_a_numbers_chart_becomes_letters_in_the_reference_key(self) -> None:
+        """When a numbers chart is read with key G, read_chart should hold letters in G.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem Ipsum"),
+            authors("Dolor Sit, Amet Consectetur"),
+            roadmap("V1-C-V1", tempo="64", key=""),
+            spacer(),
+            label("Verse 1", "lorem solum"),
+            chords("Lorem ipsum dolor", {0: "1", 6: "4", 12: "5"}),
+            lyric("Lorem ipsum dolor"),
+            chords("Sit amet", {0: "6m", 5: "2m7"}),
+            lyric("Sit amet", "cresc."),
+            spacer(),
+            label("Chorus"),
+            chords("Dolor sit amet", {0: "4", 6: "1/3"}),
+            lyric("Dolor sit amet"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem Ipsum - #.docx", numbers_key="G")
+
+        # Assert
+        verse_one = Section(
+            SectionKind.VERSE,
+            "Verse 1",
+            (
+                Line(LineKind.COMMENT, text="lorem solum"),
+                lyric_line("Lorem ipsum dolor", (0, "G"), (6, "C"), (12, "D")),
+                Line(
+                    LineKind.LYRIC,
+                    "Sit amet  ",
+                    (ChordMark(0, "Em"), ChordMark(5, "Am7"), ChordMark(10, "cresc.", True)),
+                ),
+            ),
+        )
+        chorus = Section(
+            SectionKind.CHORUS,
+            "Chorus",
+            (lyric_line("Dolor sit amet", (0, "C"), (6, "G/B")),),
+        )
+        assert result.song == Song(
+            title="Lorem Ipsum",
+            composer="Dolor Sit, Amet Consectetur",
+            copyright="0000 Lorem Ipsum Publishing",
+            ccli="0000000",
+            key="G",
+            tempo="64",
+            roadmap="V1-C-V1",
+            body=(verse_one, chorus),
+        )
+        assert (result.kind, result.numbers) == (HOUSE, True)
+        assert result.key_origin == "G, from the keyed chart given"
+        assert result.notes == ()
+
+    def test_a_loose_word_chart_is_read_by_content(self) -> None:
+        """When a Word chart has no house formatting, read_chart should read it by content.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+
+        # Arrange
+        def regular(line: DocxLine) -> DocxLine:
+            runs = tuple(replace(run, bold=False, italic=False) for run in line.runs)
+            return replace(line, runs=runs)
+
+        document = chart(
+            *(
+                regular(line)
+                for line in (
+                    title("Lorem Ipsum"),
+                    roadmap("Key: G"),
+                    spacer(),
+                    label("VERSE 1:"),
+                    chords("Lorem ipsum dolor", {0: "G", 6: "C"}),
+                    lyric("Lorem ipsum dolor"),
+                )
+            )
+        )
+
+        # Act
+        result = read_chart(
+            word_lines(document),
+            house=False,
+            kind=SourceKind.LOOSE_CHART,
+            file_name="Lorem Ipsum.docx",
+            options=ImportOptions(),
+        )
+
+        # Assert
+        assert result.song.key == "G"
+        assert result.song.body == (
+            Section(
+                SectionKind.VERSE,
+                "Verse 1",
+                (lyric_line("Lorem ipsum dolor", (0, "G"), (6, "C")),),
+            ),
+        )
+
+    def test_a_text_chart_splits_its_title_and_reads_its_key_line(self) -> None:
+        """When a chords-over-words file is read, read_chart should read its by and Key: lines.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem Ipsum by Dolor Sit\nKey: C\n\nVerse\nC     G\nLorem ipsum\n"
+
+        # Act
+        result = read_chart(
+            text_lines(text),
+            house=False,
+            kind=SourceKind.TEXT_CHART,
+            file_name="Lorem Ipsum chords.txt",
+            options=ImportOptions(),
+        )
+
+        # Assert
+        assert (result.song.title, result.song.composer, result.song.key) == (
+            "Lorem Ipsum",
+            "Dolor Sit",
+            "C",
+        )
+        assert result.song.body == (
+            Section(SectionKind.VERSE, "Verse", (lyric_line("Lorem ipsum", (0, "C"), (6, "G")),)),
+        )
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED, NoteKind.LEFT_OUT]
+
+    @pytest.mark.parametrize(
+        ("file_name", "key", "origin", "note_kinds"),
+        [
+            ("Lorem - G.docx", "G", "G, from the file name", []),
+            ("Lorem - Bm.docx", "D", "D, from Bm in the file name", [NoteKind.CHANGED]),
+            ("Lorem - Eb (C capo 3).docx", "Eb", "Eb, from the file name", [NoteKind.GUESSED]),
+        ],
+    )
+    def test_a_keyed_chart_takes_its_key_from_its_name(
+        self, file_name: str, key: str, origin: str, note_kinds: list[NoteKind]
+    ) -> None:
+        """When a keyed chart has no ``Key:`` line, read_chart should take its key from the name.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), chords("Lorem", {0: "D"}), lyric("Lorem")))
+
+        # Act
+        result = imported(document, file_name)
+
+        # Assert
+        assert (result.song.key, result.key_origin) == (key, origin)
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT, *note_kinds]
+
+    def test_a_key_line_wins_over_the_name(self) -> None:
+        """When a keyed chart has a ``Key:`` line, read_chart should use it and note any clash.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1", key="A"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "A"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - G.docx")
+
+        # Assert
+        assert (result.song.key, result.key_origin) == ("A", "A, from the Key: line")
+        assert notes_of(result) == [(NoteKind.GUESSED, "the Key: line says A and the file name G")]
+
+    @pytest.mark.parametrize(
+        ("key_line", "file_name", "chord"),
+        [("F#", "Lorem - Gb.docx", "F#"), ("Bm", "Lorem - D.docx", "D")],
+        ids=["the same pitch spelled another way", "a minor key and its relative major"],
+    )
+    def test_a_key_line_naming_the_same_key_as_the_name_is_not_a_clash(
+        self, key_line: str, file_name: str, chord: str
+    ) -> None:
+        """When the ``Key:`` line and file name agree, read_chart should note no clash.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1", key=key_line),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: chord}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, file_name)
+
+        # Assert
+        assert [found for found in result.notes if "file name" in found.text] == []
+
+    def test_a_sharp_major_key_in_the_name_is_respelled_and_noted(self) -> None:
+        """When the file name gives a key spelled another way, read_chart should respell it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "Ab"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - G#.docx")
+
+        # Assert
+        assert result.song.key == "Ab"
+        assert (NoteKind.CHANGED, "reference key Ab, from G#") in notes_of(result)
+
+    def test_a_lowercase_key_line_falls_back_to_the_file_name(self) -> None:
+        """When the ``Key:`` line holds a lowercase letter, read_chart should use the name's key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1", key="g"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "G"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - G.docx")
+
+        # Assert
+        assert (result.song.key, result.key_origin) == ("G", "G, from the file name")
+
+    def test_a_numbers_chart_ignores_a_filled_in_key(self) -> None:
+        """When a numbers chart says ``Key: G``, read_chart should use the caller's key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1", key="G"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "1"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - #.docx", numbers_key="D")
+
+        # Assert
+        assert result.song.key == "D"
+        assert result.song.body[0] == Section(
+            SectionKind.VERSE, "Verse 1", (lyric_line("Lorem", (0, "D")),)
+        )
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
+        assert "Key: G" in result.notes[0].text
+
+    def test_a_numbers_chart_with_no_key_given_is_in_c(self) -> None:
+        """When a numbers chart has no keyed chart given, read_chart should use reference key C.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Verse 1"), chords("Lorem", {0: "5"}), lyric("Lorem")), ccli()
+        )
+
+        # Act
+        result = imported(document, "Lorem - #.docx")
+
+        # Assert
+        assert (result.song.key, result.key_origin) == ("C", "C, no keyed chart given")
+        assert section(result.song).lines == (lyric_line("Lorem", (0, "G")),)
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED]
+
+    def test_a_keyed_chart_with_no_key_anywhere_is_an_error(self) -> None:
+        """When a keyed chart has no ``Key:`` line or key in its name, read_chart should raise.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), chords("Lorem", {0: "G"}), lyric("Lorem")))
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match="no key"):
+            imported(document, "Lorem Ipsum.docx")
+
+    def test_labels_are_spelled_the_house_way_and_noted(self) -> None:
+        """When labels are spelled another way or unknown, read_chart should write and note them.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("verse 1"),
+                lyric("Lorem"),
+                spacer(),
+                label("Prechorus"),
+                lyric("Ipsum"),
+                spacer(),
+                label("Turn"),
+                lyric("Dolor"),
+            ),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == [
+            "Verse 1",
+            "Pre-Chorus",
+            "Turn",
+        ]
+        assert [kind for kind, _ in notes_of(result)] == [
+            NoteKind.CHANGED,
+            NoteKind.CHANGED,
+            NoteKind.GUESSED,
+        ]
+
+    def test_an_unknown_label_is_never_printed_in_a_note(self) -> None:
+        """When a bold line is read as a label, read_chart should never print its words in a note.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Lorem ipsum dolor sit"), lyric("lo - rem")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).label == "Lorem ipsum dolor sit"
+        assert notes_of(result) == [
+            (NoteKind.GUESSED, "the label on line 5 is unknown; kept as written"),
+            (NoteKind.CHANGED, "line 6: joined 1 word(s) split by spaced hyphens"),
+        ]
+
+    def test_a_house_label_is_printed_in_full_as_a_place(self) -> None:
+        """When a house-label section has a note, read_chart should name label and line.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Chorus"), lyric("lo - rem")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.CHANGED, "Chorus, line 6: joined 1 word(s) split by spaced hyphens")
+        ]
+
+    def test_a_reading_section_holds_its_text(self) -> None:
+        """When a chart has a ``Reading`` section, read_chart should keep it with no notes.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Reading"), lyric("Lorem ipsum dolor sit amet")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body == (
+            Section(SectionKind.READING, "Reading", (lyric_line("Lorem ipsum dolor sit amet"),)),
+        )
+        assert result.notes == ()
+
+    def test_a_chord_in_a_reading_section_is_an_error(self) -> None:
+        """When a ``Reading`` section has a chord line, read_chart should raise naming it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Reading"), chords("Lorem", {0: "G"}), lyric("Lorem")))
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match="line 6: a Reading section carries no chords"):
+            imported(document)
+
+    def test_an_intro_section_and_an_intro_note(self) -> None:
+        """When an intro is a labeled chord line or a note, read_chart should keep each form.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                note("intro:", bold_chords="G C D", after="x2"),
+                label("Intro"),
+                chord_line("G   C | D"),
+                spacer(),
+                label("Verse 1"),
+                lyric("Lorem"),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body == (
+            Line(LineKind.COMMENT, text="intro: [G] [C] [D] x2"),
+            Section(
+                SectionKind.VERSE,
+                "Intro",
+                (Line(LineKind.CHORDS_ONLY, tokens=("G", "C", "|", "D")),),
+            ),
+            Section(SectionKind.VERSE, "Verse 1", (lyric_line("Lorem"),)),
+        )
+
+    def test_words_before_any_label_go_in_a_verse(self) -> None:
+        """When words come before any label, read_chart should put them in a Verse and note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(chords("Lorem", {0: "G"}), lyric("Lorem")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body == (
+            Section(SectionKind.VERSE, "Verse", (lyric_line("Lorem", (0, "G")),)),
+        )
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED]
+
+    def test_a_chord_over_the_indent_of_a_word_chart_is_a_lead_in(self) -> None:
+        """When a Word line starts with a chord over its indent, read_chart should make a lead-in.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        words = "    Lorem ipsum"
+        document = chart(
+            *verse(label("Verse 1"), chords(words, {0: "D", 10: "G"}), lyric(words)), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).lines == (
+            Line(LineKind.LYRIC, "Lorem ipsum", (ChordMark(6, "G"),), lead_in=ChordMark(0, "D")),
+        )
+
+    def test_old_diminished_spellings_become_dim(self) -> None:
+        """When a chart writes a degree sign or ``Co7``, read_chart should write ``dim``.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        marks = {0: "C" + DEGREE_SIGN, 6: "Co7"}
+        document = chart(
+            *verse(label("Verse 1"), chords("Lorem ipsum", marks), lyric("Lorem ipsum")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "Cdim"), (6, "Cdim7")),)
+
+    def test_a_modulate_cue_sets_the_section_key(self) -> None:
+        """When a second chorus says ``modulate to A``, read_chart should set its key to A.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        lines = (
+            *verse(
+                label("Verse 1"),
+                chords("Lorem", {0: "G"}),
+                lyric("Lorem"),
+                spacer(),
+                label("Chorus"),
+                chords("Dolor", {0: "C"}),
+                lyric("Dolor"),
+                spacer(),
+            ),
+            label("Chorus", "modulate to A"),
+            chords("Dolor", {0: "D"}),
+            lyric("Dolor"),
+            spacer(),
+            ccli(),
+        )
+        document = chart(*lines, column_break_at=12)
+
+        # Act
+        result = imported(document, "Lorem - G,A.docx")
+
+        # Assert
+        assert result.song.key == "G"
+        assert result.song.body[2] == Section(
+            SectionKind.CHORUS, "Chorus", (lyric_line("Dolor", (0, "D")),), key="A"
+        )
+        assert result.notes == ()
+
+    def test_a_modulate_note_before_a_section_sets_its_key(self) -> None:
+        """When a ``modulate to`` note stands before a section, read_chart should change its key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Verse 1"), lyric("Lorem"), spacer(), note("modulate to Bm")),
+            label("Chorus"),
+            chords("Dolor", {0: "D"}),
+            lyric("Dolor"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song, 1).key == "D"
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.CHANGED]
+
+    def test_two_keys_in_the_name_and_no_cue_is_noted(self) -> None:
+        """When the name gives two keys and no cue is found, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), lyric("Lorem")), ccli())
+
+        # Act
+        result = imported(document, "Lorem - G,A.docx")
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "the file name gives two keys but no 'modulate to' cue was found")
+        ]
+
+    def test_a_numbers_chart_does_not_carry_a_key_change(self) -> None:
+        """When a numbers chart has a ``modulate to`` cue, read_chart should note it as a comment.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus", "modulate to A"), chords("Dolor", {0: "1"}), lyric("Dolor")),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - #.docx", numbers_key="G")
+
+        # Assert
+        assert section(result.song).key is None
+        assert section(result.song).lines[0] == Line(LineKind.COMMENT, text="modulate to A")
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
+
+    @pytest.mark.parametrize(
+        ("cue", "key"),
+        [
+            ("modulate to F#", "F#"),
+            ("Modulate to F#;", "F#"),
+            ("modulate to C#m", "E"),
+            ("modulate to Bb", "Bb"),
+            ("modulate to E" + FLAT_SIGN, "Eb"),
+            ("modulate to F" + SHARP_SIGN, "F#"),
+            ("modulate to B" + FLAT_SIGN + "m", "Db"),
+        ],
+    )
+    def test_a_sharp_or_flat_key_is_read_whole(self, cue: str, key: str) -> None:
+        """When a ``modulate to`` cue names a sharp or flat key, read_chart should read it whole.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus", cue), chords("Dolor", {0: "D"}), lyric("Dolor")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).key == key
+        assert all(line.kind is not LineKind.COMMENT for line in section(result.song).lines)
+
+    @pytest.mark.parametrize("cue", ["modulate to a higher key", "modulate to e flat"])
+    def test_a_lowercase_word_after_modulate_to_is_not_a_key(self, cue: str) -> None:
+        """When the word after ``modulate to`` is lowercase, read_chart should not read a key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus", cue), chords("Dolor", {0: "D"}), lyric("Dolor")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).key is None
+
+    def test_a_no_chord_mark_does_not_decide_the_spelling(self) -> None:
+        """When a letters chart starts with ``N.C.``, read_chart should still read letters.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem Ipsum\nKey: G\n\nVerse\nN.C.   G\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.numbers is False
+        assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "N.C."), (7, "G")),)
+
+    def test_a_line_after_the_ccli_line_is_noted_by_line(self) -> None:
+        """When a line follows the CCLI line, read_chart should note it was not placed.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), lyric("Lorem")), ccli(), spacer(), lyric("Dolor"))
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "line 9: a line after the CCLI line that was not placed")
+        ]
+
+    def test_an_earlier_ccli_line_in_the_body_is_noted_by_line(self) -> None:
+        """When the body holds a CCLI line before the last one, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Verse 1"), lyric("Lorem")),
+            ccli(),
+            spacer(),
+            label("Verse 2"),
+            lyric("Dolor"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1", "Verse 2"]
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "line 7: an earlier CCLI line was not kept")
+        ]
+
+    def test_a_key_change_with_no_section_after_it_is_noted(self) -> None:
+        """When a chart ends with a ``modulate to`` note, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus"), lyric("Lorem")), spacer(), note("modulate to A"), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "a key change to A with no section after it")
+        ]
+
+    def test_an_authors_line_wins_over_the_ccli_authors(self) -> None:
+        """When a chart has authors and a CCLI ``w. by``, read_chart should keep the authors line.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = f"CCLI Song # 0000000 w. by Amet Lorem {chr(0xA9)} 0000 Lorem CCLI License # 00000"
+        document = chart(*verse(label("Verse 1"), lyric("Lorem")), ccli(line))
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+
+    def test_a_blank_line_closes_the_section(self) -> None:
+        """When words follow a blank line with no new label, read_chart should not join them.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Chorus"), lyric("Lorem"), spacer(), lyric("Ipsum")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Chorus", "Verse"]
+        assert notes_of(result) == [
+            (NoteKind.GUESSED, "line 8: words outside any section put in a Verse")
+        ]
+
+    def test_a_file_that_starts_with_a_label_has_no_title(self) -> None:
+        """When the first line is a section label, read_chart should not take it as the title.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Verse\nG     C\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.title is None
+        assert [item.label for item in sections_of(result.song)] == ["Verse"]
+        assert (NoteKind.GUESSED, "line 1: the file starts with a section label, not a title") in (
+            notes_of(result)
+        )
+
+    def test_a_title_that_starts_with_a_section_word_is_still_the_title(self) -> None:
+        """When a house chart title starts with a section word, read_chart should keep the header.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Bridge Lorem Ipsum"),
+            authors("Dolor Sit"),
+            roadmap("V1-C", tempo="64", key="G"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem ipsum"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.title == "Bridge Lorem Ipsum"
+        assert result.song.composer == "Dolor Sit"
+        assert result.song.roadmap == "V1-C"
+        assert result.song.key == "G"
+
+    def test_a_header_line_that_starts_with_a_section_word_does_not_end_the_header(self) -> None:
+        """When a bold header line starts with a section word, read_chart should read on.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem Ipsum"),
+            authors("Dolor Sit"),
+            label("Bridge Lorem"),
+            roadmap("V1-C", tempo="64", key="G"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem ipsum"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.roadmap == "V1-C"
+        assert result.song.key == "G"
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1"]
+        assert (NoteKind.LEFT_OUT, "line 3: a header line that was not placed") in notes_of(result)
+
+    def test_a_label_line_ends_the_header(self) -> None:
+        """When a real label line follows the title, read_chart should start the body there.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem Ipsum"),
+            label("Verse 1"),
+            lyric("Lorem ipsum"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.title == "Lorem Ipsum"
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1"]
+
+    def test_a_file_that_starts_with_a_chord_line_has_no_title(self) -> None:
+        """When the first line is a chord line, read_chart should not take it as the title.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "G     C\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.title is None
+        assert (NoteKind.GUESSED, "line 1: the file starts with a chord line, not a title") in (
+            notes_of(result)
+        )
+
+    def test_a_title_and_authors_line_with_brackets_are_changed_and_noted_by_field(self) -> None:
+        """When the title and authors hold brackets or braces, read_chart should use parentheses.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem [Ipsum]"),
+            authors("Dolor {Sit}"),
+            roadmap("V1-C"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert (result.song.title, result.song.composer) == ("Lorem (Ipsum)", "Dolor (Sit)")
+        assert notes_of(result) == [
+            (NoteKind.CHANGED, "the title line held brackets or braces; changed to parentheses"),
+            (NoteKind.CHANGED, "the composer line held brackets or braces; changed to parentheses"),
+        ]
+
+    def test_a_lyric_line_with_brackets_is_changed_and_noted_by_place(self) -> None:
+        """When a lyric line holds brackets or braces, read_chart should go on and note the place.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), lyric("Lorem [ipsum] {dolor}")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).lines == (lyric_line("Lorem (ipsum) (dolor)"),)
+        assert notes_of(result) == [
+            (NoteKind.CHANGED, "Verse 1, line 6: brackets or braces were changed to parentheses")
+        ]
+
+    def test_a_label_and_its_cue_and_a_note_with_brackets_are_changed_without_printing_words(
+        self,
+    ) -> None:
+        """When a label, cue or note holds brackets or braces, read_chart should use parentheses.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Chorus", "lorem [ipsum]"),
+                lyric("Lorem"),
+                note("intro:", "dolor {sit}"),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        first = section(result.song)
+        assert first.lines[0] == Line(LineKind.COMMENT, text="lorem (ipsum)")
+        assert first.lines[2] == Line(LineKind.COMMENT, text="intro: dolor (sit)")
+        assert [text for _, text in notes_of(result)] == [
+            "line 5: brackets or braces were changed to parentheses",
+            "Chorus, line 7: brackets or braces were changed to parentheses",
+        ]
+
+    def test_a_label_with_brackets_is_changed_and_never_printed(self) -> None:
+        """When an unknown label has brackets, read_chart should change them and note the line.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Lorem [ipsum] dolor"), lyric("Sit")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).label == "Lorem (ipsum) dolor"
+        assert [text for _, text in notes_of(result)] == [
+            "line 5: brackets or braces were changed to parentheses",
+            "the label on line 5 is unknown; kept as written",
+        ]
+
+    def test_no_ccli_line_and_an_extra_header_line(self) -> None:
+        """When the CCLI line is missing or a header line is extra, read_chart should note both.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            authors("Dolor Sit"),
+            lyric("Lorem ipsum"),
+            roadmap("V1-C"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem"),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body == (Section(SectionKind.VERSE, "Verse 1", (lyric_line("Lorem"),)),)
+        assert result.song.roadmap == "V1-C"
+        assert notes_of(result) == [
+            (NoteKind.LEFT_OUT, "line 3: a header line that was not placed"),
+            (NoteKind.LEFT_OUT, "CCLI line not read: the file has none"),
+        ]
+
+    def test_a_ccli_line_in_an_unknown_shape_is_left_out_whole(self) -> None:
+        """When the CCLI line cannot be read, read_chart should keep nothing from it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Verse 1"), lyric("Lorem")), spacer(), ccli("CCLI Lorem 0000")
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert (result.song.ccli, result.song.copyright) == (None, None)
+        assert notes_of(result) == [(NoteKind.LEFT_OUT, "line 8: CCLI line not read")]
+
+    def test_a_different_license_is_noted_without_its_number(self) -> None:
+        """When the CCLI line has another license number, read_chart should note it, not print it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = f"CCLI Song # 0000000 {chr(0xA9)} 0000 Lorem Ipsum CCLI License: #99999"
+        document = chart(*verse(label("Verse 1"), lyric("Lorem")), spacer(), ccli(line))
+
+        # Act
+        result = imported(document, ccli_license="00000")
+
+        # Assert
+        assert (result.song.ccli, result.song.copyright) == ("0000000", "0000 Lorem Ipsum")
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
+        assert all("99999" not in found.text for found in result.notes)
+
+    def test_a_kept_field_holding_the_church_license_is_dropped_and_noted(self) -> None:
+        """When a kept header field holds the church's license number, read_chart should drop it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem 0012345"), roadmap("V1"), spacer(), label("Verse 1"), lyric("Lorem")
+        )
+
+        # Act
+        result = imported(document, ccli_license="0012345")
+
+        # Assert
+        assert result.song.title is None
+        assert [kind for kind, _ in notes_of(result)][-1] is NoteKind.LEFT_OUT
+        assert all("0012345" not in found.text for found in result.notes)
+        assert any("title" in found.text for found in result.notes)
+
+    def test_authors_from_the_ccli_line_when_there_is_no_authors_line(self) -> None:
+        """When the chart has no authors line, read_chart should take authors from CCLI ``w. by``.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = f"CCLI Song # 0000000 w. by Dolor Sit {chr(0xA9)} 0000 Lorem CCLI License # 00000"
+        document = chart(
+            title("Lorem"), roadmap("V1"), spacer(), label("Verse 1"), lyric("Lorem"), ccli(line)
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+        assert result.song.copyright == "0000 Lorem"

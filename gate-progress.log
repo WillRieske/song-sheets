@@ -49,3 +49,18 @@ eecd152 service task 3: songs 42 passed
 6002a23 service task 4: shortcuts 26 passed
 199e52f service task 5: resolve 11 passed
 f61cac3 service plan end: full gate 2052 passed (-m 'not local'); ruff, mypy, lint-imports clean
+fa4dae2 importers task 1: result 4 passed; fitness 99 passed
+31f6671 importers task 2: names+relative_major+chords 700 passed
+a052000 importers task 3: labels 27 passed
+760a593 importers task 4: ccli 15 passed
+743ba6f importers task 2 fix: names 28 passed
+3cb402c importers task 5: header 11 passed
+adc48ec importers task 6: lyric 11 passed
+80810bb importers task 7: lines 5 passed
+53234f6 importers task 8: marks 49 passed
+d70fa0f importers task 9: classify 8 passed
+fef72dc importers task 10: chart 32 passed
+68699e2 importers task 11: lyrics_sheet 8 passed
+d5ade39 importers task 12: words 11 passed
+6a3f30b importers task 13: importers 16 passed
+gate importers plan end: ruff/format/lint-imports/mypy clean; full suite 2162 passed

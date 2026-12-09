@@ -5509,7 +5509,7 @@ first two words of a line).
   - re-exported: `ImportOptions`, `Imported`, `Note`, `NoteKind`, `SongImportError`,
     `SourceKind`, `merge_words`, `lines_divided_by`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers.py`:
 
@@ -5858,7 +5858,7 @@ class TestImportText:
             import_text("Lorem\n\nIpsum dolor\n", "Lorem.txt")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers.py -q --no-testmon
@@ -5866,7 +5866,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ImportError: cannot import name 'Imported' from 'songsheets.importers'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Replace the whole of `src/songsheets/importers/__init__.py` with:
 
@@ -6001,7 +6001,7 @@ def import_file(path: Path, options: ImportOptions | None = None) -> Imported:
     raise SongImportError(f"{path.name}: import reads .docx and .txt files only")
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers.py -q --no-testmon
@@ -6013,7 +6013,7 @@ uv run lint-imports
 
 Expected: `16 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/__init__.py tests/unit/test_importers.py
@@ -6024,6 +6024,8 @@ git commit -m "feat(importers): import a Word or text file by its type and conte
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`6a3f30b`):** matches plan.
 
 ## After the last task
 

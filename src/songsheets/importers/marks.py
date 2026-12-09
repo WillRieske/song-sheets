@@ -180,7 +180,7 @@ def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
         line.xs[cue_start],
         line.xs[cue_start + len(cue)],
         "cue",
-        positioned=cue.startswith("^"),
+        positioned=False,  # a cue stands after the words, so it always lands at the end
     )
     return words_end, token
 

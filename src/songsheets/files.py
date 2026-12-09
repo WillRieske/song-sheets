@@ -565,7 +565,8 @@ def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
 def _count_new_copies(target: Path) -> int:
     """Count the files beside ``target`` named ``<stem> (new)`` or ``<stem> (new <number>)``.
 
-    The ending must be ``target``'s; letter case is ignored, as Windows ignores it.
+    The ending must be ``target``'s; letter case is ignored, as Windows ignores it. A folder
+    with such a name is not counted.
 
     Raises:
         OSError: the folder cannot be listed.
@@ -576,7 +577,9 @@ def _count_new_copies(target: Path) -> int:
         rf"{re.escape(target.suffix)}",
         re.IGNORECASE,
     )
-    return sum(1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name))
+    return sum(
+        1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name) and entry.is_file()
+    )
 
 
 def _new_copies_warning(target: Path, copies: int) -> str:

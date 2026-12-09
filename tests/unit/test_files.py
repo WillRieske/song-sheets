@@ -183,20 +183,29 @@ class TestFindLock:
         # Assert
         assert found is not None
 
-    def test_the_lock_is_left_alone(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "lock_name",
+        [
+            pytest.param(".~lock.Lorem Ipsum - G.docx#", id="LibreOffice"),
+            pytest.param("~$rem Ipsum - G.docx", id="Word"),
+        ],
+    )
+    def test_the_lock_is_left_alone(self, tmp_path: Path, lock_name: str) -> None:
         """When a lock is found, find_lock should leave the lock file as it was.
 
         Function under test: :func:`songsheets.files.find_lock`
         """
         # Arrange
-        lock = _make_lock(tmp_path, "Lorem Ipsum - G.docx")
+        lock = _make_word_lock(tmp_path, lock_name)
         before = lock.read_bytes()
 
         # Act
-        find_lock(tmp_path / "Lorem Ipsum - G.docx")
+        found = find_lock(tmp_path / "Lorem Ipsum - G.docx")
 
         # Assert
+        assert found is not None
         assert lock.read_bytes() == before
+        assert lock.exists()
 
     @pytest.mark.parametrize(
         ("name", "lock_name"),
@@ -261,6 +270,69 @@ class TestFindLock:
         # Assert
         assert found is not None
         assert found.path == lock
+
+    @pytest.mark.parametrize(
+        ("dropped", "is_lock"),
+        [
+            pytest.param(0, True, id="no character dropped"),
+            pytest.param(1, True, id="one dropped"),
+            pytest.param(2, True, id="two dropped"),
+            pytest.param(3, False, id="three dropped"),
+        ],
+    )
+    def test_a_word_lock_may_drop_up_to_two_characters(
+        self, tmp_path: Path, dropped: int, is_lock: bool
+    ) -> None:
+        """When a ``~$`` file drops some leading characters, find_lock should allow only two.
+
+        Function under test: :func:`songsheets.files.find_lock`
+        """
+        # Arrange
+        name = "Lorem Ipsum - G.docx"
+        _make_word_lock(tmp_path, f"~${name[dropped:]}")
+
+        # Act
+        found = find_lock(tmp_path / name)
+
+        # Assert
+        assert (found is not None) is is_lock
+
+    @pytest.mark.parametrize(
+        ("name", "other_name"),
+        [
+            pytest.param("~$Lorem.docx", "~$Lorem.docx", id="same case"),
+            pytest.param("~$Lorem.docx", "~$LOREM.DOCX", id="other case"),
+        ],
+    )
+    def test_a_file_is_not_its_own_word_lock(
+        self, tmp_path: Path, name: str, other_name: str
+    ) -> None:
+        """When the only ``~$`` file is the target itself, find_lock should return None.
+
+        Function under test: :func:`songsheets.files.find_lock`
+        """
+        # Arrange
+        (tmp_path / other_name).write_bytes(b"lorem ipsum")
+
+        # Act
+        found = find_lock(tmp_path / name)
+
+        # Assert
+        assert found is None
+
+    def test_a_bare_word_prefix_is_not_a_lock(self, tmp_path: Path) -> None:
+        """When a file is named just ``~$``, find_lock should not take it for a lock.
+
+        Function under test: :func:`songsheets.files.find_lock`
+        """
+        # Arrange
+        _make_word_lock(tmp_path, "~$")
+
+        # Act
+        found = find_lock(tmp_path / "ab")
+
+        # Assert
+        assert found is None
 
 
 class TestLockMessage:
@@ -350,6 +422,23 @@ class TestEnsureUnlocked:
         assert second.name in str(caught.value)
         assert first.exists()
         assert second.exists()
+
+    def test_a_word_lock_is_named(self, tmp_path: Path) -> None:
+        """When a target has Word's lock, ensure_unlocked should refuse and name that lock.
+
+        Function under test: :func:`songsheets.files.ensure_unlocked`
+        """
+        # Arrange
+        lock = _make_word_lock(tmp_path, "~$rem Ipsum - G.docx")
+
+        # Act
+        with pytest.raises(FileLockedError) as caught:
+            ensure_unlocked([tmp_path / "Lorem Ipsum - G.docx"])
+
+        # Assert
+        assert [found.path for found in caught.value.locks] == [lock]
+        assert lock.name in str(caught.value)
+        assert lock.exists()
 
 
 def _names(folder: Path) -> list[str]:
@@ -577,6 +666,30 @@ class TestWriteNew:
         assert tries == [target, target]
         assert pauses == [files.RENAME_WAIT]
         assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_name_taken_just_before_the_rename_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When another program makes the file just before the rename, write_new should refuse.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+
+        def taken(self: Path, destination: Path) -> Path:
+            destination.write_bytes(b"sit amet")
+            raise FileExistsError(destination)
+
+        monkeypatch.setattr(Path, "rename", taken)
+
+        # Act
+        with pytest.raises(TargetExistsError, match=r"Lorem Ipsum - G\.docx already exists"):
+            write_new(target, b"lorem ipsum")
+
+        # Assert
+        assert target.read_bytes() == b"sit amet"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
     def test_a_missing_folder_is_a_write_error(self, tmp_path: Path) -> None:
@@ -897,6 +1010,30 @@ class TestMakeBackup:
         assert pauses == [files.RENAME_WAIT]
         assert backup.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path / "_backups") == ["Lorem Ipsum - G 2026-12-05.docx"]
+
+    def test_every_backup_name_taken(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When every name tried is taken, make_backup should raise BackupError, leave nothing.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        folder = tmp_path / "_backups"
+        folder.mkdir()
+        taken = list(itertools.islice(backup_names(original.name, _NOW), 3))
+        for name in taken:
+            (folder / name).write_bytes(b"sit amet")
+        monkeypatch.setattr(files, "MAX_NAME_TRIES", 3)
+
+        # Act
+        with pytest.raises(BackupError, match="3 backup names are taken"):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(folder) == sorted(taken)
+        assert all((folder / name).read_bytes() == b"sit amet" for name in taken)
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
 
     def test_a_missing_original(self, tmp_path: Path) -> None:
         """When the file to back up is not there, make_backup should raise BackupError.
@@ -1233,6 +1370,30 @@ class TestReplaceWithBackup:
         assert target.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_a_file_that_cannot_be_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file cannot be read, replace_with_backup should raise WriteError, no backup.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        def locked(self: Path) -> bytes:
+            raise PermissionError("lorem ipsum: the file is in use")
+
+        monkeypatch.setattr(Path, "read_bytes", locked)
+
+        # Act
+        with pytest.raises(WriteError, match=r"could not read Lorem Ipsum - G\.docx"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        monkeypatch.undo()
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
     def test_a_missing_file(self, tmp_path: Path) -> None:
         """When the file to replace is not there, replace_with_backup should write nothing.
 
@@ -1301,6 +1462,18 @@ class TestCheckAsName:
         # Assert
         assert str(caught.value).startswith("--as ")
         assert message in str(caught.value)
+        assert _names(tmp_path) == []
+
+    def test_the_other_file_type_is_refused(self, tmp_path: Path) -> None:
+        """When a ``.docx`` name is given where ``.cho`` is expected, check_as_name should refuse.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        # Act
+        with pytest.raises(AsNameError, match=r"must end in \.cho"):
+            check_as_name("Lorem Ipsum.docx", folder=tmp_path, suffix=".cho")
+
+        # Assert
         assert _names(tmp_path) == []
 
     @pytest.mark.parametrize("name", ["Lorem Ipsum - G (new).docx", "lorem ipsum - g (new).docx"])
@@ -1400,6 +1573,13 @@ class TestProposedName:
                 "consider tidying up the file names.",
                 id="other files not counted",
             ),
+            pytest.param(
+                ["Lorem Ipsum - G (new).docx", "Dolor Lorem Ipsum - G (new).docx"],
+                "Lorem Ipsum - G (new 2).docx",
+                "1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+                "consider tidying up the file names.",
+                id="a longer name ending the same way not counted",
+            ),
         ],
     )
     def test_other_new_copies(
@@ -1424,6 +1604,42 @@ class TestProposedName:
 
         # Assert
         assert proposed == ProposedName(name=expected_name, warning=expected_warning)
+
+    def test_a_folder_is_not_counted_as_a_copy(self, tmp_path: Path) -> None:
+        """When a folder has a (new) name, proposed_name should not count it as a copy.
+
+        Function under test: :func:`songsheets.files.proposed_name`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+        (tmp_path / "Lorem Ipsum - G (new).docx").mkdir()
+        (tmp_path / "Lorem Ipsum - G (new 3).docx").write_bytes(b"lorem ipsum")
+
+        # Act
+        proposed = proposed_name(target)
+
+        # Assert
+        assert proposed == ProposedName(
+            name="Lorem Ipsum - G (new 2).docx",
+            warning="1 (new) copy of Lorem Ipsum - G.docx already exists in this folder; "
+            "consider tidying up the file names.",
+        )
+
+    def test_every_name_taken(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When every name tried is taken, proposed_name should raise FileSafetyError.
+
+        Function under test: :func:`songsheets.files.proposed_name`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        for name in [target.name, "Lorem Ipsum - G (new).docx", "Lorem Ipsum - G (new 2).docx"]:
+            (tmp_path / name).write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(files, "MAX_NAME_TRIES", 2)
+
+        # Act & Assert
+        with pytest.raises(FileSafetyError, match=r"no free name .* 2 names are taken"):
+            proposed_name(target)
 
     def test_the_proposed_name_passes_as(self, tmp_path: Path) -> None:
         """When the proposed name is given to ``--as``, check_as_name should accept it.

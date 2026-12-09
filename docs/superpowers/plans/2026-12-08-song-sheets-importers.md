@@ -5156,7 +5156,7 @@ sheet has as two lines.
   - `lines_divided_by(chart: Song, sheet: Song) -> tuple[str, ...]` (one
     `"<label>, line <n>: the lyrics sheet divides this line in two"` per line)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_words.py`:
 
@@ -5306,7 +5306,7 @@ class TestLinesDividedBy:
         assert found == ()
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_words.py -q --no-testmon
@@ -5314,7 +5314,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.words'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/words.py`:
 
@@ -5451,7 +5451,7 @@ def lines_divided_by(chart: Song, sheet: Song) -> tuple[str, ...]:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_words.py -q --no-testmon
@@ -5463,7 +5463,7 @@ uv run lint-imports
 
 Expected: `7 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/words.py tests/unit/test_importers_words.py
@@ -5474,6 +5474,8 @@ git commit -m "feat(importers): join chords and words from two files"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`d5ade39`):** diverged — `merge_words` raises `SongImportError` (naming the place) for a letterless fragment that carries chords, bars or a lead-in, always keeps the last fragment's tail, clamps a chord on trailing punctuation to after the word, and keeps a lead-in's annotation flag, with four tests; reason: the plan code silently dropped or misplaced chords and bars (task review finding).
 
 ### Task 13: The entry points, and the four Lorem samples imported whole
 
@@ -6104,6 +6106,7 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 | 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). |
 | 10 | `fef72dc` | `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). |
 | 11 | `68699e2` | a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). |
+| 12 | `d5ade39` | `merge_words` raises `SongImportError` (naming the place) for a letterless fragment that carries chords, bars or a lead-in, always keeps the last fragment's tail, clamps a chord on trailing punctuation to after the word, and keeps a lead-in's annotation flag, with four tests; reason: the plan code silently dropped or misplaced chords and bars (task review finding). |
 
 ## Resume State
 

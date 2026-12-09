@@ -871,7 +871,7 @@ HASH_DIGITS = 4
 NOTES_SUFFIXES = (".docx", ".md", ".txt")
 """The kinds of notes file ``read_notes`` reads."""
 
-_WORD_BREAK = re.compile(r"[\s\u2014\u2013]")
+_WORD_BREAK = re.compile(r"[\s\u2014\u2013]+")
 
 
 class NotesError(ValueError):
@@ -931,7 +931,7 @@ def text_paragraphs(text: str) -> tuple[str, ...]:
     """
     paragraphs: list[str] = []
     lines: list[str] = []
-    for line in [*text.splitlines(), ""]:
+    for line in [*text.split("\n"), ""]:
         if line.strip():
             lines.append(line)
         elif lines:
@@ -971,9 +971,12 @@ def first_words(text: str, count: int = 2) -> str:
 
     A word ends at white space, and also at an em dash or an en dash, so ``Lorem—ipsum dolor``
     gives ``Lorem ipsum`` (some Bible translations join words that way). A plain hyphen does
-    not end a word.
+    not end a word. A paragraph of nothing but dashes has no such words, so its first
+    white-space-separated words are used instead and the label shows the dashes.
     """
     words = [word for word in _WORD_BREAK.split(text) if word]
+    if not words:
+        words = text.split()
     return " ".join(words[:count])
 
 
@@ -1092,7 +1095,7 @@ git commit -m "feat(notes): read a notes file, number its paragraphs and hash th
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`b48e84e`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). Also diverged — the first two words also end at an em or en dash; reason: deep review Important 1, the user's decision of 2026-12-09 (no length cap) (`f9e5760`).
+> **As built (`b48e84e`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). Also diverged — the first two words also end at an em or en dash; reason: deep review Important 1, the user's decision of 2026-12-09 (no length cap) (`f9e5760`). Also diverged — `text_paragraphs` splits on `text.split("\n")` instead of `splitlines()`; reason: deep review (`06e8ef7`). Also diverged — `first_words` falls back to the white-space-split first words when the dash-aware split yields nothing, so a dashes-only paragraph shows its dashes; reason: an empty label for a divider line (`9cd01c9`).
 
 ### Task 2: Paragraph ranges and the service line (`notes`)
 
@@ -1349,9 +1352,9 @@ HASH_DIGITS = 4
 NOTES_SUFFIXES = (".docx", ".md", ".txt")
 """The kinds of notes file ``read_notes`` reads."""
 
-_WORD_BREAK = re.compile(r"[\s\u2014\u2013]")
+_WORD_BREAK = re.compile(r"[\s\u2014\u2013]+")
 
-_RANGE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+_RANGE = re.compile(r"([0-9]{1,6})(?:-([0-9]{1,6}))?")
 
 
 class NotesError(ValueError):
@@ -1437,7 +1440,7 @@ def text_paragraphs(text: str) -> tuple[str, ...]:
     """
     paragraphs: list[str] = []
     lines: list[str] = []
-    for line in [*text.splitlines(), ""]:
+    for line in [*text.split("\n"), ""]:
         if line.strip():
             lines.append(line)
         elif lines:
@@ -1477,9 +1480,12 @@ def first_words(text: str, count: int = 2) -> str:
 
     A word ends at white space, and also at an em dash or an en dash, so ``Lorem—ipsum dolor``
     gives ``Lorem ipsum`` (some Bible translations join words that way). A plain hyphen does
-    not end a word.
+    not end a word. A paragraph of nothing but dashes has no such words, so its first
+    white-space-separated words are used instead and the label shows the dashes.
     """
     words = [word for word in _WORD_BREAK.split(text) if word]
+    if not words:
+        words = text.split()
     return " ".join(words[:count])
 
 
@@ -1531,8 +1537,12 @@ def pick(paragraphs: Sequence[str], wanted: ParagraphRange) -> tuple[str, ...]:
     fewer paragraphs than were asked for.
     """
     if wanted.last > len(paragraphs):
+        if wanted.first == wanted.last:
+            subject = f"paragraph {wanted} is"
+        else:
+            subject = f"paragraphs {wanted} go"
         raise NotesError(
-            f"paragraphs {wanted} go past the end: the file has {_paragraph_count(len(paragraphs))}"
+            f"{subject} past the end: the file has {_paragraph_count(len(paragraphs))}"
         )
     return tuple(paragraphs[wanted.first - 1 : wanted.last])
 
@@ -1570,7 +1580,7 @@ git commit -m "feat(notes): read paragraph ranges and write the service line"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`1d36f69`):** matches plan.
+> **As built (`1d36f69`):** diverged — range numbers are limited to six digits and a one-paragraph range past the end has its own wording; reason: deep review Minor 2 and 3 (`06e8ef7`).
 
 ### Task 3: The `sheets` command line (`cli`, `commands`)
 
@@ -1890,7 +1900,6 @@ import and an entry in ``COMMANDS``.
 """
 
 import argparse
-import io
 import sys
 from collections.abc import Sequence
 
@@ -1932,8 +1941,9 @@ def _replace_unprintable(stream: object) -> None:
     A Windows console or pipe often uses a code page that lacks some characters a file can
     hold; a hash or a file name must still print.
     """
-    if isinstance(stream, io.TextIOWrapper):
-        stream.reconfigure(errors="replace")
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="replace")
 
 
 def run(argv: Sequence[str] | None, commands: Sequence[Command]) -> int:
@@ -2056,7 +2066,7 @@ git commit -m "feat(cli): add the sheets command line"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`ac61c5f`):** matches plan.
+> **As built (`ac61c5f`):** diverged — reconfigures any stream that offers reconfigure; reason: deep review Minor 6 (`06e8ef7`).
 
 ### Task 4: `sheets paragraphs`
 
@@ -2731,7 +2741,9 @@ No open questions remain.
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `b48e84e` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). Also diverged — the first two words also end at an em or en dash; reason: deep review Important 1, the user's decision of 2026-12-09 (no length cap) (`f9e5760`). |
+| 1 | `b48e84e` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). Also diverged — the first two words also end at an em or en dash; reason: deep review Important 1, the user's decision of 2026-12-09 (no length cap) (`f9e5760`). Also diverged — `text_paragraphs` splits on `text.split("\n")` instead of `splitlines()`; reason: deep review (`06e8ef7`). Also diverged — `first_words` falls back to the white-space-split first words when the dash-aware split yields nothing, so a dashes-only paragraph shows its dashes; reason: an empty label for a divider line (`9cd01c9`). |
+| 2 | `1d36f69` | range numbers are limited to six digits and a one-paragraph range past the end has its own wording; reason: deep review Minor 2 and 3 (`06e8ef7`). |
+| 3 | `ac61c5f` | reconfigures any stream that offers reconfigure; reason: deep review Minor 6 (`06e8ef7`). |
 
 ## Resume State
 

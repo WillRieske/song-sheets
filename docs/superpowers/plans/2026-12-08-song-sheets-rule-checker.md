@@ -865,7 +865,7 @@ git commit -m "feat(check): tell the kind of sheet from its file name"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`a7b6159`):** diverged — the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." instead of "When every profile is read, ..."; reason: the brief's line is over ruff's 100-character limit (E501); implementer's ruling. Work is in two commits (`299ae87` profile, `a7b6159` check).
+> **As built (`ed95575`):** diverged — (task commit `a7b6159`; minor fixes in `ed95575`) the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." (the brief's line was over ruff's 100-character limit); in `ed95575` the test covering both `is_chart` and `is_combined` was split into `test_is_chart` and `test_is_combined`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `299ae87`, `a7b6159`.
 
 ### Task 2: The run formats each kind of sheet allows
 
@@ -1309,7 +1309,7 @@ git commit -m "feat(check): list the run formats each kind of sheet allows"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`89e80a9`):** matches plan.
+> **As built (`ed95575`):** diverged — (task commit `89e80a9`; minor fixes in `ed95575`) `allowed_formats` raises `ValueError` naming the profile instead of an `assert` for mypy narrowing; the rules-document helpers moved to a new public shared module `tests/rules_document.py` (`RULES_DOC_ENV`, `rules_text`, `section`), so no test imports a private `_section`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 3: Page setup, footer, and what the file holds that the format never uses
 
@@ -1831,7 +1831,7 @@ git commit -m "feat(check): check page setup, footer and what the file should no
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`8f3f77c`):** matches plan.
+> **As built (`ed95575`):** diverged — (task commit `8f3f77c`; minor fixes in `ed95575`) `check_page` uses typed attribute access instead of `getattr` over a `_PAGE_FIELDS` name table (same order and findings) and says "1 column" not "1 columns"; `test_rule_of_each_key` covers every `_LEFT_BEHIND_RULES` key plus the fallback; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 4: Lines, labels and run formats
 
@@ -2528,7 +2528,7 @@ git commit -m "feat(check): check each run's font and format, and fine spaces"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`d160da6`):** diverged — a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring ("how many more there are" lines); task review finding, controller ruling, confirmed by the coordinator. Commits `1e3b978`, `d160da6`.
+> **As built (`ed95575`):** diverged — (task commit `d160da6`; minor fixes in `ed95575`) a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring; task review finding, controller ruling, confirmed by the coordinator. In `ed95575`: tests for `_header_numbers` edge cases (through `check_chart_lines`) and for two different breaks giving two findings; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `1e3b978`, `d160da6`.
 
 ### Task 5: Paragraphs, column breaks and spacers
 
@@ -3086,7 +3086,7 @@ git commit -m "feat(check): check paragraphs, their spacing, column breaks and s
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`f7838de`):** matches plan.
+> **As built (`ed95575`):** diverged — (task commit `f7838de`; minor fixes in `ed95575`) `_KEY_CHANGE_CUES` moved above `_modulates`; the column-break finding names the kind's cue ("modulate up/down" for a numbers chart, "modulate to" otherwise); line spacing prints with three decimals (241 gives 1.004); new tests for the numbers chart's cue, a column break at the end of the file and `spaced` with `None`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 6: First and last lines, labels and chord lines
 
@@ -3458,7 +3458,7 @@ git commit -m "feat(check): check the title, CCLI line, labels and chord lines"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`50bf1d0`):** matches plan.
+> **As built (`ed95575`):** diverged — (task commit `50bf1d0`; minor fixes in `ed95575`) the docstrings of `test_title_and_ccli`, `test_labels` and `test_chord_line_without_lyric` rewritten to the When/should form, and the parametrize id "intro: alone" is now "alone"; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 7: `check_document`, on the Lorem samples and the spec's cases
 
@@ -3847,7 +3847,7 @@ git commit -m "feat(check): run every rule on a document; prove it on the Lorem 
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`96a81f9`):** matches plan.
+> **As built (`ed95575`):** diverged — (task commit `96a81f9`; minor fixes in `ed95575`) the test helpers `fixture`, `_with_lines` and `_resized` moved up beside the other builders; `test_quotes_at_most_two_words` no longer forces every break to 12 pt; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 8: Page count, the report and `check_file`
 
@@ -4162,7 +4162,7 @@ git commit -m "feat(check): count pages, build the report and check a file by pa
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`ba7fec7`):** matches plan.
+> **As built (`ed95575`):** diverged — (task commit `ba7fec7`; minor fixes in `ed95575`) `check_file` says "not a file" for a path that exists but is not a file (still starting with the path), with `test_directory`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 9: The `sheets check` command (depends on the `render` plan)
 
@@ -4962,8 +4962,14 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `a7b6159` | the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." instead of "When every profile is read, ..."; reason: the brief's line is over ruff's 100-character limit (E501); implementer's ruling. Work is in two commits (`299ae87` profile, `a7b6159` check). |
-| 4 | `d160da6` | a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring ("how many more there are" lines); task review finding, controller ruling, confirmed by the coordinator. Commits `1e3b978`, `d160da6`. |
+| 1 | `ed95575` | (task commit `a7b6159`; minor fixes in `ed95575`) the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." (the brief's line was over ruff's 100-character limit); in `ed95575` the test covering both `is_chart` and `is_combined` was split into `test_is_chart` and `test_is_combined`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `299ae87`, `a7b6159`. |
+| 2 | `ed95575` | (task commit `89e80a9`; minor fixes in `ed95575`) `allowed_formats` raises `ValueError` naming the profile instead of an `assert` for mypy narrowing; the rules-document helpers moved to a new public shared module `tests/rules_document.py` (`RULES_DOC_ENV`, `rules_text`, `section`), so no test imports a private `_section`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 3 | `ed95575` | (task commit `8f3f77c`; minor fixes in `ed95575`) `check_page` uses typed attribute access instead of `getattr` over a `_PAGE_FIELDS` name table (same order and findings) and says "1 column" not "1 columns"; `test_rule_of_each_key` covers every `_LEFT_BEHIND_RULES` key plus the fallback; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 4 | `ed95575` | (task commit `d160da6`; minor fixes in `ed95575`) a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring; task review finding, controller ruling, confirmed by the coordinator. In `ed95575`: tests for `_header_numbers` edge cases (through `check_chart_lines`) and for two different breaks giving two findings; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `1e3b978`, `d160da6`. |
+| 5 | `ed95575` | (task commit `f7838de`; minor fixes in `ed95575`) `_KEY_CHANGE_CUES` moved above `_modulates`; the column-break finding names the kind's cue ("modulate up/down" for a numbers chart, "modulate to" otherwise); line spacing prints with three decimals (241 gives 1.004); new tests for the numbers chart's cue, a column break at the end of the file and `spaced` with `None`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 6 | `ed95575` | (task commit `50bf1d0`; minor fixes in `ed95575`) the docstrings of `test_title_and_ccli`, `test_labels` and `test_chord_line_without_lyric` rewritten to the When/should form, and the parametrize id "intro: alone" is now "alone"; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 7 | `ed95575` | (task commit `96a81f9`; minor fixes in `ed95575`) the test helpers `fixture`, `_with_lines` and `_resized` moved up beside the other builders; `test_quotes_at_most_two_words` no longer forces every break to 12 pt; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 8 | `ed95575` | (task commit `ba7fec7`; minor fixes in `ed95575`) `check_file` says "not a file" for a path that exists but is not a file (still starting with the path), with `test_directory`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
 
 ## Resume State
 

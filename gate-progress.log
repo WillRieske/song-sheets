@@ -20,3 +20,4 @@ f7838de Task 5 (rule-checker): test_check 141 passed
 50bf1d0 Task 6 (rule-checker): test_check 157 passed
 96a81f9 Task 7 (rule-checker): test_check + rules-document 178 passed (local included; the four samples pass)
 ba7fec7 Task 8 (rule-checker): test_check 184 passed
+ed95575 minor fixes Tasks 1-8 (rule-checker): test_check + rules-document + profile rules-document 272 passed

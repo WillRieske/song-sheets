@@ -4008,7 +4008,7 @@ fails loudly rather than shifting every later page's characters onto the wrong p
   - `@dataclass(frozen=True) class Rendering`: `pdf: Path`, `page_count: int`, `pages: tuple[Page, ...]`, `images: tuple[Path, ...]`
   - `def render(docx: Path, out_dir: Path, *, engine: Engine = Engine.LIBREOFFICE, image_dpi: int | None = None, profile: LibreOfficeProfile | None = None, word_host: WordHost | None = None) -> Rendering`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/integration/test_render.py`:
 
@@ -4128,12 +4128,12 @@ class TestRender:
             render(KEYED_SAMPLE, _out(tmp_path), profile=profile)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q --no-testmon`
 Expected: FAIL at collection with `ImportError: cannot import name 'Engine' from 'songsheets.render'`.
 
-- [ ] **Step 3: Write `render()`**
+- [x] **Step 3: Write `render()`**
 
 Replace `src/songsheets/render/__init__.py` with its final form:
 
@@ -4242,12 +4242,12 @@ def render(
 `render` looks up `page_count` in this module's namespace at call time, which is what the
 mismatch test replaces; keep the call unqualified.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q --no-testmon`
 Expected: PASS (4 tests).
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -4259,7 +4259,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ -q --no
 
 Expected: all pass.
 
-- [ ] **Step 6: Add the README section (shared file; may conflict with sibling plans)**
+- [x] **Step 6: Add the README section (shared file; may conflict with sibling plans)**
 
 In `README.md`, add this subsection at the **end** of the `## Development` section: after
 the paragraph that ends "not from inside the Claude desktop app." and directly before
@@ -4288,7 +4288,7 @@ it. Rendering tests start real programs and fail, never skip, when one is missin
 Then run `uv run pre-commit run markdownlint-cli2 --files README.md` and fix anything it
 reports.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/render/__init__.py tests/integration/test_render.py README.md
@@ -4297,6 +4297,8 @@ git add src/songsheets/render/__init__.py tests/integration/test_render.py READM
 ```bash
 git commit -m "feat(render): render a .docx to PDF, page count, positions and images in one call"
 ```
+
+> **As built (`cc4cadd`):** diverged — `render()` removes the PDF it wrote when a later step (`page_count`, `characters`, the agreement guard or `page_images`) fails, then re-raises (docstring says so); extra test: rendering twice into one folder raises `FileExistsError` and leaves the first result untouched; the mismatch test also checks that `out_dir` is left empty; the code was written by an implementer cut off by a usage limit and committed unchanged by a second one after checking it against the brief (the guard test was shown failing by a temporary mutation); reason: task review minor (controller ruling, consistent with `page_images` rolling back its own images).
 
 ---
 
@@ -4359,6 +4361,7 @@ process that was running before the run started is the user's; leave it.
 | 4 | `146b287` | `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff. |
 | 5 | `c085579` | `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff. |
 | 6 | `2fbabfa` | `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks. |
+| 7 | `cc4cadd` | `render()` removes the PDF it wrote when a later step (`page_count`, `characters`, the agreement guard or `page_images`) fails, then re-raises (docstring says so); extra test: rendering twice into one folder raises `FileExistsError` and leaves the first result untouched; the mismatch test also checks that `out_dir` is left empty; the code was written by an implementer cut off by a usage limit and committed unchanged by a second one after checking it against the brief (the guard test was shown failing by a temporary mutation); reason: task review minor (controller ruling, consistent with `page_images` rolling back its own images). |
 
 ## Resume State
 

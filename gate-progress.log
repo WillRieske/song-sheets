@@ -18,3 +18,4 @@ cd9372b render task 3: positions 27 passed
 146b287 render task 4: libreoffice 16 passed
 c085579 render task 5: ghostscript 25 passed
 2fbabfa render task 6: word unit+integration 31 passed; real Word step 7 ok
+cc4cadd render task 7: render 5 passed

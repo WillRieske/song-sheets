@@ -422,6 +422,68 @@ class TestKeyedChart:
         assert any(text.startswith("Lorem ipsum dolor") for text in texts(built.document))
         assert built.notes == ("words before the first section label, printed with no label",)
 
+    def test_words_between_two_sections_are_noted_once_by_position(self) -> None:
+        """When a run of words sits between two sections, keyed_chart should note it once.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(*LOREM[:13], "[G]Lorem ipsum dolor", "Sit amet lorem", *LOREM[13:])
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert built.notes == ("words between Verse 1 and Chorus are printed with no label",)
+        assert any(text.startswith("Lorem ipsum dolor") for text in texts(built.document))
+
+    def test_two_runs_of_words_between_sections_get_one_note_each(self) -> None:
+        """When words sit before the first label and between sections, each run is noted once.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(
+            *LOREM[:8], "Lorem ipsum", "Dolor sit", *LOREM[8:13], "Amet lorem", *LOREM[13:]
+        )
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert built.notes == (
+            "words before the first section label, printed with no label",
+            "words between Verse 1 and Chorus are printed with no label",
+        )
+
+    def test_words_after_the_last_section_are_noted(self) -> None:
+        """When words follow the last section, keyed_chart should note them by position.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(*LOREM, "[G]Lorem ipsum dolor", "Sit amet lorem")
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert built.notes == ("words after Bridge are printed with no label",)
+
+    def test_a_note_or_chord_line_between_sections_is_not_words(self) -> None:
+        """When only a note sits between two sections, keyed_chart should add no words note.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(*LOREM[:13], "{comment_italic: lorem solum}", *LOREM[13:])
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert built.notes == ()
+
     def test_a_capo_directive_changes_nothing(self) -> None:
         """When the source holds {capo: 2}, the chart should be the same as without it.
 

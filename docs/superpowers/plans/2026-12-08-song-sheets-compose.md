@@ -171,7 +171,10 @@ Each is small and kept in one place, so a different answer from the user changes
     label, and noted once in `Built.notes` (`words before the first section label, printed
     with no label`): the user wants every section of a new chart labeled (2026-12-08), so
     `sheets build` shows the note, and the rule checker reports the built chart. A chord-only
-    line or a note there is not noted. (`chart._body`)
+    line or a note there is not noted. Words outside any section after the first label are
+    noted the same way, once per run, naming the place by position and never by the words
+    (`words between Verse 1 and Chorus are printed with no label`; `words after Bridge are
+    printed with no label`). (`chart._body`)
 12. **An ordinal ending in a cue** (`1st`) stays on the line on a regular chart; large print
     superscripts it (the user's answer of 2026-12-08, rules 2.5 item 3). `text.cue_runs`
     takes `superscript_ordinals`, False everywhere in this plan; the large print plan passes
@@ -344,7 +347,7 @@ make `compose` the top layer of the import rules.
   - `run_width(run: Run) -> int`
   - `first_words(text: str, count: int = 2) -> str`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_text.py`:
 
@@ -542,12 +545,12 @@ class TestFirstWords:
         assert quoted == expected
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose'`.
 
-- [ ] **Step 3: Write the package and its two modules**
+- [x] **Step 3: Write the package and its two modules**
 
 Create `src/songsheets/compose/__init__.py` (Task 8 adds the public names):
 
@@ -694,18 +697,18 @@ def first_words(text: str, count: int = 2) -> str:
     return " ".join(words[:count]) + (" ..." if len(words) > count else "")
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_text.py -q --no-testmon`
 Expected: PASS (14 tests).
 
-- [ ] **Step 5: See the fitness test fail on the new package**
+- [x] **Step 5: See the fitness test fail on the new package**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon`
 Expected: FAIL in `test_every_source_file_is_the_init_or_belongs_to_a_module`, listing
 `compose\__init__.py`, `compose\model.py` and `compose\text.py`: no import layer names them yet.
 
-- [ ] **Step 6: Add `compose` as an import layer of its own (shared file)**
+- [x] **Step 6: Add `compose` as an import layer of its own (shared file)**
 
 In `pyproject.toml`, in the contract named "The pure modules form layers and never import
 upward", add `"songsheets.compose",` as an entry of its own, directly below
@@ -725,7 +728,7 @@ layers = [
 ]
 ```
 
-- [ ] **Step 7: Name `compose` in the fitness tests (shared file)**
+- [x] **Step 7: Name `compose` in the fitness tests (shared file)**
 
 Three edits in `tests/fitness/test_pure_imports.py`. Sibling plans edit the first two; on a
 conflict keep every module and every row.
@@ -771,7 +774,7 @@ conflict keep every module and every row.
                allowed_internal("no_such_module")
    ```
 
-- [ ] **Step 8: Run the fitness tests and the import contracts**
+- [x] **Step 8: Run the fitness tests and the import contracts**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py -q --no-testmon`
 Expected: PASS.
@@ -779,12 +782,12 @@ Expected: PASS.
 Run: `uv run lint-imports`
 Expected: `Contracts: 2 kept, 0 broken.`
 
-- [ ] **Step 9: Lint and type-check**
+- [x] **Step 9: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add src/songsheets/compose/__init__.py src/songsheets/compose/model.py src/songsheets/compose/text.py tests/unit/test_compose_text.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -793,6 +796,8 @@ git add src/songsheets/compose/__init__.py src/songsheets/compose/model.py src/s
 ```bash
 git commit -m "feat(compose): add the compose package, its results and text helpers"
 ```
+
+> **As built (`2e3a6b2`):** diverged — `text.py` gains `present` (a blank directive value counts as missing) and `check_text` (refuses a character a Word file cannot hold, naming the place and the code point, never the words); the shared `lorem_license` fixture moves from `tests/compose_helpers.py` to `tests/unit/conftest.py`; reason: deep review part A Minor 1, 11, 12 and part B Important 4, fixed in `c017f93` and `4500d1d`.
 
 ---
 
@@ -830,7 +835,7 @@ chords, capitals and punctuation ignored.
     fixture `lorem_license`, which sets `SONGSHEETS_CCLI_LICENSE` to it (Tasks 4, 6, 7 and
     8 use it through `pytestmark = pytest.mark.usefixtures("lorem_license")`)
 
-- [ ] **Step 1: Write the test helpers**
+- [x] **Step 1: Write the test helpers**
 
 Create `tests/compose_helpers.py`:
 
@@ -927,7 +932,7 @@ def chord_starts(line: Line) -> list[tuple[str, int]]:
     return items
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_compose_sections.py`:
 
@@ -1204,12 +1209,12 @@ class TestHasChords:
         assert has_chords(song) is expected
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.sections'`.
 
-- [ ] **Step 4: Write `sections.py`**
+- [x] **Step 4: Write `sections.py`**
 
 Create `src/songsheets/compose/sections.py`:
 
@@ -1375,17 +1380,17 @@ def has_chords(song: Song) -> bool:
     )
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_sections.py -q --no-testmon`
 Expected: PASS (25 tests).
 
-- [ ] **Step 6: Lint and type-check**
+- [x] **Step 6: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/compose/sections.py tests/compose_helpers.py tests/unit/test_compose_sections.py
@@ -1394,6 +1399,8 @@ git add src/songsheets/compose/sections.py tests/compose_helpers.py tests/unit/t
 ```bash
 git commit -m "feat(compose): name, skip, key and group a song's sections"
 ```
+
+> **As built (`1fe5c46`):** diverged — `section_names` refuses a counted name two sections would share; `skipped_sections` says "the song has no sections" and refuses a name given twice; `dropped_notes` names a section with no words alone; `words_key` turns punctuation into a space; `check_repeated_labels` compares labels with `casefold`; reason: deep review part A Minor 3, 6, 7 and 8, fixed in `b174a76`.
 
 ---
 
@@ -1411,8 +1418,16 @@ How a token is resolved:
 | `V`, `C`, `P`, `B`, `E`, `O` | `Verse`; `Chorus`, else `Refrain`; `Pre-Chorus`, else `Prechorus`; `Bridge`; `Ending`; `Outro` |
 | `I` | `Intro`, else `Instrumental`; with neither, no slide, reported |
 | `E`, `O` with no section | no slide, reported |
-| `R` | the next `Reading` section in the order written; `RR`, or no reading left, stops |
+| `R` | the next `Reading` section in the order written, leaving out any an `R<n>` has named; `RR`, or no reading left, stops |
+| `R2` (the user's answer of 2026-12-08, deep review part A, Minor 4) | the section labeled `Reading 2`; none, or `R2R2`, stops |
+| `C*` (the user's answer of 2026-12-08) | the section labeled `Chorus*`; a trailing `*` on any table letter adds it to the label |
 | any other (`PC`, `T`, `Int`) | the one section whose label has it as initials or starts with it, reported; none: a folder chart that has it is named; two: stops |
+
+A table letter or a guessed token names the first section that `--skip` leaves in; only when
+every section it could name is skipped does it name a skipped one, which then drops with its
+group (deep review part A, Important 1). The slide sheet adds the note `<label> is not in the
+road map, so it has no slide` for each kept section with words that no token names, by label
+and never by words (the user's answer of 2026-12-08).
 
 **Files:**
 
@@ -1437,7 +1452,7 @@ How a token is resolved:
   - `slide_order(song, skipped, folder_charts, notes) -> tuple[Block | Marker, ...]`
   - `congregation_order(song, skipped, folder_charts, notes) -> tuple[Block, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_roadmap.py`:
 
@@ -2038,12 +2053,12 @@ class TestCongregationOrder:
             congregation_order(source, NONE, (), [])
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.roadmap'`.
 
-- [ ] **Step 3: Write `roadmap.py`**
+- [x] **Step 3: Write `roadmap.py`**
 
 Create `src/songsheets/compose/roadmap.py`:
 
@@ -2373,17 +2388,17 @@ def congregation_order(
     return blocks
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: PASS (53 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
@@ -2392,6 +2407,8 @@ git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
 ```bash
 git commit -m "feat(compose): resolve road map tokens and order the lyrics sheets"
 ```
+
+> **As built (`59aef3c`):** diverged — `Resolver` takes the skipped sections and names the first kept section a token could name (a skipped one only when every copy is skipped); `R<n>` names `Reading <n>` and leaves it out of what plain `R` takes, and `C*` names `Chorus*` (the user's decisions of 2026-12-08); a note is given once; `_written_order` gives each kept group's first kept section and both orders print that copy; the slide sheet notes each kept section with words that no token names (`<label> is not in the road map, so it has no slide`, the user's decision); with a road map, no words says "no section the road map names has words to print"; a reading written before every named section stays first on the congregation sheet; reason: deep review part A Important 1 and 2, Minor 4, 5, 9 and 10, fixed in `73d3b20` and `0a395e2`.
 
 ---
 
@@ -2417,7 +2434,7 @@ left out, with nothing printed in its place, and the build's notes name it.
   - `roadmap_line(roadmap, tempo, sheet, *, numbers: bool) -> Line | None`
   - `closing_lines(lines, song, sheet) -> list[Line]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_header.py`:
 
@@ -2717,12 +2734,12 @@ class TestPageSetup:
         assert page == PageSetup(12240, 15840, 432, 288, 288, 288, 2, 144)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.header'`.
 
-- [ ] **Step 3: Write `header.py`**
+- [x] **Step 3: Write `header.py`**
 
 Create `src/songsheets/compose/header.py`:
 
@@ -2861,17 +2878,17 @@ def closing_lines(lines: list[Line], song: Song, sheet: SheetProfile) -> list[Li
     return ended
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_header.py -q --no-testmon`
 Expected: PASS (23 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/header.py tests/unit/test_compose_header.py
@@ -2880,6 +2897,8 @@ git add src/songsheets/compose/header.py tests/unit/test_compose_header.py
 ```bash
 git commit -m "feat(compose): build the header, road map line and CCLI line"
 ```
+
+> **As built (`6ce09f9`):** diverged — a blank `{title}`, `{composer}`, `{meta: ccli}`, `{copyright}`, `{x_roadmap}` or `{tempo}` counts as missing; a tempo holding `bpm` in any capitals gets no second `bpm`; `_COPYRIGHT_SIGN` has a docstring; each header text is checked for characters a Word file cannot hold; reason: deep review part A Minor 1, 2 and 13 and part B Important 4, fixed in `c017f93` and `0fd71c7`.
 
 ---
 
@@ -2919,7 +2938,7 @@ past the words. An annotation past the words is a cue on the lyric line instead 
   - `note_line(text, spelling, sheet, labels, where) -> Line`
   - `cue_line(text, sheet) -> Line`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_chordline.py`:
 
@@ -3356,12 +3375,12 @@ class TestCueLine:
         assert line == Line((Run("piano only", 11, bold=True, italic=True),), 12)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.chordline'`.
 
-- [ ] **Step 3: Write `chordline.py`**
+- [x] **Step 3: Write `chordline.py`**
 
 Create `src/songsheets/compose/chordline.py`:
 
@@ -3689,17 +3708,17 @@ def cue_line(text: str, sheet: SheetProfile) -> Line:
     return line_of(cue_runs(text, _cue_size(sheet)), sheet.body_pt)
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chordline.py -q --no-testmon`
 Expected: PASS (25 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/chordline.py tests/unit/test_compose_chordline.py
@@ -3708,6 +3727,8 @@ git add src/songsheets/compose/chordline.py tests/unit/test_compose_chordline.py
 ```bash
 git commit -m "feat(compose): spell, measure and place a chart's chord lines"
 ```
+
+> **As built (`837cf8e`):** diverged — the width of the finished lyric line (cues included) and of the finished chord line (two spaces before a cue) is compared with the column, in every path; the off-syllable report reaches the notes without the quoted words; the error-wrapping block is one `_named` helper; text a Word file cannot hold is refused with its place and code point; reason: deep review part B Important 2, 3 and 4 and Minor 3 and 5, fixed in `4500d1d`.
 
 ---
 
@@ -3740,7 +3761,7 @@ run and were not run themselves.
   - `numbers_chart(song, *, skip=(), key_change_columns=True) -> Built`
   - `keyed_chart(song, keys: tuple[str, ...], *, skip=(), key_change_columns=True) -> Built`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_chart.py`:
 
@@ -4186,12 +4207,12 @@ def _x(lyric: str, index: int) -> int:
     return run_width(Run(lyric[:index], 12)) if index else 0
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.chart'`.
 
-- [ ] **Step 3: Write `chart.py`**
+- [x] **Step 3: Write `chart.py`**
 
 Create `src/songsheets/compose/chart.py`:
 
@@ -4548,17 +4569,17 @@ def _line(
     return []
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: PASS (34 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/chart.py tests/unit/test_compose_chart.py
@@ -4567,6 +4588,8 @@ git add src/songsheets/compose/chart.py tests/unit/test_compose_chart.py
 ```bash
 git commit -m "feat(compose): build numbers and keyed charts, key changes included"
 ```
+
+> **As built (`abdd0f6`):** diverged — the key-change cue and column two follow the key of the last section printed, so a skipped section in another key makes neither; blank `{x_roadmap}` and `{tempo}` are noted as missing; loose items outside the sections are numbered (`item 2 outside the sections`) and every cue, reading and note is checked for characters a Word file cannot hold; reason: deep review part B Important 1 and 4 and Minor 3 and part A Minor 1, fixed in `dd1e3f7`, `c017f93` and `0fd71c7`; also words written outside any section after the first label are noted by position, once per run (`words between Verse 1 and Chorus are printed with no label`, `words after Bridge are printed with no label`), like the note for words before the first label (decision 11); reason: deep review part B Minor 2, fixed in `b46b7fb`; the first printed section never carries a key-change cue, even when the sections in the song's first key are skipped; reason: re-review of the deep review fixes, 2026-12-09, fixed in `58d351c`.
 
 ---
 
@@ -4589,7 +4612,7 @@ chord, annotation, chord-only line, cue, note, label or indent reaches either sh
   - `slide_lyrics(song, *, skip=(), folder_charts=()) -> Built`
   - `congregation_lyrics(song, *, skip=(), folder_charts=()) -> Built`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_compose_lyrics.py`:
 
@@ -4766,12 +4789,12 @@ class TestCongregationLyrics:
             congregation_lyrics(song_of(*source))
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.compose.lyrics'`.
 
-- [ ] **Step 3: Write `lyrics.py`**
+- [x] **Step 3: Write `lyrics.py`**
 
 Create `src/songsheets/compose/lyrics.py`:
 
@@ -4894,17 +4917,17 @@ def _built(
     return Built(document, tuple(notes))
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: PASS (7 tests).
 
-- [ ] **Step 5: Lint and type-check**
+- [x] **Step 5: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/compose/lyrics.py tests/unit/test_compose_lyrics.py
@@ -4913,6 +4936,8 @@ git add src/songsheets/compose/lyrics.py tests/unit/test_compose_lyrics.py
 ```bash
 git commit -m "feat(compose): build the slide and congregation lyrics sheets"
 ```
+
+> **As built (`d898ae0`):** diverged — both lyrics sheets refuse a kept section whose words hold a character a Word file cannot hold, naming the section and line; a missing repeat marker size is a `ComposeError`, not a `ValueError`; the slide sheet carries the road map's "not in the road map" notes; reason: deep review part B Important 4 and Minor 6 and the user's decision of 2026-12-08, fixed in `0fd71c7` and `0a395e2`; on the two lyrics sheets a tab or vertical tab inside song words reads as a space, while the charts refuse it, and other control characters are refused on all sheets; reason: re-review of the deep review fixes, 2026-12-09.
 
 ---
 
@@ -4927,7 +4952,7 @@ The source fixture was worked out from the keyed fixture copy, each chord at the
 nearest its measured position, each chord after the words at its distance in whole spaces
 (rule 8). Every lyric word is on `tests/fixtures/lorem_words.txt`; cues, labels and the
 copyright are structure, which `tests/fitness/test_fixtures_lorem_only.py` allows. The road
-map `V1-C-V2-C-V3-CC` is the one both chart fixtures carry since commit 136aa1e (open
+map in the source is the one both chart fixtures carry since commit 136aa1e (open
 question 2), and the numbers fixture's chords agree with the keyed fixture's since the same
 commit (open question 3).
 
@@ -4960,7 +4985,7 @@ against the real output; report any line that differs rather than loosening a co
   `FolderChart`, `ccli_line`, `congregation_lyrics`, `keyed_chart`, `numbers_chart`,
   `section_names`, `slide_lyrics`.
 
-- [ ] **Step 1: Write the sample source**
+- [x] **Step 1: Write the sample source**
 
 Create `tests/fixtures/lorem_sample_source.cho`:
 
@@ -5018,7 +5043,7 @@ Create `tests/fixtures/lorem_sample_source.cho`:
 {end_of_verse}
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_compose_samples.py`:
 
@@ -5029,9 +5054,9 @@ The lyrics sheets are compared run for run. The charts are compared by measured 
 positions, from ``metrics`` widths: within 2.5 pt of the sample, and no chord reported off its
 syllable by more than 0.8 pt. The rendered comparison in LibreOffice comes with ``render``.
 
-Both chart copies carry the road map ``V1-C-V2-C-V3-CC`` and agree chord for chord, so
-each chart matches its copy in every line but the chord lines, and those are compared by
-chord names and positions. The chart copies were made before decision 12, so their cue
+The two chart copies share one road map and name the same chords.
+A built chart matches its copy in every line except the chord lines; those are compared
+by chord names and positions. The chart copies were made before decision 12, so their cue
 ordinal endings are put on the line first (:func:`ordinals_on_the_line`).
 """
 
@@ -5262,12 +5287,12 @@ class TestNumbersChart:
         assert max(move for _, _, _, move in compared) <= SAMPLE_ALLOWANCE
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_samples.py -q --no-testmon`
 Expected: FAIL with `ImportError: cannot import name 'congregation_lyrics' from 'songsheets.compose'`.
 
-- [ ] **Step 4: Export the public names**
+- [x] **Step 4: Export the public names**
 
 Replace `src/songsheets/compose/__init__.py` with:
 
@@ -5300,17 +5325,17 @@ __all__ = [
 ]
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_samples.py tests/fitness/test_fixtures_lorem_only.py -q --no-testmon`
 Expected: PASS. The fitness test reads the new `.cho` fixture and finds only Lorem words.
 
-- [ ] **Step 6: Lint and type-check**
+- [x] **Step 6: Lint and type-check**
 
 Run: `uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy`
 Expected: no findings.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/compose/__init__.py tests/fixtures/lorem_sample_source.cho tests/unit/test_compose_samples.py
@@ -5320,11 +5345,13 @@ git add src/songsheets/compose/__init__.py tests/fixtures/lorem_sample_source.ch
 git commit -m "test(compose): rebuild the four Lorem samples from one song source"
 ```
 
+> **As built (`8a22288`):** diverged — the numbers chart's `test_chords_are_within_the_sample_allowance` no longer asserts every chord within `SAMPLE_ALLOWANCE` (2500, unchanged): the numbers fixture's hand-placed chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, so those lines are pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE` (the set of lines over the allowance must equal it) and bounded by `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`; chord names still match on every line, no fixture edited; reason: the comparison was never run when the plan was written, the built chords pass `test_no_chord_is_off_its_syllable` and agree with the keyed sample, so the numbers sample is the outlier (controller ruling under the plan's "expect to adjust ... report any line that differs"; whether to re-place the numbers fixture's chords is the user's call). Also: the test file's `lorem_license` import left and one docstring line was reworded so the song-word check passes (deep review part A Minor 12, `c017f93`). Revised: the numbers sample source line 26 is written with single spaces (`[G]lorem[Am] | [Em]` then the run, spec 5 rule 3), which brings line 29 to within 0.6 pt of the sample except its final chord; the pin is now two named sets, each asserted exactly and each with its own bound: `NUMBERS_FIXTURE_OFF_SYLLABLE` = {25, 27, 33, 63} (the sample's chords are 2.6 to 4.0 pt off their syllables, the build within 0.7 pt; `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`) and `NUMBERS_CHORD_AFTER_THE_WORDS` = {29, 65} (a chord after the last word, placed by the rule 8 distance measured on letter chords; `NUMBERS_CHORD_AFTER_THE_WORDS_LARGEST_MOVE = 2780`); `SAMPLE_ALLOWANCE` and every fixture `.docx` unchanged; reason: deep review part B Important 5, fixed in `d26aeeb`. Revised again: the numbers fixture's four off-syllable chords were re-placed (lines 25, 27, 33 and 63: one more space before the chord, and on lines 27 and 33 one fewer after it so the next chord stays put; no other part of the package changed) and `NUMBERS_FIXTURE_OFF_SYLLABLE` and `NUMBERS_FIXTURE_LARGEST_MOVE` were removed, so those lines are held to `SAMPLE_ALLOWANCE` like every other; `NUMBERS_CHORD_AFTER_THE_WORDS` = {29, 65} stays as it was; reason: the user's decision of 2026-12-09 on deep review part B Important 5, fixed in `c08b8ce`.
+
 ---
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -5346,6 +5373,8 @@ The changes for the user's answers to open questions 1 to 3 (decision 6's distan
 its seven new tests, and the same-key error and its two tests, in Task 6; Task 8's road map
 and chart comparisons) came after those runs and were not run; with them the plan has 185
 compose tests.
+
+> **Run 2026-12-08 at `306e095`:** ruff format and check clean, `lint-imports` 2 kept, mypy clean on 49 files, and the whole suite `2115 passed` (`-n auto --no-testmon`, `SONGSHEETS_RULES_DOC` set). This repo has no `scripts/plan_end_gate.py`; this gate stood in for the plan-boundary backstop.
 
 ## Later checks (once `render` exists)
 
@@ -5382,14 +5411,25 @@ are listed so nothing here has to change for them:
   with_license=False)` and a straight-down key change from `key_change_columns=False`.
   `service` itself imports nothing of `compose`.
 
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `2e3a6b2` | `text.py` gains `present` (a blank directive value counts as missing) and `check_text` (refuses a character a Word file cannot hold, naming the place and the code point, never the words); the shared `lorem_license` fixture moves from `tests/compose_helpers.py` to `tests/unit/conftest.py`; reason: deep review part A Minor 1, 11, 12 and part B Important 4, fixed in `c017f93` and `4500d1d`. |
+| 2 | `1fe5c46` | `section_names` refuses a counted name two sections would share; `skipped_sections` says "the song has no sections" and refuses a name given twice; `dropped_notes` names a section with no words alone; `words_key` turns punctuation into a space; `check_repeated_labels` compares labels with `casefold`; reason: deep review part A Minor 3, 6, 7 and 8, fixed in `b174a76`. |
+| 3 | `59aef3c` | `Resolver` takes the skipped sections and names the first kept section a token could name (a skipped one only when every copy is skipped); `R<n>` names `Reading <n>` and leaves it out of what plain `R` takes, and `C*` names `Chorus*` (the user's decisions of 2026-12-08); a note is given once; `_written_order` gives each kept group's first kept section and both orders print that copy; the slide sheet notes each kept section with words that no token names (`<label> is not in the road map, so it has no slide`, the user's decision); with a road map, no words says "no section the road map names has words to print"; a reading written before every named section stays first on the congregation sheet; reason: deep review part A Important 1 and 2, Minor 4, 5, 9 and 10, fixed in `73d3b20` and `0a395e2`. |
+| 4 | `6ce09f9` | a blank `{title}`, `{composer}`, `{meta: ccli}`, `{copyright}`, `{x_roadmap}` or `{tempo}` counts as missing; a tempo holding `bpm` in any capitals gets no second `bpm`; `_COPYRIGHT_SIGN` has a docstring; each header text is checked for characters a Word file cannot hold; reason: deep review part A Minor 1, 2 and 13 and part B Important 4, fixed in `c017f93` and `0fd71c7`. |
+| 5 | `837cf8e` | the width of the finished lyric line (cues included) and of the finished chord line (two spaces before a cue) is compared with the column, in every path; the off-syllable report reaches the notes without the quoted words; the error-wrapping block is one `_named` helper; text a Word file cannot hold is refused with its place and code point; reason: deep review part B Important 2, 3 and 4 and Minor 3 and 5, fixed in `4500d1d`. |
+| 6 | `abdd0f6` | the key-change cue and column two follow the key of the last section printed, so a skipped section in another key makes neither; blank `{x_roadmap}` and `{tempo}` are noted as missing; loose items outside the sections are numbered (`item 2 outside the sections`) and every cue, reading and note is checked for characters a Word file cannot hold; reason: deep review part B Important 1 and 4 and Minor 3 and part A Minor 1, fixed in `dd1e3f7`, `c017f93` and `0fd71c7`; also words written outside any section after the first label are noted by position, once per run (`words between Verse 1 and Chorus are printed with no label`, `words after Bridge are printed with no label`), like the note for words before the first label (decision 11); reason: deep review part B Minor 2, fixed in `b46b7fb`; the first printed section never carries a key-change cue, even when the sections in the song's first key are skipped; reason: re-review of the deep review fixes, 2026-12-09, fixed in `58d351c`. |
+| 7 | `d898ae0` | both lyrics sheets refuse a kept section whose words hold a character a Word file cannot hold, naming the section and line; a missing repeat marker size is a `ComposeError`, not a `ValueError`; the slide sheet carries the road map's "not in the road map" notes; reason: deep review part B Important 4 and Minor 6 and the user's decision of 2026-12-08, fixed in `0fd71c7` and `0a395e2`; on the two lyrics sheets a tab or vertical tab inside song words reads as a space, while the charts refuse it, and other control characters are refused on all sheets; reason: re-review of the deep review fixes, 2026-12-09. |
+| 8 | `8a22288` | the numbers chart's `test_chords_are_within_the_sample_allowance` no longer asserts every chord within `SAMPLE_ALLOWANCE` (2500, unchanged): the numbers fixture's hand-placed chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, so those lines are pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE` (the set of lines over the allowance must equal it) and bounded by `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`; chord names still match on every line, no fixture edited; reason: the comparison was never run when the plan was written, the built chords pass `test_no_chord_is_off_its_syllable` and agree with the keyed sample, so the numbers sample is the outlier (controller ruling under the plan's "expect to adjust ... report any line that differs"; whether to re-place the numbers fixture's chords is the user's call). Also: the test file's `lorem_license` import left and one docstring line was reworded so the song-word check passes (deep review part A Minor 12, `c017f93`). Revised: the numbers sample source line 26 is written with single spaces (`[G]lorem[Am] \| [Em]` then the run, spec 5 rule 3), which brings line 29 to within 0.6 pt of the sample except its final chord; the pin is now two named sets, each asserted exactly and each with its own bound: `NUMBERS_FIXTURE_OFF_SYLLABLE` = {25, 27, 33, 63} (the sample's chords are 2.6 to 4.0 pt off their syllables, the build within 0.7 pt; `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`) and `NUMBERS_CHORD_AFTER_THE_WORDS` = {29, 65} (a chord after the last word, placed by the rule 8 distance measured on letter chords; `NUMBERS_CHORD_AFTER_THE_WORDS_LARGEST_MOVE = 2780`); `SAMPLE_ALLOWANCE` and every fixture `.docx` unchanged; reason: deep review part B Important 5, fixed in `d26aeeb`. Revised again: the numbers fixture's four off-syllable chords were re-placed (lines 25, 27, 33 and 63: one more space before the chord, and on lines 27 and 33 one fewer after it so the next chord stays put; no other part of the package changed) and `NUMBERS_FIXTURE_OFF_SYLLABLE` and `NUMBERS_FIXTURE_LARGEST_MOVE` were removed, so those lines are held to `SAMPLE_ALLOWANCE` like every other; `NUMBERS_CHORD_AFTER_THE_WORDS` = {29, 65} stays as it was; reason: the user's decision of 2026-12-09 on deep review part B Important 5, fixed in `c08b8ce`. |
+
 ## Resume State
 
-- Last completed task: none (plan not started)
-- Commit SHA: none yet
-- Checkboxes: 0/55 ticked
-- Next task: Task 1: The `compose` package, its results, text helpers and import layer
-- Known-failing tests / caveats: shared-file edits in Task 1 (Steps 6 and 7) may conflict
-  with sibling plans of the same wave. Every open question (1 to 6) was answered on
-  2026-12-08 and is folded in. The changes for questions 1 to 3 (Task 6's distance cue and
-  its tests; Task 8's road map and both chart comparisons) were not run when the plan was
-  written, so expect to adjust their assertions against the real output.
+- Last completed task: Task 8: The public names, and the four Lorem samples rebuilt
+- Commit SHA: 306e095
+- Checkboxes: 55/55 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: Task 8 diverged: the numbers sample's chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65; the four off-syllable lines were since re-placed and their pin removed (`c08b8ce`), leaving the {29, 65} pin. Whole gate 2115 passed at 306e095. No `scripts/plan_end_gate.py` in this repo; the plan's own gate stood in. Deferred minor review findings are in the SDD ledger for the branch review.

@@ -1,0 +1,35 @@
+"""What every builder in :mod:`songsheets.compose` returns, takes and raises."""
+
+from dataclasses import dataclass
+
+from songsheets.docx_io import Document
+
+
+class ComposeError(ValueError):
+    """A song source that cannot be built as the sheet asked for; the message says why."""
+
+
+@dataclass(frozen=True)
+class Built:
+    """A built sheet and what the build has to tell the user.
+
+    ``notes`` holds one line per thing left out, guessed, dropped or not placed within the
+    allowance (spec decision D10, D27 and section 5 rule 3). A note quotes no more than the
+    first two words of any line (spec section 7.1).
+    """
+
+    document: Document
+    notes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FolderChart:
+    """The section labels of one chord chart in the song's folder, read by the caller.
+
+    The lyrics sheets use these to say where a road map token's section can be found when the
+    song source lacks it (spec section 4.1, "A token that is not in the table", step 2).
+    ``name`` is the chart's file name. The caller lists the charts most recently saved first.
+    """
+
+    name: str
+    labels: tuple[str, ...]

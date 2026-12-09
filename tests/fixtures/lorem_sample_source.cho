@@ -1,0 +1,51 @@
+{title: Lorem Ipsum Dolor Sit}
+{composer: Consectetur Adipiscing, Tempor Incididunt}
+{copyright: 0000 Lorem Ipsum Publishing (Admin. by Dolor Sit, Inc.) Amet Consectetur Music (Admin. by Dolor Sit, Inc.)}
+{meta: ccli 0000000}
+{key: G}
+{tempo: 64}
+{x_roadmap: V1-C-V2-C-V3-CC}
+
+{start_of_verse: Verse 1}
+{comment_italic: lorem & ipsum solum; intro: 1st linea x2}
+[G]Lorem ipsum dolor [G/B]sit am[C]et
+[C]Consectetur [D]adipiscing [G]elit
+[G]Sed do eiusmod tem[G/B]por in[C]cid
+[C]Dolor [D]sit amet [G]lorem  [*adde dolor, sit amet]
+[Em]Ut la[D]bore et [G]dolore mag[Am]na
+[C]Aliqua enim [B]ad min[Em]im
+[Em]Quis [D]nostrud [G]exercita[Am]tion
+[C]Ullamco [D]laboris [G]nisi[Am7]         [G/B]
+{end_of_verse}
+
+{start_of_chorus}
+{comment_italic: adde lorem/ipsum}
+[C]Dolor [D]sit amet [Em]lorem
+[Em]Dolor [D/F#]sit amet l[G]orem
+[G]Ut enim [Am]ad m[G/B]inim ven[C]iam
+[C]Dolor [D]sit amet [G]lorem[Am] | [Em]             [C]    [*^unus ictus]
+{end_of_chorus}
+
+{start_of_verse: Verse 2}
+{comment_italic: ipsum: dolor sit}
+[G]Duis aute irure dolor i[G/B]n rep[C]re
+[C]Consectetur [D]adipiscing [G]elit
+[G]Voluptate velit es[G/B]se cill[C]um
+[C]Dolor [D]sit amet [G]lorem
+[Em]Eu fu[D]giat nul[G]la paria[Am]tur
+[C]Excepteur [B]sint occae[Em]cat
+[Em]Cupidatat [D]non [G]proident [Am]sunt
+[C]In culpa [D]qui of[G]ficia[Am7]         [G/B]
+{end_of_verse}
+
+{start_of_verse: Verse 3}
+{comment_italic: lorem solum}
+[G]Deserunt mollit an[G/B]im id [C]est
+[C]Consectetur [D]adipiscing [G]elit
+[G]Sed ut perspiciatis [G/B]unde [C]om
+[C]Dolor [D]sit amet [G]lorem    [*omnes, ictus:]
+[Em]Iste natus [D]error [G]sit volup[Am]tat
+[C]Dolor [B]sit amet [Em]lorem    [*cresc.]
+[Em]Accu[D]santium [G]doloremque l[Am]au
+[C]Totam rem [D]aperiam [G]eaque[Am7]         [G/B]
+{end_of_verse}

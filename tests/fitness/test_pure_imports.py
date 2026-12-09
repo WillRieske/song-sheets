@@ -239,6 +239,7 @@ class TestLoadRules:
             "importers",
             "notes",
             "service",
+            "compose",
             "commands",
             "cli",
         }
@@ -416,6 +417,23 @@ class TestAllowedInternal:
                 },
             ),
             (
+                "compose",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "files",
+                    "render",
+                    "check",
+                    "importers",
+                    "notes",
+                    "service",
+                },
+            ),
+            (
                 "commands",
                 {
                     "profile",
@@ -430,6 +448,7 @@ class TestAllowedInternal:
                     "importers",
                     "notes",
                     "service",
+                    "compose",
                 },
             ),
             (
@@ -447,6 +466,7 @@ class TestAllowedInternal:
                     "importers",
                     "notes",
                     "service",
+                    "compose",
                     "commands",
                 },
             ),
@@ -482,8 +502,8 @@ class TestAllowedInternal:
         Function under test: :func:`tests.fitness.import_rules.allowed_internal`
         """
         # Arrange & Act & Assert
-        with pytest.raises(KeyError, match="compose"):
-            allowed_internal("compose")
+        with pytest.raises(KeyError, match="no_such_module"):
+            allowed_internal("no_such_module")
 
 
 class TestModuleSources:

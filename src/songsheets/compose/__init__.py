@@ -1,0 +1,26 @@
+"""Build house-format Word sheets from a song source (spec section 4.2, ``compose``).
+
+Every builder takes a ``chordpro.Song`` and returns a :class:`Built`: a ``docx_io.Document``
+and the notes the build reports. Nothing here reads or writes a file; the caller saves
+``docx_io.to_bytes(built.document)`` safely. Built here: the numbers chart, the keyed chart
+(a key change included), the slide lyrics sheet and the congregation lyrics sheet. Not here
+yet: combined files, large print and cutting lines wider than the column.
+"""
+
+from songsheets.compose.chart import keyed_chart, numbers_chart
+from songsheets.compose.header import ccli_line
+from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
+from songsheets.compose.model import Built, ComposeError, FolderChart
+from songsheets.compose.sections import section_names
+
+__all__ = [
+    "Built",
+    "ComposeError",
+    "FolderChart",
+    "ccli_line",
+    "congregation_lyrics",
+    "keyed_chart",
+    "numbers_chart",
+    "section_names",
+    "slide_lyrics",
+]

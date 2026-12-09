@@ -1630,7 +1630,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | Repository setup and core library | 1 | `2026-12-06-song-sheets-foundation.md` | Built |
 | `files` | 2 | `2026-12-08-song-sheets-files.md` | Built |
 | `render` | 2 | `2026-12-08-song-sheets-render.md` | Built |
-| `compose` (single-song charts and lyrics sheets) | 2 | `2026-12-08-song-sheets-compose.md` | Plan written |
+| `compose` (single-song charts and lyrics sheets) | 2 | `2026-12-08-song-sheets-compose.md` | Built |
 | `importers` (reading one chart, lyrics sheet or text file) | 3 | `2026-12-08-song-sheets-importers.md` | Built |
 | `service` (reading a service description, shortcuts) | 5 | `2026-12-08-song-sheets-service.md` | Built |
 | `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Built |
@@ -2023,8 +2023,8 @@ Notes on these:
   - a copy of each of the four `Lorem Ipsum Sample` files from the Template folder, and
     one hand-written Lorem Ipsum `.cho` for them to be rebuilt from (an eight-line verse, a
     bridge, a chord-only line);
-  - Lorem sources, one for each of: a key change with only the last chorus in the new key
-    and `Chorus` written twice; two `Reading` sections, one of nine lines; no road map;
+  - Lorem sources, one for each of: a key change in which just the last chorus is in the new
+    key and `Chorus` written twice; two `Reading` sections, one of nine lines; no road map;
     `Tag`, `Pre-Chorus`, `Bridge 2` and `Ending 2` sections; an annotation (`[*cresc.]`), a
     cue after a label and an instrumental note; a ccli of `0000000`; no CCLI details; a
     `blues` arrangement file; a word that needs spaced hyphens; a lead-in chord;

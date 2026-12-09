@@ -312,6 +312,71 @@ class TestReadLyricsSheet:
         # Assert
         assert result.song.roadmap == "V1-CC-V2-C"
 
+    def test_a_count_spelled_with_a_space_is_read_like_one_without(self) -> None:
+        """When a marker reads ``(Chorus x 2)`` or ``(2 x)``, read_lyrics_sheet should repeat it.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem ipsum"),
+            spacer(),
+            words("Amet lorem", bold=True),
+            marker("(2 x)"),
+            spacer(),
+            words("Sit amet"),
+            marker("(Chorus x 2)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.roadmap == "V1-CC-V2-CC"
+        assert all(found.kind is not NoteKind.LEFT_OUT for found in result.notes)
+
+    def test_a_parenthesized_line_with_a_label_word_kept_as_words_is_noted(self) -> None:
+        """When a line in parentheses holds a label word, read_lyrics_sheet should note its line.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem ipsum"), words("(Repeat Chorus)"))
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert section(result.song).lines == lines("Lorem ipsum", "(Repeat Chorus)")
+        assert (
+            NoteKind.GUESSED,
+            "line 5: a line in parentheses was kept as words; it may have been meant as a "
+            "repeat marker",
+        ) in [(found.kind, found.text) for found in result.notes]
+
+    def test_a_count_right_after_a_label_marker_repeats_that_marker(self) -> None:
+        """When ``(x2)`` follows ``(Chorus)``, read_lyrics_sheet should repeat the chorus.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem ipsum"),
+            spacer(),
+            words("Amet lorem", bold=True),
+            spacer(),
+            words("Sit amet"),
+            marker("(Chorus)"),
+            marker("(x2)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.roadmap == "V1-C-V2-CC"
+        assert all(found.kind is not NoteKind.LEFT_OUT for found in result.notes)
+
     def test_a_count_marker_after_a_blank_line_repeats_the_block_above(self) -> None:
         """When ``(x2)`` follows a blank line, read_lyrics_sheet should double the block above it.
 

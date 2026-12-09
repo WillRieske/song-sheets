@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.importers.ccli import read_ccli_line
 from songsheets.importers.classify import Role, classify
-from songsheets.importers.labels import read_label
+from songsheets.importers.labels import is_house_label, read_label
 from songsheets.importers.lines import SourceLine
 from songsheets.importers.lyric import clean_lyric
 from songsheets.importers.result import (
@@ -37,7 +37,7 @@ from songsheets.importers.result import (
 from songsheets.profile import ROADMAP_TOKENS
 
 _PARENTHESES = re.compile(r"\((?P<inner>[^()]*)\)")
-_REPEAT = re.compile(r"(?P<label>.*?)\s*(?:x(?P<after>\d+)|(?P<before>\d+)x)?", re.IGNORECASE)
+_REPEAT = re.compile(r"(?P<label>.*?)\s*(?:x\s*(?P<after>\d+)|(?P<before>\d+)\s*x)?", re.IGNORECASE)
 _LONGEST_SLIDE = 6
 _TOKEN_OF = {label: token for token, label in ROADMAP_TOKENS.items()}
 
@@ -91,6 +91,14 @@ def _read_marker(text: str) -> tuple[str, int] | None:
     if (label and _token(label) is None) or (not label and times is None):
         return None
     return label, int(times or 1)
+
+
+def _could_be_marker(text: str) -> bool:
+    """Return whether a wholly parenthesized line holds a house label word (``Repeat Chorus``)."""
+    found = _PARENTHESES.fullmatch(text.strip())
+    if found is None:
+        return False
+    return any(is_house_label(word.strip(".,;:!?")) for word in found["inner"].split())
 
 
 def _letters_of(text: str) -> str:
@@ -245,6 +253,11 @@ def _sections(
             for line in block.lines:
                 if has_brackets(line.text):
                     note_parenthesized(notes, f"line {line.number}")
+                if _could_be_marker(line.text):
+                    notes.guessed(
+                        f"line {line.number}: a line in parentheses was kept as words; it may "
+                        "have been meant as a repeat marker"
+                    )
                 clean = clean_lyric(parenthesized(line.text))
                 if clean.joined:
                     notes.changed(f"line {line.number}: joined {clean.joined} word(s)")
@@ -303,6 +316,7 @@ def _sections(
                 )
             if label:
                 roadmap.extend(_repeated(marked, times))
+                token = marked
             else:
                 roadmap[-1:] = _repeated(marked, times)
     _close_verse(sections, open_verse, slides, notes)

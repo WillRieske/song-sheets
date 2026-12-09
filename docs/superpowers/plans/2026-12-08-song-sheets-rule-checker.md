@@ -4218,7 +4218,7 @@ nothing is written beside the checked file. `--against`, `--all` and `--pages` a
   - `songsheets.commands.check.COMMAND: Command` (name `"check"`)
   - `def count_pages(docx: Path) -> int` in `songsheets.commands.check`
 
-- [ ] **Step 1: Check what is already on the branch**
+- [x] **Step 1: Check what is already on the branch**
 
 ```bash
 grep -n "def convert\|def page_count\|class RenderError\|\"convert\"\|\"page_count\"\|\"RenderError\"" src/songsheets/render/*.py || echo "render: absent"
@@ -4236,7 +4236,7 @@ grep -n "project.scripts" -A 1 pyproject.toml || echo "scripts: absent"
   the as-built note.
 - Note whether `commands` and `cli` are absent or present: Step 3 has a part for each.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_command_check.py`:
 
@@ -4457,7 +4457,7 @@ Expected: a collection error: `ImportError: cannot import name 'check' from
 'songsheets.commands'` when `commands` exists, or `No module named 'songsheets.cli'` (or
 `songsheets.commands`) when it does not.
 
-- [ ] **Step 3a: Write the command**
+- [x] **Step 3a: Write the command**
 
 Create `src/songsheets/commands/check.py`:
 
@@ -4547,7 +4547,7 @@ COMMAND = Command(
 )
 ```
 
-- [ ] **Step 3b: Register it in `cli.py` (shared with the `paragraphs` plan)**
+- [x] **Step 3b: Register it in `cli.py` (shared with the `paragraphs` plan)**
 
 **If `cli.py` and `commands/__init__.py` are present** (the `paragraphs` plan ran first): in
 `src/songsheets/cli.py`, add `check` to the names imported from `songsheets.commands` and
@@ -4706,7 +4706,7 @@ if __name__ == "__main__":
 When the `paragraphs` plan later runs its Task 3 here, it finds these files and adds only
 `paragraphs` to the import and to `COMMANDS` (that plan's "For sibling plans" says so).
 
-- [ ] **Step 3c: The shared configuration (`pyproject.toml`, the fitness test)**
+- [x] **Step 3c: The shared configuration (`pyproject.toml`, the fitness test)**
 
 Each edit is small and may conflict with the `paragraphs` and `render` plans' own; on a
 conflict keep one copy of each line and every module both sides name.
@@ -4784,7 +4784,7 @@ conflict keep one copy of each line and every module both sides name.
    `allowed_internal` returns. (`check` gets `render` in its row only because `render` shares
    the `docx_io` line; `check` never imports it.)
 
-- [ ] **Step 4: Install the entry point and run the tests**
+- [x] **Step 4: Install the entry point and run the tests**
 
 ```bash
 uv sync
@@ -4797,7 +4797,7 @@ Expected: `git diff --stat uv.lock` prints nothing; every test passes; every imp
 is kept. If the `paragraphs` plan's `tests/unit/test_cli.py` is on the branch, run it too: it
 must still pass.
 
-- [ ] **Step 5: Try the command on a copy of a Lorem sample**
+- [x] **Step 5: Try the command on a copy of a Lorem sample**
 
 This runs LibreOffice and Ghostscript through `render`, on a copy in a new temporary folder,
 never in a song folder:
@@ -4816,7 +4816,7 @@ file name`, `pages: 1`, `no rule breaks` and `exit 0`; the second prints
 `sheets check: ...missing - G.docx: no such file` on standard error and `exit 2`; `ls`
 lists only `Lorem Ipsum - G.docx`, so nothing was written beside the checked file.
 
-- [ ] **Step 6: Say in the README that the command exists (shared file)**
+- [x] **Step 6: Say in the README that the command exists (shared file)**
 
 The `paragraphs` plan (its Task 4, Step 6) adds a `## Commands built so far` section to
 `README.md`, directly above `## Rules the toolkit keeps`, with a table of commands. If the
@@ -4845,7 +4845,7 @@ uv run pre-commit run markdownlint-cli2 --files README.md
 
 Expected: `Passed`.
 
-- [ ] **Step 7: Format, lint and type-check**
+- [x] **Step 7: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/commands src/songsheets/cli.py tests/unit/test_command_check.py tests/fitness/test_pure_imports.py
@@ -4855,7 +4855,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 Add the files this task created or changed (Step 3b names which of `cli.py` and
 `commands/__init__.py` are new):
@@ -4870,6 +4870,8 @@ git commit -m "feat(cli): add sheets check, with the page count from render"
 
 Then check it landed: `git log --oneline -1` shows the message above. (`git add` of an
 unchanged file is harmless.)
+
+> **As built (`ae1fa3e`):** diverged — besides `CheckError` and `RenderError`, `sheets check` also turns a `ValueError` (for example a page count under 1, worded "the check could not run") and an `OSError` (reading the file or the temporary folder) into status 2, with a test each, and the test's `fake_convert` has the real `convert` signature; reason: Minor review findings fixed under the user's standing rule (a traceback exited 1, which reads as "rule breaks"). Step 3b took the "files already exist" path (one import and one `COMMANDS` entry) and Step 3c needed no change, because the `render` and `paragraphs` branches were merged first (`a6acf50`, `133451a`). Commits `d494284`, `9363b7e`, `ae1fa3e`.
 
 ## After the last task
 
@@ -4970,6 +4972,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 | 6 | `ed95575` | (task commit `50bf1d0`; minor fixes in `ed95575`) the docstrings of `test_title_and_ccli`, `test_labels` and `test_chord_line_without_lyric` rewritten to the When/should form, and the parametrize id "intro: alone" is now "alone"; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
 | 7 | `ed95575` | (task commit `96a81f9`; minor fixes in `ed95575`) the test helpers `fixture`, `_with_lines` and `_resized` moved up beside the other builders; `test_quotes_at_most_two_words` no longer forces every break to 12 pt; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
 | 8 | `ed95575` | (task commit `ba7fec7`; minor fixes in `ed95575`) `check_file` says "not a file" for a path that exists but is not a file (still starting with the path), with `test_directory`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 9 | `ae1fa3e` | besides `CheckError` and `RenderError`, `sheets check` also turns a `ValueError` (for example a page count under 1, worded "the check could not run") and an `OSError` (reading the file or the temporary folder) into status 2, with a test each, and the test's `fake_convert` has the real `convert` signature; reason: Minor review findings fixed under the user's standing rule (a traceback exited 1, which reads as "rule breaks"). Step 3b took the "files already exist" path (one import and one `COMMANDS` entry) and Step 3c needed no change, because the `render` and `paragraphs` branches were merged first (`a6acf50`, `133451a`). Commits `d494284`, `9363b7e`, `ae1fa3e`. |
 
 ## Resume State
 

@@ -1375,6 +1375,9 @@ def write_new(target: Path, data: bytes) -> None:
     except OSError as error:
         _remove_quietly(temp)
         raise WriteError(f"could not write {target.name}: {error}") from error
+    except BaseException:
+        _remove_quietly(temp)
+        raise
 ```
 
 - [x] **Step 4: Run the tests to verify they pass**
@@ -1395,7 +1398,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): write new files under a temporary name and rename"
 ```
 
-> **As built (`0e2967d`):** matches plan.
+> **As built (`0e2967d`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`).
 
 ---
 
@@ -1799,7 +1802,7 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     existing backup is never replaced, and a stopped run never leaves half a backup under a
     dated name. A rename refused because a file is in use is tried again
     (:func:`_rename_patiently`). On failure, the temporary file and a folder this call made
-    are removed.
+    are removed, whether it failed or the run was interrupted.
 
     Raises:
         BackupError: the folder or the copy could not be made.
@@ -1813,6 +1816,9 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     except OSError as error:
         _remove_folder_if_made(folder, made_folder)
         raise BackupError(_backup_failed(original, error)) from error
+    except BaseException:
+        _remove_folder_if_made(folder, made_folder)
+        raise
     for name in itertools.islice(backup_names(original.name, now), MAX_NAME_TRIES):
         backup = folder / name
         try:
@@ -1823,6 +1829,10 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
             _remove_quietly(temp)
             _remove_folder_if_made(folder, made_folder)
             raise BackupError(_backup_failed(original, error)) from error
+        except BaseException:
+            _remove_quietly(temp)
+            _remove_folder_if_made(folder, made_folder)
+            raise
         return _Backup(path=backup, made_folder=made_folder)
     _remove_quietly(temp)
     _remove_folder_if_made(folder, made_folder)
@@ -1865,7 +1875,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): make dated backups in _backups that are never replaced"
 ```
 
-> **As built (`32f021f`):** matches plan.
+> **As built (`32f021f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_store_backup` decides `made_folder` from `mkdir` itself (deep review Minor 3, `7fd4cc0`).
 
 ---
 
@@ -2211,8 +2221,9 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
 
-    If step 4 fails, the backup just made is removed, so a failed run leaves nothing behind
-    and ``target`` is unchanged. ``now`` defaults to the current local time.
+    If step 4 fails or the run is interrupted before ``target`` is replaced, the backup just
+    made is removed, so a stopped run leaves nothing behind and ``target`` is unchanged. ``now``
+    defaults to the current local time.
 
     Returns:
         The backup's path, or None when nothing was written.
@@ -2248,6 +2259,9 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             f"could not write the new {target.name}: {error}. It is unchanged, and the "
             "backup just made was removed."
         ) from error
+    except BaseException:
+        _discard_backup(backup)
+        raise
     try:
         _rename_patiently(temp.replace, target)
     except OSError as error:
@@ -2257,6 +2271,13 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             f"could not replace {target.name}; it may be open in an editor ({error}). It is "
             "unchanged, and the backup just made was removed."
         ) from error
+    except BaseException:
+        # An interrupt can arrive just after the replace worked. The temporary file being
+        # gone is then the only proof the target was replaced, and the backup must stay.
+        if temp.exists():
+            _remove_quietly(temp)
+            _discard_backup(backup)
+        raise
     return backup.path
 ```
 
@@ -2278,7 +2299,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): replace a file only after a lock check and a dated backup"
 ```
 
-> **As built (`94a198f`):** matches plan.
+> **As built (`94a198f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`); not in the code block above.
 
 ---
 
@@ -2802,7 +2823,11 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 
 <!-- generated by plan_map.py --write-index; do not edit -->
 
-*No divergences recorded.*
+| Task | SHA | Divergence |
+|---|---|---|
+| 3 | `0e2967d` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). |
+| 4 | `32f021f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_store_backup` decides `made_folder` from `mkdir` itself (deep review Minor 3, `7fd4cc0`). |
+| 5 | `94a198f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`); not in the code block above. |
 
 ## Resume State
 

@@ -38,6 +38,7 @@ from songsheets.check import (
     numbered_lines,
 )
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run, read_docx
+from tests.docx_helpers import FIXTURES, copy_sample
 
 NUMBERS = Kind(Sheet.NUMBERS_CHART)
 KEYED = Kind(Sheet.KEYED_CHART, keys=("G",))
@@ -48,7 +49,6 @@ CONGREGATION = Kind(Sheet.CONGREGATION_LYRICS)
 COMBINED = Kind(Sheet.COMBINED_CHORDS)
 COMBINED_LYRICS = Kind(Sheet.COMBINED_LYRICS)
 FLAT = chr(0x266D)
-FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
 def run(
@@ -2157,8 +2157,7 @@ class TestCheckFile:
         Function under test: :func:`songsheets.check.check_file`
         """
         # Arrange
-        path = tmp_path / "Lorem Ipsum - G.docx"
-        path.write_bytes((FIXTURES / "lorem-sample-keyed.docx").read_bytes())
+        path = copy_sample(tmp_path, "Lorem Ipsum - G.docx")
 
         # Act
         report = check_file(path)
@@ -2172,9 +2171,8 @@ class TestCheckFile:
         Function under test: :func:`songsheets.check.check_file`
         """
         # Arrange
-        path = tmp_path / "Lorem Ipsum - G.docx"
-        original = (FIXTURES / "lorem-sample-keyed.docx").read_bytes()
-        path.write_bytes(original)
+        path = copy_sample(tmp_path, "Lorem Ipsum - G.docx")
+        original = path.read_bytes()
         counted: list[Path] = []
 
         def two_pages(file: Path) -> int:

@@ -14,8 +14,7 @@ import pytest
 from songsheets import cli, render
 from songsheets.commands import check as check_command
 from songsheets.render import process
-
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+from tests.docx_helpers import copy_sample
 
 
 def pages(count: int) -> Callable[[Path], int]:
@@ -25,16 +24,6 @@ def pages(count: int) -> Callable[[Path], int]:
         return count
 
     return counter
-
-
-def no_renderer(path: Path) -> int:
-    """Fail as the renderer does when LibreOffice cannot be found."""
-    raise render.RenderError("LibreOffice was not found")
-
-
-def disk_failure(path: Path) -> int:
-    """Fail as a count does when the temporary folder cannot be made."""
-    raise OSError("disk full")
 
 
 def raising(error: BaseException) -> Callable[[Path], int]:
@@ -48,9 +37,7 @@ def raising(error: BaseException) -> Callable[[Path], int]:
 
 def sample(tmp_path: Path, name: str = "Lorem Ipsum - G.docx") -> Path:
     """Copy the keyed Lorem sample into ``tmp_path`` under ``name`` and return its path."""
-    path = tmp_path / name
-    path.write_bytes((FIXTURES / "lorem-sample-keyed.docx").read_bytes())
-    return path
+    return copy_sample(tmp_path, name)
 
 
 class TestCountPages:
@@ -172,18 +159,7 @@ class TestCountPagesCleanup:
 
 
 class TestRun:
-    """Tests of ``sheets check`` through :func:`songsheets.cli.main`."""
-
-    def test_registered(self) -> None:
-        """When the command list is read, it should hold check.
-
-        Function under test: :data:`songsheets.cli.COMMANDS`
-        """
-        # Act
-        names = [command.name for command in cli.COMMANDS]
-
-        # Assert
-        assert "check" in names
+    """Tests of ``sheets check``'s result and output, run through :func:`songsheets.cli.main`."""
 
     def test_clean_sheet(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -276,7 +252,9 @@ class TestRun:
         """
         # Arrange
         path = sample(tmp_path)
-        monkeypatch.setattr(check_command, "count_pages", no_renderer)
+        monkeypatch.setattr(
+            check_command, "count_pages", raising(render.RenderError("LibreOffice was not found"))
+        )
 
         # Act
         code = cli.main(["check", str(path)])
@@ -291,7 +269,10 @@ class TestRun:
 
     @pytest.mark.parametrize(
         ("counter", "message"),
-        [(pages(0), "the check could not run"), (disk_failure, "temporary folder")],
+        [
+            (pages(0), "the check could not run"),
+            (raising(OSError("disk full")), "temporary folder"),
+        ],
         ids=["no pages", "disk failure"],
     )
     def test_unusable_page_count(
@@ -367,6 +348,21 @@ class TestRun:
         # Act & Assert
         with pytest.raises(KeyboardInterrupt):
             cli.main(["check", str(path)])
+
+
+class TestCli:
+    """Tests of how ``check`` is registered and its arguments read (:mod:`songsheets.cli`)."""
+
+    def test_registered(self) -> None:
+        """When the command list is read, it should hold check.
+
+        Function under test: :data:`songsheets.cli.COMMANDS`
+        """
+        # Act
+        names = [command.name for command in cli.COMMANDS]
+
+        # Assert
+        assert "check" in names
 
     def test_no_file_argument(self, capsys: pytest.CaptureFixture[str]) -> None:
         """When no file is named, it should stop with argparse's usage error, status 2.

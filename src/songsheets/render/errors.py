@@ -33,9 +33,11 @@ class RenderTimeoutError(RenderError):
 
     ``left_running`` lists processes that may belong to the run but could not be told
     apart from others, so were not stopped (Word's fallback, Task 6); the message names
-    them so the user can check them. ``left_reason``, when given with no ids, says why a
-    process may have been left running whose id is not known (the search for it failed),
-    and the message says so too.
+    them so the user can check them. ``left_reason`` says why a process may have been left
+    running (the search for it failed, or it was kept on purpose), and the message says so
+    too. ``kept`` is True when it was left running on purpose because it holds a document
+    of the user's: then the message asks the user to save it and close the program, and
+    never to end it in Task Manager, which would lose the document.
     """
 
     def __init__(
@@ -45,13 +47,25 @@ class RenderTimeoutError(RenderError):
         *,
         left_running: Sequence[int] = (),
         left_reason: str = "",
+        kept: bool = False,
     ) -> None:
         self.program = program
         self.seconds = seconds
         self.left_running = tuple(left_running)
         self.left_reason = left_reason
-        if self.left_running:
-            ids = ", ".join(str(pid) for pid in self.left_running)
+        self.kept = kept
+        ids = ", ".join(str(pid) for pid in self.left_running) or "id not known"
+        if kept:
+            ending = (
+                f"; it left a process running on purpose ({ids}): {left_reason}. "
+                "A document of yours is open in it. Save it there, then close Word."
+            )
+        elif self.left_running and left_reason:
+            ending = (
+                f"; it may have left a process running ({ids}): {left_reason}. "
+                "Check it in Task Manager."
+            )
+        elif self.left_running:
             ending = (
                 "; it may have left one of these processes running, which could not be told "
                 f"apart from others and were not stopped: {ids}. Check them in Task Manager."

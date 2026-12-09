@@ -355,6 +355,37 @@ class TestRenderTimeoutError:
         assert str(error).startswith("Lorem did not finish within 120 seconds and was stopped;")
         assert "were not stopped: 30, 40. Check them in Task Manager." in str(error)
 
+    def test_a_process_left_running_with_a_reason_gives_the_reason(self) -> None:
+        """When a left process has a reason, RenderTimeoutError should give it, not "told apart".
+
+        Function under test: :class:`songsheets.render.errors.RenderTimeoutError`
+        """
+        # Arrange & Act
+        error = RenderTimeoutError("Lorem", 120, left_running=[30], left_reason="lorem ipsum")
+
+        # Assert
+        assert str(error) == (
+            "Lorem did not finish within 120 seconds and was stopped; it may have left a "
+            "process running (30): lorem ipsum. Check it in Task Manager."
+        )
+
+    def test_a_kept_process_asks_the_user_to_save_and_close_it(self) -> None:
+        """When a process was kept for a user's document, RenderTimeoutError should say so.
+
+        Function under test: :class:`songsheets.render.errors.RenderTimeoutError`
+        """
+        # Arrange & Act
+        error = RenderTimeoutError(
+            "Lorem", 120, left_running=[30], left_reason="lorem ipsum", kept=True
+        )
+
+        # Assert: ending it in Task Manager would lose the user's document.
+        message = str(error)
+        assert error.kept is True
+        assert "Task Manager" not in message
+        assert "(30): lorem ipsum" in message
+        assert "Save it there, then close Word." in message
+
     def test_a_process_left_running_with_no_id_is_still_reported(self) -> None:
         """When a process may be left but its id is unknown, RenderTimeoutError should say so.
 

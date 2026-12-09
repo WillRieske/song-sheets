@@ -339,8 +339,9 @@ def _stop_word(
     except OSError as error:
         _log.warning("word-pid-file-unreadable", extra={"error": repr(error)})
         written = None  # unknown, like a missing file
-    # The script was stopped before it could Quit, so a timed-out Word gets no grace.
-    grace_s = 0.0 if timed_out else _WORD_QUIT_GRACE_S
+    # After a time limit or an interrupt the script was stopped before it could Quit, and
+    # Word will not quit by itself, so waiting for it would only delay the stop.
+    grace_s = 0.0 if (timed_out or not script_finished) else _WORD_QUIT_GRACE_S
     if kept or (written is not None and written.kind is PidFileKind.KEPT):
         pid = None if written is None else written.pid
         _log.warning(
@@ -389,6 +390,13 @@ def _stop_word(
     return _LeftRunning(left, _UNTOLD) if left else None
 
 
+def _note_left_running(error: RenderFailedError, left: _LeftRunning | None) -> None:
+    """Add a note to ``error`` naming the Word this run may have left running, if any."""
+    if left is not None:
+        warning = WordLeftRunningWarning(left.pids, left.reason, kept=left.kept)
+        error.add_note(str(warning))
+
+
 def word_to_pdf(
     docx: Path,
     out_dir: Path,
@@ -410,8 +418,9 @@ def word_to_pdf(
     ``finally``), and `pick_stray` requires exactly one; with several, or once the script
     has finished, none is stopped and those still running are reported. A Word that holds a
     document this run did not open is never stopped. A Word of this run that may still be
-    running is named in the `RenderTimeoutError` after a time limit, and in a
-    `WordLeftRunningWarning` after a successful export.
+    running is named in the `RenderTimeoutError` after a time limit, in a note on the
+    `RenderFailedError` after a script failure, and in a `WordLeftRunningWarning` after a
+    successful export.
     """
     if not docx.is_file():
         raise FileNotFoundError(f"{docx} does not exist")
@@ -435,6 +444,7 @@ def word_to_pdf(
         pdf = work / "output.pdf"
         pid_file = work / "word.pid"
         timeout: RenderTimeoutError | None = None
+        failure: RenderFailedError | None = None
         kept_exit: RenderFailedError | None = None
         # Stays False after a time limit or an interrupt: the script may not have run its
         # finally, so a hung Word of ours may be left and a lone stray may be stopped.
@@ -463,8 +473,9 @@ def word_to_pdf(
                     WORD, ["the Word.Application COM class"], _WORD_HINT
                 ) from error
             if error.exit_code != WORD_KEPT_EXIT:
-                raise
-            kept_exit = error  # Word was kept; the PDF may still be good (checked below)
+                failure = error  # raised below, once what was left running is known
+            else:
+                kept_exit = error  # Word was kept; the PDF may still be good (checked below)
         finally:
             left = _stop_word(
                 pid_file,
@@ -481,10 +492,15 @@ def word_to_pdf(
                     timeout.seconds,
                     left_running=left.pids,
                     left_reason=left.reason,
+                    kept=left.kept,
                 ) from timeout
             raise timeout
+        if failure is not None:
+            _note_left_running(failure, left)
+            raise failure
         if not pdf.is_file() or not pdf.read_bytes().startswith(b"%PDF-"):
             if kept_exit is not None:
+                _note_left_running(kept_exit, left)
                 raise kept_exit
             raise RenderFailedError(WORD, 0, f"wrote no PDF for {docx.name}")
         copy_to_new_file(pdf, target)

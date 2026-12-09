@@ -45,11 +45,16 @@ try {
     }
     [Console]::Error.WriteLine("Word could not be started: $($_.Exception.Message)")
     # "none" tells the caller that no Word was started, so it looks for none. Say so only
-    # when no new COM Word is running (New-Object may fail after starting one); otherwise,
-    # or when that cannot be told, leave the file empty. A failure here must not change
-    # the exit code.
+    # when no Word that was not running at the start is running at all (New-Object may
+    # fail after starting one, and it may not yet show a window or its /Automation switch,
+    # so those filters are not used here); otherwise, or when that cannot be told, leave
+    # the file empty. A failure here must not change the exit code.
     $marker = ''
-    try { if (@(Get-NewComWord).Count -eq 0) { $marker = 'none' } } catch { }
+    try {
+        $started = @(Get-Process WINWORD -ErrorAction SilentlyContinue |
+            Where-Object { $before -notcontains $_.Id })
+        if ($started.Count -eq 0) { $marker = 'none' }
+    } catch { }
     try { Set-Content -LiteralPath $PidFile -Value $marker -Encoding ascii } catch { }
     if ($registered) { exit 1 }
     exit 3

@@ -647,7 +647,51 @@ class TestWordToPdfStopping:
             _run(tmp_path, monkeypatch, script)
 
         # Assert
-        assert machine.stops == [(30, 7.0, None)]
+        assert machine.stops == [(30, 0.0, None)]
+
+    def test_a_kept_word_after_a_time_limit_is_named_in_the_error_as_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script timed out with Word kept, the error should say so, not "told apart".
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        script = _Script("keep 1234 5678", pdf=False, error=RenderTimeoutError(word.WORD, 3))
+
+        # Act
+        with pytest.raises(RenderTimeoutError) as caught:
+            _run(tmp_path, monkeypatch, script)
+
+        # Assert
+        assert caught.value.left_running == (1234,)
+        assert caught.value.kept
+        assert "did not open" in str(caught.value)
+        assert "Save it there" in str(caught.value)
+        assert "told apart" not in str(caught.value)
+        assert "Task Manager" not in str(caught.value)
+        assert machine.stops == []
+
+    def test_a_word_that_cannot_be_stopped_after_a_time_limit_gives_its_reason(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When Windows refuses to stop Word after a time limit, the error should say why.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.results[1234] = StopResult.FAILED
+        script = _Script("1234", pdf=False, error=RenderTimeoutError(word.WORD, 3))
+
+        # Act
+        with pytest.raises(RenderTimeoutError) as caught:
+            _run(tmp_path, monkeypatch, script)
+
+        # Assert
+        assert caught.value.left_running == (1234,)
+        assert not caught.value.kept
+        assert StopResult.FAILED.value in str(caught.value)
+        assert "told apart" not in str(caught.value)
 
     @pytest.mark.parametrize("failing", [1, 2], ids=["first listing", "stray search"])
     def test_a_failed_listing_after_a_time_limit_is_reported_in_the_error(
@@ -811,4 +855,40 @@ class TestWordToPdfStopping:
 
         # Assert
         assert caught.value.left_running == (30, 40)
+        assert "told apart" in str(caught.value)
         assert machine.stops == []
+
+    def test_a_kept_word_after_a_script_failure_is_noted_on_the_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script failed with Word kept, the error should carry a note saying so.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        error = RenderFailedError(word.WORD, 1, "lorem")
+
+        # Act
+        with pytest.raises(RenderFailedError) as caught:
+            _run(tmp_path, monkeypatch, _Script("keep 1234 5678", pdf=False, error=error))
+
+        # Assert
+        assert any("1234" in note and "Save it there" in note for note in caught.value.__notes__)
+        assert machine.stops == []
+
+    def test_a_script_failure_with_no_word_left_has_no_note(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script failed and no Word was left running, the error should have no note.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        error = RenderFailedError(word.WORD, 1, "lorem")
+
+        # Act
+        with pytest.raises(RenderFailedError) as caught:
+            _run(tmp_path, monkeypatch, _Script("none", pdf=False, error=error))
+
+        # Assert
+        assert not getattr(caught.value, "__notes__", [])

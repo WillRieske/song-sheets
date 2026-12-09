@@ -4973,17 +4973,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## Resume State
 
-- Last completed task: none (no task started)
-- Commit SHA: none
-- Checkboxes: 0/65 ticked
-- Next task: Task 1, The kind of sheet from its file name
-- Known-failing tests / caveats: Tasks 1 to 8 need only `main`. Task 1, Step 1 adds
-  `PACKET_LYRICS` to `profile.py`; its `local` test needs rules document 3A item 11 to state
-  the combined lyrics file's page (the user is adding it); Task 2's `local` test needs the
-  section 4 "large print only" row the user is adding, and Task 2, Step 5 rewrites the two
-  chart fixtures once (run it once only). Task 9 needs the `render`
-  package's `convert`, `page_count` and `RenderError` on the branch (it stops BLOCKED
-  without them), and creates `cli.py` and `commands/__init__.py` as the `paragraphs` plan
-  writes them unless that plan has already run. Edits to `pyproject.toml`,
-  `tests/fitness/test_pure_imports.py`, `cli.py`, `commands/__init__.py` and `README.md` may
-  conflict with sibling plans; keep both sides (Task 9, Step 3b for `cli.py`).
+- Last completed task: Task 8: Page count, the report and `check_file`
+- Commit SHA: 7c9fa8e
+- Checkboxes: 53/65 ticked
+- Next task: Task 9, The `sheets check` command (depends on the `render` plan)
+- Known-failing tests / caveats: waiting for the render and paragraphs branches. Task 9 (`sheets check`) needs the `render` package's `convert`, `page_count` and `RenderError`, and the `paragraphs` plan's `cli.py` and `commands/`; resume once both are merged into this branch. Planned pause, not a failure: the plan's "After the last task" section, the plan-end backstop and the Status lines are not run yet. For Task 9: `check_file` lets an exception from `count_pages` (or a count of 0) escape as a non-`CheckError`; the command wrapper must turn `RenderError` into status 2. Parked for the user (behavior, not changed): a song-name tail starting with a bare A-G word is read as a key; `(large print)` is ignored on lyrics sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts as a chord-only line. `gate-progress.log` is appended by every wave-1 branch: keep both sides on merge.

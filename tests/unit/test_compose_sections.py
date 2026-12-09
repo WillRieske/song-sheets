@@ -13,6 +13,7 @@ from songsheets.compose.sections import (
     section_keys,
     section_names,
     skipped_sections,
+    word_lines,
     words_key,
 )
 from songsheets.compose.sections import sections as sections_of
@@ -51,6 +52,28 @@ class TestSectionNames:
 
         # Assert
         assert names == ("Verse 1", "Chorus", "Bridge", "Chorus#2")
+
+    def test_a_label_that_looks_like_a_counted_name_is_refused(self) -> None:
+        """When a label is written Chorus#2 beside two Choruses, section_names should refuse.
+
+        Function under test: :func:`songsheets.compose.sections.section_names`
+        """
+        # Arrange
+        song = song_of(
+            "{start_of_chorus}",
+            "Lorem ipsum",
+            "{end_of_chorus}",
+            "{start_of_chorus}",
+            "Dolor sit",
+            "{end_of_chorus}",
+            "{start_of_chorus: Chorus#2}",
+            "Amet lorem",
+            "{end_of_chorus}",
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="Chorus#2"):
+            section_names(song)
 
 
 class TestSkippedSections:
@@ -99,6 +122,28 @@ class TestSkippedSections:
         with pytest.raises(ComposeError, match="nothing left to build"):
             skipped_sections(KEY_CHANGE, every)
 
+    def test_a_song_with_no_sections_says_so(self) -> None:
+        """When the song has no sections, skipped_sections should say that, not list nothing.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}")
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="the song has no sections") as caught:
+            skipped_sections(song, ("Chorus",))
+        assert not str(caught.value).endswith(" ")
+
+    def test_a_name_given_twice_is_refused(self) -> None:
+        """When a name comes twice, skipped_sections should refuse and name it.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="--skip Bridge is given twice"):
+            skipped_sections(KEY_CHANGE, ("Bridge", "Bridge"))
+
 
 class TestDroppedNotes:
     """Tests of :func:`songsheets.compose.sections.dropped_notes`."""
@@ -113,6 +158,20 @@ class TestDroppedNotes:
 
         # Assert
         assert notes == ["dropped Bridge: Excepteur sint", "dropped Chorus#2: Dolor, sit ..."]
+
+    def test_a_section_with_no_words_is_named_alone(self) -> None:
+        """When a section with no words is dropped, dropped_notes should name only it.
+
+        Function under test: :func:`songsheets.compose.sections.dropped_notes`
+        """
+        # Arrange
+        song = song_of("{start_of_verse: Interlude}", "[G] [C] | [D]", "{end_of_verse}")
+
+        # Act
+        notes = dropped_notes(song, frozenset({0}))
+
+        # Assert
+        assert notes == ["dropped Interlude"]
 
 
 class TestLyricWords:
@@ -135,6 +194,26 @@ class TestLyricWords:
         assert words == "Lorem ipsum"
 
 
+class TestWordLines:
+    """Tests of :func:`songsheets.compose.sections.word_lines`."""
+
+    def test_a_line_with_no_words_is_left_out(self) -> None:
+        """When a section has a bars-only line, word_lines should not keep it.
+
+        Function under test: :func:`songsheets.compose.sections.word_lines`
+        """
+        # Arrange
+        song = song_of(
+            "{start_of_verse: V}", "[G]Lorem ipsum", "[A] | [D]", "Dolor sit", "{end_of_verse}"
+        )
+
+        # Act
+        lines = word_lines(sections_of(song)[0])
+
+        # Assert
+        assert lines == ("Lorem ipsum", "Dolor sit")
+
+
 class TestWordsKey:
     """Tests of :func:`songsheets.compose.sections.words_key`."""
 
@@ -148,6 +227,22 @@ class TestWordsKey:
 
         # Act & Assert
         assert words_key(found[1]) == words_key(found[3]) == "dolor sit amet"
+
+    def test_a_hyphen_separates_words(self) -> None:
+        """When a hyphen joins two words, words_key should treat it as a space.
+
+        Function under test: :func:`songsheets.compose.sections.words_key`
+        """
+        # Arrange
+        joined = sections_of(song_of("{start_of_verse: V}", "Lorem-ipsum dolor", "{end_of_verse}"))[
+            0
+        ]
+        spaced = sections_of(song_of("{start_of_verse: V}", "Lorem ipsum dolor", "{end_of_verse}"))[
+            0
+        ]
+
+        # Act & Assert
+        assert words_key(joined) == words_key(spaced) == "lorem ipsum dolor"
 
 
 class TestGroups:
@@ -218,7 +313,6 @@ class TestCheckRepeatedLabels:
 
         Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
         """
-        # Arrange & Act & Assert
         check_repeated_labels(DIFFERENT_CHORUSES, frozenset({1}))
 
     def test_the_same_words_are_accepted(self) -> None:
@@ -226,8 +320,26 @@ class TestCheckRepeatedLabels:
 
         Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
         """
-        # Arrange & Act & Assert
         check_repeated_labels(KEY_CHANGE, frozenset())
+
+    def test_labels_that_differ_only_in_capitals_are_one_label(self) -> None:
+        """When Chorus and chorus differ in words, check_repeated_labels should refuse.
+
+        Function under test: :func:`songsheets.compose.sections.check_repeated_labels`
+        """
+        # Arrange
+        song = song_of(
+            "{start_of_chorus: Chorus}",
+            "Lorem ipsum",
+            "{end_of_chorus}",
+            "{start_of_chorus: chorus}",
+            "Dolor sit",
+            "{end_of_chorus}",
+        )
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="labeled chorus"):
+            check_repeated_labels(song, frozenset())
 
 
 class TestSectionKeys:
@@ -256,6 +368,8 @@ class TestHasChords:
             pytest.param("[G] [C] | [D]", True, id="a chord-only line"),
             pytest.param("Lorem [*cresc.]ipsum", False, id="an annotation only"),
             pytest.param("Lorem ipsum", False, id="words only"),
+            pytest.param("|", False, id="a lone bar"),
+            pytest.param("| |", False, id="two bars"),
         ],
     )
     def test_chords_are_found(self, text: str, expected: bool) -> None:

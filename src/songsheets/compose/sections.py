@@ -19,13 +19,24 @@ def section_names(song: Song) -> tuple[str, ...]:
 
     A name is the label as written; a label that comes again is named with a count by
     position, so the second ``Chorus`` is ``Chorus#2``.
+
+    Raises:
+        ComposeError: two sections would get one name (a label written ``Chorus#2`` beside two
+            plain ``Chorus`` sections).
+
     """
     seen: dict[str, int] = {}
     names: list[str] = []
     for section in sections(song):
         count = seen.get(section.label, 0) + 1
         seen[section.label] = count
-        names.append(section.label if count == 1 else f"{section.label}#{count}")
+        name = section.label if count == 1 else f"{section.label}#{count}"
+        if name in names:
+            raise ComposeError(
+                f"two sections would both be named {name}: change the label that is written "
+                f"{name}, so that --skip can tell them apart"
+            )
+        names.append(name)
     return tuple(names)
 
 
@@ -36,7 +47,7 @@ def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
 
     Raises:
         ComposeError: a name matches no section (the message lists the song's section
-            names), or every section is named.
+            names), a name is given twice, or every section is named.
 
     """
     names = section_names(song)
@@ -44,10 +55,10 @@ def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
     chosen: set[int] = set()
     for name in skip:
         if name not in positions:
-            raise ComposeError(
-                f"--skip {name}: the song has no section of that name; "
-                f"its sections are {', '.join(names)}"
-            )
+            known = f"its sections are {', '.join(names)}" if names else "the song has no sections"
+            raise ComposeError(f"--skip {name}: the song has no section of that name; {known}")
+        if positions[name] in chosen:
+            raise ComposeError(f"--skip {name} is given twice")
         chosen.add(positions[name])
     if names and len(chosen) == len(names):
         raise ComposeError("--skip names every section: nothing left to build")
@@ -55,13 +66,14 @@ def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
 
 
 def dropped_notes(song: Song, skipped: frozenset[int]) -> list[str]:
-    """Return one note per dropped section: its name and its first two words (D27)."""
+    """Return one note per dropped section: its name and its first two words, if any (D27)."""
     names = section_names(song)
     found = sections(song)
-    return [
-        f"dropped {names[index]}: {first_words(' '.join(word_lines(found[index])))}"
-        for index in sorted(skipped)
-    ]
+    notes: list[str] = []
+    for index in sorted(skipped):
+        words = first_words(" ".join(word_lines(found[index])))
+        notes.append(f"dropped {names[index]}: {words}" if words else f"dropped {names[index]}")
+    return notes
 
 
 def lyric_words(line: Line) -> str:
@@ -78,7 +90,7 @@ def word_lines(section: Section) -> tuple[str, ...]:
 def words_key(section: Section) -> str:
     """Return a section's words with capitals and punctuation ignored, for comparing."""
     text = " ".join(word_lines(section))
-    return " ".join(_PUNCTUATION.sub("", text).casefold().split())
+    return " ".join(_PUNCTUATION.sub(" ", text).casefold().split())
 
 
 def groups(song: Song) -> tuple[int, ...]:
@@ -125,7 +137,7 @@ def check_repeated_labels(song: Song, skipped: frozenset[int]) -> None:
     for index, section in enumerate(found):
         if index in skipped or section.kind is SectionKind.READING:
             continue
-        earlier = first.setdefault(section.label, index)
+        earlier = first.setdefault(section.label.casefold(), index)
         if earlier != index and words_key(found[earlier]) != words_key(section):
             raise ComposeError(
                 f"two sections are labeled {section.label} and their words differ: label "

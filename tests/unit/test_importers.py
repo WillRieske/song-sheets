@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, write
+from songsheets.docx_io import Document, Run, read_docx
 from songsheets.docx_io import Line as DocxLine
-from songsheets.docx_io import Run, read_docx
 from songsheets.importers import (
     Imported,
     ImportOptions,
@@ -24,9 +24,9 @@ from songsheets.importers import (
     import_text,
     import_word,
 )
-from songsheets.importers.lines import word_lines
+from songsheets.importers.lines import TAB_MARKER, word_lines
 from tests.chart_helpers import authors, ccli, chart, chords, label, lyric, roadmap, spacer, title
-from tests.docx_helpers import write_docx
+from tests.docx_helpers import write_body, write_docx
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SONG = "Lorem Ipsum Dolor Sit"
@@ -49,8 +49,63 @@ def labels(result: Imported) -> list[str]:
     return [item.label for item in result.song.body if isinstance(item, Section)]
 
 
+def tabbed(line: DocxLine) -> DocxLine:
+    """Return ``line`` with its first space read as a tab (the marker ``import_file`` asks for)."""
+    runs = list(line.runs)
+    for index, run in enumerate(runs):
+        if " " in run.text:
+            runs[index] = replace(run, text=run.text.replace(" ", TAB_MARKER, 1))
+            break
+    return replace(line, runs=tuple(runs))
+
+
+def tab_chart(*, tab_on: set[int]) -> Document:
+    """Return a house chart whose lines (numbered from 1) in ``tab_on`` each hold a tab."""
+    lines = [
+        title("Lorem ipsum"),
+        authors("Dolor sit"),
+        roadmap("V1"),
+        spacer(),
+        label("Verse 1 amet"),
+        chords("Lorem ipsum dolor", {0: "G", 6: "C"}),
+        lyric("Lorem ipsum dolor"),
+        spacer(),
+        label("Chorus"),
+        chords("Sit amet consectetur", {0: "G", 4: "C"}),
+        lyric("Sit amet consectetur"),
+        lyric("Elit sed do"),
+        ccli(),
+    ]
+    return chart(
+        *(tabbed(line) if number in tab_on else line for number, line in enumerate(lines, 1))
+    )
+
+
 class TestImportFile:
     """Tests of :func:`songsheets.importers.import_file`."""
+
+    def test_a_word_file_with_a_tab_is_read_with_the_tab_marked(self, tmp_path: Path) -> None:
+        """When a Word lyrics sheet holds a tab, import_file should note its line.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem - lyrics.docx"
+        write_body(
+            path,
+            "<w:p><w:r><w:t>Lorem</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Ipsum</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Dolor</w:t><w:tab/><w:t>sit amet</w:t></w:r></w:p>",
+        )
+
+        # Act
+        result = import_file(path)
+
+        # Assert
+        tab_notes = [found.text for found in result.notes if "tab" in found.text]
+        assert tab_notes == ["line 3 held a tab, read as a space"]
+        assert result.left_behind["tabs"] == 1
+        assert "Dolor sit amet" in write(result.song)
 
     def test_the_numbers_sample(self, tmp_path: Path) -> None:
         """When the numbers sample is imported with reference key G, it should hold G letters.
@@ -499,6 +554,154 @@ class TestImportWord:
 
         # Assert
         assert not [found for found in result.notes if "tab" in found.text]
+
+    @pytest.mark.parametrize(
+        ("tab_on", "expected"),
+        [
+            pytest.param(
+                {6},
+                "line 6 holds a tab, so the chords cannot be placed; "
+                "replace the tab with spaces and import again",
+                id="chord line",
+            ),
+            pytest.param(
+                {7},
+                "line 7 holds a tab, so the chords cannot be placed; "
+                "replace the tab with spaces and import again",
+                id="lyric under a chord line",
+            ),
+            pytest.param(
+                {10, 6, 7},
+                "lines 6, 7 and 10 hold tabs, so the chords cannot be placed; "
+                "replace each tab with spaces and import again",
+                id="several lines, in order",
+            ),
+            pytest.param(
+                {2, 12, 10},
+                "line 10 holds a tab, so the chords cannot be placed; "
+                "replace the tab with spaces and import again",
+                id="other tab lines are not named",
+            ),
+        ],
+    )
+    def test_a_tab_on_a_chord_line_or_the_lyric_under_it_is_refused(
+        self, tab_on: set[int], expected: str
+    ) -> None:
+        """When a chord line or its lyric holds a tab, import_word should refuse, naming lines.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = tab_chart(tab_on=tab_on)
+
+        # Act & Assert
+        with pytest.raises(SongImportError) as raised:
+            import_word(document, "Lorem - G.docx")
+        assert str(raised.value) == expected
+
+    def test_a_tab_on_a_loose_chart_chord_line_is_refused(self) -> None:
+        """When a loose chart's chord line holds a tab, import_word should refuse it too.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+
+        # Arrange
+        def regular(line: DocxLine) -> DocxLine:
+            return replace(line, runs=tuple(replace(run, bold=False) for run in line.runs))
+
+        document = chart(
+            *(
+                regular(line)
+                for line in (
+                    title("Lorem"),
+                    spacer(),
+                    label("VERSE 1:"),
+                    tabbed(chords("Lorem ipsum dolor", {0: "G", 6: "C"})),
+                    lyric("Lorem ipsum dolor"),
+                )
+            )
+        )
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match=r"^line 4 holds a tab, so the chords"):
+            import_word(document, "Lorem - G.docx")
+
+    def test_a_tab_on_another_line_is_read_as_a_space_and_noted(self) -> None:
+        """When only title, label and free lyric lines hold tabs, import_word should note them.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = tab_chart(tab_on={1, 5, 12})
+
+        # Act
+        result = import_word(document, "Lorem - G.docx")
+
+        # Assert
+        tab_notes = [found for found in result.notes if "tab" in found.text]
+        assert [(found.kind, found.text) for found in tab_notes] == [
+            (NoteKind.GUESSED, "lines 1, 5 and 12 held a tab, read as a space")
+        ]
+        assert result.song.title == "Lorem ipsum"
+        assert TAB_MARKER not in write(result.song)
+        assert all(TAB_MARKER not in found.text for found in result.notes)
+
+    def test_a_single_tab_line_is_noted_in_the_singular(self) -> None:
+        """When one other line holds a tab, import_word should name that line.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = tab_chart(tab_on={2})
+
+        # Act
+        result = import_word(document, "Lorem - G.docx")
+
+        # Assert
+        texts = [found.text for found in result.notes if "tab" in found.text]
+        assert texts == ["line 2 held a tab, read as a space"]
+
+    def test_a_lyrics_sheet_with_tabs_is_never_refused(self) -> None:
+        """When a lyrics sheet holds tabs, import_word should read them as spaces and note them.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            authors("Ipsum"),
+            spacer(),
+            tabbed(lyric("Dolor sit amet")),
+            tabbed(lyric("Elit sed do")),
+            ccli(),
+        )
+
+        # Act
+        result = import_word(document, "Lorem - lyrics.docx")
+
+        # Assert
+        assert result.kind is SourceKind.SLIDE_SHEET
+        tab_notes = [found for found in result.notes if "tab" in found.text]
+        assert [(found.kind, found.text) for found in tab_notes] == [
+            (NoteKind.GUESSED, "lines 4 and 5 held a tab, read as a space")
+        ]
+        assert "Dolor sit amet" in write(result.song)
+        assert TAB_MARKER not in write(result.song)
+
+    def test_a_chart_with_no_tab_is_unchanged_and_has_no_tab_note(self) -> None:
+        """When no line holds a tab, import_word should make no tab note.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+        # Arrange
+        document = tab_chart(tab_on=set())
+
+        # Act
+        result = import_word(document, "Lorem - G.docx")
+
+        # Assert
+        assert not [found for found in result.notes if "tab" in found.text]
+        assert "[G]Lorem [C]ipsum dolor" in write(result.song)
 
     def test_a_lyrics_sheet_is_told_from_a_chart(self) -> None:
         """When a Word file has no chord lines, import_word should read it as a lyrics sheet.

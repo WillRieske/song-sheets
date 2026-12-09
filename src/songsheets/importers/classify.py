@@ -90,3 +90,20 @@ def is_house_chart(lines: Sequence[SourceLine]) -> bool:
 def has_chord_lines(lines: Sequence[SourceLine], *, house: bool) -> bool:
     """Return whether any line after the title is a chord line."""
     return any(classify(line, house=house) is Role.CHORDS for line in lines[1:])
+
+
+def tabs_over_chords(lines: Sequence[SourceLine], *, house: bool) -> tuple[int, ...]:
+    """Return the number of each line that held a tab and sets a chord's place.
+
+    That is a chord line, or the lyric line right under one (the line it is paired with).
+    """
+    roles = [classify(line, house=house) for line in lines]
+    return tuple(
+        line.number
+        for index, line in enumerate(lines)
+        if line.held_tab
+        and (
+            roles[index] is Role.CHORDS
+            or (roles[index] is Role.LYRIC and index > 0 and roles[index - 1] is Role.CHORDS)
+        )
+    )

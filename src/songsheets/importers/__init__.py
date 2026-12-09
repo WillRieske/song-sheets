@@ -14,8 +14,14 @@ from pathlib import Path
 
 from songsheets.docx_io import Document, DocxError, read_docx
 from songsheets.importers.chart import read_chart
-from songsheets.importers.classify import has_chord_lines, is_house_chart
-from songsheets.importers.lines import other_fonts, text_lines, word_lines
+from songsheets.importers.classify import has_chord_lines, is_house_chart, tabs_over_chords
+from songsheets.importers.lines import (
+    TAB_MARKER,
+    line_numbers,
+    other_fonts,
+    text_lines,
+    word_lines,
+)
 from songsheets.importers.lyrics_sheet import read_lyrics_sheet
 from songsheets.importers.result import (
     Imported,
@@ -49,7 +55,11 @@ def import_word(
 
     A file with a bold chord line over a regular lyric is a house chart; one whose chord lines
     are found only by content is a loose chart; one with no chord line is a lyrics sheet.
-    ``file_name`` gives a keyed chart's key when it has no ``Key:`` line.
+    ``file_name`` gives a keyed chart's key when it has no ``Key:`` line. A tab survives to
+    here only if the document was read with ``tab_text=TAB_MARKER`` (as ``import_file`` does):
+    one on a chord line, or on the lyric line under one, refuses the import, since the chords
+    cannot be placed; one on any other line is read as a space and noted by line. A document
+    read without the marker gets one count-only note.
 
     Raises:
         SongImportError: the file cannot be imported; the message names the line.
@@ -57,7 +67,17 @@ def import_word(
     """
     options = options or ImportOptions()
     lines = word_lines(document)
-    if is_house_chart(lines):
+    house = is_house_chart(lines)
+    if house or has_chord_lines(lines, house=False):
+        refused = tabs_over_chords(lines, house=house)
+        if refused:
+            many = len(refused) > 1
+            raise SongImportError(
+                f"{line_numbers(refused)} {'hold tabs' if many else 'holds a tab'}, so the chords "
+                f"cannot be placed; replace {'each tab' if many else 'the tab'} with spaces and "
+                "import again"
+            )
+    if house:
         result = read_chart(
             lines, house=True, kind=SourceKind.HOUSE_CHART, file_name=file_name, options=options
         )
@@ -68,8 +88,13 @@ def import_word(
     else:
         result = read_lyrics_sheet(lines, options)
     notes = list(result.notes)
+    tab_lines = tuple(line.number for line in lines if line.held_tab)
     tabs = document.left_behind.get("tabs", 0)
-    if tabs:
+    if tab_lines:
+        notes.append(
+            Note(NoteKind.GUESSED, f"{line_numbers(tab_lines)} held a tab, read as a space")
+        )
+    elif tabs:
         notes.append(
             Note(
                 NoteKind.GUESSED,
@@ -160,7 +185,7 @@ def import_file(path: Path, options: ImportOptions | None = None) -> Imported:
     suffix = path.suffix.lower()
     try:
         if suffix == ".docx":
-            return import_word(read_docx(path), path.name, options)
+            return import_word(read_docx(path, tab_text=TAB_MARKER), path.name, options)
         if suffix == ".txt":
             text, notes = _decoded(path.read_bytes())
             result = import_text(text, path.name, options)

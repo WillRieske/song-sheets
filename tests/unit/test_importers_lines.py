@@ -7,7 +7,14 @@ Widths are Arial's in millipoints: at 12 pt a space is 3336, a bold
 import pytest
 
 from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run
-from songsheets.importers.lines import Style, other_fonts, text_lines, word_lines
+from songsheets.importers.lines import (
+    TAB_MARKER,
+    Style,
+    line_numbers,
+    other_fonts,
+    text_lines,
+    word_lines,
+)
 from songsheets.importers.result import SongImportError
 from songsheets.metrics import space_width
 
@@ -109,6 +116,47 @@ class TestWordLines:
         # Act & Assert
         with pytest.raises(SongImportError, match="line 2"):
             word_lines(doc)
+
+    def test_a_tab_marker_is_read_as_a_space_and_the_line_is_flagged(self) -> None:
+        """When a line holds the tab marker, word_lines should read a space and flag the line.
+
+        Function under test: :func:`songsheets.importers.lines.word_lines`
+        """
+        # Arrange
+        doc = document((Run("Lorem", 12),), (Run(f"Lorem{TAB_MARKER}ipsum", 12),))
+
+        # Act
+        lines = word_lines(doc)
+
+        # Assert
+        assert [line.held_tab for line in lines] == [False, True]
+        assert lines[1].text == "Lorem ipsum"
+        assert lines[1].xs[6] - lines[1].xs[5] == space_width(12)
+
+
+class TestLineNumbers:
+    """Tests of :func:`songsheets.importers.lines.line_numbers`."""
+
+    @pytest.mark.parametrize(
+        ("numbers", "expected"),
+        [
+            pytest.param((4,), "line 4", id="one"),
+            pytest.param((2, 9), "lines 2 and 9", id="two"),
+            pytest.param((4, 7, 12), "lines 4, 7 and 12", id="three"),
+        ],
+    )
+    def test_when_given_numbers_should_name_them_in_words(
+        self, numbers: tuple[int, ...], expected: str
+    ) -> None:
+        """When given line numbers, line_numbers should name them as "lines a, b and c".
+
+        Function under test: :func:`songsheets.importers.lines.line_numbers`
+        """
+        # Arrange & Act
+        result = line_numbers(numbers)
+
+        # Assert
+        assert result == expected
 
 
 class TestOtherFonts:

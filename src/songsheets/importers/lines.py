@@ -8,6 +8,7 @@ it, in the same units (spec section 5, rule 8).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from songsheets.docx_io import Document
@@ -16,6 +17,10 @@ from songsheets.metrics import Face, UnknownCharacterError, space_width, text_wi
 from songsheets.profile import ALLOWANCE
 
 _BOM = chr(0xFEFF)
+TAB_MARKER = chr(0xE000)
+"""What ``import_file`` asks the Word reader to put where a run held a tab (``tab_text``).
+
+:func:`word_lines` turns it into one space and flags the line, so no later stage sees it."""
 _SYMBOL_FONT = "Segoe UI Symbol"
 _FACES = {
     (False, False): Face.REGULAR,
@@ -47,6 +52,7 @@ class SourceLine:
     ``xs[len(text)]`` where the line ends. ``space`` is the width of one regular space at the
     line's size and ``allowance`` how far apart two positions may be and still be the same
     place (0.8 pt for Word, 0 columns for text). ``number`` counts lines in the file from 1.
+    ``held_tab`` is set when a Word line held a tab (read as one space, never a text file's).
     """
 
     number: int
@@ -56,6 +62,7 @@ class SourceLine:
     space: int
     allowance: int
     column_break: bool = False
+    held_tab: bool = False
 
     def visible(self) -> list[int]:
         """Return the index of every character that is not a space."""
@@ -80,7 +87,9 @@ def word_lines(document: Document) -> tuple[SourceLine, ...]:
     """Return every line of every paragraph of a Word document, measured.
 
     A run in a font other than Arial is measured as Arial; :func:`other_fonts` names them so
-    the import can say its positions are a guess.
+    the import can say its positions are a guess. A :data:`TAB_MARKER` (a tab, when the document
+    was read with ``tab_text=TAB_MARKER``) is measured and kept as one space, and its line has
+    ``held_tab`` set.
     """
     lines: list[SourceLine] = []
     for paragraph in document.paragraphs:
@@ -89,9 +98,11 @@ def word_lines(document: Document) -> tuple[SourceLine, ...]:
             text: list[str] = []
             styles: list[Style] = []
             xs = [0]
+            held_tab = False
             for run in line.runs:
                 style = Style(run.bold, run.italic, run.superscript, run.size)
-                for char in run.text:
+                held_tab = held_tab or TAB_MARKER in run.text
+                for char in run.text.replace(TAB_MARKER, " "):
                     text.append(char)
                     styles.append(style)
                     xs.append(xs[-1] + _measured(char, style, number))
@@ -106,9 +117,18 @@ def word_lines(document: Document) -> tuple[SourceLine, ...]:
                     space=space_width(size),
                     allowance=ALLOWANCE,
                     column_break=paragraph.column_break_before and line_index == 0,
+                    held_tab=held_tab,
                 )
             )
     return tuple(lines)
+
+
+def line_numbers(numbers: Sequence[int]) -> str:
+    """Return "line 4", "lines 2 and 9" or "lines 4, 7 and 12" for line numbers in order."""
+    shown = [str(number) for number in numbers]
+    if len(shown) == 1:
+        return f"line {shown[0]}"
+    return f"lines {', '.join(shown[:-1])} and {shown[-1]}"
 
 
 def other_fonts(document: Document) -> tuple[str, ...]:

@@ -6,6 +6,7 @@ keyed chart its key.
 """
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -209,8 +210,49 @@ class TestImportFileTypes:
         with pytest.raises(SongImportError, match=r"\.docx and \.txt"):
             import_file(path)
 
-    def test_an_unreadable_docx_names_the_file(self, tmp_path: Path) -> None:
-        """When a ``.docx`` is not a Word file, import_file should raise naming it.
+    @pytest.mark.parametrize("suffix", [".docx", ".txt"])
+    def test_a_missing_file_is_an_import_error_naming_the_file(
+        self, tmp_path: Path, suffix: str
+    ) -> None:
+        """When the file does not exist, import_file should raise SongImportError by file name.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / f"Lorem - G{suffix}"
+
+        # Act
+        with pytest.raises(SongImportError) as caught:
+            import_file(path)
+
+        # Assert
+        message = str(caught.value)
+        assert message.startswith(f"Lorem - G{suffix}: ")
+        assert str(tmp_path) not in message
+
+    @pytest.mark.parametrize("suffix", [".docx", ".txt"])
+    def test_a_folder_is_an_import_error_naming_the_folder(
+        self, tmp_path: Path, suffix: str
+    ) -> None:
+        """When the path is a folder, import_file should raise SongImportError by its name.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / f"Lorem - G{suffix}"
+        path.mkdir()
+
+        # Act
+        with pytest.raises(SongImportError) as caught:
+            import_file(path)
+
+        # Assert
+        message = str(caught.value)
+        assert message.startswith(f"Lorem - G{suffix}: ")
+        assert str(tmp_path) not in message
+
+    def test_a_docx_that_is_not_a_zip_does_not_print_its_folder(self, tmp_path: Path) -> None:
+        """When a ``.docx`` is not a Word file, the error should not hold its full path.
 
         Function under test: :func:`songsheets.importers.import_file`
         """
@@ -218,8 +260,26 @@ class TestImportFileTypes:
         path = tmp_path / "Lorem - G.docx"
         path.write_bytes(b"not a zip")
 
+        # Act
+        with pytest.raises(SongImportError) as caught:
+            import_file(path)
+
+        # Assert
+        message = str(caught.value)
+        assert message.startswith("Lorem - G.docx: ")
+        assert str(tmp_path) not in message
+
+    def test_a_text_file_error_starts_with_the_file_name(self, tmp_path: Path) -> None:
+        """When a text file cannot be imported, the error should start with the file name.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem - G.txt"
+        path.write_text("Lorem\n\nIpsum dolor\n", encoding="utf-8")
+
         # Act & Assert
-        with pytest.raises(SongImportError, match=r"Lorem - G\.docx"):
+        with pytest.raises(SongImportError, match=r"^Lorem - G\.txt: no chord lines"):
             import_file(path)
 
     def test_a_windows_1252_text_file_is_read(self, tmp_path: Path) -> None:
@@ -313,6 +373,35 @@ class TestImportWord:
         # Assert
         assert result.notes[-1].kind is NoteKind.GUESSED
         assert "Calibri" in result.notes[-1].text
+
+    def test_a_chart_with_no_house_formatting_is_a_loose_chart(self) -> None:
+        """When chord lines are found only by content, import_word should read a loose chart.
+
+        Function under test: :func:`songsheets.importers.import_word`
+        """
+
+        # Arrange
+        def regular(line: DocxLine) -> DocxLine:
+            return replace(line, runs=tuple(replace(run, bold=False) for run in line.runs))
+
+        document = chart(
+            *(
+                regular(line)
+                for line in (
+                    title("Lorem"),
+                    spacer(),
+                    label("VERSE 1:"),
+                    chords("Lorem ipsum dolor", {0: "G", 6: "C"}),
+                    lyric("Lorem ipsum dolor"),
+                )
+            )
+        )
+
+        # Act
+        result = import_word(document, "Lorem - G.docx")
+
+        # Assert
+        assert result.kind is SourceKind.LOOSE_CHART
 
     def test_a_lyrics_sheet_is_told_from_a_chart(self) -> None:
         """When a Word file has no chord lines, import_word should read it as a lyrics sheet.

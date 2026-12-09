@@ -98,14 +98,21 @@ def import_text(text: str, file_name: str, options: ImportOptions | None = None)
     )
 
 
+def _docx_reason(path: Path, error: DocxError) -> str:
+    """Return why a Word file was refused, without the folder or any OS text."""
+    if isinstance(error.__cause__, OSError):
+        return "the file cannot be read"
+    return str(error).replace(f"{path}: ", "").replace(str(path), path.name)
+
+
 def import_file(path: Path, options: ImportOptions | None = None) -> Imported:
     """Import a ``.docx`` or ``.txt`` file (the file type in any letter case).
 
     An old ``.doc`` is refused: the catalog conversion converts a copy to ``.docx`` first.
 
     Raises:
-        SongImportError: the file cannot be imported; the message starts with its name.
-        OSError: the file cannot be opened.
+        SongImportError: the file cannot be imported or read; the message starts with its name
+            (never its folder), and holds none of the file's words.
 
     """
     suffix = path.suffix.lower()
@@ -122,7 +129,9 @@ def import_file(path: Path, options: ImportOptions | None = None) -> Imported:
     except SongImportError as error:
         raise SongImportError(f"{path.name}: {error}") from error
     except DocxError as error:
-        raise SongImportError(str(error)) from error
+        raise SongImportError(f"{path.name}: {_docx_reason(path, error)}") from None
+    except OSError:
+        raise SongImportError(f"{path.name}: the file cannot be read") from None
     if suffix == ".doc":
         raise SongImportError(f"{path.name}: an old .doc file; convert a copy to .docx first")
     raise SongImportError(f"{path.name}: import reads .docx and .txt files only")

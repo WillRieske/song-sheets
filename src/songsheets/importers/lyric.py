@@ -2,8 +2,9 @@
 
 A spaced hyphen between two parts of a word (``lo - rem``) is removed and the parts joined; a
 hyphen with no spaces (``lorem-ipsum``) is part of the word and is kept; a hyphen at the end of
-the line is left. A run of spaces becomes one space, spaces at either end go, and a straight
-or modifier-letter apostrophe becomes a curly one.
+the line is left. A run of spaces, tabs and no-break spaces becomes one space, zero-width
+spaces go, spaces at either end go, and a straight or modifier-letter apostrophe becomes a
+curly one.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 
 CURLY_APOSTROPHE = chr(0x2019)
 _APOSTROPHES = str.maketrans({chr(0x2BC): CURLY_APOSTROPHE, "'": CURLY_APOSTROPHE})
+_ZERO_WIDTH = frozenset({chr(0x200B), chr(0xFEFF), chr(0x2060)})
 _SPACED_HYPHEN = re.compile(r"(?<=[^\W\d_]) +- +(?=[^\W\d_])")
 
 
@@ -33,8 +35,8 @@ class CleanLyric:
 
 def clean_lyric(raw: str) -> CleanLyric:
     """Return ``raw`` cleaned for a song source, with the map from raw to clean positions."""
-    text = raw.translate(_APOSTROPHES)
-    dropped = [False] * len(text)
+    text = "".join(" " if char.isspace() else char for char in raw.translate(_APOSTROPHES))
+    dropped = [char in _ZERO_WIDTH for char in text]
     joined = 0
     previous_end = -1
     for match in _SPACED_HYPHEN.finditer(text):

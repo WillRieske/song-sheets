@@ -4,6 +4,9 @@ import pytest
 
 from songsheets.importers.lyric import CURLY_APOSTROPHE, clean_lyric
 
+NBSP = chr(0xA0)
+ZWSP = chr(0x200B)
+
 
 class TestCleanLyric:
     """Tests of :func:`songsheets.importers.lyric.clean_lyric`."""
@@ -18,6 +21,9 @@ class TestCleanLyric:
             pytest.param("lorem-ipsum dolor", "lorem-ipsum dolor", 0, id="hyphen kept"),
             pytest.param("lorem ip -", "lorem ip -", 0, id="end hyphen left"),
             pytest.param("lorem - 2", "lorem - 2", 0, id="not between word parts"),
+            pytest.param("lorem\tipsum", "lorem ipsum", 0, id="tab becomes a space"),
+            pytest.param(f"lorem{NBSP} ipsum", "lorem ipsum", 0, id="no-break space collapsed"),
+            pytest.param(f"lor{ZWSP}em ipsum", "lorem ipsum", 0, id="zero-width space dropped"),
         ],
     )
     def test_cleans_the_words(self, raw: str, text: str, joined: int) -> None:

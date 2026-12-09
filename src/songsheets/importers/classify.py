@@ -1,11 +1,11 @@
 """Say what each line of a chart is: blank, a label, chords, words, a note or the CCLI line.
 
 A house chart is read by its formatting (rules document 2.3): chord lines and labels are
-bold, notes and cues are italic, words are regular, so a bold line whose first word is a
-chord is a chord line and any other bold line a label. A loosely formatted chart or a text
-file has no such formatting, so it is read by content: a line of chords, bars and repeat
-marks only is a chord line, a line that starts with a known label word is a label, and
-anything else is words.
+bold, notes and cues are italic, words are regular, so a bold line whose words (the italic
+cue aside) are all chords is a chord line and any other bold line a label. A loosely formatted
+chart or a text file has no such formatting, so it is read by content: a line of chords, bars
+and repeat marks only is a chord line, a line that starts with a known label word is a label,
+and anything else is words.
 """
 
 from __future__ import annotations
@@ -42,6 +42,16 @@ def _first_word(line: SourceLine) -> str:
     return line.text[shown[0] : end]
 
 
+def _all_chord_words(line: SourceLine) -> bool:
+    """Return whether every non-italic word of a line is a chord-line word."""
+    shown = line.visible()
+    end = shown[0]
+    while end < len(line.text) and not line.styles[end].italic:
+        end += 1
+    words = line.text[shown[0] : end].split()
+    return bool(words) and all(is_chord_line_word(word) for word in words)
+
+
 def classify(line: SourceLine, *, house: bool) -> Role:
     """Return what ``line`` is, read by formatting (``house``) or by content."""
     style = line.first_style()
@@ -53,8 +63,7 @@ def classify(line: SourceLine, *, house: bool) -> Role:
         if style.italic:
             return Role.NOTE
         if style.bold:
-            first = _first_word(line)
-            return Role.CHORDS if is_chord_line_word(first) else Role.LABEL
+            return Role.CHORDS if _all_chord_words(line) else Role.LABEL
         return Role.LYRIC
     words = line.text.split()
     if all(is_chord_line_word(word) for word in words) and any(is_chord(w) for w in words):

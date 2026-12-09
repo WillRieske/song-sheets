@@ -22,7 +22,7 @@ from songsheets.importers.header import HeaderLine, read_header_line
 from songsheets.importers.labels import read_label, split_cue
 from songsheets.importers.lines import SourceLine
 from songsheets.importers.marks import Spelling, chord_only_line, chord_tokens, note_text, pair_line
-from songsheets.importers.names import ChartName, major_key, read_chart_name
+from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key
 from songsheets.importers.result import (
     Imported,
     ImportOptions,
@@ -155,7 +155,7 @@ def _reference_key(
         written, origin = options.numbers_key, "the keyed chart given"
     elif written_key is not None:
         written, origin = written_key, "the Key: line"
-        if name is not None and name.keys and name.keys[0] != written_key:
+        if name is not None and name.keys and not same_key(name.keys[0], written_key):
             notes.guessed(f"the Key: line says {written_key} and the file name {name.keys[0]}")
     elif name is not None and name.keys:
         written, origin = name.keys[0], "the file name"

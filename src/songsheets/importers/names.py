@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePath
 
-from songsheets.chords import check_key, relative_major
+from songsheets.chords import ChordError, check_key, relative_major
 
 _KEY = r"[A-G][#b]?m?"
 _TAIL = re.compile(rf"(?P<keys>#|{_KEY}(?:,{_KEY})*)(?=$|[\s(])(?P<rest>.*)")
@@ -80,3 +80,16 @@ def major_key(written: str) -> tuple[str, bool]:
     if written.endswith("m") and len(written) > 1:
         return relative_major(written), True
     return check_key(written), False
+
+
+def same_key(first: str, second: str) -> bool:
+    """Return whether two written keys stand for the same major key.
+
+    ``Bm`` and ``D`` do (a minor key stands for its relative major) and so do ``F#`` and ``Gb``.
+    A key ``major_key`` refuses is compared as written.
+    """
+    try:
+        majors = [major_key(first)[0], major_key(second)[0]]
+    except ChordError:
+        return first == second
+    return len({"F#" if major == "Gb" else major for major in majors}) == 1

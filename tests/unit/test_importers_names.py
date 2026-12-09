@@ -3,7 +3,7 @@
 import pytest
 
 from songsheets.chords import ChordError
-from songsheets.importers.names import ChartName, major_key, read_chart_name
+from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key
 
 
 class TestReadChartName:
@@ -111,3 +111,31 @@ class TestMajorKey:
         # Arrange & Act & Assert
         with pytest.raises(ChordError, match="Db"):
             major_key("C#")
+
+
+class TestSameKey:
+    """Tests of :func:`songsheets.importers.names.same_key`."""
+
+    @pytest.mark.parametrize(
+        ("first", "second", "expected"),
+        [
+            ("G", "G", True),
+            ("F#", "Gb", True),
+            ("Bm", "D", True),
+            ("Em", "G", True),
+            ("G", "A", False),
+            ("Bm", "B", False),
+            ("G#", "G#", True),
+            ("G#", "Ab", False),
+        ],
+    )
+    def test_compares_the_major_keys(self, first: str, second: str, expected: bool) -> None:
+        """When two written keys are compared, same_key should compare their major keys.
+
+        Function under test: :func:`songsheets.importers.names.same_key`
+        """
+        # Arrange & Act
+        found = same_key(first, second)
+
+        # Assert
+        assert found is expected

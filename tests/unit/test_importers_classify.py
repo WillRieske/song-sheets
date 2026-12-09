@@ -68,6 +68,17 @@ class TestClassify:
         # Assert
         assert found == [Role.LABEL, Role.LYRIC]
 
+    def test_a_bold_line_that_starts_like_a_chord_but_holds_words_is_a_label(self) -> None:
+        """When a bold line starts with a chord-like word but holds words, it should be a label.
+
+        Function under test: :func:`songsheets.importers.classify.classify`
+        """
+        # Arrange & Act
+        found = roles(label("A lorem ipsum"), label("G C"))
+
+        # Assert
+        assert found == [Role.LABEL, Role.CHORDS]
+
     def test_loose_lines_are_read_by_their_content(self) -> None:
         """When a text file's lines are classified, each should get its role by content.
 

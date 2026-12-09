@@ -35,6 +35,7 @@ from songsheets.check import (
     is_chord_only,
     is_label,
     kind_from_name,
+    label_breaks,
     looks_like_label,
     numbered_lines,
 )
@@ -821,17 +822,57 @@ class TestIsLabel:
             ("Tag ", True),
             ("Turn", False),
             ("Prechorus", False),
-            ("chorus", False),
+            ("chorus", True),
+            ("VERSE 1", True),
+            ("pre-chorus 2", True),
+            ("Bridge 2:", True),
+            ("Turn G", False),
+            ("Chorus G", False),
+            ("Chorus 2 G", False),
+            ("Verse one", False),
             ("End:", False),
         ],
     )
     def test_labels(self, text: str, expected: bool) -> None:
-        """When bold text is read, is_label should accept the rules document's labels only.
+        """When bold text is read, is_label should accept a label word and numbers only.
+
+        The letter case of the label word does not matter here; ``label_breaks`` judges it.
 
         Function under test: :func:`songsheets.check.is_label`
         """
         # Act & Assert
         assert is_label(text) is expected
+
+
+class TestLabelBreaks:
+    """Tests of :func:`songsheets.check.label_breaks`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Verse 1", []),
+            ("Pre-Chorus 2", []),
+            ("chorus", ["a label whose letter case differs from the house spelling"]),
+            ("VERSE 1", ["a label whose letter case differs from the house spelling"]),
+            ("Bridge 2:", ["a label with a colon after it"]),
+            (
+                "bridge:",
+                [
+                    "a label whose letter case differs from the house spelling",
+                    "a label with a colon after it",
+                ],
+            ),
+            ("Turn", []),
+            ("Turn G", []),
+        ],
+    )
+    def test_breaks(self, text: str, expected: list[str]) -> None:
+        """When a label is read, label_breaks should name how its spelling differs.
+
+        Function under test: :func:`songsheets.check.label_breaks`
+        """
+        # Act & Assert
+        assert label_breaks(text) == expected
 
 
 class TestLooksLikeLabel:
@@ -843,7 +884,11 @@ class TestLooksLikeLabel:
             ("Turn", True),
             ("Prechorus", True),
             ("End:", True),
-            ("Lorem Ipsum 2", True),
+            ("Lorem 2", True),
+            ("Lorem Ipsum 2", False),
+            ("Turn G", False),
+            ("Turn 2 3", True),
+            ("Chorus", False),
             ("X", False),
             ("G", False),
             ("Am", False),
@@ -1783,6 +1828,61 @@ class TestCheckChartLines:
         # Assert
         assert len(findings) == expected
         assert all(finding.rule == "2.3 label line item 1" for finding in findings)
+
+    def test_wrong_case_labels_are_reported_once(self) -> None:
+        """When labels differ from the house letter case, one finding names the first line.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        lower = line(run("chorus", bold=True), break_bold=True)
+        upper = line(run("VERSE 2", bold=True), break_bold=True)
+        doc = chart(VERSE, LYRIC, lower, LYRIC, upper, LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "2.3 label line item 1",
+                "line 7 (chorus) and 1 more",
+                "a label whose letter case differs from the house spelling",
+            )
+        ]
+
+    def test_label_with_a_colon(self) -> None:
+        """When a label ends in a colon, check_chart_lines should report a spelling break.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(line(run("Bridge 2:", bold=True), break_bold=True), LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("2.3 label line item 1", "line 5 (Bridge 2:)", "a label with a colon after it")
+        ]
+
+    @pytest.mark.parametrize("words", ["Turn G", "Chorus G"])
+    def test_label_word_with_a_chord_is_a_chord_line(self, words: str) -> None:
+        """When a label word is followed by a chord, it should be judged as a chord line.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        mixed = line(run(words, bold=True), break_bold=True)
+
+        # Act
+        under_lyric = check_chart_lines(numbered_lines(chart(VERSE, mixed, LYRIC)), KEYED)
+        alone = check_chart_lines(numbered_lines(chart(VERSE, mixed)), KEYED)
+
+        # Assert
+        assert under_lyric == []
+        assert [finding.rule for finding in alone] == ["6.7"]
 
     def test_words_before_the_first_label(self) -> None:
         """When lyric lines come before the first section label, it should be reported once.

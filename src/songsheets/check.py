@@ -493,13 +493,55 @@ def _is_note(line: Line) -> bool:
 
 
 _LABEL_BASES = frozenset(re.sub(r" \d+$", "", label) for label in profile.LABELS)
-_LABEL_SHAPE = re.compile(r"[A-Z][A-Za-z]*(?:[ -][A-Za-z]+)*(?: \d+)?:?")
+_LABEL_WORDS = {base.lower(): base for base in _LABEL_BASES}
+_NUMBER = re.compile(r"[0-9]+")
+_WORD_SHAPE = re.compile(r"[A-Z][A-Za-z]*(?:-[A-Za-z]+)*")
+_CASE_BREAK = "a label whose letter case differs from the house spelling"
+_COLON_BREAK = "a label with a colon after it"
+
+
+def _label_tokens(text: str) -> tuple[list[str], bool] | None:
+    """Split bold text that is shaped like a label: one word, then only numbers.
+
+    Returns the tokens (colon taken off the end) and whether a colon was there, or ``None``
+    when a token after the first is not a number or there is no token.
+    """
+    body = text.strip()
+    colon = body.endswith(":")
+    if colon:
+        body = body[:-1].rstrip()
+    tokens = body.split()
+    if not tokens or not all(_NUMBER.fullmatch(token) for token in tokens[1:]):
+        return None
+    return tokens, colon
 
 
 def is_label(text: str) -> bool:
-    """Whether ``text`` is a label of the rules document (2.3), with or without a number."""
-    base = re.sub(r" \d+$", "", text.strip())
-    return base in _LABEL_BASES
+    """Whether ``text`` is a label of the rules document (2.3): its word, then only numbers.
+
+    The word may be in any letter case and the text may end in a colon; ``label_breaks`` says
+    how such a label's spelling differs from the house spelling. ``Turn G`` and ``Chorus G``
+    are not labels: a later token that is not a number makes the line an ordinary one.
+    """
+    found = _label_tokens(text)
+    return found is not None and found[0][0].lower() in _LABEL_WORDS
+
+
+def label_breaks(text: str) -> list[str]:
+    """Return how a label's spelling differs from the house spelling (2.3 label line item 1).
+
+    A word in another letter case (``chorus``, ``VERSE 1``) and a colon at the end
+    (``Bridge 2:``) each give one message. Text that is not a label gives none.
+    """
+    found = _label_tokens(text)
+    if found is None:
+        return []
+    tokens, colon = found
+    house = _LABEL_WORDS.get(tokens[0].lower())
+    if house is None:
+        return []
+    breaks = [_CASE_BREAK] if tokens[0] != house else []
+    return breaks + ([_COLON_BREAK] if colon else [])
 
 
 def _is_chord(token: str, sheet: Sheet | None = None) -> bool:
@@ -527,12 +569,20 @@ def _is_chord(token: str, sheet: Sheet | None = None) -> bool:
 
 
 def looks_like_label(text: str) -> bool:
-    """Whether bold text is shaped like a label (``Turn``, ``Prechorus:``) and is not a chord."""
-    stripped = text.strip()
+    """Whether bold text is shaped like a label that is not the rules document's (``Turn``).
+
+    One capitalized word that is not a chord, then only numbers, with an optional colon
+    (``Turn``, ``Prechorus:``, ``Turn 2``). The rules document's own labels are not included.
+    """
+    found = _label_tokens(text)
+    if found is None:
+        return False
+    first = found[0][0]
     return (
-        _LABEL_SHAPE.fullmatch(stripped) is not None
-        and len(stripped) > 1
-        and not _is_chord(stripped.split()[0].rstrip(":"))
+        _WORD_SHAPE.fullmatch(first) is not None
+        and len(first) > 1
+        and not _is_chord(first)
+        and first.lower() not in _LABEL_WORDS
     )
 
 
@@ -861,6 +911,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
     if not kind.is_chart:
         return []
     findings: list[Finding] = []
+    spelling = _Tallies()
     header = _header_numbers(lines)
     labeled = False
     words_before: NumberedLine | None = None
@@ -876,6 +927,8 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
         text = _plain_text(line)
         if is_label(text):
             labeled = True
+            for message in label_breaks(text):
+                spelling.add("2.3 label line item 1", message, numbered)
             continue
         if looks_like_label(text):
             labeled = True
@@ -894,6 +947,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
             findings.append(
                 Finding("6.7", _where(numbered), "a chord line with no lyric line under it")
             )
+    findings.extend(spelling.findings())
     if words_before is not None:
         findings.append(
             Finding("2.3", _where(words_before), "words before the first section label")

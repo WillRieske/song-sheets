@@ -1418,6 +1418,21 @@ class TestCheckSpacers:
         # Assert
         assert findings == []
 
+    def test_non_breaking_spaces_make_an_empty_line(self) -> None:
+        """When a line holds only non-breaking spaces, check_spacers should judge it as empty.
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        blank = line(run(chr(0xA0) * 2), break_size=12)
+        doc = chart(VERSE, CHORDS, LYRIC, blank, VERSE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert rules(findings) == {"6.5"}
+
     def test_full_size_blank_line(self) -> None:
         """When an empty line's break is 12 pt, check_spacers should report rule 6.5.
 
@@ -1539,14 +1554,14 @@ class TestCheckEnds:
 
         # Assert
         assert findings == [
-            Finding("6.6", "line 1 (Lorem ipsum)", "the first line is not the title (bold 16 pt)"),
+            Finding("6.6", "line 1 (Lorem ipsum)", "the first line is not a bold title"),
             Finding(
                 "6.6", "line 3 (Lorem ipsum)", "the last line with text does not start with CCLI"
             ),
         ]
 
-    def test_lyrics_title_size(self) -> None:
-        """When a lyrics sheet's title is 16 pt, check_ends should want 14 pt.
+    def test_title_at_the_wrong_size_is_only_a_size_break(self) -> None:
+        """When a lyrics sheet's title is 16 pt, check_ends should leave the size to check_runs.
 
         Function under test: :func:`songsheets.check.check_ends`
         """
@@ -1554,12 +1569,12 @@ class TestCheckEnds:
         doc = document((TITLE, LYRIC, CCLI))
 
         # Act
-        findings = check_ends(numbered_lines(doc), SLIDE)
+        ends = check_ends(numbered_lines(doc), SLIDE)
+        runs = check_runs(numbered_lines(doc), SLIDE)
 
         # Assert
-        assert [finding.message for finding in findings] == [
-            "the first line is not the title (bold 14 pt)"
-        ]
+        assert ends == []
+        assert rules(runs) == {"6.3"}
 
     def test_empty_document(self) -> None:
         """When a file has no lines, check_ends should report both ends against the file.
@@ -1722,6 +1737,64 @@ class TestCheckChartLines:
         assert findings == [
             Finding("2.3", "line 6 (Lorem ipsum)", "words before the first section label")
         ]
+
+    def test_chord_line_above_the_ccli_line(self) -> None:
+        """When a chord line sits directly above the CCLI line, it has no lyric line under it.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = document((TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, LYRIC, CHORDS, CCLI, MARK))
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.rule for finding in findings] == ["6.7"]
+
+    def test_ccli_line_is_not_words_before_the_first_label(self) -> None:
+        """When a chart has no label and only a CCLI line, no words come before a label.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart()
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_header_ends_at_the_first_label_when_no_spacer_follows(self) -> None:
+        """When no empty line follows the header, check_runs should still judge the first section.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        loose = line(run("G", bold=True), run("      "), run("C", bold=True))
+        doc = document((TITLE, AUTHORS, ROAD_MAP, VERSE, loose, LYRIC, SPACER, CCLI, MARK))
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert rules(findings) == {"2.3 chord line item 1"}
+
+    def test_header_ends_at_the_first_chord_line_when_no_spacer_follows(self) -> None:
+        """When no empty line or label follows the header, a chord line starts the body.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        loose = line(run("G", bold=True), run("      "), run("C", bold=True))
+        doc = document((TITLE, AUTHORS, ROAD_MAP, loose, LYRIC, SPACER, CCLI, MARK))
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert rules(findings) == {"2.3 chord line item 1"}
 
     def test_a_note_and_chords_before_the_first_label(self) -> None:
         """When only an intro note and a chord-only line come before the label, nothing is wrong.

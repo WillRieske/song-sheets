@@ -3,7 +3,8 @@
 The kind of sheet is taken from the file name (spec section 4.3, ``sheets check``), and the
 rule set depends on it. A single chart or lyrics sheet is one paragraph with no column break.
 A chart that changes key may have one column break, before a section whose cue starts
-``modulate to`` (rules document 2.4, item 1b). A combined file has many paragraphs and may
+``modulate to`` (a keyed chart) or ``modulate up`` / ``modulate down`` (a numbers chart)
+(rules document 2.4, item 1b). A combined file has many paragraphs and may
 have column breaks (rules document 3A, items 2 and 9). Findings name the rule and the line,
 and quote no more than the first two words of a line (spec rule 7.1).
 """
@@ -374,8 +375,8 @@ def _text_of(line: Line) -> str:
 
 
 def _is_empty(line: Line) -> bool:
-    """Whether a line holds no text other than spaces."""
-    return not _text_of(line).strip(" ")
+    """Whether a line holds no text other than spaces (any kind, non-breaking too)."""
+    return not _text_of(line).strip()
 
 
 def _first_words(line: Line, count: int = 2) -> str:
@@ -389,15 +390,25 @@ def _where(line: NumberedLine) -> str:
     return f"line {line.number}" + (f" ({words})" if words else "")
 
 
+def _starts_a_section(line: Line) -> bool:
+    """Whether a line is bold and is a label or holds only chords and bars: the body's start."""
+    if not _is_bold_line(line):
+        return False
+    text = _plain_text(line)
+    return is_label(text) or all(_is_chord(token) for token in text.split())
+
+
 def _header_numbers(lines: Sequence[NumberedLine]) -> set[int]:
-    """Return the numbers of a sheet's header lines: those before its first empty line.
+    """Return the numbers of a sheet's header lines: those before the body starts.
 
     On a chart they are the title, authors and road map lines, with no spacer between them
-    (rules 2.1). With no empty line at all, only the first line is the header.
+    (rules 2.1). The header ends at the first empty line, or, when no spacer follows it, at
+    the first label or chord line after the title. With neither, only the first line is the
+    header.
     """
     header: set[int] = set()
     for numbered in lines:
-        if _is_empty(numbered.line):
+        if _is_empty(numbered.line) or (header and _starts_a_section(numbered.line)):
             return header
         header.add(numbered.number)
     return {lines[0].number} if lines else set()
@@ -414,8 +425,8 @@ def _cue_text(line: Line) -> str:
 
 
 def _worded(runs: Iterable[Run]) -> list[Run]:
-    """Return the runs that hold text other than spaces."""
-    return [run for run in runs if run.text.strip(" ")]
+    """Return the runs that hold text other than spaces (any kind, non-breaking too)."""
+    return [run for run in runs if run.text.strip()]
 
 
 def _is_bold_line(line: Line) -> bool:
@@ -636,7 +647,8 @@ def check_paragraphs(
 
     ``docx_io`` reads a column break as the start of a new paragraph, so a paragraph that
     starts with one is counted as a column break, not as a paragraph. A chart may have one
-    column break when the first label after it carries a ``modulate to`` cue (rules 2.4 item
+    column break when the first label after it carries a key change cue: ``modulate to`` on
+    a keyed chart, ``modulate up`` or ``modulate down`` on a numbers chart (rules 2.4 item
     1b). A combined file is not checked here.
     """
     if kind.is_combined:
@@ -752,22 +764,20 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
 
 
 def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
-    """Check the first line is the title and the last line with text the CCLI line (rules 6.6).
+    """Check the first line is a bold title and the last line with text the CCLI line (6.6).
 
-    The title is every worded run bold at the profile's title size. A combined file is not
-    checked: it starts with the date (rules 3A item 3).
+    The title is every worded run bold; its size is judged by ``check_runs`` (6.3), so a
+    title at the wrong size is reported once. A combined file is not checked: it starts with
+    the date (rules 3A item 3).
     """
     if kind.is_combined:
         return []
     findings: list[Finding] = []
-    title = Format(kind.profile.title_pt, bold=True)
     first = lines[0] if lines else None
     worded = _worded(first.line.runs) if first is not None else []
-    if first is None or not worded or any(Format.of(run) != title for run in worded):
+    if first is None or not worded or not all(run.bold for run in worded):
         where = _where(first) if first is not None else "file"
-        findings.append(
-            Finding("6.6", where, f"the first line is not the title ({title.describe()})")
-        )
+        findings.append(Finding("6.6", where, "the first line is not a bold title"))
     last = next((n for n in reversed(lines) if not _is_empty(n.line)), None)
     if last is None or not _is_ccli(last.line):
         where = _where(last) if last is not None else "file"
@@ -818,7 +828,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
         if is_chord_only(text):
             continue
         following = lines[position + 1].line if position + 1 < len(lines) else None
-        if following is None or not _is_regular_line(following):
+        if following is None or _is_ccli(following) or not _is_regular_line(following):
             findings.append(
                 Finding("6.7", _where(numbered), "a chord line with no lyric line under it")
             )

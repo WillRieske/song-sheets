@@ -206,7 +206,7 @@ class TestRun:
 
     @pytest.mark.parametrize(
         ("counter", "message"),
-        [(pages(0), "not usable"), (disk_failure, "temporary folder")],
+        [(pages(0), "the check could not run"), (disk_failure, "temporary folder")],
         ids=["no pages", "disk failure"],
     )
     def test_unusable_page_count(

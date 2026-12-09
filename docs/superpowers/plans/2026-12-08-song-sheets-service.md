@@ -3289,7 +3289,7 @@ the file"; "Lorem service with `date: 2026-01-04`: `1-4-26 chords.docx` and
     the song folder, or the version subfolder that holds an arrangement's source)
   - `def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_service_resolve.py`:
 
@@ -3526,7 +3526,7 @@ class TestPlannedShortcuts:
         assert planned == (PlannedShortcut(service_folder / "1-Dolor Sit - Shortcut.lnk", version),)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q --no-testmon
@@ -3535,7 +3535,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 Expected: a collection error,
 `ModuleNotFoundError: No module named 'songsheets.service.resolve'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/resolve.py`:
 
@@ -3696,7 +3696,7 @@ def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q --no-testmon
@@ -3710,7 +3710,7 @@ Expected: `10 passed`; ruff `All checks passed!` and
 `7 files already formatted`; mypy `Success: no issues found`;
 `Contracts: 2 kept, 0 broken.`
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/resolve.py tests/unit/test_service_resolve.py
@@ -3721,6 +3721,8 @@ git commit -m "feat(service): resolve a service and name its files and shortcuts
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`199e52f`):** diverged — one test added after review (`lyrics-file: none` resolves no lyrics songs; 11 tests, not 10); the code is the plan's; reason: per-task review Minor finding (coverage gap).
 
 ## After the last task
 
@@ -3771,6 +3773,7 @@ that opens an arrangement's version subfolder, with one test in Task 5.)
 |---|---|---|
 | 2 | `91cc327` | after review, numbers (date, capo, hymnal, skip last) take ASCII digits only, lines split on line feeds only (not `splitlines`), a leading byte order mark is dropped in `parse_description`, and an empty option (`song Lorem \|`, `\| \|`) is the fault `an empty option after \|`; 67 tests, not 57; reason: per-task review Minor findings, fixed under the rule to fix Minors too. |
 | 4 | `6002a23` | after review, `shortcut_bytes` raises `ValueError` for an item list of 64 KiB or more, `read_shortcut_target` falls back to the ANSI path when the wide-path offset is 0, `judge_shortcut` documents that it lets `OSError` propagate (unchanged behavior), and six tests were added (26, not 20); reason: per-task review Minor findings. |
+| 5 | `199e52f` | one test added after review (`lyrics-file: none` resolves no lyrics songs; 11 tests, not 10); the code is the plan's; reason: per-task review Minor finding (coverage gap). |
 
 ## Resume State
 

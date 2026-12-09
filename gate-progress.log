@@ -19,3 +19,4 @@ e813156 plan complete: full gate 1393 passed
 837cf8e compose task 5: test_compose_chordline 25 passed
 abdd0f6 compose task 6: test_compose_chart 34 passed
 d898ae0 compose task 7: test_compose_lyrics 7 passed
+8a22288 compose task 8: test_compose_samples 7 passed (+fitness lorem-only: 39)

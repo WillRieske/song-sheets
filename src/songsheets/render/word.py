@@ -21,9 +21,13 @@ it could not name exactly one Word because another program started a COM Word at
 same moment), the stray Word is looked for with the same rule: a candidate was not
 running when the run began, has no window title, and has ``/Automation`` as a whole
 argument. COM starts Word as ``WINWORD.EXE /Automation -Embedding``, a Word the user
-opens has a window and no such switch, and one that ran before is left alone. Exactly one
-candidate is stopped. Several are all left running, since another program may be
-automating Word at the same moment.
+opens has a window and no such switch, and one that ran before is left alone. A stray is
+stopped only when the script did not get to run its ``finally`` (a time limit or an
+interrupt, when our Word may be hung), and only when it is the one candidate. Several are
+all left running, since another program may be automating Word at the same moment. Once
+the script has finished, with any exit code, it has already quit or kept its own Word, so
+a candidate is most likely another program's (or another render's) and is never stopped:
+the candidates get the grace to end, and those still running are reported.
 
 A Word of this run that may still be running is never silent: after a time limit its id
 goes into the `RenderTimeoutError`; after a successful export a `WordLeftRunningWarning`
@@ -301,12 +305,16 @@ def _stop_word(
     image_name: str,
     *,
     timed_out: bool,
+    script_finished: bool,
 ) -> _LeftRunning | None:
     """Stop the Word this run started, if it still runs (see the module docstring).
 
-    Return what may have been left running, or None. Never raises an `Exception`: this
-    runs while another error may be on its way out, and a failure to look for a stray must
-    not replace it.
+    ``script_finished`` is False only after a time limit or an interrupt, when the script
+    may not have run its ``finally``. Only then is a stray the search finds stopped: once
+    the script has finished, it has quit or kept its own Word, so a candidate is waited for
+    and reported, never stopped. Return what may have been left running, or None. Never
+    raises an `Exception`: this runs while another error may be on its way out, and a
+    failure to look for a stray must not replace it.
     """
     try:
         written = read_pid_file(pid_file)
@@ -337,13 +345,15 @@ def _stop_word(
         return None  # no list of the Words that ran before: a stray cannot be told
     try:
         candidates = stray_pids(before, _running(image_name))
-        stray = pick_stray(candidates)
+        # Once the script has finished, its own Word was quit (or kept) and has usually
+        # ended, so a lone candidate is most likely another program's or another run's.
+        stray = None if script_finished else pick_stray(candidates)
         if stray is not None:
             reason = _stop_one(
                 stray, image_name, grace_s=grace_s, created=None, source=_FROM_STRAY_SEARCH
             )
             return None if reason is None else _LeftRunning((stray,), reason)
-        # Several (or none): ours, if among them, was quit by the script and may be ending.
+        # Ours, if among them, was quit by the script and may still be ending.
         left = _still_running(candidates, grace_s)
     except Exception as error:
         _log.warning(
@@ -374,8 +384,10 @@ def word_to_pdf(
     interrupt) that Word is then stopped if it still runs and its id and start time are
     known from the script's pid file. When the script named no Word, the new hidden
     ``/Automation`` Words are looked for. That search cannot tell this run's Word from one
-    that another program started through COM during the same run, so `pick_stray`
-    requires exactly one candidate; with several, none is stopped. A Word that holds a
+    that another program started through COM during the same run, so a candidate is
+    stopped only after a time limit or an interrupt (the script did not reach its
+    ``finally``), and `pick_stray` requires exactly one; with several, or once the script
+    has finished, none is stopped and those still running are reported. A Word that holds a
     document this run did not open is never stopped. A Word of this run that may still be
     running is named in the `RenderTimeoutError` after a time limit, and in a
     `WordLeftRunningWarning` after a successful export.
@@ -401,6 +413,9 @@ def word_to_pdf(
         pdf = work / "output.pdf"
         pid_file = work / "word.pid"
         timeout: RenderTimeoutError | None = None
+        # Stays False after a time limit or an interrupt: the script may not have run its
+        # finally, so a hung Word of ours may be left and a lone stray may be stopped.
+        script_finished = False
         try:
             run_limited(
                 WORD,
@@ -415,16 +430,24 @@ def word_to_pdf(
                 ],
                 timeout_s=timeout_s,
             )
+            script_finished = True
         except RenderTimeoutError as error:
             timeout = error  # raised below, once Word is stopped and what was left is known
         except RenderFailedError as error:
+            script_finished = True  # it ended by itself (or never started)
             if error.exit_code == WORD_MISSING_EXIT:
                 raise ProgramMissingError(
                     WORD, ["the Word.Application COM class"], _WORD_HINT
                 ) from error
             raise
         finally:
-            left = _stop_word(pid_file, before, word_host.image_name, timed_out=timeout is not None)
+            left = _stop_word(
+                pid_file,
+                before,
+                word_host.image_name,
+                timed_out=timeout is not None,
+                script_finished=script_finished,
+            )
         if timeout is not None:
             if left is not None and left.pids:
                 raise RenderTimeoutError(

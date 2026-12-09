@@ -261,18 +261,20 @@ class TestWordToPdf:
         assert caught.value.left_running == ()
         assert wait_for_gone(fake_word_process)
 
-    def test_a_single_stray_is_stopped_when_the_pid_file_is_empty(
+    def test_a_single_stray_is_left_running_when_the_script_finished_with_an_empty_pid_file(
         self,
         tmp_path: Path,
         host: WordHost,
         fake_word_process: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """When the script names no Word (empty pid file), word_to_pdf should stop the one stray.
+        """When the script finished naming no Word, word_to_pdf should not stop the one stray.
 
         Function under test: :func:`songsheets.render.word.word_to_pdf`
         """
         # Arrange: no SONGSHEETS_TEST_FAKE_WORD_PID, so the stand-in writes an empty file.
+        # The script ended by itself, so it has quit its own Word: the stray may be another
+        # program's.
         monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "fail")
         monkeypatch.setattr(word, "stray_pids", lambda before, after: [fake_word_process])
         monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 0.5)
@@ -282,7 +284,7 @@ class TestWordToPdf:
             word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host)
 
         # Assert
-        assert wait_for_gone(fake_word_process)
+        assert pid_alive(fake_word_process)
 
     def test_several_strays_are_all_left_and_named(
         self,

@@ -5,13 +5,15 @@ The renderer is replaced in every test, so no test starts LibreOffice or Ghostsc
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import contextlib
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 from songsheets import cli, render
 from songsheets.commands import check as check_command
+from songsheets.render import process
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -93,6 +95,80 @@ class TestCountPages:
         assert folders[0].parent != tmp_path
         assert not folders[0].exists()
         assert sorted(tmp_path.iterdir()) == [path]
+
+
+class TestCountPagesCleanup:
+    """Tests of :func:`songsheets.commands.check.count_pages` when the folder will not go."""
+
+    @staticmethod
+    def _held_folder(tmp_path: Path) -> Callable[[], contextlib.AbstractContextManager[Path]]:
+        """Return a stand-in for ``work_folder`` whose cleanup fails when nothing else did.
+
+        As the real one, it lets an exception from the body out unchanged.
+        """
+
+        @contextlib.contextmanager
+        def folder() -> Iterator[Path]:
+            work = tmp_path / "held"
+            work.mkdir()
+            yield work
+            raise OSError("a file in the folder is still open")
+
+        return folder
+
+    @staticmethod
+    def _stub_render(monkeypatch: pytest.MonkeyPatch, *, fail: bool) -> None:
+        """Replace the renderer: ``convert`` writes a PDF, or raises ``RenderError``."""
+
+        def fake_convert(source: Path, out_dir: Path, extension: str, **kwargs: object) -> Path:
+            if fail:
+                raise render.RenderError("LibreOffice was not found")
+            pdf = out_dir / f"{source.stem}.{extension}"
+            pdf.write_bytes(b"%PDF-1.7")
+            return pdf
+
+        monkeypatch.setattr(render, "convert", fake_convert)
+        monkeypatch.setattr(render, "page_count", lambda pdf: 3)
+
+    def test_uses_the_render_work_folder(self) -> None:
+        """When the command is loaded, it should use the folder helper render uses.
+
+        Function under test: :func:`songsheets.commands.check.count_pages`
+        """
+        # Assert
+        assert check_command.count_pages.__globals__["work_folder"] is process.work_folder
+
+    def test_good_count_survives_a_cleanup_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the pages were counted and the folder will not go, the count should be returned.
+
+        Function under test: :func:`songsheets.commands.check.count_pages`
+        """
+        # Arrange
+        monkeypatch.setattr(check_command, "work_folder", self._held_folder(tmp_path))
+        self._stub_render(monkeypatch, fail=False)
+
+        # Act
+        count = check_command.count_pages(sample(tmp_path))
+
+        # Assert
+        assert count == 3
+
+    def test_render_error_is_not_hidden_by_a_cleanup_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the render fails and the folder will not go, the render error should come out.
+
+        Function under test: :func:`songsheets.commands.check.count_pages`
+        """
+        # Arrange
+        monkeypatch.setattr(check_command, "work_folder", self._held_folder(tmp_path))
+        self._stub_render(monkeypatch, fail=True)
+
+        # Act & Assert
+        with pytest.raises(render.RenderError, match="LibreOffice was not found"):
+            check_command.count_pages(sample(tmp_path))
 
 
 class TestRun:

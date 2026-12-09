@@ -2,8 +2,8 @@
 
 Spec section 4.3 and rules document section 6. The kind of sheet is taken from the file name,
 and the first line printed says which kind was assumed. To count its pages the file is
-rendered in LibreOffice into a new temporary folder, which is removed afterward; nothing is
-written beside the file. ``--against``, ``--all`` and ``--pages`` come in a later plan.
+rendered in LibreOffice into a new work folder (``render``'s), which is removed afterward;
+nothing is written beside the file. ``--against``, ``--all`` and ``--pages`` come in a later plan.
 
 Exit status, as the repository's other checks: 0 when the sheet passes, 1 when it breaks a
 rule, 2 when it cannot be checked. Unlike the other commands, ``check`` does not raise
@@ -14,28 +14,39 @@ rule, 2 when it cannot be checked. Unlike the other commands, ``check`` does not
 
 import argparse
 import sys
-import tempfile
 import traceback
 from pathlib import Path
 
 from songsheets import render
 from songsheets.check import CheckError, check_file
 from songsheets.commands import Command
+from songsheets.render.process import work_folder
 
 _CANNOT_CHECK = 2
 """The exit status for a file that cannot be checked; 1 means rule breaks were found."""
 
 
 def count_pages(docx: Path) -> int:
-    """Render ``docx`` to a PDF in a new temporary folder and return the PDF's page count.
+    """Render ``docx`` to a PDF in a new work folder and return the PDF's page count.
+
+    The folder is ``render``'s own work folder, which retries its removal while Windows still
+    holds a file in it. If it still cannot be removed after a page count was made, the count
+    is returned: the folder left behind is not a reason to lose a good result. An error from
+    the render itself comes out unchanged.
 
     Raises:
         render.RenderError: LibreOffice or Ghostscript is missing, timed out or failed.
 
     """
-    with tempfile.TemporaryDirectory(prefix="sheets-check-") as folder:
-        pdf = render.convert(docx, Path(folder), "pdf")
-        return render.page_count(pdf)
+    pages: int | None = None
+    try:
+        with work_folder() as folder:
+            pdf = render.convert(docx, folder, "pdf")
+            pages = render.page_count(pdf)
+    except OSError:
+        if pages is None:
+            raise
+    return pages
 
 
 def _add_arguments(parser: argparse.ArgumentParser) -> None:

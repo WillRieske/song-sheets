@@ -4982,7 +4982,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 ## Resume State
 
 - Last completed task: Task 8: Page count, the report and `check_file`
-- Commit SHA: 7c9fa8e
-- Checkboxes: 53/65 ticked
-- Next task: Task 9, The `sheets check` command (depends on the `render` plan)
-- Known-failing tests / caveats: waiting for the render and paragraphs branches. Task 9 (`sheets check`) needs the `render` package's `convert`, `page_count` and `RenderError`, and the `paragraphs` plan's `cli.py` and `commands/`; resume once both are merged into this branch. Planned pause, not a failure: the plan's "After the last task" section, the plan-end backstop and the Status lines are not run yet. For Task 9: `check_file` lets an exception from `count_pages` (or a count of 0) escape as a non-`CheckError`; the command wrapper must turn `RenderError` into status 2. Parked for the user (behavior, not changed): a song-name tail starting with a bare A-G word is read as a key; `(large print)` is ignored on lyrics sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts as a chord-only line. `gate-progress.log` is appended by every wave-1 branch: keep both sides on merge.
+- Commit SHA: 2fc83b5
+- Checkboxes: 64/65 ticked
+- Next task: none (plan complete except the spec step; see caveats)
+- Known-failing tests / caveats: one step outstanding: the spec half of "Update the spec and the README Status" (mark build step 8's rules part done in the spec's section 11 plans table). The no-song-words hook rejects any commit touching the spec while the user decides on its line 1965; the README half is done. Tick that step and set the spec's Status once the spec edit lands. Final gate: 2421 passed (no testmon, -n auto, local included). Parked for the user (behavior, not changed): a song-name tail starting with a bare A-G word is read as a key; `(large print)` is ignored on lyrics sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts as a chord-only line. `gate-progress.log` is appended by every wave-1 branch: keep both sides on merge.

@@ -19,7 +19,12 @@ from songsheets.chords import ChordError, parse_numbers
 from songsheets.importers.ccli import CcliLine, read_ccli_line
 from songsheets.importers.classify import Role, classify
 from songsheets.importers.header import HeaderLine, read_header_line
-from songsheets.importers.labels import is_house_label, read_label, split_cue
+from songsheets.importers.labels import (
+    is_house_label,
+    looks_like_label,
+    read_label,
+    split_cue,
+)
 from songsheets.importers.lines import SourceLine
 from songsheets.importers.marks import Spelling, chord_only_line, chord_tokens, note_text, pair_line
 from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key
@@ -90,7 +95,7 @@ def _read_header(
         raise SongImportError("the file holds no text")
     first = shown[0]
     if roles[first] in (Role.CHORDS, Role.CCLI) or (
-        roles[first] is Role.LABEL and read_label(split_cue(lines[first].text)[0]).known
+        roles[first] is Role.LABEL and looks_like_label(lines[first].text)
     ):
         what = {Role.CHORDS: "a chord line", Role.CCLI: "the CCLI line"}.get(
             roles[first], "a section label"

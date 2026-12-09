@@ -838,6 +838,49 @@ class TestReadChart:
             notes_of(result)
         )
 
+    def test_a_title_that_starts_with_a_section_word_is_still_the_title(self) -> None:
+        """When a house chart title starts with a section word, read_chart should keep the header.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Bridge Lorem Ipsum"),
+            authors("Dolor Sit"),
+            roadmap("V1-C", tempo="64", key="G"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem ipsum"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.title == "Bridge Lorem Ipsum"
+        assert result.song.composer == "Dolor Sit"
+        assert result.song.roadmap == "V1-C"
+        assert result.song.key == "G"
+
+    def test_a_file_that_starts_with_a_chord_line_has_no_title(self) -> None:
+        """When the first line is a chord line, read_chart should not take it as the title.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "G     C\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.title is None
+        assert (NoteKind.GUESSED, "line 1: the file starts with a chord line, not a title") in (
+            notes_of(result)
+        )
+
     def test_a_title_and_authors_line_with_brackets_are_changed_and_noted_by_field(self) -> None:
         """When the title and authors hold brackets or braces, read_chart should use parentheses.
 

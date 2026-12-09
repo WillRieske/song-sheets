@@ -14,7 +14,7 @@ import pytest
 
 from songsheets.check import Format, Kind, Sheet, allowed_formats, check_document, kind_from_name
 from songsheets.docx_io import read_docx
-from tests.unit.test_profile_rules_document import RULES_DOC_ENV, _rules_text, _section
+from tests.rules_document import RULES_DOC_ENV, rules_text, section
 
 pytestmark = pytest.mark.local
 
@@ -37,7 +37,7 @@ def _table_formats(*, large_print_only: bool = False) -> set[Format]:
     says "large print only" are returned alone with ``large_print_only``, and left out
     otherwise.
     """
-    rows = [line for line in _section("4") if line.startswith("|")][2:]
+    rows = [line for line in section("4") if line.startswith("|")][2:]
     found: set[Format] = set()
     for row in rows:
         cells = [cell.strip().replace("`", "") for cell in row.strip().strip("|").split("|")]
@@ -106,7 +106,7 @@ class TestTheUsersSamples:
         Function under test: :func:`songsheets.check.check_document`
         """
         # Arrange
-        _rules_text()  # fails the test with a clear message when the variable is not set
+        rules_text()  # fails the test with a clear message when the variable is not set
         path = Path(os.environ[RULES_DOC_ENV]).parent / name
         if not path.is_file():
             pytest.fail(f"the sample {name!r} is not beside the rules document")

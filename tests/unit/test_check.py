@@ -115,6 +115,7 @@ def rules(findings: list[Finding]) -> set[str]:
     return {finding.rule for finding in findings}
 
 
+BOLD_WORDS = line(run("Dolor Sit", bold=True), break_bold=True)
 MODULATE = line(
     run("Chorus  ", bold=True), run("modulate to A", 11, bold=True, italic=True), break_bold=True
 )
@@ -128,6 +129,25 @@ def spaced(doc: Document, after: int | None, line_spacing: int | None = 240) -> 
             replace(paragraph, spacing_after=after, line_spacing=line_spacing)
             for paragraph in doc.paragraphs
         ),
+    )
+
+
+def fixture(name: str) -> Document:
+    """Read one of the four Lorem Ipsum fixture samples."""
+    return read_docx(FIXTURES / f"lorem-sample-{name}.docx")
+
+
+def _with_lines(doc: Document, lines: tuple[Line, ...]) -> Document:
+    """Return ``doc`` with its one paragraph's lines replaced."""
+    return replace(doc, paragraphs=(replace(doc.paragraphs[0], lines=lines),))
+
+
+def _resized(item: Line, old: float, new: float) -> Line:
+    """Return ``item`` with every run and break of size ``old`` set to ``new``."""
+    return replace(
+        item,
+        runs=tuple(replace(r, size=new) if r.size == old else r for r in item.runs),
+        break_size=new if item.break_size == old else item.break_size,
     )
 
 
@@ -232,19 +252,34 @@ class TestKind:
         assert text == expected
 
     @pytest.mark.parametrize(
-        ("kind", "chart", "combined"),
-        [(KEYED, True, False), (SLIDE, False, False), (COMBINED_LYRICS, False, True)],
+        ("kind", "expected"),
+        [(KEYED, True), (NUMBERS, True), (SLIDE, False), (COMBINED_LYRICS, False)],
     )
-    def test_is_chart_and_is_combined(self, kind: Kind, chart: bool, combined: bool) -> None:
-        """When a kind is asked, is_chart and is_combined should say which group it is in.
+    def test_is_chart(self, kind: Kind, expected: bool) -> None:
+        """When a kind is asked, is_chart should say whether it is a single chart.
 
         Function under test: :attr:`songsheets.check.Kind.is_chart`
         """
         # Act
-        found = (kind.is_chart, kind.is_combined)
+        found = kind.is_chart
 
         # Assert
-        assert found == (chart, combined)
+        assert found is expected
+
+    @pytest.mark.parametrize(
+        ("kind", "expected"),
+        [(KEYED, False), (SLIDE, False), (COMBINED, True), (COMBINED_LYRICS, True)],
+    )
+    def test_is_combined(self, kind: Kind, expected: bool) -> None:
+        """When a kind is asked, is_combined should say whether it is a combined file.
+
+        Function under test: :attr:`songsheets.check.Kind.is_combined`
+        """
+        # Act
+        found = kind.is_combined
+
+        # Assert
+        assert found is expected
 
 
 class TestFinding:
@@ -424,7 +459,7 @@ class TestCheckPage:
         findings = check_page(PageSetup(columns=1), SLIDE)
 
         # Assert
-        assert findings == [Finding("6.2", "page setup", "1 columns; the rules say 2")]
+        assert findings == [Finding("6.2", "page setup", "1 column; the rules say 2")]
 
     def test_combined_chords_file(self) -> None:
         """When a combined chords file has the packet page, check_page should report nothing.
@@ -593,14 +628,30 @@ class TestCheckLeftBehind:
     @pytest.mark.parametrize(
         ("key", "rule"),
         [
-            ("section breaks", "6.1"),
+            ("tabs", "6.4"),
             ("tables", "6.4"),
             ("page breaks", "6.4"),
+            ("section breaks", "6.1"),
+            ("sizes out of range", "6.3"),
+            ("page setup out of range", "6.2"),
+            ("underlined text", "1.3 item 2"),
+            ("colored text", "1.3 item 2"),
+            ("highlights", "1.3 item 2"),
+            ("capitals", "1.3 item 2"),
+            ("strikethrough", "1.3 item 2"),
+            ("subscript", "1.3 item 2"),
+            ("hidden text", "1.3 item 2"),
+            ("alignment", "1.2 item 2"),
             ("indents", "1.2 item 2"),
+            ("space before", "1.2 item 2"),
+            ("fixed line heights", "1.2 item 2"),
+            ("styles", "1.2 item 3"),
         ],
     )
-    def test_rules_of_the_section_six_keys(self, key: str, rule: str) -> None:
-        """When docx_io counted a break section 6 names, it should be reported under that item.
+    def test_rule_of_each_key(self, key: str, rule: str) -> None:
+        """When docx_io counted a key, check_left_behind should report it under its rules item.
+
+        Every key of the checker's table is listed, and ``styles`` stands for any other key.
 
         Function under test: :func:`songsheets.check.check_left_behind`
         """
@@ -995,6 +1046,64 @@ class TestCheckParagraphs:
             )
         ]
 
+    def test_numbers_chart_column_break_without_cue(self) -> None:
+        """When a numbers chart's column break has no cue, check_paragraphs should name its cue.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (VERSE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), NUMBERS)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "6.4",
+                "line 8 (Verse 1)",
+                "a column break with no 'modulate up/down' cue on the section after it",
+            )
+        ]
+
+    @pytest.mark.parametrize("cue", ["modulate up a whole step", "modulate down 5 half steps"])
+    def test_numbers_chart_key_change_column_break(self, cue: str) -> None:
+        """When a numbers chart's column break has a modulate up or down cue, it should pass.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        label = line(run("Chorus  ", bold=True), run(cue, 11, bold=True, italic=True))
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (SPACER, label, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), NUMBERS)
+
+        # Assert
+        assert findings == []
+
+    def test_column_break_with_no_lines_after_it(self) -> None:
+        """When a column break ends the file, check_paragraphs should report it at the end.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document((TITLE, LYRIC, CCLI), (), breaks=(False, True))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), SLIDE)
+
+        # Assert
+        assert findings == [Finding("6.4", "end of file", "a column break")]
+
     def test_two_column_breaks_on_a_chart(self) -> None:
         """When a chart has two column breaks, check_paragraphs should report both.
 
@@ -1049,6 +1158,7 @@ class TestCheckParagraphSpacing:
     @pytest.mark.parametrize(
         ("kind", "after", "line_spacing", "expected"),
         [
+            pytest.param(COMBINED, None, None, [], id="nothing set: 0 pt, single"),
             pytest.param(COMBINED, 160, 240, [], id="chords file, house spacing"),
             pytest.param(COMBINED_LYRICS, 160, 240, [], id="lyrics file, house spacing"),
             pytest.param(COMBINED, 0, 240, [], id="a gap closed up to fit a column"),
@@ -1060,12 +1170,13 @@ class TestCheckParagraphSpacing:
                 COMBINED, 170, 240, ["8.5 pt after a paragraph, more than 8 pt"], id="8.5 pt"
             ),
             pytest.param(
-                COMBINED_LYRICS, 160, 259, ["line spacing 1.08, not single"], id="1.08 lines"
+                COMBINED_LYRICS, 160, 259, ["line spacing 1.079, not single"], id="1.079 lines"
             ),
+            pytest.param(COMBINED, 160, 241, ["line spacing 1.004, not single"], id="near single"),
         ],
     )
     def test_combined_files(
-        self, kind: Kind, after: int, line_spacing: int, expected: list[str]
+        self, kind: Kind, after: int | None, line_spacing: int | None, expected: list[str]
     ) -> None:
         """When a combined file's paragraphs are spaced, only 3A item 2 breaks are reported.
 
@@ -1229,7 +1340,7 @@ class TestCheckEnds:
     """Tests of :func:`songsheets.check.check_ends`."""
 
     def test_title_and_ccli(self) -> None:
-        """When the first line is the title and the last with text the CCLI line, nothing.
+        """When a chart has its title and CCLI line, check_ends should report nothing.
 
         Function under test: :func:`songsheets.check.check_ends`
         """
@@ -1320,8 +1431,56 @@ class TestCheckChartLines:
         # Assert
         assert findings == []
 
+    def test_two_different_breaks_give_two_findings(self) -> None:
+        """When a chart has an unlisted label and a chord line with no lyric, both are reported.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(line(run("Turn", bold=True)), VERSE, CHORDS)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.rule for finding in findings] == ["2.3 label line item 1", "6.7"]
+
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            pytest.param((TITLE, BOLD_WORDS, SPACER), [], id="header ends at the empty line"),
+            pytest.param(
+                (TITLE, BOLD_WORDS),
+                ["line 2 (Dolor Sit)"],
+                id="no empty line: only the first line is the header",
+            ),
+            pytest.param(
+                (SPACER, BOLD_WORDS, SPACER),
+                ["line 2 (Dolor Sit)"],
+                id="an empty first line leaves no header",
+            ),
+        ],
+    )
+    def test_header_lines_are_not_judged_as_labels(
+        self, lines: tuple[Line, ...], expected: list[str]
+    ) -> None:
+        """When a bold line is read, check_chart_lines should skip it only inside the header.
+
+        The header is the lines before the first empty line (``_header_numbers``).
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = document(lines)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.where for finding in findings] == expected
+
     def test_chord_line_without_lyric(self) -> None:
-        """When a spaced chord line is followed by a spacer, rule 6.7 should be reported.
+        """When a spaced chord line is followed by a spacer, check_chart_lines should report 6.7.
 
         Function under test: :func:`songsheets.check.check_chart_lines`
         """
@@ -1339,7 +1498,7 @@ class TestCheckChartLines:
     @pytest.mark.parametrize(
         "body",
         [
-            pytest.param((VERSE, line(run("A E | D", bold=True))), id="intro: alone"),
+            pytest.param((VERSE, line(run("A E | D", bold=True))), id="alone"),
             pytest.param(
                 (VERSE, CHORDS, LYRIC, line(run("A E | D", bold=True))), id="under a lyric"
             ),
@@ -1361,7 +1520,7 @@ class TestCheckChartLines:
 
     @pytest.mark.parametrize(("label", "expected"), [("Turn", 1), ("Refrain", 0), ("Reading", 0)])
     def test_labels(self, label: str, expected: int) -> None:
-        """When a label is not in the rules document's list, it should be reported.
+        """When a bold label is read, check_chart_lines should report it only if it is unlisted.
 
         Function under test: :func:`songsheets.check.check_chart_lines`
         """
@@ -1434,25 +1593,6 @@ class TestCheckChartLines:
 
         # Assert
         assert findings == []
-
-
-def fixture(name: str) -> Document:
-    """Read one of the four Lorem Ipsum fixture samples."""
-    return read_docx(FIXTURES / f"lorem-sample-{name}.docx")
-
-
-def _with_lines(doc: Document, lines: tuple[Line, ...]) -> Document:
-    """Return ``doc`` with its one paragraph's lines replaced."""
-    return replace(doc, paragraphs=(replace(doc.paragraphs[0], lines=lines),))
-
-
-def _resized(item: Line, old: float, new: float) -> Line:
-    """Return ``item`` with every run and break of size ``old`` set to ``new``."""
-    return replace(
-        item,
-        runs=tuple(replace(r, size=new) if r.size == old else r for r in item.runs),
-        break_size=new if item.break_size == old else item.break_size,
-    )
 
 
 class TestCheckDocument:
@@ -1606,7 +1746,7 @@ class TestCheckDocument:
         # Arrange
         doc = fixture("keyed")
         lines = tuple(_resized(item, 12.0, 11.0) for item in doc.paragraphs[0].lines)
-        broken = _with_lines(doc, tuple(replace(item, break_size=12.0) for item in lines))
+        broken = _with_lines(doc, lines)
         texts = ["".join(r.text for r in item.runs).split() for item in lines]
         triples = {" ".join(words[i : i + 3]) for words in texts for i in range(len(words) - 2)}
 
@@ -1748,6 +1888,20 @@ class TestCheckFile:
         with pytest.raises(CheckError, match="no such file") as caught:
             check_file(path)
         assert str(path) in str(caught.value)
+
+    def test_directory(self, tmp_path: Path) -> None:
+        """When the path is a folder, check_file should raise saying it is not a file.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Ipsum - G.docx"
+        path.mkdir()
+
+        # Act & Assert
+        with pytest.raises(CheckError, match="not a file") as caught:
+            check_file(path)
+        assert str(caught.value).startswith(str(path))
 
     def test_unreadable_file(self, tmp_path: Path) -> None:
         """When the file is not a Word file, check_file should raise a CheckError naming it.

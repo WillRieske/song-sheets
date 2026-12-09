@@ -191,7 +191,8 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
     (``check_runs``).
 
     Raises:
-        ValueError: The kind is a combined file, whose run formats are not checked yet.
+        ValueError: The kind is a combined file, whose run formats are not checked yet, or
+            a chart's profile has no small word or cue size.
 
     """
     if kind.is_combined:
@@ -205,16 +206,18 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
         Format(sheet.ccli_pt),
     }
     if kind.is_chart:
-        assert sheet.small_word_pt is not None and sheet.cue_pt is not None
+        small_word_pt, cue_pt = sheet.small_word_pt, sheet.cue_pt
+        if small_word_pt is None or cue_pt is None:
+            raise ValueError(f"the {sheet.name} profile has no small word or cue size")
         formats |= {
             Format(sheet.body_pt, bold=True, superscript=True),
-            Format(sheet.small_word_pt, bold=True),
+            Format(small_word_pt, bold=True),
             Format(sheet.body_pt, bold=True, italic=True),
             Format(sheet.body_pt, italic=True),
-            Format(sheet.cue_pt, bold=True, italic=True),
+            Format(cue_pt, bold=True, italic=True),
         }
         if kind.large_print:
-            formats.add(Format(sheet.cue_pt, bold=True, italic=True, superscript=True))
+            formats.add(Format(cue_pt, bold=True, italic=True, superscript=True))
     if sheet.repeat_marker_pt is not None:
         formats.add(Format(sheet.repeat_marker_pt, bold=True))
     if sheet.blank_slide_note_pt is not None:
@@ -223,17 +226,6 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
 
 
 # ---------- the file as a whole ----------
-
-_PAGE_FIELDS = (
-    ("page_width", "page width"),
-    ("page_height", "page height"),
-    ("margin_top", "top margin"),
-    ("margin_bottom", "bottom margin"),
-    ("margin_left", "left margin"),
-    ("margin_right", "right margin"),
-    ("columns", "column count"),
-    ("column_gap", "column gap"),
-)
 
 _LEFT_BEHIND_RULES: dict[str, str] = {
     "tabs": "6.4",
@@ -269,15 +261,27 @@ def check_page(page: PageSetup, kind: Kind) -> list[Finding]:
     its own (3A item 11).
     """
     wanted = kind.profile
+    lengths = (
+        ("page width", page.page_width, wanted.page_width),
+        ("page height", page.page_height, wanted.page_height),
+        ("top margin", page.margin_top, wanted.margin_top),
+        ("bottom margin", page.margin_bottom, wanted.margin_bottom),
+        ("left margin", page.margin_left, wanted.margin_left),
+        ("right margin", page.margin_right, wanted.margin_right),
+    )
     findings: list[Finding] = []
-    for name, words in _PAGE_FIELDS:
-        found, expected = getattr(page, name), getattr(wanted, name)
-        if found == expected:
-            continue
-        if name == "columns":
-            message = f"{found} columns; the rules say {expected}"
-        else:
+    for words, found, expected in lengths:
+        if found != expected:
             message = f"{words} is {_inches(found)}; the rules say {_inches(expected)}"
+            findings.append(Finding("6.2", "page setup", message))
+    if page.columns != wanted.columns:
+        plural = "" if page.columns == 1 else "s"
+        message = f"{page.columns} column{plural}; the rules say {wanted.columns}"
+        findings.append(Finding("6.2", "page setup", message))
+    if page.column_gap != wanted.column_gap:
+        message = (
+            f"column gap is {_inches(page.column_gap)}; the rules say {_inches(wanted.column_gap)}"
+        )
         findings.append(Finding("6.2", "page setup", message))
     return findings
 
@@ -598,6 +602,10 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
 # ---------- paragraphs and column breaks (rules 6, items 1 and 4) ----------
 
 
+_KEY_CHANGE_CUES = ("modulate to ", "modulate up ", "modulate down ")
+"""How a key change cue starts on a keyed chart and on a numbers chart."""
+
+
 def _modulates(lines: Sequence[NumberedLine]) -> bool:
     """Whether the first label line among ``lines`` carries a key change cue.
 
@@ -610,10 +618,6 @@ def _modulates(lines: Sequence[NumberedLine]) -> bool:
         if _is_bold_line(line) and is_label(_plain_text(line)):
             return _cue_text(line).lower().startswith(_KEY_CHANGE_CUES)
     return False
-
-
-_KEY_CHANGE_CUES = ("modulate to ", "modulate up ", "modulate down ")
-"""How a key change cue starts on a keyed chart and on a numbers chart."""
 
 
 def check_paragraphs(
@@ -641,7 +645,8 @@ def check_paragraphs(
         if kind.is_chart and len(breaks) == 1 and _modulates(after):
             continue
         if kind.is_chart:
-            message = "a column break with no 'modulate to' cue on the section after it"
+            cue = "modulate up/down" if kind.sheet is Sheet.NUMBERS_CHART else "modulate to"
+            message = f"a column break with no '{cue}' cue on the section after it"
         else:
             message = "a column break"
         findings.append(Finding("6.4", where, message))
@@ -679,8 +684,8 @@ def check_paragraph_spacing(
         if after > _SPACE_AFTER:
             tallies.add("3A item 2", f"{after / 20:g} pt after a paragraph, more than 8 pt", first)
         if spacing != _SINGLE_SPACING:
-            ratio = round(spacing / _SINGLE_SPACING, 2)
-            tallies.add("3A item 2", f"line spacing {ratio:g}, not single", first)
+            ratio = spacing / _SINGLE_SPACING
+            tallies.add("3A item 2", f"line spacing {ratio:.3f}, not single", first)
     return tallies.findings()
 
 
@@ -884,12 +889,13 @@ def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) 
     count out. The file is read only, never written.
 
     Raises:
-        CheckError: The file is not there, its kind is not known from its name, or it is not
+        CheckError: The path is not a file, its kind is not known from its name, or it is not
             a readable Word file. The message names the file.
 
     """
     if not path.is_file():
-        raise CheckError(f"{path}: no such file")
+        reason = "not a file" if path.exists() else "no such file"
+        raise CheckError(f"{path}: {reason}")
     kind = kind_from_name(str(path))
     try:
         document = read_docx(path)

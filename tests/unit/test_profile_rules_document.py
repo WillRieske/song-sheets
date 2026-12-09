@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import functools
-import os
 import re
-from pathlib import Path
 
 import pytest
 
@@ -19,57 +16,16 @@ from songsheets.profile import (
     SLIDE_LYRICS,
     SheetProfile,
 )
+from tests.rules_document import section
 
 pytestmark = pytest.mark.local
 
-RULES_DOC_ENV = "SONGSHEETS_RULES_DOC"
-HEADING = re.compile(r"^#{2,3} (\d+A?(?:\.\d+)?)\.?\s")
-ANY_HEADING = re.compile(r"^#+\s")
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3}
-
-
-@functools.cache
-def _rules_text() -> str:
-    """Return the rules document's text, failing with a clear message when it is not there."""
-    value = os.environ.get(RULES_DOC_ENV)
-    if not value:
-        pytest.fail(
-            f"{RULES_DOC_ENV} is not set. Set it to the path of "
-            "'Song Sheet Formatting Rules.md' (in Songs/__About, Other/Template)."
-        )
-    path = Path(value)
-    if not path.is_file():
-        pytest.fail(f"{RULES_DOC_ENV} points at {path}, which is not a file.")
-    return path.read_text(encoding="utf-8")
-
-
-def _section(number: str) -> list[str]:
-    """Return the lines under the heading numbered ``number`` (for example ``2.6``).
-
-    The section ends at the next heading of any kind, numbered or not. Fails the test when the
-    heading is not in the document, so a renumbered rules document is reported instead of read
-    as empty.
-    """
-    lines: list[str] = []
-    inside = False
-    for line in _rules_text().splitlines():
-        match = HEADING.match(line)
-        if match:
-            inside = match.group(1) == number
-            continue
-        if ANY_HEADING.match(line):
-            inside = False
-            continue
-        if inside:
-            lines.append(line)
-    if not lines:
-        pytest.fail(f"the rules document has no section {number}")
-    return lines
 
 
 def _flat(number: str) -> str:
     """Return the section's text on one line, with every run of whitespace made one space."""
-    return re.sub(r"\s+", " ", "\n".join(_section(number)))
+    return re.sub(r"\s+", " ", "\n".join(section(number)))
 
 
 def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
@@ -83,7 +39,7 @@ def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
     """
     prefix = row_name.endswith("*")
     wanted = row_name.removesuffix("*")
-    table_lines = [line for line in _section(number) if line.startswith("|")]
+    table_lines = [line for line in section(number) if line.startswith("|")]
     found: list[str] = []
     for line in table_lines[2:]:
         cells = [

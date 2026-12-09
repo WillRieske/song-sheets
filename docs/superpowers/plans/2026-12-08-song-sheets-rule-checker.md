@@ -4875,7 +4875,7 @@ unchanged file is harmless.)
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -4905,6 +4905,11 @@ git commit -m "docs: mark the rule checker built"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **Done in part (2026-12-09):** the README Status row is updated; the spec edit is
+> outstanding, because the no-song-words commit hook currently rejects any commit that touches
+> the spec (one of its lines collides with a file in the user's folders; the user is deciding).
+> Tick this step once the spec's plans table marks step 8's rules part done.
 
 ## Open questions for the user
 

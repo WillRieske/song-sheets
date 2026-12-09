@@ -35,3 +35,4 @@ ac61c5f task 3: test_cli + fitness 173 passed
 9f49e9b task 4: paragraphs + cli 34 passed; fitness 185 passed
 after-last-task: final gate 1986 not-local + 162 fitness + 51 local passed at 48d39ef
 ae1fa3e Task 9 (rule-checker): test_command_check + test_check + test_pure_imports + test_cli 348 passed; test_command_check 10 passed after fixes
+81aa963 rule-checker plan end: full gate 2421 passed (no testmon, -n auto, local included); ruff, lint-imports, mypy clean

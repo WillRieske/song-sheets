@@ -51,7 +51,7 @@ class TestReadLyricsSheet:
     """Tests of :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`."""
 
     def test_a_slide_sheet_gives_sections_and_a_road_map(self) -> None:
-        """When a slide sheet has verses, a bold chorus and markers, they should give a road map.
+        """When a slide sheet has a chorus and markers, read_lyrics_sheet should give a road map.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -87,7 +87,7 @@ class TestReadLyricsSheet:
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED]
 
     def test_an_x2_marker_doubles_the_block_above_it(self) -> None:
-        """When ``(x2)`` sits under the chorus, the chorus token should be doubled.
+        """When ``(x2)`` sits under the chorus, read_lyrics_sheet should double the chorus.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -109,7 +109,7 @@ class TestReadLyricsSheet:
         assert result.song.roadmap == "V1-CC-V2-C"
 
     def test_a_congregation_sheet_has_no_road_map(self) -> None:
-        """When a sheet has long blocks and no markers, it should be a congregation sheet.
+        """When long blocks have no markers, read_lyrics_sheet should find a congregation sheet.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -128,7 +128,7 @@ class TestReadLyricsSheet:
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED, NoteKind.LEFT_OUT]
 
     def test_spaced_hyphens_are_joined(self) -> None:
-        """When an old sheet breaks a word with spaced hyphens, the word should be joined.
+        """When an old sheet has spaced hyphens, read_lyrics_sheet should join the word.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -143,7 +143,7 @@ class TestReadLyricsSheet:
         assert NoteKind.CHANGED in [found.kind for found in result.notes]
 
     def test_a_second_bold_block_with_other_words_is_chorus_2(self) -> None:
-        """When two bold blocks hold different words, the second should be ``Chorus 2``.
+        """When two bold blocks differ, read_lyrics_sheet should label the second ``Chorus 2``.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -169,7 +169,7 @@ class TestReadLyricsSheet:
         ]
 
     def test_plain_slides_in_a_row_are_one_verse(self) -> None:
-        """When plain slides follow each other, they should be one verse until a chorus.
+        """When plain slides run in a row, read_lyrics_sheet should make one verse up to a chorus.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -201,7 +201,7 @@ class TestReadLyricsSheet:
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED]
 
     def test_a_blank_slide_ends_a_verse(self) -> None:
-        """When a blank-slide note sits between plain slides, it should end the verse.
+        """When a blank-slide note sits between slides, read_lyrics_sheet should end the verse.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -224,7 +224,7 @@ class TestReadLyricsSheet:
         assert [found.kind for found in result.notes] == [NoteKind.LEFT_OUT, NoteKind.GUESSED]
 
     def test_slide_breaks_the_four_line_rule_would_move_are_noted(self) -> None:
-        """When a joined verse's slides are not cut four lines at a time, it should be noted.
+        """When joined slides are not cut four lines each, read_lyrics_sheet should note it.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -254,7 +254,7 @@ class TestReadLyricsSheet:
         ]
 
     def test_a_title_holding_the_church_license_is_dropped_and_noted(self) -> None:
-        """When the title holds the church's license number, it should be dropped, not noted.
+        """When the title holds a license number, read_lyrics_sheet should drop it, not note it.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -272,7 +272,7 @@ class TestReadLyricsSheet:
         assert all("0012345" not in found.text for found in result.notes)
 
     def test_a_line_in_parentheses_that_is_no_marker_is_kept_as_words(self) -> None:
-        """When an echo line is wholly in parentheses, it should stay a lyric line.
+        """When an echo line is all in parentheses, read_lyrics_sheet should keep it as lyrics.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -291,7 +291,7 @@ class TestReadLyricsSheet:
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED, NoteKind.GUESSED]
 
     def test_a_count_written_before_the_x_is_read_like_one_after_it(self) -> None:
-        """When a marker reads ``(2x)``, it should double the block above like ``(x2)``.
+        """When a marker reads ``(2x)``, read_lyrics_sheet should double the block above it.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -313,7 +313,7 @@ class TestReadLyricsSheet:
         assert result.song.roadmap == "V1-CC-V2-C"
 
     def test_a_count_marker_after_a_blank_line_repeats_the_block_above(self) -> None:
-        """When ``(x2)`` follows a blank line, it should still double the block before it.
+        """When ``(x2)`` follows a blank line, read_lyrics_sheet should double the block above it.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -337,7 +337,7 @@ class TestReadLyricsSheet:
         assert all(found.kind is not NoteKind.LEFT_OUT for found in result.notes)
 
     def test_refrain_is_read_as_the_chorus(self) -> None:
-        """When a marker says ``(Refrain)``, it should repeat the chorus.
+        """When a marker says ``(Refrain)``, read_lyrics_sheet should repeat the chorus.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -353,7 +353,7 @@ class TestReadLyricsSheet:
         assert result.song.roadmap == "C-V1-C"
 
     def test_a_marker_for_a_section_the_sheet_lacks_is_noted(self) -> None:
-        """When a marker names a chorus the sheet does not have, it should be noted by line.
+        """When a marker names a missing chorus, read_lyrics_sheet should note it by line.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -374,7 +374,7 @@ class TestReadLyricsSheet:
         ]
 
     def test_a_chorus_repeated_with_other_case_or_punctuation_is_the_same_chorus(self) -> None:
-        """When a bold block differs from the chorus only in case or punctuation, it is the chorus.
+        """When case or punctuation differs, read_lyrics_sheet should match the same chorus.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -396,7 +396,7 @@ class TestReadLyricsSheet:
         assert result.song.roadmap == "C-V1-C-V1"
 
     def test_a_block_longer_than_a_slide_is_a_verse_of_its_own(self) -> None:
-        """When a slide sheet has a long block, it should not join the verses around it.
+        """When a slide sheet has a long block, read_lyrics_sheet should not join the verses.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -428,7 +428,7 @@ class TestReadLyricsSheet:
         ]
 
     def test_a_different_license_is_noted_without_its_number(self) -> None:
-        """When the CCLI line names another license, the note should not hold the number.
+        """When the CCLI line names another license, read_lyrics_sheet should not note the number.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """
@@ -456,7 +456,7 @@ class TestReadLyricsSheet:
             read(document)
 
     def test_brackets_in_the_title_and_the_words_become_parentheses(self) -> None:
-        """When the title and a line hold brackets or braces, the sheet should still import.
+        """When brackets or braces appear, read_lyrics_sheet should still import the sheet.
 
         Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
         """

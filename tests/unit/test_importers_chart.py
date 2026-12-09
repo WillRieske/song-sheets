@@ -84,7 +84,7 @@ class TestReadChart:
     """Tests of :func:`songsheets.importers.chart.read_chart`."""
 
     def test_a_numbers_chart_becomes_letters_in_the_reference_key(self) -> None:
-        """When a numbers chart is read with reference key G, it should hold letters in G.
+        """When a numbers chart is read with key G, read_chart should hold letters in G.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -188,7 +188,7 @@ class TestReadChart:
         )
 
     def test_a_text_chart_splits_its_title_and_reads_its_key_line(self) -> None:
-        """When a chords-over-words text file is read, its ``by`` and ``Key:`` should be read.
+        """When a chords-over-words file is read, read_chart should read its by and Key: lines.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -226,7 +226,7 @@ class TestReadChart:
     def test_a_keyed_chart_takes_its_key_from_its_name(
         self, file_name: str, key: str, origin: str, note_kinds: list[NoteKind]
     ) -> None:
-        """When a keyed chart has no ``Key:`` line, its key should come from its file name.
+        """When a keyed chart has no ``Key:`` line, read_chart should take its key from the name.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -241,7 +241,7 @@ class TestReadChart:
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT, *note_kinds]
 
     def test_a_key_line_wins_over_the_name(self) -> None:
-        """When a keyed chart has a ``Key:`` line, that key should be used and a clash noted.
+        """When a keyed chart has a ``Key:`` line, read_chart should use it and note any clash.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -271,7 +271,7 @@ class TestReadChart:
     def test_a_key_line_naming_the_same_key_as_the_name_is_not_a_clash(
         self, key_line: str, file_name: str, chord: str
     ) -> None:
-        """When the ``Key:`` line and the file name name the same key, no clash should be noted.
+        """When the ``Key:`` line and file name agree, read_chart should note no clash.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -293,7 +293,7 @@ class TestReadChart:
         assert [found for found in result.notes if "file name" in found.text] == []
 
     def test_a_sharp_major_key_in_the_name_is_respelled_and_noted(self) -> None:
-        """When the file name gives a key the house list spells another way, it should be changed.
+        """When the file name gives a key spelled another way, read_chart should respell it.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -316,7 +316,7 @@ class TestReadChart:
         assert (NoteKind.CHANGED, "reference key Ab, from G#") in notes_of(result)
 
     def test_a_lowercase_key_line_falls_back_to_the_file_name(self) -> None:
-        """When the ``Key:`` line holds a lowercase letter, the import should use the name's key.
+        """When the ``Key:`` line holds a lowercase letter, read_chart should use the name's key.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -338,7 +338,7 @@ class TestReadChart:
         assert (result.song.key, result.key_origin) == ("G", "G, from the file name")
 
     def test_a_numbers_chart_ignores_a_filled_in_key(self) -> None:
-        """When a numbers chart says ``Key: G``, the key given by the caller should be used.
+        """When a numbers chart says ``Key: G``, read_chart should use the caller's key.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -365,7 +365,7 @@ class TestReadChart:
         assert "Key: G" in result.notes[0].text
 
     def test_a_numbers_chart_with_no_key_given_is_in_c(self) -> None:
-        """When no keyed chart is given for a numbers chart, the reference key should be C.
+        """When a numbers chart has no keyed chart given, read_chart should use reference key C.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -383,7 +383,7 @@ class TestReadChart:
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED]
 
     def test_a_keyed_chart_with_no_key_anywhere_is_an_error(self) -> None:
-        """When a keyed chart has no ``Key:`` line and its name gives no key, it should raise.
+        """When a keyed chart has no ``Key:`` line or key in its name, read_chart should raise.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -395,7 +395,7 @@ class TestReadChart:
             imported(document, "Lorem Ipsum.docx")
 
     def test_labels_are_spelled_the_house_way_and_noted(self) -> None:
-        """When labels are spelled another way or unknown, they should be written and noted.
+        """When labels are spelled another way or unknown, read_chart should write and note them.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -431,7 +431,7 @@ class TestReadChart:
         ]
 
     def test_an_unknown_label_is_never_printed_in_a_note(self) -> None:
-        """When a bold line of words is read as a label, no note should print any of its words.
+        """When a bold line is read as a label, read_chart should never print its words in a note.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -449,7 +449,7 @@ class TestReadChart:
         ]
 
     def test_a_house_label_is_printed_in_full_as_a_place(self) -> None:
-        """When a section has a house label, a note in it should name the label and the line.
+        """When a house-label section has a note, read_chart should name label and line.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -465,7 +465,7 @@ class TestReadChart:
         ]
 
     def test_a_reading_section_holds_its_text(self) -> None:
-        """When a chart has a ``Reading`` section, it should become one, with nothing noted.
+        """When a chart has a ``Reading`` section, read_chart should keep it with no notes.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -494,7 +494,7 @@ class TestReadChart:
             imported(document)
 
     def test_an_intro_section_and_an_intro_note(self) -> None:
-        """When an intro is a labeled chord line or a one-line note, each should keep its form.
+        """When an intro is a labeled chord line or a note, read_chart should keep each form.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -526,7 +526,7 @@ class TestReadChart:
         )
 
     def test_words_before_any_label_go_in_a_verse(self) -> None:
-        """When words come before any label, they should be put in a ``Verse`` and noted.
+        """When words come before any label, read_chart should put them in a Verse and note it.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -543,7 +543,7 @@ class TestReadChart:
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED]
 
     def test_a_chord_over_the_indent_of_a_word_chart_is_a_lead_in(self) -> None:
-        """When a Word chart's line starts with a chord over its indent, it should be a lead-in.
+        """When a Word line starts with a chord over its indent, read_chart should make a lead-in.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -562,7 +562,7 @@ class TestReadChart:
         )
 
     def test_old_diminished_spellings_become_dim(self) -> None:
-        """When a chart writes C and the degree sign, or ``Co7``, the source should hold ``dim``.
+        """When a chart writes a degree sign or ``Co7``, read_chart should write ``dim``.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -579,7 +579,7 @@ class TestReadChart:
         assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "Cdim"), (6, "Cdim7")),)
 
     def test_a_modulate_cue_sets_the_section_key(self) -> None:
-        """When a ``- G,A`` chart's second chorus says ``modulate to A``, it should be in A.
+        """When a second chorus says ``modulate to A``, read_chart should set its key to A.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -614,7 +614,7 @@ class TestReadChart:
         assert result.notes == ()
 
     def test_a_modulate_note_before_a_section_sets_its_key(self) -> None:
-        """When a ``modulate to`` note stands before a section, that section should change key.
+        """When a ``modulate to`` note stands before a section, read_chart should change its key.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -651,7 +651,7 @@ class TestReadChart:
         ]
 
     def test_a_numbers_chart_does_not_carry_a_key_change(self) -> None:
-        """When a numbers chart has a ``modulate to`` cue, it should stay a comment and be noted.
+        """When a numbers chart has a ``modulate to`` cue, read_chart should note it as a comment.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -682,7 +682,7 @@ class TestReadChart:
         ],
     )
     def test_a_sharp_or_flat_key_is_read_whole(self, cue: str, key: str) -> None:
-        """When a ``modulate to`` cue names a sharp or flat key, the whole key should be read.
+        """When a ``modulate to`` cue names a sharp or flat key, read_chart should read it whole.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -700,7 +700,7 @@ class TestReadChart:
 
     @pytest.mark.parametrize("cue", ["modulate to a higher key", "modulate to e flat"])
     def test_a_lowercase_word_after_modulate_to_is_not_a_key(self, cue: str) -> None:
-        """When the word after ``modulate to`` is lowercase, it should not be read as a key.
+        """When the word after ``modulate to`` is lowercase, read_chart should not read a key.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -716,7 +716,7 @@ class TestReadChart:
         assert section(result.song).key is None
 
     def test_a_no_chord_mark_does_not_decide_the_spelling(self) -> None:
-        """When a letters chart starts with ``N.C.``, it should still be read in letters.
+        """When a letters chart starts with ``N.C.``, read_chart should still read letters.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -771,7 +771,7 @@ class TestReadChart:
         ]
 
     def test_a_key_change_with_no_section_after_it_is_noted(self) -> None:
-        """When the last thing in a chart is a ``modulate to`` note, it should be noted.
+        """When a chart ends with a ``modulate to`` note, read_chart should note it.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -789,7 +789,7 @@ class TestReadChart:
         ]
 
     def test_an_authors_line_wins_over_the_ccli_authors(self) -> None:
-        """When both an authors line and a CCLI ``w. by`` give authors, the authors line wins.
+        """When a chart has authors and a CCLI ``w. by``, read_chart should keep the authors line.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -804,7 +804,7 @@ class TestReadChart:
         assert result.song.composer == "Dolor Sit"
 
     def test_a_blank_line_closes_the_section(self) -> None:
-        """When words follow a blank line with no new label, they should not join the section.
+        """When words follow a blank line with no new label, read_chart should not join them.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -821,7 +821,7 @@ class TestReadChart:
         ]
 
     def test_a_file_that_starts_with_a_label_has_no_title(self) -> None:
-        """When the first line is a section label, it should not be taken as the title.
+        """When the first line is a section label, read_chart should not take it as the title.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -839,7 +839,7 @@ class TestReadChart:
         )
 
     def test_a_title_and_authors_line_with_brackets_are_changed_and_noted_by_field(self) -> None:
-        """When the title and authors hold brackets or braces, they should become parentheses.
+        """When the title and authors hold brackets or braces, read_chart should use parentheses.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -866,7 +866,7 @@ class TestReadChart:
         ]
 
     def test_a_lyric_line_with_brackets_is_changed_and_noted_by_place(self) -> None:
-        """When a lyric line holds brackets or braces, the import should go on and note the place.
+        """When a lyric line holds brackets or braces, read_chart should go on and note the place.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -885,7 +885,7 @@ class TestReadChart:
     def test_a_label_and_its_cue_and_a_note_with_brackets_are_changed_without_printing_words(
         self,
     ) -> None:
-        """When a label, a cue or a note holds brackets or braces, they should become parentheses.
+        """When a label, cue or note holds brackets or braces, read_chart should use parentheses.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -912,7 +912,7 @@ class TestReadChart:
         ]
 
     def test_a_label_with_brackets_is_changed_and_never_printed(self) -> None:
-        """When an unknown label holds brackets, it should be changed and noted by line only.
+        """When an unknown label has brackets, read_chart should change them and note the line.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -930,7 +930,7 @@ class TestReadChart:
         ]
 
     def test_no_ccli_line_and_an_extra_header_line(self) -> None:
-        """When the CCLI line is missing or a header line is extra, both should be noted.
+        """When the CCLI line is missing or a header line is extra, read_chart should note both.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -957,7 +957,7 @@ class TestReadChart:
         ]
 
     def test_a_ccli_line_in_an_unknown_shape_is_left_out_whole(self) -> None:
-        """When the CCLI line cannot be read, nothing from it should reach the source.
+        """When the CCLI line cannot be read, read_chart should keep nothing from it.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -974,7 +974,7 @@ class TestReadChart:
         assert notes_of(result) == [(NoteKind.LEFT_OUT, "line 8: CCLI line not read")]
 
     def test_a_different_license_is_noted_without_its_number(self) -> None:
-        """When the CCLI line names another license number, it should be noted, not printed.
+        """When the CCLI line has another license number, read_chart should note it, not print it.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -991,7 +991,7 @@ class TestReadChart:
         assert all("99999" not in found.text for found in result.notes)
 
     def test_a_kept_field_holding_the_church_license_is_dropped_and_noted(self) -> None:
-        """When a kept header field holds the church's license number, it should be dropped.
+        """When a kept header field holds the church's license number, read_chart should drop it.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -1010,7 +1010,7 @@ class TestReadChart:
         assert any("title" in found.text for found in result.notes)
 
     def test_authors_from_the_ccli_line_when_there_is_no_authors_line(self) -> None:
-        """When the chart has no authors line, the CCLI line's ``w. by`` should give them.
+        """When the chart has no authors line, read_chart should take authors from CCLI ``w. by``.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """

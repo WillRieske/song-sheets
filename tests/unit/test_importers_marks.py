@@ -92,7 +92,7 @@ class TestIsChordLineWord:
 
     @pytest.mark.parametrize("word", ["Lorem", "Verse", "x"])
     def test_words_do_not_stand_on_a_chord_line(self, word: str) -> None:
-        """When given a word that is no chord, bar or repeat mark, it should be refused.
+        """When given a word that is not a chord line item, is_chord_line_word should refuse it.
 
         Function under test: :func:`songsheets.importers.marks.is_chord_line_word`
         """
@@ -170,7 +170,7 @@ class TestChordTokens:
     """Tests of :func:`songsheets.importers.marks.chord_tokens`."""
 
     def test_chords_bars_and_an_italic_cue(self) -> None:
-        """When a chord line holds chords, a bar and an italic cue, each should be one token.
+        """When a chord line holds chords, a bar and a cue, chord_tokens should make each a token.
 
         Function under test: :func:`songsheets.importers.marks.chord_tokens`
         """
@@ -211,7 +211,7 @@ class TestPairLine:
         )
 
     def test_a_cue_on_the_chord_line_is_an_annotation_at_its_letter(self) -> None:
-        """When an italic cue sits on the chord line, it should be an annotation at its letter.
+        """When an italic cue sits on the chord line, pair_line should annotate its letter.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -320,7 +320,7 @@ class TestPairLine:
         assert write(Song(body=(line,))) == "[G]Lore[*|]m ip[C]sum dolor\n"
 
     def test_a_cue_after_the_words_is_an_annotation(self) -> None:
-        """When an italic cue ends a lyric line, it should become an annotation after the words.
+        """When an italic cue ends a lyric line, pair_line should annotate it after the words.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -336,7 +336,7 @@ class TestPairLine:
         assert line.chords == (ChordMark(14, "cresc.", annotation=True),)
 
     def test_a_pointing_cue_goes_to_the_letter_under_its_caret(self) -> None:
-        """When a ``^`` cue sits under a point of the line, it should go to that letter.
+        """When a ``^`` cue sits under a point of the line, pair_line should go to that letter.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -356,7 +356,7 @@ class TestPairLine:
         assert with_cue.chords[-1] == ChordMark(14, "unus ictus", annotation=True)
 
     def test_a_repeat_brace_is_an_annotation_at_the_end(self) -> None:
-        """When a lyric line ends with a brace and words, they should be one annotation.
+        """When a lyric line ends with a brace and words, pair_line should make one annotation.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -381,7 +381,7 @@ class TestPairLine:
         assert first_only.lyric == "lorem-ipsum"
 
     def test_a_chord_midway_goes_to_the_earlier_letter(self) -> None:
-        """When a chord sits exactly between two letters, it should go to the earlier one.
+        """When a chord sits exactly between two letters, pair_line should go to the earlier one.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -396,7 +396,7 @@ class TestPairLine:
         assert line.chords == (ChordMark(2, "G"),)
 
     def test_a_chord_2_pt_right_of_a_letter_stays_on_it(self) -> None:
-        """When a chord starts 2 pt right of a wide letter's left edge, it should stay on it.
+        """When a chord starts 2 pt past a wide letter's left edge, pair_line should keep it there.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -452,7 +452,7 @@ class TestPairLine:
     def test_a_chord_is_a_lead_in_only_when_it_starts_more_than_the_allowance_left(
         self, start: int, is_lead_in: bool
     ) -> None:
-        """When a chord starts left of the first letter, the 0.8 pt allowance should decide.
+        """When a chord starts left of the first letter, pair_line should use the 0.8 pt allowance.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -473,7 +473,7 @@ class TestPairLine:
     def test_a_chord_past_the_words_rounds_to_whole_spaces_with_a_half_rounded_down(
         self, distance: int, spaces: int
     ) -> None:
-        """When a chord follows the words, its distance should round to whole spaces.
+        """When a chord follows the words, pair_line should round its distance to whole spaces.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -490,7 +490,7 @@ class TestPairLine:
         assert line.chords == (ChordMark(5 + spaces, "G"),)
 
     def test_a_chord_over_a_space_goes_to_the_earlier_neighbor_letter(self) -> None:
-        """When a chord sits over a space, it should go to the nearest letter, not the space.
+        """When a chord sits over a space, pair_line should pick the nearest letter, not the space.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -512,7 +512,7 @@ class TestPairLine:
         assert line.lyric == "Lorem |"
 
     def test_a_lead_in_is_found_even_after_a_bar_over_the_indent(self) -> None:
-        """When a bar comes before the first chord over the indent, the chord should be a lead-in.
+        """When a bar precedes the first chord over the indent, pair_line should make it a lead-in.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -538,7 +538,7 @@ class TestPairLine:
         assert [note.kind for note in notes.all()] == [NoteKind.GUESSED]
 
     def test_a_pointing_cue_on_the_chord_line_goes_to_the_letter_under_its_caret(self) -> None:
-        """When an italic ``^one beat`` sits over a point of the words, it should go to that letter.
+        """When a caret cue sits over a point of the words, pair_line should go to that letter.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -595,7 +595,7 @@ class TestChordOnlyLine:
     """Tests of :func:`songsheets.importers.marks.chord_only_line`."""
 
     def test_chords_bars_and_cues(self) -> None:
-        """When a chord line has no lyric, it should be one chord-only line.
+        """When a chord line has no lyric, chord_only_line should make one chord-only line.
 
         Function under test: :func:`songsheets.importers.marks.chord_only_line`
         """
@@ -627,7 +627,7 @@ class TestChordOnlyLine:
         ]
 
     def test_an_unreadable_item_is_named_by_place_not_by_word(self) -> None:
-        """When a chord-only line holds a word that is no chord, the error should name its place.
+        """When a chord-only line holds a non-chord word, chord_only_line should name its place.
 
         Function under test: :func:`songsheets.importers.marks.chord_only_line`
         """
@@ -674,7 +674,7 @@ class TestNoteText:
         assert result == "instrumental: lorem, Chorus"
 
     def test_a_bold_word_that_is_no_chord_of_the_charts_spelling_is_kept_as_a_word(self) -> None:
-        """When a note's bold word is a chord only in the other spelling, it should not abort.
+        """When a bold word is only a chord in the other spelling, note_text should keep it a word.
 
         Function under test: :func:`songsheets.importers.marks.note_text`
         """

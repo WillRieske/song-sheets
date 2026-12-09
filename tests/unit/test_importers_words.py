@@ -47,7 +47,7 @@ class TestMergeWords:
     """Tests of :func:`songsheets.importers.words.merge_words`."""
 
     def test_fragments_are_matched_to_longer_lines_by_letters(self) -> None:
-        """When short fragments spell a longer line, each chord should keep its letter.
+        """When short fragments spell a longer line, merge_words should keep each chord's letter.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -73,7 +73,7 @@ class TestMergeWords:
         )
 
     def test_a_chord_past_a_fragment_end_goes_to_the_next_fragment(self) -> None:
-        """When a chord is typed past a fragment's end, it should land on the next first letter.
+        """When a chord is past a fragment's end, merge_words should move it to the next fragment.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -92,7 +92,7 @@ class TestMergeWords:
         assert section(merged, 0).lines == (lyric("Lorem ipsum", (0, "C"), (6, "G")),)
 
     def test_a_chord_past_the_last_fragment_stays_after_the_words(self) -> None:
-        """When a chord is past the end of a line's last fragment, it should follow the words.
+        """When a chord sits past the last fragment, merge_words should keep it after the words.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -122,7 +122,7 @@ class TestMergeWords:
             merge_words(chords, words)
 
     def test_a_trailing_bar_is_kept_when_no_chord_is_past_the_words(self) -> None:
-        """When a last fragment ends in a bar and no chord is past the words, the bar should stay.
+        """When a bar ends the line and no chord is past the words, merge_words should keep it.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -139,7 +139,7 @@ class TestMergeWords:
         )
 
     def test_a_chord_on_trailing_punctuation_goes_after_the_word(self) -> None:
-        """When a chord is on a comma the sheet lacks, it should follow the last word.
+        """When a chord sits on a comma the sheet lacks, merge_words should follow the last word.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -154,7 +154,7 @@ class TestMergeWords:
         assert section(merged, 0).lines == (lyric("Lorem", (5, "G")),)
 
     def test_a_lead_in_annotation_keeps_its_flag(self) -> None:
-        """When a lead-in is an annotation, the merged mark should still be an annotation.
+        """When a lead-in is an annotation, merge_words should keep it an annotation.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -200,7 +200,7 @@ class TestMergeWords:
             merge_words(chords, words)
 
     def test_an_error_in_a_section_with_an_unknown_label_never_prints_the_label(self) -> None:
-        """When the words differ in a section with an unknown label, the error should not print it.
+        """When words differ in a section with an unknown label, merge_words should omit the label.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -215,7 +215,7 @@ class TestMergeWords:
         assert "consectetur" not in str(caught.value)
 
     def test_a_chords_only_fragment_with_an_unknown_label_never_prints_the_label(self) -> None:
-        """When a fragment has chords and no words, the error should not print the label.
+        """When a fragment has chords and no words, merge_words should not print the label.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -255,7 +255,7 @@ class TestMergeWords:
     def test_a_chord_only_section_of_the_chords_file_is_carried_before_the_next_section(
         self,
     ) -> None:
-        """When the chords file has an intro of chords, it should come across with a note.
+        """When the chords file has an intro of chords, merge_words should carry it with a note.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -274,7 +274,7 @@ class TestMergeWords:
         ]
 
     def test_a_section_key_is_carried_to_the_section_matched_by_order(self) -> None:
-        """When a chords file section has a key change, the matching words section should get it.
+        """When a chords section has a key change, merge_words should pass it to its words section.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -295,7 +295,7 @@ class TestMergeWords:
         ]
 
     def test_comments_and_chord_lines_between_lyric_lines_are_carried_in_place(self) -> None:
-        """When the chords file has a cue and a turnaround in a section, they should come across.
+        """When a section has a cue and a turnaround, merge_words should carry them in place.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -327,7 +327,7 @@ class TestMergeWords:
         ]
 
     def test_a_song_level_line_of_the_chords_file_is_carried_before_its_section(self) -> None:
-        """When the chords file has a comment before its first section, it should come across.
+        """When a comment comes before the first section, merge_words should carry it across.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -345,7 +345,7 @@ class TestMergeWords:
         ]
 
     def test_chord_lines_after_the_last_section_are_carried_at_the_end(self) -> None:
-        """When the chords file ends with a chord-only section, it should be kept at the end.
+        """When the chords file ends with a chord-only section, merge_words should keep it last.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -386,7 +386,7 @@ class TestMergeWords:
         ]
 
     def test_a_lead_in_on_the_first_fragment_stays_a_lead_in(self) -> None:
-        """When the first fragment of a line has a lead-in chord, the merged line should too.
+        """When the first fragment has a lead-in chord, merge_words should keep the lead-in.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -404,7 +404,7 @@ class TestMergeWords:
         assert line.chords == (ChordMark(2, "C"),)
 
     def test_a_lead_in_on_a_later_fragment_goes_to_its_first_letter_and_is_noted(self) -> None:
-        """When a later fragment has a lead-in chord, it should sit on that fragment's first letter.
+        """When a later fragment has a lead-in, merge_words should place it on that first letter.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -425,7 +425,7 @@ class TestMergeWords:
         ]
 
     def test_a_bar_at_the_end_of_a_middle_fragment_becomes_an_annotation_and_is_noted(self) -> None:
-        """When a fragment other than the last ends in a bar, the bar should not be lost.
+        """When a middle fragment ends in a bar, merge_words should keep the bar as an annotation.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -497,7 +497,7 @@ class TestMergeWords:
         assert section(merged, 0).lines == (lyric("Lorem Ipsum", (0, "C")),)
 
     def test_a_chords_line_the_sheet_divides_is_said_to_be_divided(self) -> None:
-        """When the sheet has two lines where the chords file has one, the error should say so.
+        """When the sheet divides one chords line in two, merge_words should raise saying so.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -513,7 +513,7 @@ class TestMergeWords:
         )
 
     def test_a_chord_over_a_space_keeps_its_exact_offset(self) -> None:
-        """When a chord sits on a space that the sheet keeps, it should stay on that space.
+        """When a chord sits on a space the sheet keeps, merge_words should leave it on that space.
 
         Function under test: :func:`songsheets.importers.words.merge_words`
         """
@@ -532,7 +532,7 @@ class TestLinesDividedBy:
     """Tests of :func:`songsheets.importers.words.lines_divided_by`."""
 
     def test_a_packed_line_the_sheet_divides_is_named(self) -> None:
-        """When the lyrics sheet has a chart line as two lines, it should be named by place.
+        """When the sheet has a chart line as two lines, lines_divided_by should name its place.
 
         Function under test: :func:`songsheets.importers.words.lines_divided_by`
         """
@@ -547,7 +547,7 @@ class TestLinesDividedBy:
         assert found == ("Chorus, line 2: the lyrics sheet divides this line in two",)
 
     def test_lines_the_sheet_keeps_whole_are_not_named(self) -> None:
-        """When every chart line is a line of the sheet, nothing should be named.
+        """When every chart line is a sheet line, lines_divided_by should name nothing.
 
         Function under test: :func:`songsheets.importers.words.lines_divided_by`
         """
@@ -561,7 +561,7 @@ class TestLinesDividedBy:
         assert found == ()
 
     def test_a_section_with_an_unknown_label_is_named_by_number_not_label(self) -> None:
-        """When the divided line is in a section with an unknown label, the label should not print.
+        """When a divided line's section has an unknown label, lines_divided_by should omit it.
 
         Function under test: :func:`songsheets.importers.words.lines_divided_by`
         """
@@ -576,7 +576,7 @@ class TestLinesDividedBy:
         assert found == ("section 1, line 2: the lyrics sheet divides this line in two",)
 
     def test_a_line_the_sheet_also_keeps_whole_is_not_named(self) -> None:
-        """When the sheet has the chart line whole and also as two lines, it should not be named.
+        """When the sheet also keeps a chart line whole, lines_divided_by should name nothing.
 
         Function under test: :func:`songsheets.importers.words.lines_divided_by`
         """
@@ -591,7 +591,7 @@ class TestLinesDividedBy:
         assert found == ()
 
     def test_two_lines_in_different_sections_of_the_sheet_are_not_a_divided_line(self) -> None:
-        """When the sheet's last line of one section and first of the next spell a chart line.
+        """When a chart line is split across two sections, lines_divided_by should name nothing.
 
         Function under test: :func:`songsheets.importers.words.lines_divided_by`
         """

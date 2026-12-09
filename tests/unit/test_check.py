@@ -784,6 +784,7 @@ class TestLooksLikeLabel:
             ("Prechorus", True),
             ("End:", True),
             ("Lorem Ipsum 2", True),
+            ("X", False),
             ("G", False),
             ("Am", False),
             ("Dsus", False),

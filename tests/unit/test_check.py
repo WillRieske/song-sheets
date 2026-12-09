@@ -186,6 +186,13 @@ class TestKindFromName:
             ("11-22-26 chords (large print).docx", Kind(Sheet.COMBINED_CHORDS, large_print=True)),
             ("1-5-27 lyrics.docx", COMBINED_LYRICS),
             ("Lorem Ipsum - G.DOCX", KEYED),
+            ("Lorem Ipsum - G (capo 2).docx", KEYED),
+            ("Lorem Ipsum - Eb (large print).docx", Kind(Sheet.KEYED_CHART, True, ("Eb",))),
+            ("Lorem Ipsum - G Capo 2 (blues).docx", KEYED),
+            ("Lorem Ipsum - G,  A.docx", KEY_CHANGE),
+            ("Lorem Ipsum - G, capo 2.docx", KEYED),
+            ("Lorem Ipsum - # (altered).docx", NUMBERS),
+            ("Lorem Ipsum - lyrics (no bridge).docx", SLIDE),
         ],
     )
     def test_names(self, name: str, expected: Kind) -> None:
@@ -207,6 +214,17 @@ class TestKindFromName:
             "Lorem Ipsum - G.doc",
             "Lorem - .docx",
             "11-22-2026 chords.docx",
+            "Lorem - A new day.docx",
+            "Lorem - Am I dolor.docx",
+            "Lorem - Em dolor.docx",
+            "Lorem - G dolor.docx",
+            "Lorem - G, dolor.docx",
+            "Lorem - G capo.docx",
+            "Lorem - # dolor.docx",
+            "Lorem - #, G.docx",
+            "Lorem - lyrics dolor.docx",
+            "Lorem - lyrics, G.docx",
+            "Lorem - PPT lyrics dolor.docx",
         ],
     )
     def test_unknown_names(self, name: str) -> None:

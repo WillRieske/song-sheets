@@ -82,20 +82,42 @@ class Kind:
 
 _TRAILING_NOTE = re.compile(r"\s*\(([^()]*)\)\s*$")
 _COMBINED_STEM = re.compile(r"\d{1,2}-\d{1,2}-\d{2} (chords|lyrics)", re.IGNORECASE)
-_KEY = re.compile(r"[A-G][#b]?m?")
+_NOTE_WORDS = r"(?i:capo \d+|short)"
+_KEY_PART = re.compile(rf"([A-G][#b]?m?)(?: {_NOTE_WORDS})*")
+_NOTE_PART = re.compile(rf"{_NOTE_WORDS}(?: {_NOTE_WORDS})*")
+
+
+def _keys_of(tail: str) -> tuple[str, ...]:
+    """Return the keys a name's tail gives, or ``()`` when the whole tail is not a key tail.
+
+    A key tail is comma-separated parts: the first a key, each other part a key or only note
+    words; a key may be followed by note words (``capo 2``, ``short``). Anything else makes the
+    tail part of the song's title.
+    """
+    keys: list[str] = []
+    for position, part in enumerate(tail.split(",")):
+        part = part.strip()
+        match = _KEY_PART.fullmatch(part)
+        if match is not None:
+            keys.append(match.group(1))
+        elif position == 0 or _NOTE_PART.fullmatch(part) is None:
+            return ()
+    return tuple(keys)
 
 
 def kind_from_name(name: str) -> Kind:
     """Return the kind of sheet a file name says it is (rules document section 5).
 
-    ``<Song> - #`` is a numbers chart; ``<Song> - G`` or ``- D,E`` (or ``- D, E``) a keyed
-    chart, with any words after a key (``- G capo 3``, ``- G,A capo 2``) taken as a variant
-    note; ``<Song> - lyrics`` and the older ``- PPT lyrics`` a slide lyrics sheet;
-    ``- lyrics (congregation sheet)`` a congregation lyrics sheet; ``<m-d-yy> chords`` and
-    ``<m-d-yy> lyrics`` combined files. Notes in parentheses at the end (``(large print)``,
-    ``(blues, no bridge)``) are read for ``large print`` and ``congregation sheet`` only;
-    large print applies to charts and the combined chords file. Letter case is ignored
-    except in a key. ``name`` may be a whole path; only its last part is read.
+    The part after the last `` - `` counts only when all of it is a kind's tail; anything
+    else is part of the song's title. ``<Song> - #`` is a numbers chart; ``<Song> - G`` or
+    ``- D,E`` (or ``- D, E``) a keyed chart, a key optionally followed by ``capo N`` or
+    ``short`` (``- G capo 3``, ``- G,A capo 2``); ``<Song> - lyrics`` and the older
+    ``- PPT lyrics`` a slide lyrics sheet; ``- lyrics (congregation sheet)`` a congregation
+    lyrics sheet; ``<m-d-yy> chords`` and ``<m-d-yy> lyrics`` combined files. Notes in
+    parentheses at the end (``(large print)``, ``(blues, no bridge)``) are read for
+    ``large print`` and ``congregation sheet`` only; large print applies to charts and the
+    combined chords file. Letter case is ignored except in a key. ``name`` may be a whole
+    path; only its last part is read.
 
     Raises:
         CheckError: The name does not end in ``.docx``, or is none of the shapes above. The
@@ -117,20 +139,18 @@ def kind_from_name(name: str) -> Kind:
             return Kind(Sheet.COMBINED_CHORDS, large_print=large_print)
         return Kind(Sheet.COMBINED_LYRICS)
     _, dash, tail = stem.rpartition(" - ")
-    parts = [part.strip() for part in tail.split(",")]
-    words = parts[0].split()
-    if dash and words:
-        lowered = [word.lower() for word in words]
-        if lowered[0] == "lyrics" or lowered[:2] == ["ppt", "lyrics"]:
+    tail = " ".join(tail.split())
+    if dash and tail:
+        lowered = tail.lower()
+        if lowered in ("lyrics", "ppt lyrics"):
             if "congregation sheet" in notes:
                 return Kind(Sheet.CONGREGATION_LYRICS)
             return Kind(Sheet.SLIDE_LYRICS)
-        if words[0] == "#":
+        if tail == "#":
             return Kind(Sheet.NUMBERS_CHART, large_print=large_print)
-        if _KEY.fullmatch(words[0]) is not None:
-            firsts = [part.split()[0] for part in parts[1:] if part.split()]
-            more = [word for word in firsts if _KEY.fullmatch(word) is not None]
-            return Kind(Sheet.KEYED_CHART, large_print=large_print, keys=(words[0], *more))
+        keys = _keys_of(tail)
+        if keys:
+            return Kind(Sheet.KEYED_CHART, large_print=large_print, keys=keys)
     raise CheckError(
         f"{name}: the kind of sheet is not known from the name; check reads "
         "'<Song> - #', '<Song> - <key>', '<Song> - lyrics', "

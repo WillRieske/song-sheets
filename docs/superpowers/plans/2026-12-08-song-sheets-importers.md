@@ -6112,11 +6112,8 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 
 ## Resume State
 
-- Last completed task: none (no task started)
-- Commit SHA: none
-- Checkboxes: 0 ticked
-- Next task: Task 1: The `importers` package, its result types and its import layer
-- Known-failing tests / caveats: none. The shared-file steps (Task 1 Steps 5 and 6, Task 2
-  Step 3) may conflict with sibling wave-1 plans; keep every sibling's module when merging,
-  with `importers` placed and its `TestAllowedInternal` rows set as Task 1 Steps 5 and 6 and
-  "The wave-1 import layers" say.
+- Last completed task: Task 13: The entry points, and the four Lorem samples imported whole
+- Commit SHA: 92072c4
+- Checkboxes: 70/70 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none failing. Final gate: ruff, ruff format, lint-imports and mypy clean; full suite 2162 passed. scripts/plan_end_gate.py does not exist in this repo, so the plan's "After the last task" gate stood in for the plan-boundary backstop. Divergences (Tasks 2, 4, 10, 11, 12) are in their as-built notes. Parked for the user: Task 10's `_shown` prints a label's first two words in notes (rule 7.1). Shared files (`pyproject.toml`, `tests/fitness/test_pure_imports.py`, `gate-progress.log`) may conflict with sibling wave-1 plans on merge; follow "The wave-1 import layers".

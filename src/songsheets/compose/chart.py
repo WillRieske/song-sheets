@@ -161,8 +161,9 @@ def _modulate_cue(old: str, new: str, target: str | None) -> str:
     """Return the cue of the first section printed in a new key (rules 2.4; decision 6).
 
     A keyed chart (``target`` set) names the key it is written in: ``modulate to A``. A
-    numbers chart (``target`` None) names the distance from the source's ``old`` key to its
-    ``new`` one, because it is played in any key: ``modulate up a whole step``.
+    numbers chart (``target`` None) names the distance from the source's ``old`` key, the one
+    last printed, to its ``new`` one, because it is played in any key: ``modulate up a whole
+    step``.
     """
     if target is not None:
         return f"modulate to {target}"
@@ -241,7 +242,8 @@ def _body(
 ) -> tuple[list[Line], list[Line], int]:
     """Return the lines of column one, of column two, and the count of lines before a label.
 
-    Column two is empty unless the song changes key and ``columns`` is True. The count is the
+    Column two is empty unless a section printed is in another key than the one printed before
+    it (a skipped section counts for nothing) and ``columns`` is True. The count is the
     number of lines (intro notes) printed before the first section label, which column two
     lines up with (rules 2.4, item 1c).
     """
@@ -251,7 +253,7 @@ def _body(
     second: list[Line] = []
     current = first
     key_number = 0
-    modulate: str | None = None
+    printed_key = source_keys[0]
     position = 0
     lead = 0
     labeled = False
@@ -262,16 +264,16 @@ def _body(
             position += 1
             if item.key is not None:
                 key_number += 1
-                modulate = _modulate_cue(
-                    source_keys[key_number - 1], source_keys[key_number], targets[key_number]
-                )
-                if columns and key_number == 1:
-                    current = second
             if index in skipped:
                 continue
+            modulate: str | None = None
+            if _PITCH[source_keys[key_number]] != _PITCH[printed_key]:
+                modulate = _modulate_cue(printed_key, source_keys[key_number], targets[key_number])
+                if columns and current is first:
+                    current = second
+            printed_key = source_keys[key_number]
             spelling = Spelling(source_keys[key_number], targets[key_number])
             current.extend(_section(item, spelling, sheet, modulate, labels, names[index], notes))
-            modulate = None
             labeled = True
         else:
             spelling = Spelling(source_keys[key_number], targets[key_number])

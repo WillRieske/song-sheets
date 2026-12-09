@@ -4,10 +4,11 @@ import re
 
 import pytest
 
+from songsheets.chordpro import Song
 from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError
 from songsheets.compose.text import run_width
-from songsheets.docx_io import Line, Run, from_bytes, to_bytes
+from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
 from songsheets.profile import ALLOWANCE
 from tests.compose_helpers import (
     LICENSE,
@@ -456,3 +457,157 @@ class TestBlankHeaderDirectives:
         # Assert
         assert "no {x_roadmap}: the road map is left out" in notes
         assert "no {tempo}: the tempo is left out" in notes
+
+
+def keys_song(*keys: str, intro: bool = False) -> Song:
+    """Return a Lorem song whose sections Verse 1, Chorus, Verse 2 are in ``keys``, in order.
+
+    A key after the first is written as a ``{key}`` before its section; the first is the song's.
+    With ``intro``, an intro note comes before the first section.
+    """
+    head = ["{title: Lorem Ipsum}", "{composer: Dolor Sit}", f"{{key: {keys[0]}}}"]
+    head += ["{x_roadmap: V1-C-V2}"]
+    if intro:
+        head += ["{comment_italic: intro: [G] [C]}"]
+    names = ["Verse 1", "Chorus", "Verse 2"]
+    body: list[str] = []
+    for number, (name, key) in enumerate(zip(names, keys, strict=True)):
+        if number and key != keys[number - 1]:
+            body.append(f"{{key: {key}}}")
+        body += [f"{{start_of_verse: {name}}}", "[G]Lorem ipsum [C]dolor", "{end_of_verse}"]
+    return song_of(*head, *body)
+
+
+def label_rows(document: Document) -> list[int]:
+    """Return, for each column, the row of its first section label (a label has no chords)."""
+    rows: list[int] = []
+    for paragraph in document.paragraphs:
+        rows.append(
+            next(
+                row
+                for row, line in enumerate(paragraph.lines)
+                if text_of(line).startswith(("Verse", "Chorus"))
+            )
+        )
+    return rows
+
+
+class TestKeyChangeCue:
+    """Tests of the key-change cue and column two, against the key last printed."""
+
+    @pytest.mark.parametrize("builder", ["numbers", "keyed"])
+    def test_a_skipped_section_in_another_key_makes_no_change(self, builder: str) -> None:
+        """When the only section in A is skipped, a chart should show no key change.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "A", "G")
+
+        # Act
+        built = (
+            numbers_chart(song, skip=("Chorus",))
+            if builder == "numbers"
+            else keyed_chart(song, ("G",), skip=("Chorus",))
+        )
+
+        # Assert
+        assert not any("modulate" in line for line in texts(built.document))
+        assert len(built.document.paragraphs) == 1
+
+    def test_the_cue_is_the_distance_from_the_key_last_printed(self) -> None:
+        """When the section in A is skipped, a G to B change should be 4 half steps up.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "A", "B")
+
+        # Act
+        lines = texts(numbers_chart(song, skip=("Chorus",)).document)
+
+        # Assert
+        assert "Verse 2  modulate up 4 half steps" in lines
+
+    def test_a_return_to_the_first_key_is_a_change_when_the_other_is_printed(self) -> None:
+        """When G, A, G are all printed, the second G should carry a cue down a whole step.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "A", "G")
+
+        # Act
+        built = numbers_chart(song)
+
+        # Assert
+        first, second = built.document.paragraphs
+        assert "Chorus  modulate up a whole step" in [text_of(line) for line in second.lines]
+        assert "Verse 2  modulate down a whole step" in [text_of(line) for line in second.lines]
+        assert not any("modulate" in text_of(line) for line in first.lines)
+
+    def test_the_second_key_alone_is_a_change_from_the_first_section_printed(self) -> None:
+        """When the first section is skipped, the next one in the same key carries no cue.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "G", "A")
+
+        # Act
+        built = numbers_chart(song, skip=("Verse 1",))
+
+        # Assert
+        assert len(built.document.paragraphs) == 2
+        lines = texts(built.document)
+        assert "Chorus" in lines and "Verse 2  modulate up a whole step" in lines
+
+    @pytest.mark.parametrize(
+        ("intro", "skip"),
+        [
+            pytest.param(False, (), id="plain"),
+            pytest.param(True, (), id="with an intro note"),
+            pytest.param(True, ("Verse 1",), id="first section skipped"),
+        ],
+    )
+    def test_column_two_starts_level_with_column_one(
+        self, intro: bool, skip: tuple[str, ...]
+    ) -> None:
+        """When the key changes, column two's first label should sit level with column one's.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "G", "A", intro=intro)
+
+        # Act
+        built = numbers_chart(song, skip=skip)
+
+        # Assert
+        rows = label_rows(built.document)
+        assert len(rows) == 2 and rows[0] == rows[1]
+
+    def test_a_loose_note_after_a_section_in_a_new_key_is_spelled_in_it(self) -> None:
+        """When a note follows a section in A, the chart should spell its chords in A.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem Ipsum}",
+            "{key: G}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum",
+            "{end_of_verse}",
+            "{key: A}",
+            "{start_of_chorus}",
+            "[A]Dolor sit",
+            "{end_of_chorus}",
+            "{comment_italic: outro: [A] [D]}",
+        )
+
+        # Act
+        lines = texts(numbers_chart(song).document)
+
+        # Assert
+        assert "outro: 1 4" in lines

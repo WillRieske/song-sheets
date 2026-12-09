@@ -16,7 +16,7 @@ from dataclasses import replace
 from itertools import pairwise
 
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, Song
-from songsheets.importers.result import SongImportError, checked_song
+from songsheets.importers.result import SongImportError, checked_song, place_of
 
 
 def _letters(text: str) -> list[int]:
@@ -29,15 +29,17 @@ def _key(text: str) -> str:
     return "".join(text[index] for index in _letters(text)).casefold()
 
 
-def _lyric_lines(song: Song) -> Iterator[tuple[str, int, Line]]:
-    """Yield (section label, line number in the section, line) for every lyric line."""
+def _lyric_lines(song: Song) -> Iterator[tuple[str, Line]]:
+    """Yield (place, line) for every lyric line; the place never prints an unknown label."""
+    sections = 0
     for item in song.body:
         if isinstance(item, Section):
+            sections += 1
             number = 0
             for line in item.lines:
                 if line.kind is LineKind.LYRIC:
                     number += 1
-                    yield item.label, number, line
+                    yield place_of(item.label, number, section=sections), line
 
 
 def _marks_of(fragment: Line) -> list[ChordMark]:
@@ -85,19 +87,19 @@ def merge_words(chords: Song, words: Song) -> Song:
 
     """
     fragments: list[Line] = []
-    for label, number, line in _lyric_lines(chords):
+    for place, line in _lyric_lines(chords):
         if _key(line.lyric):
             fragments.append(line)
         elif line.chords or line.lead_in is not None or "|" in line.lyric:
-            raise SongImportError(
-                f"{label}, line {number}: the chords file has chords or bars with no words"
-            )
+            raise SongImportError(f"{place}: the chords file has chords or bars with no words")
     queue = list(reversed(fragments))
     body: list[Section | Line] = []
+    sections = 0
     for item in words.body:
         if not isinstance(item, Section):
             body.append(item)
             continue
+        sections += 1
         lines: list[Line] = []
         number = 0
         for line in item.lines:
@@ -109,9 +111,8 @@ def merge_words(chords: Song, words: Song) -> Song:
             group: list[Line] = []
             while got != want:
                 if not queue or not want.startswith(got + _key(queue[-1].lyric)):
-                    raise SongImportError(
-                        f"{item.label}, line {number}: the words do not match the chords file"
-                    )
+                    place = place_of(item.label, number, section=sections)
+                    raise SongImportError(f"{place}: the words do not match the chords file")
                 group.append(queue.pop())
                 got += _key(group[-1].lyric)
             lines.append(_placed(line.lyric, group))
@@ -124,13 +125,13 @@ def merge_words(chords: Song, words: Song) -> Song:
 def lines_divided_by(chart: Song, sheet: Song) -> tuple[str, ...]:
     """Return a note for each chart line that the lyrics sheet has as two lines.
 
-    Each note names the chart's section and line number, never the words.
+    Each note names the chart's section and line number, never the words or an unknown label.
     """
-    sheet_lines = [_key(line.lyric) for _, _, line in _lyric_lines(sheet)]
+    sheet_lines = [_key(line.lyric) for _, line in _lyric_lines(sheet)]
     whole = set(sheet_lines)
     pairs = {first + second for first, second in pairwise(sheet_lines)}
     return tuple(
-        f"{label}, line {number}: the lyrics sheet divides this line in two"
-        for label, number, line in _lyric_lines(chart)
+        f"{place}: the lyrics sheet divides this line in two"
+        for place, line in _lyric_lines(chart)
         if (key := _key(line.lyric)) and key not in whole and key in pairs
     )

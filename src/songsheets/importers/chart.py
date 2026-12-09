@@ -19,7 +19,7 @@ from songsheets.chords import ChordError, parse_numbers
 from songsheets.importers.ccli import CcliLine, read_ccli_line
 from songsheets.importers.classify import Role, classify
 from songsheets.importers.header import HeaderLine, read_header_line
-from songsheets.importers.labels import read_label, split_cue
+from songsheets.importers.labels import is_house_label, read_label, split_cue
 from songsheets.importers.lines import SourceLine
 from songsheets.importers.marks import Spelling, chord_only_line, chord_tokens, note_text, pair_line
 from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key
@@ -30,6 +30,7 @@ from songsheets.importers.result import (
     SongImportError,
     SourceKind,
     checked_song,
+    place_of,
     withhold_license,
 )
 
@@ -40,16 +41,6 @@ _MODULATE = re.compile(
     r"[;,]?\s*modulate\s+to\s+(?P<key>(?-i:[A-G][#b]?m?))(?![\w#])\s*[;,]?", re.IGNORECASE
 )
 _BY = re.compile(r"\s+by\s+")
-
-
-def _shown(label: str) -> str:
-    """Return a label as a note prints it: its first two words at most (spec section 7.1).
-
-    In a house chart any bold line that does not start with a chord is a label, so a label
-    may be a line of the song's words.
-    """
-    words = label.split()
-    return " ".join(words[:2]) + (" ..." if len(words) > 2 else "")
 
 
 @dataclass
@@ -212,9 +203,8 @@ class _Body:
         self.key_changed = False
 
     def where(self, line: SourceLine) -> str:
-        """Return a note's place: the section label (if any) and the file line number."""
-        label = f"{_shown(self.current.label)}, " if self.current is not None else ""
-        return f"{label}line {line.number}"
+        """Return a note's place: the open section's house label, if any, and the file line."""
+        return place_of(self.current.label if self.current is not None else None, line.number)
 
     def take_key_change(self, text: str, line: SourceLine) -> str:
         """Act on a ``modulate to`` cue in ``text``; return the text with it taken out."""
@@ -250,11 +240,15 @@ class _Body:
         self.current = _Section(label.text, label.kind, self.pending_key)
         self.pending_key = None
         self.items.append(self.current)
-        shown = _shown(label.text)
         if label.changed and label.known:
-            self.notes.changed(f"line {line.number}: label written as {shown}")
+            what = (
+                f"label written as {label.text}"
+                if is_house_label(label.text)
+                else "label respelled"
+            )
+            self.notes.changed(f"line {line.number}: {what}")
         if not label.known:
-            self.notes.guessed(f"line {line.number}: unknown label {shown} kept as written")
+            self.notes.guessed(f"the label on line {line.number} is unknown; kept as written")
         if cue:
             self.current.lines.append(Line(kind=LineKind.COMMENT, text=cue))
 

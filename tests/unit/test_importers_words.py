@@ -175,6 +175,41 @@ class TestMergeWords:
         with pytest.raises(SongImportError, match="left over"):
             merge_words(chords, words)
 
+    def test_an_error_in_a_section_with_an_unknown_label_never_prints_the_label(self) -> None:
+        """When the words differ in a section with an unknown label, the error should not print it.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(lyric("Lorem"), lyric("Ipsum"), key="C")
+        words = song(lyric("Lorem"), lyric("Dolor"), label="Sit amet consectetur")
+
+        # Act & Assert
+        with pytest.raises(SongImportError) as caught:
+            merge_words(chords, words)
+        assert "section 1, line 2" in str(caught.value)
+        assert "consectetur" not in str(caught.value)
+
+    def test_a_chords_only_fragment_with_an_unknown_label_never_prints_the_label(self) -> None:
+        """When a fragment has chords and no words, the error should not print the label.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(
+            lyric("Lorem"),
+            Line(LineKind.LYRIC, "  ", (ChordMark(0, "C"),)),
+            key="C",
+            label="Sit amet consectetur",
+        )
+        words = song(lyric("Lorem"))
+
+        # Act & Assert
+        with pytest.raises(SongImportError) as caught:
+            merge_words(chords, words)
+        assert "section 1, line 2" in str(caught.value)
+        assert "consectetur" not in str(caught.value)
+
 
 class TestLinesDividedBy:
     """Tests of :func:`songsheets.importers.words.lines_divided_by`."""
@@ -207,3 +242,18 @@ class TestLinesDividedBy:
 
         # Assert
         assert found == ()
+
+    def test_a_section_with_an_unknown_label_is_named_by_number_not_label(self) -> None:
+        """When the divided line is in a section with an unknown label, the label should not print.
+
+        Function under test: :func:`songsheets.importers.words.lines_divided_by`
+        """
+        # Arrange
+        chart = song(lyric("Lorem ipsum"), lyric("Dolor sit, amet"), label="Sit amet consectetur")
+        sheet = song(lyric("Lorem ipsum"), lyric("Dolor sit,"), lyric("amet"))
+
+        # Act
+        found = lines_divided_by(chart, sheet)
+
+        # Assert
+        assert found == ("section 1, line 2: the lyrics sheet divides this line in two",)

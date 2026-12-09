@@ -81,6 +81,19 @@ def read_label(written: str) -> Label:
     )
 
 
+_HOUSE_LABEL = re.compile(r"(?P<word>pre[- ]?chorus|[a-z]+)\s?\d*\*?", re.IGNORECASE)
+
+
+def is_house_label(text: str) -> bool:
+    """Return whether ``text`` is a house label alone: a known word, a number and a ``*`` at most.
+
+    A label with more words after a known first word is not one, so a line of the song's words
+    that starts with a label word is not mistaken for a label.
+    """
+    match = _HOUSE_LABEL.fullmatch(text.strip())
+    return match is not None and _spelling(match["word"]) is not None
+
+
 def looks_like_label(text: str) -> bool:
     """Return whether a line of a loosely formatted chart is a label line.
 

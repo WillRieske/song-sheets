@@ -419,8 +419,8 @@ class TestReadChartSections:
             NoteKind.GUESSED,
         ]
 
-    def test_a_long_unknown_label_is_named_by_two_words_at_most(self) -> None:
-        """When a bold line of words is read as a label, notes should name two words at most.
+    def test_an_unknown_label_is_never_printed_in_a_note(self) -> None:
+        """When a bold line of words is read as a label, no note should print any of its words.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -433,8 +433,24 @@ class TestReadChartSections:
         # Assert
         assert result.song.body[0].label == "Lorem ipsum dolor sit"  # type: ignore[union-attr]
         assert notes_of(result) == [
-            (NoteKind.GUESSED, "line 5: unknown label Lorem ipsum ... kept as written"),
-            (NoteKind.CHANGED, "Lorem ipsum ..., line 6: joined 1 word(s) split by spaced hyphens"),
+            (NoteKind.GUESSED, "the label on line 5 is unknown; kept as written"),
+            (NoteKind.CHANGED, "line 6: joined 1 word(s) split by spaced hyphens"),
+        ]
+
+    def test_a_house_label_is_printed_in_full_as_a_place(self) -> None:
+        """When a section has a house label, a note in it should name the label and the line.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Chorus"), lyric("lo - rem")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (NoteKind.CHANGED, "Chorus, line 6: joined 1 word(s) split by spaced hyphens")
         ]
 
     def test_a_reading_section_holds_its_text(self) -> None:

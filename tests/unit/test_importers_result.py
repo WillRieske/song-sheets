@@ -11,6 +11,7 @@ from songsheets.importers.result import (
     NoteList,
     SongImportError,
     checked_song,
+    place_of,
 )
 
 
@@ -218,3 +219,53 @@ class TestCheckedSong:
         # Act & Assert
         with pytest.raises(SongImportError, match="would not read back"):
             checked_song(song)
+
+
+class TestPlaceOf:
+    """Tests of :func:`songsheets.importers.result.place_of`."""
+
+    @pytest.mark.parametrize("label", ["Chorus", "Verse 1", "Pre-Chorus", "Chorus 2*", "Ending"])
+    def test_a_house_label_is_printed_in_full(self, label: str) -> None:
+        """When the label is a house label, place_of should print it before the line number.
+
+        Function under test: :func:`songsheets.importers.result.place_of`
+        """
+        # Act
+        found = place_of(label, 6)
+
+        # Assert
+        assert found == f"{label}, line 6"
+
+    @pytest.mark.parametrize("label", ["Lorem ipsum dolor", "Turn", "Verse of lorem ipsum"])
+    def test_an_unknown_label_is_never_printed(self, label: str) -> None:
+        """When the label is not a house label, place_of should name the line alone.
+
+        Function under test: :func:`songsheets.importers.result.place_of`
+        """
+        # Act
+        found = place_of(label, 6)
+
+        # Assert
+        assert found == "line 6"
+
+    def test_an_unknown_label_with_a_section_number_names_the_section_by_number(self) -> None:
+        """When the line counts within its section, place_of should name the section by number.
+
+        Function under test: :func:`songsheets.importers.result.place_of`
+        """
+        # Act
+        found = place_of("Lorem ipsum", 2, section=3)
+
+        # Assert
+        assert found == "section 3, line 2"
+
+    def test_no_label_names_the_line_alone(self) -> None:
+        """When there is no section, place_of should name the line alone.
+
+        Function under test: :func:`songsheets.importers.result.place_of`
+        """
+        # Act
+        found = place_of(None, 4)
+
+        # Assert
+        assert found == "line 4"

@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from songsheets.chordpro import ChordProError, Line, Section, Song, read, write
+from songsheets.importers.labels import is_house_label
 
 
 class SongImportError(ValueError):
@@ -102,6 +103,20 @@ class NoteList:
         return tuple(self._notes)
 
 
+def place_of(label: str | None, line: int, *, section: int | None = None) -> str:
+    """Return the place a note names: a house label in full, else the line (or section) alone.
+
+    A label the house list does not know may be a line of the song's words, so it is never
+    printed. ``section`` is the section's number, for a caller whose ``line`` counts within the
+    section rather than in the file: an unknown label is then named ``section 3, line 2``.
+    """
+    if label is not None and is_house_label(label):
+        return f"{label}, line {line}"
+    if label is not None and section is not None:
+        return f"section {section}, line {line}"
+    return f"line {line}"
+
+
 _HEADER_FIELDS = (
     "title",
     "composer",
@@ -153,7 +168,7 @@ def _refused(song: Song) -> str:
             one = Section(item.kind, item.label, (line,), item.key)
             if not _writes(Song(key=song.key, body=(one,))):
                 trouble = _kind_of_trouble(_line_texts(line))
-                return f"{item.label}, line {line_number} holds {trouble}"
+                return f"{place_of(item.label, line_number, section=number)} holds {trouble}"
     return "an unknown directive or the song as a whole is not valid ChordPro"
 
 

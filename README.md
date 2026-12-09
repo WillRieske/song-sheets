@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far: the rule checker (step 8, the rules part: `sheets check`) and the `paragraphs` piece of step 5 (with the `sheets` command line) |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`). Built as commands: `sheets check` (step 8, the rules part) and `sheets paragraphs` (a piece of step 5). The design document's section 11 table lists each piece |
 
 ## How it works
 

@@ -1,6 +1,6 @@
 # Song sheet tooling: design spec
 
-**Status:** plan written (`2026-12-06-song-sheets-foundation.md`); phase 2 plan not yet written
+**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09); section 11's table lists each piece. Plans for the remaining build steps are not yet written
 
 <!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md -->
 

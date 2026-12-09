@@ -8,12 +8,14 @@ written beside the file. ``--against``, ``--all`` and ``--pages`` come in a late
 Exit status, as the repository's other checks: 0 when the sheet passes, 1 when it breaks a
 rule, 2 when it cannot be checked. Unlike the other commands, ``check`` does not raise
 ``CommandError`` (which ``sheets`` turns into status 1); it prints the same
-``sheets check: <message>`` line itself and returns 2.
+``sheets check: <message>`` line itself and returns 2, also for an unexpected exception
+(which adds its traceback). ``KeyboardInterrupt`` is not caught.
 """
 
 import argparse
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 from songsheets import render
@@ -68,6 +70,12 @@ def _run(args: argparse.Namespace) -> int:
         return _cannot_check(f"{path}: the check could not run: {error}")
     except OSError as error:
         return _cannot_check(f"{path}: could not read the file or make a temporary folder: {error}")
+    except Exception as error:
+        # Anything else is a fault in this program, not a rule break: show where, return 2.
+        message = f"{path}: the check failed: {type(error).__name__}: {error}"
+        status = _cannot_check(message)
+        traceback.print_exc()
+        return status
     for text in report.lines(path.name):
         print(text)
     return 1 if report.findings else 0

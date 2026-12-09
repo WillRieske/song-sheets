@@ -35,6 +35,15 @@ def disk_failure(path: Path) -> int:
     raise OSError("disk full")
 
 
+def raising(error: BaseException) -> Callable[[Path], int]:
+    """Return a page counter that raises ``error``."""
+
+    def counter(path: Path) -> int:
+        raise error
+
+    return counter
+
+
 def sample(tmp_path: Path, name: str = "Lorem Ipsum - G.docx") -> Path:
     """Copy the keyed Lorem sample into ``tmp_path`` under ``name`` and return its path."""
     path = tmp_path / name
@@ -235,6 +244,53 @@ class TestRun:
         assert captured.err.startswith("sheets check: ")
         assert str(path) in captured.err
         assert message in captured.err
+
+    @pytest.mark.parametrize(
+        "error", [RuntimeError("boom"), TypeError("boom")], ids=["RuntimeError", "TypeError"]
+    )
+    def test_unexpected_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        error: Exception,
+    ) -> None:
+        """When the check fails in a way nobody expected, it should say so, show why, return 2.
+
+        Status 1 would read as rule breaks found.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        monkeypatch.setattr(check_command, "count_pages", raising(error))
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out == ""
+        assert captured.err.splitlines()[0] == (
+            f"sheets check: {path}: the check failed: {type(error).__name__}: boom"
+        )
+        assert "Traceback (most recent call last)" in captured.err
+
+    def test_interrupt_passes_through(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the user interrupts the check, it should not be caught as a failure.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        monkeypatch.setattr(check_command, "count_pages", raising(KeyboardInterrupt()))
+
+        # Act & Assert
+        with pytest.raises(KeyboardInterrupt):
+            cli.main(["check", str(path)])
 
     def test_no_file_argument(self, capsys: pytest.CaptureFixture[str]) -> None:
         """When no file is named, it should stop with argparse's usage error, status 2.

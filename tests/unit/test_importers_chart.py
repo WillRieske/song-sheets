@@ -29,6 +29,8 @@ from tests.chart_helpers import (
     lyric,
     note,
     roadmap,
+    section,
+    sections_of,
     spacer,
     title,
 )
@@ -67,8 +69,19 @@ def verse(*lines: DocxLine) -> tuple[DocxLine, ...]:
     return (title("Lorem Ipsum"), authors("Dolor Sit"), roadmap("V1-C"), spacer(), *lines)
 
 
-class TestReadChartWholeSong:
-    """Tests of :func:`songsheets.importers.chart.read_chart` on a whole chart."""
+def read_text(text: str, file_name: str = "Lorem Ipsum - G.txt") -> Imported:
+    """Return what read_chart gives for a chords-over-words text file."""
+    return read_chart(
+        text_lines(text),
+        house=False,
+        kind=SourceKind.TEXT_CHART,
+        file_name=file_name,
+        options=ImportOptions(),
+    )
+
+
+class TestReadChart:
+    """Tests of :func:`songsheets.importers.chart.read_chart`."""
 
     def test_a_numbers_chart_becomes_letters_in_the_reference_key(self) -> None:
         """When a numbers chart is read with reference key G, it should hold letters in G.
@@ -201,10 +214,6 @@ class TestReadChartWholeSong:
             Section(SectionKind.VERSE, "Verse", (lyric_line("Lorem ipsum", (0, "C"), (6, "G")),)),
         )
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED, NoteKind.LEFT_OUT]
-
-
-class TestReadChartReferenceKey:
-    """Tests of how :func:`songsheets.importers.chart.read_chart` finds the reference key."""
 
     @pytest.mark.parametrize(
         ("file_name", "key", "origin", "note_kinds"),
@@ -370,7 +379,7 @@ class TestReadChartReferenceKey:
 
         # Assert
         assert (result.song.key, result.key_origin) == ("C", "C, no keyed chart given")
-        assert result.song.body[0].lines == (lyric_line("Lorem", (0, "G")),)  # type: ignore[union-attr]
+        assert section(result.song).lines == (lyric_line("Lorem", (0, "G")),)
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED]
 
     def test_a_keyed_chart_with_no_key_anywhere_is_an_error(self) -> None:
@@ -384,10 +393,6 @@ class TestReadChartReferenceKey:
         # Act & Assert
         with pytest.raises(SongImportError, match="no key"):
             imported(document, "Lorem Ipsum.docx")
-
-
-class TestReadChartSections:
-    """Tests of how :func:`songsheets.importers.chart.read_chart` reads labels and sections."""
 
     def test_labels_are_spelled_the_house_way_and_noted(self) -> None:
         """When labels are spelled another way or unknown, they should be written and noted.
@@ -414,7 +419,11 @@ class TestReadChartSections:
         result = imported(document)
 
         # Assert
-        assert [item.label for item in result.song.body] == ["Verse 1", "Pre-Chorus", "Turn"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == [
+            "Verse 1",
+            "Pre-Chorus",
+            "Turn",
+        ]
         assert [kind for kind, _ in notes_of(result)] == [
             NoteKind.CHANGED,
             NoteKind.CHANGED,
@@ -433,7 +442,7 @@ class TestReadChartSections:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].label == "Lorem ipsum dolor sit"  # type: ignore[union-attr]
+        assert section(result.song).label == "Lorem ipsum dolor sit"
         assert notes_of(result) == [
             (NoteKind.GUESSED, "the label on line 5 is unknown; kept as written"),
             (NoteKind.CHANGED, "line 6: joined 1 word(s) split by spaced hyphens"),
@@ -548,7 +557,7 @@ class TestReadChartSections:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].lines == (  # type: ignore[union-attr]
+        assert section(result.song).lines == (
             Line(LineKind.LYRIC, "Lorem ipsum", (ChordMark(6, "G"),), lead_in=ChordMark(0, "D")),
         )
 
@@ -567,13 +576,7 @@ class TestReadChartSections:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].lines == (  # type: ignore[union-attr]
-            lyric_line("Lorem ipsum", (0, "Cdim"), (6, "Cdim7")),
-        )
-
-
-class TestReadChartKeyChange:
-    """Tests of how :func:`songsheets.importers.chart.read_chart` reads a key change."""
+        assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "Cdim"), (6, "Cdim7")),)
 
     def test_a_modulate_cue_sets_the_section_key(self) -> None:
         """When a ``- G,A`` chart's second chorus says ``modulate to A``, it should be in A.
@@ -628,7 +631,7 @@ class TestReadChartKeyChange:
         result = imported(document)
 
         # Assert
-        assert result.song.body[1].key == "D"  # type: ignore[union-attr]
+        assert section(result.song, 1).key == "D"
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.CHANGED]
 
     def test_two_keys_in_the_name_and_no_cue_is_noted(self) -> None:
@@ -662,8 +665,8 @@ class TestReadChartKeyChange:
         result = imported(document, "Lorem - #.docx", numbers_key="G")
 
         # Assert
-        assert result.song.body[0].key is None  # type: ignore[union-attr]
-        assert result.song.body[0].lines[0] == Line(LineKind.COMMENT, text="modulate to A")  # type: ignore[union-attr]
+        assert section(result.song).key is None
+        assert section(result.song).lines[0] == Line(LineKind.COMMENT, text="modulate to A")
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
 
     @pytest.mark.parametrize(
@@ -692,8 +695,8 @@ class TestReadChartKeyChange:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].key == key  # type: ignore[union-attr]
-        assert all(line.kind is not LineKind.COMMENT for line in result.song.body[0].lines)  # type: ignore[union-attr]
+        assert section(result.song).key == key
+        assert all(line.kind is not LineKind.COMMENT for line in section(result.song).lines)
 
     @pytest.mark.parametrize("cue", ["modulate to a higher key", "modulate to e flat"])
     def test_a_lowercase_word_after_modulate_to_is_not_a_key(self, cue: str) -> None:
@@ -710,22 +713,7 @@ class TestReadChartKeyChange:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].key is None  # type: ignore[union-attr]
-
-
-def read_text(text: str, file_name: str = "Lorem Ipsum - G.txt") -> Imported:
-    """Return what read_chart gives for a chords-over-words text file."""
-    return read_chart(
-        text_lines(text),
-        house=False,
-        kind=SourceKind.TEXT_CHART,
-        file_name=file_name,
-        options=ImportOptions(),
-    )
-
-
-class TestReadChartLooseEnds:
-    """Tests of the smaller rules of read_chart: what it notes, skips and closes."""
+        assert section(result.song).key is None
 
     def test_a_no_chord_mark_does_not_decide_the_spelling(self) -> None:
         """When a letters chart starts with ``N.C.``, it should still be read in letters.
@@ -740,9 +728,7 @@ class TestReadChartLooseEnds:
 
         # Assert
         assert result.numbers is False
-        assert result.song.body[0].lines == (  # type: ignore[union-attr]
-            lyric_line("Lorem ipsum", (0, "N.C."), (7, "G")),
-        )
+        assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "N.C."), (7, "G")),)
 
     def test_a_line_after_the_ccli_line_is_noted_by_line(self) -> None:
         """When a line follows the CCLI line, read_chart should note it was not placed.
@@ -779,7 +765,7 @@ class TestReadChartLooseEnds:
         result = imported(document)
 
         # Assert
-        assert [item.label for item in result.song.body] == ["Verse 1", "Verse 2"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1", "Verse 2"]
         assert notes_of(result) == [
             (NoteKind.LEFT_OUT, "line 7: an earlier CCLI line was not kept")
         ]
@@ -829,7 +815,7 @@ class TestReadChartLooseEnds:
         result = imported(document)
 
         # Assert
-        assert [item.label for item in result.song.body] == ["Chorus", "Verse"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == ["Chorus", "Verse"]
         assert notes_of(result) == [
             (NoteKind.GUESSED, "line 8: words outside any section put in a Verse")
         ]
@@ -847,14 +833,10 @@ class TestReadChartLooseEnds:
 
         # Assert
         assert result.song.title is None
-        assert [item.label for item in result.song.body] == ["Verse"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == ["Verse"]
         assert (NoteKind.GUESSED, "line 1: the file starts with a section label, not a title") in (
             notes_of(result)
         )
-
-
-class TestReadChartBracketsAndBraces:
-    """Tests of how read_chart turns brackets and braces into parentheses."""
 
     def test_a_title_and_authors_line_with_brackets_are_changed_and_noted_by_field(self) -> None:
         """When the title and authors hold brackets or braces, they should become parentheses.
@@ -895,7 +877,7 @@ class TestReadChartBracketsAndBraces:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].lines == (lyric_line("Lorem (ipsum) (dolor)"),)  # type: ignore[union-attr]
+        assert section(result.song).lines == (lyric_line("Lorem (ipsum) (dolor)"),)
         assert notes_of(result) == [
             (NoteKind.CHANGED, "Verse 1, line 6: brackets or braces were changed to parentheses")
         ]
@@ -921,9 +903,9 @@ class TestReadChartBracketsAndBraces:
         result = imported(document)
 
         # Assert
-        section = result.song.body[0]
-        assert section.lines[0] == Line(LineKind.COMMENT, text="lorem (ipsum)")  # type: ignore[union-attr]
-        assert section.lines[2] == Line(LineKind.COMMENT, text="intro: dolor (sit)")  # type: ignore[union-attr]
+        first = section(result.song)
+        assert first.lines[0] == Line(LineKind.COMMENT, text="lorem (ipsum)")
+        assert first.lines[2] == Line(LineKind.COMMENT, text="intro: dolor (sit)")
         assert [text for _, text in notes_of(result)] == [
             "line 5: brackets or braces were changed to parentheses",
             "Chorus, line 7: brackets or braces were changed to parentheses",
@@ -941,15 +923,11 @@ class TestReadChartBracketsAndBraces:
         result = imported(document)
 
         # Assert
-        assert result.song.body[0].label == "Lorem (ipsum) dolor"  # type: ignore[union-attr]
+        assert section(result.song).label == "Lorem (ipsum) dolor"
         assert [text for _, text in notes_of(result)] == [
             "line 5: brackets or braces were changed to parentheses",
             "the label on line 5 is unknown; kept as written",
         ]
-
-
-class TestReadChartHeaderAndCcli:
-    """Tests of how :func:`songsheets.importers.chart.read_chart` reads the header and CCLI line."""
 
     def test_no_ccli_line_and_an_extra_header_line(self) -> None:
         """When the CCLI line is missing or a header line is extra, both should be noted.

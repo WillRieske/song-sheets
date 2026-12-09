@@ -5,6 +5,7 @@ import pytest
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
 from songsheets.importers.result import Imported, NoteKind, SongImportError, SourceKind
 from songsheets.importers.words import lines_divided_by, merge_words
+from tests.chart_helpers import section, sections_of
 
 
 def lyric(text: str, *marks: tuple[int, str]) -> Line:
@@ -88,7 +89,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (lyric("Lorem ipsum", (0, "C"), (6, "G")),)  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (lyric("Lorem ipsum", (0, "C"), (6, "G")),)
 
     def test_a_chord_past_the_last_fragment_stays_after_the_words(self) -> None:
         """When a chord is past the end of a line's last fragment, it should follow the words.
@@ -103,7 +104,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (
             Line(LineKind.LYRIC, "Lorem   ", (ChordMark(8, "A7/C#"),)),
         )
 
@@ -133,7 +134,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (
             Line(LineKind.LYRIC, "Lorem ipsum  |", (ChordMark(0, "C"),)),
         )
 
@@ -150,7 +151,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (lyric("Lorem", (5, "G")),)  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (lyric("Lorem", (5, "G")),)
 
     def test_a_lead_in_annotation_keeps_its_flag(self) -> None:
         """When a lead-in is an annotation, the merged mark should still be an annotation.
@@ -169,9 +170,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines[0].chords == (  # type: ignore[union-attr]
-            ChordMark(0, "Lorem", annotation=True),
-        )
+        assert section(merged, 0).lines[0].chords == (ChordMark(0, "Lorem", annotation=True),)
 
     def test_words_that_differ_are_rejected_naming_the_line(self) -> None:
         """When the words do not match, merge_words should raise naming section and line.
@@ -290,7 +289,7 @@ class TestMergeWords:
         result = merge_words(chords, words)
 
         # Assert
-        assert [item.key for item in result.song.body] == [None, "A"]  # type: ignore[union-attr]
+        assert [item.key for item in sections_of(result.song)] == [None, "A"]
         assert texts(result, NoteKind.GUESSED) == [
             "section 2: the key change to A was carried from the chords file, matched by order"
         ]
@@ -316,7 +315,7 @@ class TestMergeWords:
         result = merge_words(chords, words)
 
         # Assert
-        assert result.song.body[0].lines == (  # type: ignore[union-attr]
+        assert section(result.song).lines == (
             comment("play softly"),
             lyric("Lorem", (0, "C")),
             chord_line("G", "C"),
@@ -380,7 +379,7 @@ class TestMergeWords:
         result = merge_words(chords, words)
 
         # Assert
-        assert result.song.body[0].key is None  # type: ignore[union-attr]
+        assert section(result.song).key is None
         assert texts(result, NoteKind.LEFT_OUT) == [
             "Verse 1, line 2: the chords file's key change to A falls inside a section here "
             "and was not carried"
@@ -400,7 +399,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        line = merged.body[0].lines[0]  # type: ignore[union-attr]
+        line = section(merged, 0).lines[0]
         assert line.lead_in == ChordMark(0, "G")
         assert line.chords == (ChordMark(2, "C"),)
 
@@ -418,7 +417,7 @@ class TestMergeWords:
         result = merge_words(chords, words)
 
         # Assert
-        line = result.song.body[0].lines[0]  # type: ignore[union-attr]
+        line = section(result.song).lines[0]
         assert line.lead_in is None
         assert line.chords == (ChordMark(0, "C"), ChordMark(6, "G"))
         assert texts(result, NoteKind.GUESSED) == [
@@ -442,7 +441,7 @@ class TestMergeWords:
         result = merge_words(chords, words)
 
         # Assert
-        assert result.song.body[0].lines == (  # type: ignore[union-attr]
+        assert section(result.song).lines == (
             Line(
                 LineKind.LYRIC,
                 "Lorem ipsum  |",
@@ -467,7 +466,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (lyric("Lorem", (0, "C")), lyric("..."))  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (lyric("Lorem", (0, "C")), lyric("..."))
 
     def test_letters_that_change_length_when_folded_are_compared_letter_by_letter(self) -> None:
         """When a letter folds to two (a sharp s), merge_words should refuse, not crash.
@@ -495,7 +494,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (lyric("Lorem Ipsum", (0, "C")),)  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (lyric("Lorem Ipsum", (0, "C")),)
 
     def test_a_chords_line_the_sheet_divides_is_said_to_be_divided(self) -> None:
         """When the sheet has two lines where the chords file has one, the error should say so.
@@ -526,7 +525,7 @@ class TestMergeWords:
         merged = merge_words(chords, words).song
 
         # Assert
-        assert merged.body[0].lines == (lyric("Lorem ipsum", (0, "C"), (5, "G")),)  # type: ignore[union-attr]
+        assert section(merged, 0).lines == (lyric("Lorem ipsum", (0, "C"), (5, "G")),)
 
 
 class TestLinesDividedBy:

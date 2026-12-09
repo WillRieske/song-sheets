@@ -14,7 +14,7 @@ from songsheets.importers.result import (
     SongImportError,
     SourceKind,
 )
-from tests.chart_helpers import authors, ccli, chart, spacer, title
+from tests.chart_helpers import authors, ccli, chart, section, sections_of, spacer, title
 
 
 def words(text: str, *, bold: bool = False) -> DocxLine:
@@ -161,7 +161,7 @@ class TestReadLyricsSheet:
         result = read(document)
 
         # Assert
-        assert [item.label for item in result.song.body] == ["Chorus", "Chorus 2"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == ["Chorus", "Chorus 2"]
         assert result.song.roadmap == "C-C2-C-V1"
         assert [(found.kind, found.text) for found in result.notes] == [
             (NoteKind.GUESSED, "line 6: a bold block with other words read as Chorus 2"),
@@ -191,8 +191,8 @@ class TestReadLyricsSheet:
         result = read(document)
 
         # Assert
-        body = result.song.body
-        assert [(item.label, len(item.lines)) for item in body] == [  # type: ignore[union-attr]
+        body = sections_of(result.song)
+        assert [(item.label, len(item.lines)) for item in body] == [
             ("Verse 1", 8),
             ("Chorus", 1),
             ("Verse 2", 1),
@@ -219,7 +219,7 @@ class TestReadLyricsSheet:
         result = read(document)
 
         # Assert
-        assert [item.label for item in result.song.body] == ["Verse 1", "Verse 2"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1", "Verse 2"]
         assert result.song.roadmap == "V1-V2-V1"
         assert [found.kind for found in result.notes] == [NoteKind.LEFT_OUT, NoteKind.GUESSED]
 
@@ -244,7 +244,7 @@ class TestReadLyricsSheet:
         result = read(document)
 
         # Assert
-        assert [len(item.lines) for item in result.song.body] == [6]  # type: ignore[union-attr]
+        assert [len(item.lines) for item in sections_of(result.song)] == [6]
         assert result.song.roadmap == "V1-V1"
         assert [str(found) for found in result.notes] == [
             "left out: Verse 1: its slide breaks (3, 3 lines) are not kept; a slide sheet built "
@@ -270,10 +270,6 @@ class TestReadLyricsSheet:
         assert result.song.title is None
         assert any("title" in found.text for found in result.notes)
         assert all("0012345" not in found.text for found in result.notes)
-
-
-class TestReadLyricsSheetMarkers:
-    """Tests of how read_lyrics_sheet tells a repeat marker from a line in parentheses."""
 
     def test_a_line_in_parentheses_that_is_no_marker_is_kept_as_words(self) -> None:
         """When an echo line is wholly in parentheses, it should stay a lyric line.
@@ -396,7 +392,7 @@ class TestReadLyricsSheetMarkers:
         result = read(document)
 
         # Assert
-        assert [item.label for item in result.song.body] == ["Chorus", "Verse 1"]  # type: ignore[union-attr]
+        assert [item.label for item in sections_of(result.song)] == ["Chorus", "Verse 1"]
         assert result.song.roadmap == "C-V1-C-V1"
 
     def test_a_block_longer_than_a_slide_is_a_verse_of_its_own(self) -> None:
@@ -421,7 +417,7 @@ class TestReadLyricsSheetMarkers:
         result = read(document)
 
         # Assert
-        assert [(item.label, len(item.lines)) for item in result.song.body] == [  # type: ignore[union-attr]
+        assert [(item.label, len(item.lines)) for item in sections_of(result.song)] == [
             ("Verse 1", 1),
             ("Verse 2", 7),
             ("Verse 3", 1),
@@ -430,10 +426,6 @@ class TestReadLyricsSheetMarkers:
         assert "line 6: a block longer than a slide was kept as a verse of its own" in [
             found.text for found in result.notes
         ]
-
-
-class TestReadLyricsSheetNotes:
-    """Tests of the notes and errors of read_lyrics_sheet."""
 
     def test_a_different_license_is_noted_without_its_number(self) -> None:
         """When the CCLI line names another license, the note should not hold the number.
@@ -463,10 +455,6 @@ class TestReadLyricsSheetNotes:
         with pytest.raises(SongImportError, match="the lyrics sheet holds no words"):
             read(document)
 
-
-class TestReadLyricsSheetBracketsAndBraces:
-    """Tests of how read_lyrics_sheet turns brackets and braces into parentheses."""
-
     def test_brackets_in_the_title_and_the_words_become_parentheses(self) -> None:
         """When the title and a line hold brackets or braces, the sheet should still import.
 
@@ -487,7 +475,7 @@ class TestReadLyricsSheetBracketsAndBraces:
 
         # Assert
         assert result.song.title == "Lorem (Ipsum)"
-        assert result.song.body[0].lines == lines("Lorem (ipsum)")  # type: ignore[union-attr]
+        assert section(result.song).lines == lines("Lorem (ipsum)")
         texts = [note.text for note in result.notes if note.kind is NoteKind.CHANGED]
         assert texts == [
             "line 4: brackets or braces were changed to parentheses",

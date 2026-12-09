@@ -448,10 +448,6 @@ class TestPairLine:
         with pytest.raises(SongImportError, match="line 7"):
             pair_line(None, lyric, LETTERS, NoteList(), "Verse 1, line 1")
 
-
-class TestPairLinePlacement:
-    """Tests of where :func:`songsheets.importers.marks.pair_line` puts a mark."""
-
     @pytest.mark.parametrize(("start", "is_lead_in"), [(2199, True), (2200, False)])
     def test_a_chord_is_a_lead_in_only_when_it_starts_more_than_the_allowance_left(
         self, start: int, is_lead_in: bool
@@ -556,28 +552,6 @@ class TestPairLinePlacement:
         # Assert
         assert line.chords == (ChordMark(6, "one beat", annotation=True),)
 
-
-class TestChordOnlyLine:
-    """Tests of :func:`songsheets.importers.marks.chord_only_line`."""
-
-    def test_chords_bars_and_cues(self) -> None:
-        """When a chord line has no lyric, it should be one chord-only line.
-
-        Function under test: :func:`songsheets.importers.marks.chord_only_line`
-        """
-        # Arrange
-        (line,) = text_lines("1   4 | 5   x2")
-
-        # Act
-        result = chord_only_line(line, NUMBERS_IN_G, NoteList(), "line 1")
-
-        # Assert
-        assert result == Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "C", "|", "D", "*x2"))
-
-
-class TestBracketsAndBraces:
-    """Tests of how marks turns brackets and braces into parentheses."""
-
     def test_brackets_and_braces_in_the_words_become_parentheses_with_one_note(self) -> None:
         """When the words hold brackets and braces, pair_line should change them and note once.
 
@@ -616,6 +590,24 @@ class TestBracketsAndBraces:
         assert line.chords == (ChordMark(15, "(cresc.)", annotation=True),)
         assert [note.kind for note in notes.all()] == [NoteKind.CHANGED]
 
+
+class TestChordOnlyLine:
+    """Tests of :func:`songsheets.importers.marks.chord_only_line`."""
+
+    def test_chords_bars_and_cues(self) -> None:
+        """When a chord line has no lyric, it should be one chord-only line.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        (line,) = text_lines("1   4 | 5   x2")
+
+        # Act
+        result = chord_only_line(line, NUMBERS_IN_G, NoteList(), "line 1")
+
+        # Assert
+        assert result == Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "C", "|", "D", "*x2"))
+
     def test_a_cue_on_a_chord_only_line_with_brackets_is_noted_once(self) -> None:
         """When a chord-only line's cue holds brackets, chord_only_line should change and note.
 
@@ -633,10 +625,6 @@ class TestBracketsAndBraces:
         assert [(note.kind, note.text) for note in notes.all()] == [
             (NoteKind.CHANGED, "line 9: brackets or braces were changed to parentheses")
         ]
-
-
-class TestChordOnlyLineErrors:
-    """Tests of the errors of :func:`songsheets.importers.marks.chord_only_line`."""
 
     def test_an_unreadable_item_is_named_by_place_not_by_word(self) -> None:
         """When a chord-only line holds a word that is no chord, the error should name its place.

@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import replace
 
+from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.profile import SheetProfile
@@ -24,6 +25,23 @@ def present(value: str | None) -> str | None:
     """Return a directive's ``value`` stripped, or None when it is missing or blank."""
     text = (value or "").strip()
     return text or None
+
+
+def check_text(text: str, where: str) -> None:
+    """Refuse text a Word file cannot hold, naming ``where`` and the character's code point.
+
+    XML 1.0 forbids the control characters (a vertical tab, which Word's line break becomes
+    when pasted, is one), the surrogates, U+FFFE and U+FFFF. The message never quotes the text
+    (spec section 7.1).
+
+    Raises:
+        ComposeError: the first such character in ``text``.
+
+    """
+    for character in text:
+        code = ord(character)
+        if code < 0x20 or 0xD800 <= code <= 0xDFFF or code in (0xFFFE, 0xFFFF):
+            raise ComposeError(f"{where}: U+{code:04X} cannot be written in a Word file")
 
 
 def merge_runs(runs: Iterable[Run]) -> tuple[Run, ...]:

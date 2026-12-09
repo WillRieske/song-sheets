@@ -6,12 +6,14 @@ the arithmetic on widths; this module measures with ``metrics`` and builds the r
 
 import re
 from bisect import bisect_right
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from songsheets import chordpro
 from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
 from songsheets.compose.model import ComposeError
-from songsheets.compose.text import SYMBOL_FONT, cue_runs, line_of, run_width
+from songsheets.compose.text import SYMBOL_FONT, check_text, cue_runs, line_of, run_width
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import ChordSpot, LineSpec, Widths, layout_chord_only, layout_line
@@ -110,6 +112,33 @@ def _word_starts(words: str) -> tuple[int, ...]:
     )
 
 
+@contextmanager
+def _named(where: str) -> Iterator[None]:
+    """Name ``where`` in any error raised inside: a ``ComposeError`` keeps its message."""
+    try:
+        yield
+    except ComposeError:
+        raise
+    except ValueError as error:
+        raise ComposeError(f"{where}: {error}") from error
+
+
+_REPORT_QUOTE = re.compile(r'^(Chord \d+) on ".*" (sits .*)$', re.DOTALL)
+"""``placement``'s off-syllable report: it quotes the lyric, which a note never does."""
+
+
+def _without_quote(report: str) -> str:
+    """Return a ``placement`` report with the quoted words taken out."""
+    found = _REPORT_QUOTE.match(report)
+    return f"{found[1]} {found[2]}" if found else report
+
+
+def _report_if_wide(width: int, sheet: SheetProfile, where: str, notes: list[str]) -> None:
+    """Note a printed lyric line, in millipoints, that is wider than the column."""
+    if width > sheet.column_width:
+        notes.append(f"{where}: the line is wider than the column and is not cut")
+
+
 def lyric_lines(
     line: chordpro.Line,
     spelling: Spelling,
@@ -127,19 +156,20 @@ def lyric_lines(
     the end of the lyric line, after the spaces typed before it, at least two. A lead-in chord
     indents the lyric (rule 11). A line with no chord line item prints its lyric line alone.
 
-    ``where`` names the line in notes and errors (``Verse 1, line 3``), never by its words.
+    ``where`` names the line in notes and errors (``Verse 1, line 3``), never by its words. A
+    finished lyric line (cues included) or chord line wider than the column is noted and left
+    whole; an off-syllable report passes on without the quoted words.
 
     Raises:
-        ComposeError: a chord cannot be spelled, a character has no width, or no lead-in
-            indent works; the message starts with ``where``.
+        ComposeError: a chord cannot be spelled, a character has no width or cannot be written
+            in a Word file, or no lead-in indent works; the message starts with ``where``.
 
     """
-    try:
+    with _named(where):
+        check_text(line.lyric, where)
+        for mark in line.chords:
+            check_text(mark.text, where)
         return _lyric_lines(line, spelling, sheet, where, notes)
-    except ComposeError:
-        raise
-    except ValueError as error:
-        raise ComposeError(f"{where}: {error}") from error
 
 
 def _lyric_lines(
@@ -177,7 +207,9 @@ def _lyric_lines(
     items.sort(key=lambda item: item.index)
     lead = None if line.lead_in is None else chord_runs(line.lead_in.text, spelling, sheet)
     if not items and lead is None:
-        return (line_of(_lyric_runs(words, cues, sheet), body),)
+        lyric_runs = _lyric_runs(words, cues, sheet)
+        _report_if_wide(sum(run_width(run) for run in lyric_runs), sheet, where, notes)
+        return (line_of(lyric_runs, body),)
     starts = _word_starts(words)
     space = text_width(" ", body)
     words_width = text_width(words, body)
@@ -202,19 +234,17 @@ def _lyric_lines(
         lead_in=None if lead is None else sum(run_width(run) for run in lead),
     )
     layout = layout_line(spec, sheet_widths(sheet))
-    notes.extend(f"{where}: {report}" for report in layout.reports)
-    if layout.width > sheet.column_width:
-        notes.append(f"{where}: the line is wider than the column and is not cut")
+    notes.extend(f"{where}: {_without_quote(report)}" for report in layout.reports)
+    lyric_runs = _lyric_runs(layout.lyric, cues, sheet)
+    lyric_width = sum(run_width(run) for run in lyric_runs)
+    _report_if_wide(max(layout.width, lyric_width), sheet, where, notes)
     runs: list[Run] = list(lead or ())
     for item, placed in zip(items, layout.chords, strict=True):
         runs.append(Run(" " * placed.gap.spaces, body, bold=True))
         if placed.gap.fine_pt is not None:
             runs.append(Run(" ", placed.gap.fine_pt, bold=True))
         runs.extend(item.runs)
-    return (
-        line_of(runs, body, break_bold=True),
-        line_of(_lyric_runs(layout.lyric, cues, sheet), body),
-    )
+    return (line_of(runs, body, break_bold=True), line_of(lyric_runs, body))
 
 
 def _lyric_runs(text: str, cues: list[tuple[int, str]], sheet: SheetProfile) -> list[Run]:
@@ -238,11 +268,14 @@ def chords_only_line(
     An annotation token (``*cresc.``) is a cue two spaces after what comes before it.
 
     Raises:
-        ComposeError: a chord cannot be spelled or measured; the message starts with ``where``.
+        ComposeError: a chord cannot be spelled or measured, or a cue holds a character a Word
+            file cannot hold; the message starts with ``where``.
 
     """
     body = sheet.body_pt
-    try:
+    with _named(where):
+        for token in line.tokens:
+            check_text(token, where)
         items: list[tuple[bool, tuple[Run, ...]]] = []
         for token in line.tokens:
             if token == "|":
@@ -253,17 +286,12 @@ def chords_only_line(
                 items.append((False, chord_runs(token, spelling, sheet)))
         widths = tuple(sum(run_width(run) for run in runs) for _, runs in items)
         gaps = layout_chord_only(widths)
-    except ComposeError:
-        raise
-    except ValueError as error:
-        raise ComposeError(f"{where}: {error}") from error
     runs: list[Run] = []
     for (is_cue, item_runs), gap in zip(items, gaps, strict=True):
         spaces = MIN_CHORD_GAP_SPACES if is_cue and runs else gap.spaces
         runs.append(Run(" " * spaces, body, bold=True))
         runs.extend(item_runs)
-    space = text_width(" ", body, Face.BOLD)
-    if sum(widths) + space * (len(widths) - 1) > sheet.column_width:
+    if sum(run_width(run) for run in runs) > sheet.column_width:
         notes.append(f"{where}: the chord line is wider than the column and is not cut")
     return line_of(runs, body, break_bold=True)
 
@@ -277,25 +305,23 @@ def note_line(
     the song bold italic; each bracketed chord is bold, not italic, spelled for the sheet.
 
     Raises:
-        ComposeError: a chord cannot be spelled; the message starts with ``where``.
+        ComposeError: a chord cannot be spelled, or the text holds a character a Word file cannot
+            hold; the message starts with ``where``.
 
     """
     size = sheet.body_pt
     runs: list[Run] = []
+    check_text(text, where)
     head, colon, rest = text.partition(":")
     if colon and "[" not in head:
         runs.append(Run(head + colon, size, bold=True, italic=True))
         text = rest
     position = 0
-    try:
+    with _named(where):
         for found in _BRACKET.finditer(text):
             runs.extend(_note_words(text[position : found.start()], size, labels))
             runs.extend(chord_runs(found.group(1), spelling, sheet))
             position = found.end()
-    except ComposeError:
-        raise
-    except ValueError as error:
-        raise ComposeError(f"{where}: {error}") from error
     runs.extend(_note_words(text[position:], size, labels))
     return line_of(runs, size)
 

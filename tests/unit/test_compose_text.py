@@ -2,8 +2,10 @@
 
 import pytest
 
+from songsheets.compose.model import ComposeError
 from songsheets.compose.text import (
     SYMBOL_FONT,
+    check_text,
     cue_runs,
     first_words,
     is_blank,
@@ -93,6 +95,42 @@ class TestPresent:
         Function under test: :func:`songsheets.compose.text.present`
         """
         assert present(value) == expected
+
+
+class TestCheckText:
+    """Tests of :func:`songsheets.compose.text.check_text`."""
+
+    @pytest.mark.parametrize(
+        ("character", "code"),
+        [
+            pytest.param(chr(0x0B), "U+000B", id="vertical tab"),
+            pytest.param(chr(0x00), "U+0000", id="null"),
+            pytest.param(chr(0x09), "U+0009", id="tab"),
+            pytest.param(chr(0xD800), "U+D800", id="surrogate"),
+            pytest.param(chr(0xFFFE), "U+FFFE", id="not a character"),
+            pytest.param(chr(0xFFFF), "U+FFFF", id="not a character too"),
+        ],
+    )
+    def test_a_character_xml_cannot_hold_is_named_by_code_point(
+        self, character: str, code: str
+    ) -> None:
+        """When text holds a forbidden character, check_text should name the place and the code.
+
+        Function under test: :func:`songsheets.compose.text.check_text`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError) as caught:
+            check_text(f"Lorem{character}ipsum", "Verse 1, line 3")
+        assert str(caught.value).startswith(f"Verse 1, line 3: {code} ")
+        assert "Lorem" not in str(caught.value)
+
+    @pytest.mark.parametrize("text", ["", "Lorem ipsum", "Lorem é ♭"])
+    def test_ordinary_text_passes(self, text: str) -> None:
+        """When text holds only characters a Word file can hold, check_text should accept it.
+
+        Function under test: :func:`songsheets.compose.text.check_text`
+        """
+        check_text(text, "Verse 1, line 3")
 
 
 class TestLineOf:

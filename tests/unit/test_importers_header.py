@@ -4,6 +4,8 @@ import pytest
 
 from songsheets.importers.header import HeaderLine, read_header_line
 
+EN = chr(0x2013)
+
 
 class TestReadHeaderLine:
     """Tests of :func:`songsheets.importers.header.read_header_line`."""
@@ -40,6 +42,31 @@ class TestReadHeaderLine:
                 "V1-C-V2-C  lento bpm  Key: G",
                 HeaderLine("V1-C-V2-C", None, "G", has_key_field=True, unread=("tempo",)),
                 id="unreadable tempo",
+            ),
+            pytest.param(
+                "V1 - C - V2 - C  72 bpm",
+                HeaderLine("V1-C-V2-C", "72", None, has_key_field=False, unread=()),
+                id="a road map with spaced hyphens",
+            ),
+            pytest.param(
+                f"V1{EN}C{EN}V2",
+                HeaderLine("V1-C-V2", None, None, has_key_field=False, unread=()),
+                id="a road map with en dashes",
+            ),
+            pytest.param(
+                "72 bpm  V1-C-V2-C",
+                HeaderLine("V1-C-V2-C", "72", None, has_key_field=False, unread=()),
+                id="a road map after the tempo",
+            ),
+            pytest.param(
+                "Key: G  V1-C",
+                HeaderLine("V1-C", None, "G", has_key_field=True, unread=()),
+                id="a road map after the key",
+            ),
+            pytest.param(
+                "V1-C  88 - 95 bpm",
+                HeaderLine("V1-C", "88-95", None, has_key_field=False, unread=()),
+                id="spaces in a tempo range are dropped",
             ),
             pytest.param(
                 "V1-C  key: g",

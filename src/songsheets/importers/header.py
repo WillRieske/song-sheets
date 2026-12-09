@@ -10,7 +10,11 @@ import re
 from dataclasses import dataclass
 
 _TOKEN = r"(?:[A-Z]+\d*|[A-Z][a-z]{1,2}\d*)"
-_ROADMAP = re.compile(rf"^\s*(?P<roadmap>{_TOKEN}(?:-{_TOKEN})+|[A-Z]{{1,4}}\d?)(?=\s|$)")
+_DASHES = "-" + chr(0x2013) + chr(0x2014)  # a hyphen, an en dash or an em dash
+_SEPARATOR = rf"\s*[{_DASHES}]\s*"
+_MANY = rf"{_TOKEN}(?:{_SEPARATOR}{_TOKEN})+"
+_ROADMAP_FIRST = re.compile(rf"^\s*(?P<roadmap>{_MANY}|[A-Z]{{1,4}}\d?)(?=\s|$)")
+_ROADMAP_ELSEWHERE = re.compile(rf"(?<!\S)(?P<roadmap>{_MANY})(?=\s|$)")
 _TEMPO = re.compile(r"(?P<tempo>\d+(?:\s*-\s*\d+)?)\s*bpm\b", re.IGNORECASE)
 _KEY = re.compile(r"\bKey:\s*(?P<key>(?-i:[A-G][#b]?m?)(?![\w#]))?", re.IGNORECASE)
 
@@ -31,26 +35,32 @@ class HeaderLine:
     unread: tuple[str, ...]
 
 
+def _hyphenated(roadmap: str) -> str:
+    """Return a road map written with spaces or long dashes between its tokens, hyphen-joined."""
+    return re.sub(rf"\s*[{_DASHES}]\s*", "-", roadmap)
+
+
 def read_header_line(text: str) -> HeaderLine | None:
     """Return the parts of a road map line, or ``None`` when it holds none of them."""
-    roadmap = _ROADMAP.match(text)
+    roadmap = _ROADMAP_FIRST.match(text) or _ROADMAP_ELSEWHERE.search(text)
     tempo = _TEMPO.search(text)
     key = _KEY.search(text)
     if roadmap is None and tempo is None and key is None:
         return None
-    if roadmap is not None and "-" not in roadmap["roadmap"] and tempo is None and key is None:
+    single = roadmap is not None and "-" not in _hyphenated(roadmap["roadmap"])
+    if single and tempo is None and key is None:
         return None
     left = text
-    for found in (roadmap, tempo, key):
-        if found is not None:
-            left = left.replace(found.group(0), " ", 1)
+    spans = sorted(found.span() for found in (roadmap, tempo, key) if found is not None)
+    for start, end in reversed(spans):
+        left = left[:start] + " " + left[end:]
     unread: list[str] = []
     if left.strip():
         unread.append("tempo" if re.search(r"bpm", left, re.IGNORECASE) else "text")
     return HeaderLine(
-        roadmap=roadmap["roadmap"] if roadmap is not None else None,
+        roadmap=_hyphenated(roadmap["roadmap"]) if roadmap is not None else None,
         tempo=re.sub(r"\s+", "", tempo["tempo"]) if tempo is not None else None,
-        key=key["key"] if key is not None and key["key"] else None,
+        key=key["key"] if key is not None else None,
         has_key_field=key is not None,
         unread=tuple(unread),
     )

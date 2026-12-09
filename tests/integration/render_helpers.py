@@ -34,10 +34,15 @@ FLAT = chr(0x266D)
 
 
 def wait_for_pid(pid_file: Path, timeout_s: float = 30.0) -> int:
-    """Return the process id a stand-in wrote to ``pid_file``, waiting for it to appear."""
+    """Return the process id a stand-in wrote to ``pid_file``, waiting for it to appear.
+
+    The stand-in moves the finished file into place, and on Windows a file being moved in can
+    refuse to open for a moment (``PermissionError``); an empty or unreadable file
+    (``ValueError``) and a missing one are waited out the same way, until ``timeout_s``.
+    """
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        with contextlib.suppress(FileNotFoundError, ValueError):
+        with contextlib.suppress(FileNotFoundError, PermissionError, ValueError):
             return int(pid_file.read_text(encoding="ascii"))
         time.sleep(0.05)
     raise AssertionError(f"no process id in {pid_file} after {timeout_s} seconds")

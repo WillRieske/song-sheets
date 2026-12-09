@@ -63,6 +63,21 @@ _TRANSLATIONS = (
 """The translation codes a reading may end with, in capitals; matched in any letter case."""
 
 
+def _shown(value: str) -> str:
+    """Return the first two words of ``value``, then ``...`` when there are more.
+
+    A fault names what is wrong, not the line's text (section 7.1), so a message shows no
+    more of a value than this.
+    """
+    words = value.split()
+    return " ".join(words) if len(words) <= 2 else " ".join(words[:2]) + " ..."
+
+
+def _reading_name(reference: str, translation: str) -> str:
+    """Return ``the reading`` and the reference as shown, then the translation code."""
+    return f"the reading {_shown(reference)} {translation}"
+
+
 @dataclass
 class _Reader:
     """The state of one pass over a description's lines."""
@@ -160,13 +175,13 @@ def _options(
             name, _, value = part.partition(" ")
             value = value.strip()
         if name not in allowed:
-            reader.fail(number, f"{kind} lines take {', '.join(allowed)}; not {part!r}")
+            reader.fail(number, f"{kind} lines take {', '.join(allowed)}; not {name!r}")
             ok = False
         elif name in options:
             reader.fail(number, f"{name} is given twice")
             ok = False
         elif name == "lyrics-heading" and value:
-            reader.fail(number, f"lyrics-heading takes no value, not {value!r}")
+            reader.fail(number, f"lyrics-heading takes no value, not {_shown(value)!r}")
             ok = False
         elif name != "lyrics-heading" and not value:
             reader.fail(number, f"{name} has no value")
@@ -191,18 +206,18 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
     capo = _capo(reader, number, options.get("capo"))
     hymnal = options.get("hymnal")
     if hymnal is not None and not (hymnal.isascii() and hymnal.isdecimal()):
-        reader.fail(number, f"hymnal takes a number, not {hymnal!r}")
+        reader.fail(number, f"hymnal takes a number, not {_shown(hymnal)!r}")
     skip = tuple(part.strip() for part in options.get("skip", "").split(",") if part.strip())
     if "skip" in options and len(skip) != len(options["skip"].split(",")):
-        reader.fail(number, f"skip {options['skip']!r} has an empty section name")
+        reader.fail(number, f"skip {_shown(options['skip'])!r} has an empty section name")
     if len(reader.problems) > before:
         return
     note = options.get("note:")
     if note is not None and (match := _CAPO_WORD.search(note)) is not None:
         count = match.group("count") or "N"
         reader.warnings.append(
-            f"line {number}: {name}: the note {note!r} is printed as written and leaves the "
-            f"key alone; the option `capo {count}` is what changes the chart"
+            f"line {number}: {name}: the note {_shown(note)!r} is printed as written and leaves "
+            f"the key alone; the option `capo {count}` is what changes the chart"
         )
     reader.items.append(
         SongEntry(
@@ -227,11 +242,12 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[str, ...]:
         return ()
     keys = tuple(part.strip() for part in value.split(","))
     if len(keys) > 2:
-        reader.fail(number, f"key takes one key or two, not {value!r}")
+        reader.fail(number, f"key takes one key or two, not {_shown(value)!r}")
         return ()
     for key in keys:
         try:
-            check_key(key)
+            # The message quotes the key, so a key of several words is checked as shown.
+            check_key(key if len(key.split()) <= 2 else _shown(key))
         except ChordError as error:
             reader.fail(number, f"key: {error}")
     return keys
@@ -244,7 +260,8 @@ def _capo(reader: _Reader, number: int, value: str | None) -> int | None:
     digits = value.isascii() and value.isdecimal()
     if not digits or not _LOWEST_CAPO <= int(value) <= _HIGHEST_CAPO:
         reader.fail(
-            number, f"capo takes a fret from {_LOWEST_CAPO} to {_HIGHEST_CAPO}, not {value!r}"
+            number,
+            f"capo takes a fret from {_LOWEST_CAPO} to {_HIGHEST_CAPO}, not {_shown(value)!r}",
         )
         return None
     return int(value)
@@ -288,18 +305,19 @@ def _reading(reader: _Reader, number: int, written: str, options: dict[str, str]
     if not reference:
         reader.fail(
             number,
-            f"the reading {written!r} needs a reference and then a translation (Psalm 1:1-2 ESV)",
+            f"the reading {_shown(written)!r} needs a reference and then a translation "
+            "(Psalm 1:1-2 ESV)",
         )
         return None
     translation = translation.upper()
     if translation not in _TRANSLATIONS:
         reader.fail(
             number,
-            f"the reading {written!r} must end with a translation code, such as ESV or CSB "
+            f"the reading {_shown(written)!r} must end with a translation code, such as ESV or CSB "
             "(Psalm 1:1-2 ESV)",
         )
         return None
-    name = f"the reading {written}"
+    name = _reading_name(reference, translation)
     given = options.get("paragraphs"), options.get("text:")
     if given == (None, None):
         reader.fail(number, f"{name} has neither paragraphs nor text:")
@@ -319,18 +337,19 @@ def _paragraphs(reader: _Reader, number: int, name: str, value: str) -> Paragrap
     """Return a ``paragraphs`` option, or ``None`` after recording its fault."""
     match = _PARAGRAPHS.fullmatch(value)
     if match is None:
-        reader.fail(number, f"{name}: paragraphs takes 4 or 4-6 and a hash, not {value!r}")
+        reader.fail(number, f"{name}: paragraphs takes 4 or 4-6 and a hash, not {_shown(value)!r}")
         return None
     first = int(match.group("first"))
     last = int(match.group("last") or first)
     digest = match.group("hash")
     if first < 1:
-        reader.fail(number, f"{name}: paragraphs are numbered from 1, not {value!r}")
+        reader.fail(number, f"{name}: paragraphs are numbered from 1, not {_shown(value)!r}")
     elif last < first:
         reader.fail(number, f"{name}: paragraphs {first}-{last} run backwards")
     elif digest is None:
         reader.fail(
-            number, f"{name}: paragraphs {value} has no hash; copy it from `sheets paragraphs`"
+            number,
+            f"{name}: paragraphs {_shown(value)} has no hash; copy it from `sheets paragraphs`",
         )
     elif _HASH.fullmatch(digest) is None:
         reader.fail(number, f"{name}: the hash @{digest} is not four hexadecimal digits")
@@ -349,10 +368,10 @@ def _finish(reader: _Reader) -> Service:
     if readings_from is None:
         for item in reader.items:
             if isinstance(item, ServiceSection) and item.reading and item.reading.paragraphs:
+                name = _reading_name(item.reading.reference, item.reading.translation)
                 reader.fail(
                     item.line,
-                    f"the reading {item.reading.name} uses paragraphs, but there is no "
-                    "readings-from: line",
+                    f"{name} uses paragraphs, but there is no readings-from: line",
                 )
     if reader.problems or day is None:
         raise ServiceError(tuple(reader.problems))
@@ -379,7 +398,7 @@ def _date(reader: _Reader) -> date | None:
             return date.fromisoformat(value)
         except ValueError:
             pass
-    reader.fail(number, f"date: takes a date written 2026-01-04, not {value!r}")
+    reader.fail(number, f"date: takes a date written 2026-01-04, not {_shown(value)!r}")
     return None
 
 
@@ -394,7 +413,7 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
         return False, 0
     match = _SKIP_LAST.fullmatch(value)
     if match is None:
-        reader.fail(number, f"lyrics-file: takes none or skip last N songs, not {value!r}")
+        reader.fail(number, f"lyrics-file: takes none or skip last N songs, not {_shown(value)!r}")
         return True, 0
     count = int(match.group("count"))
     if not 1 <= count <= reader.song_count:

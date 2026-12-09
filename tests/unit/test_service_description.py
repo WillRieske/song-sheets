@@ -310,7 +310,7 @@ class TestParseDescription:
             pytest.param(
                 ["song Ipsum | key G | tempo 120"],
                 "line 3: song lines take key, arrangement, capo, note:, chart:, skip, hymnal; "
-                "not 'tempo 120'",
+                "not 'tempo'",
                 id="an option songs do not take",
             ),
             pytest.param(
@@ -336,12 +336,12 @@ class TestParseDescription:
             pytest.param(
                 ["item Prayer | key G"],
                 "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading; "
-                "not 'key G'",
+                "not 'key'",
                 id="an option items do not take",
             ),
             pytest.param(
                 ["reading Psalm 1 ESV | note: lorem"],
-                "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note: lorem'",
+                "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note:'",
                 id="a note on a bare reading",
             ),
             pytest.param(
@@ -496,13 +496,13 @@ class TestParseDescription:
         )
 
     @pytest.mark.parametrize(
-        "written",
+        "written, shown",
         [
-            pytest.param("Psalm 1:1-2 Lorem", id="an unknown last word"),
-            pytest.param("Psalm 1:1-2", id="no translation at all"),
+            pytest.param("Psalm 1:1-2 Lorem", "'Psalm 1:1-2 ...'", id="an unknown last word"),
+            pytest.param("Psalm 1:1-2", "'Psalm 1:1-2'", id="no translation at all"),
         ],
     )
-    def test_reading_with_no_translation_code(self, written: str) -> None:
+    def test_reading_with_no_translation_code(self, written: str, shown: str) -> None:
         """When a reading does not end with a known code, parse_description should ask for one.
 
         Function under test: :func:`songsheets.service.description.parse_description`
@@ -515,7 +515,7 @@ class TestParseDescription:
 
         # Assert
         assert problems == (
-            f"line 3: the reading {written!r} must end with a translation code, such as ESV "
+            f"line 3: the reading {shown} must end with a translation code, such as ESV "
             "or CSB (Psalm 1:1-2 ESV)",
         )
 
@@ -578,8 +578,7 @@ class TestParseDescription:
                 "date: 2026-01-04\nlyrics-file: skip last "
                 + "\u0663"
                 + " songs\nsong Lorem | key G\n",
-                "line 2: lyrics-file: takes none or skip last N songs, not "
-                "'skip last \u0663 songs'",
+                "line 2: lyrics-file: takes none or skip last N songs, not 'skip last ...'",
                 id="skip last in Arabic-Indic digits",
             ),
         ],
@@ -647,6 +646,110 @@ class TestParseDescription:
 
         # Assert
         assert [problem.split(":")[0] for problem in problems] == ["line 3", "line 4", "line 5"]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(
+                with_lines("song Ipsum | key G | text: ALPHA BETA GAMMA DELTA"), id="text"
+            ),
+            pytest.param(with_lines("song Ipsum | key G | txt: ALPHA BETA GAMMA DELTA"), id="txt"),
+            pytest.param(
+                with_lines("song Ipsum | key G | bogus ALPHA BETA GAMMA DELTA"), id="bogus"
+            ),
+            pytest.param(with_lines("song Ipsum | key ALPHA BETA GAMMA DELTA"), id="key"),
+            pytest.param(with_lines("song Ipsum | key D,E,F ALPHA BETA GAMMA"), id="three keys"),
+            pytest.param(with_lines("song Ipsum | key G | capo ALPHA BETA GAMMA"), id="capo"),
+            pytest.param(with_lines("song Ipsum | key G | hymnal ALPHA BETA GAMMA"), id="hymnal"),
+            pytest.param(with_lines("song Ipsum | key G | skip a,,b ALPHA BETA GAMMA"), id="skip"),
+            pytest.param(
+                with_lines("item Ipsum | lyrics-heading ALPHA BETA GAMMA DELTA"),
+                id="lyrics-heading",
+            ),
+            pytest.param(with_lines("reading ALPHA BETA GAMMA DELTA"), id="no translation"),
+            pytest.param(with_lines("reading ALPHA BETA GAMMA ESV"), id="no paragraphs or text"),
+            pytest.param(
+                with_lines("reading Psalm 1 ESV | paragraphs ALPHA BETA GAMMA DELTA"),
+                id="paragraphs",
+            ),
+            pytest.param("date: ALPHA BETA GAMMA DELTA\nsong Lorem | key G\n", id="date"),
+            pytest.param(
+                "date: 2026-01-04\nlyrics-file: ALPHA BETA GAMMA DELTA\nsong Lorem | key G\n",
+                id="lyrics-file",
+            ),
+        ],
+    )
+    def test_faults_show_at_most_two_words_of_a_value(self, text: str) -> None:
+        """When a line is faulty, parse_description should not print more than two words of it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems
+        assert "GAMMA" not in "\n".join(problems)
+
+    def test_lyrics_heading_fault_shows_no_text(self) -> None:
+        """When lyrics-heading is given a value, parse_description should show two words at most.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Ipsum | lyrics-heading ALPHA BETA GAMMA")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: lyrics-heading takes no value, not 'ALPHA BETA ...'",)
+
+    def test_date_fault_shows_two_words_at_most(self) -> None:
+        """When the date is not a date, parse_description should show two words of it at most.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: ALPHA BETA GAMMA\nsong Lorem | key G\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 1: date: takes a date written 2026-01-04, not 'ALPHA BETA ...'",)
+
+    def test_misplaced_option_shows_only_its_name(self) -> None:
+        """When a line has an option it does not take, parse_description should name it only.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum | key G | text: ALPHA BETA")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 3: song lines take key, arrangement, capo, note:, chart:, skip, hymnal; "
+            "not 'text:'",
+        )
+
+    def test_capo_note_warning_shows_two_words_at_most(self) -> None:
+        """When a note mentions a capo, parse_description should quote two words of it at most.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum | key G | note: capo ALPHA BETA GAMMA")
+
+        # Act
+        warnings = parse_description(text).warnings
+
+        # Assert
+        assert len(warnings) == 1
+        assert "GAMMA" not in warnings[0]
 
 
 class TestReadDescription:

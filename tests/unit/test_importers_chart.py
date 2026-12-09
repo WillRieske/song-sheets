@@ -281,6 +281,29 @@ class TestReadChartReferenceKey:
         # Assert
         assert [found for found in result.notes if "file name" in found.text] == []
 
+    def test_a_sharp_major_key_in_the_name_is_respelled_and_noted(self) -> None:
+        """When the file name gives a key the house list spells another way, it should be changed.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "Ab"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - G#.docx")
+
+        # Assert
+        assert result.song.key == "Ab"
+        assert (NoteKind.CHANGED, "reference key Ab, from G#") in notes_of(result)
+
     def test_a_lowercase_key_line_falls_back_to_the_file_name(self) -> None:
         """When the ``Key:`` line holds a lowercase letter, the import should use the name's key.
 

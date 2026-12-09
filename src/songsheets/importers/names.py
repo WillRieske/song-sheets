@@ -14,9 +14,11 @@ from pathlib import PurePath
 from songsheets.chords import ChordError, check_key, relative_major
 
 _KEY = r"[A-G][#b]?m?"
-_TAIL = re.compile(rf"(?P<keys>#|{_KEY}(?:,{_KEY})*)(?=$|[\s(])(?P<rest>.*)")
+_GROUPS = re.compile(r"(?:\([^()]*\)\s*)+")
+_SEPARATOR = re.compile(r" [" + chr(0x2013) + chr(0x2014) + "] ")
+_TAIL = re.compile(rf"(?P<keys>#|{_KEY}(?:,\s*{_KEY})*)(?=$|[\s(])(?P<rest>.*)")
 _CAPO = re.compile(
-    rf"(?:(?<!\w)(?P<shape>(?-i:{_KEY}))\s+)?capo\s+(?P<fret>\d+)",
+    rf"(?:(?<!\w)(?P<shape>(?-i:{_KEY}))\s+)?capo\s*(?P<fret>\d+)",
     re.IGNORECASE,
 )
 
@@ -46,7 +48,7 @@ def read_chart_name(file_name: str) -> ChartName | None:
 
     The file type is ignored, in any letter case.
     """
-    stem = PurePath(file_name).stem
+    stem = _SEPARATOR.sub(" - ", PurePath(file_name).stem)
     head, separator, tail = stem.rpartition(" - ")
     if not separator or not head:
         return None
@@ -54,9 +56,12 @@ def read_chart_name(file_name: str) -> ChartName | None:
     if match is None:
         return None
     rest = match["rest"].strip()
-    note = rest[1:-1].strip() if rest.startswith("(") and rest.endswith(")") else rest
+    if _GROUPS.fullmatch(rest) is not None:
+        note = "; ".join(group.strip() for group in re.findall(r"\(([^()]*)\)", rest))
+    else:
+        note = rest
     numbers = match["keys"] == "#"
-    keys: tuple[str, ...] = () if numbers else tuple(match["keys"].split(","))
+    keys: tuple[str, ...] = () if numbers else tuple(re.split(r",\s*", match["keys"]))
     capo = _CAPO.search(rest)
     if capo is not None and capo["shape"] and capo["shape"] not in keys:
         keys = (*keys, capo["shape"])

@@ -33,6 +33,9 @@ from songsheets.importers.result import (
     withhold_license,
 )
 
+# A sharp or flat major key the house list spells another way (``G#`` is ``Ab``); read as that
+# key, and noted as changed like a minor key's relative major.
+_RESPELLED = {"G#": "Ab", "D#": "Eb", "A#": "Bb", "Cb": "B", "E#": "F", "B#": "C", "Fb": "E"}
 _MODULATE = re.compile(
     r"[;,]?\s*modulate\s+to\s+(?P<key>(?-i:[A-G][#b]?m?))(?![\w#])\s*[;,]?", re.IGNORECASE
 )
@@ -166,7 +169,9 @@ def _reference_key(
     try:
         key, minor = major_key(written)
     except ChordError as error:
-        raise SongImportError(f"the key {written!r} from {origin}: {error}") from error
+        if written not in _RESPELLED:
+            raise SongImportError(f"the key {written!r} from {origin}: {error}") from error
+        key, minor = _RESPELLED[written], True
     if minor:
         notes.changed(f"reference key {key}, from {written}")
         return key, f"{key}, from {written} in {origin}"

@@ -5,6 +5,9 @@ import pytest
 from songsheets.chords import ChordError
 from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key
 
+EN = chr(0x2013)
+EM = chr(0x2014)
+
 
 class TestReadChartName:
     """Tests of :func:`songsheets.importers.names.read_chart_name`."""
@@ -19,6 +22,9 @@ class TestReadChartName:
             ("Lorem Ipsum - D,E.docx", ("D", "E"), False),
             ("Lorem Ipsum - Bm.doc", ("Bm",), False),
             ("Lorem - Ipsum - G.txt", ("G",), False),
+            ("Lorem Ipsum - G, A.docx", ("G", "A"), False),
+            (f"Lorem Ipsum {EN} G.docx", ("G",), False),
+            (f"Lorem {EM} Ipsum {EN} D,E.docx", ("D", "E"), False),
         ],
     )
     def test_a_plain_name_gives_its_keys(
@@ -50,6 +56,12 @@ class TestReadChartName:
             ("Lorem - G (a capo 2).docx", ChartName(("G",), False, 2, "a capo 2")),
             ("Lorem - G (large print).docx", ChartName(("G",), False, None, "large print")),
             ("Lorem - C chords.txt", ChartName(("C",), False, None, "chords")),
+            ("Lorem - G capo3.docx", ChartName(("G",), False, 3, "capo3")),
+            (
+                "Lorem - G (capo 2) (capo 3).docx",
+                ChartName(("G",), False, 2, "capo 2; capo 3"),
+            ),
+            ("Lorem - D, E large.docx", ChartName(("D", "E"), False, None, "large")),
         ],
     )
     def test_a_name_with_a_note_is_not_plain(self, file_name: str, expected: ChartName) -> None:

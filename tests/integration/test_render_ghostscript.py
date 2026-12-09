@@ -98,13 +98,18 @@ class TestPageCount:
         """
         assert page_count(chart_pdf) == 3
 
-    def test_parentheses_in_the_path_are_escaped(self, tmp_path: Path, sample_pdf: Path) -> None:
-        """When the folder name holds parentheses, page_count should still read the file.
+    @pytest.mark.parametrize(
+        "name", ["lorem (ipsum", "lorem ) (ipsum", "lorem;ipsum", "lorem%dipsum"]
+    )
+    def test_odd_characters_in_the_pdfs_folder_name_are_read(
+        self, tmp_path: Path, sample_pdf: Path, name: str
+    ) -> None:
+        """When the PDF's folder name holds ( ) ; or %d, page_count should still read the file.
 
         Function under test: :func:`songsheets.render.ghostscript.page_count`
         """
-        # Arrange
-        folder = tmp_path / "lorem (ipsum) dolor"
+        # Arrange: Ghostscript splits --permit-file-read at ";", so the file is copied first.
+        folder = tmp_path / name
         folder.mkdir()
         pdf = folder / "x.pdf"
         shutil.copyfile(sample_pdf, pdf)
@@ -114,6 +119,26 @@ class TestPageCount:
 
         # Assert
         assert count == 1
+
+    @pytest.mark.parametrize("name", ["lorem (ipsum", "lorem ) (ipsum", "lorem;ipsum"])
+    def test_odd_characters_in_the_temporary_folder_are_read(
+        self, tmp_path: Path, sample_pdf: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """When the temporary folder's name holds ( ) or ;, page_count should still work.
+
+        Function under test: :func:`songsheets.render.ghostscript.page_count`
+        """
+        # Arrange
+        temp = tmp_path / name
+        temp.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+        # Act
+        count = page_count(sample_pdf)
+
+        # Assert
+        assert count == 1
+        assert list(temp.iterdir()) == []
 
     def test_a_non_ascii_folder_name_is_read(self, tmp_path: Path, sample_pdf: Path) -> None:
         """When the folder name holds non-ASCII letters, page_count should still read the file.

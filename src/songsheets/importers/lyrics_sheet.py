@@ -36,7 +36,8 @@ from songsheets.importers.result import (
 )
 from songsheets.profile import ROADMAP_TOKENS
 
-_MARKER = re.compile(r"\((?P<label>[^()]*?)\s*(?:x(?P<times>\d+))?\)", re.IGNORECASE)
+_PARENTHESES = re.compile(r"\((?P<inner>[^()]*)\)")
+_REPEAT = re.compile(r"(?P<label>.*?)\s*(?:x(?P<after>\d+)|(?P<before>\d+)x)?", re.IGNORECASE)
 _LONGEST_SLIDE = 6
 _TOKEN_OF = {label: token for token, label in ROADMAP_TOKENS.items()}
 
@@ -47,7 +48,8 @@ class _Block:
 
     number: int
     lines: list[SourceLine] = field(default_factory=list)
-    markers: list[tuple[str, int]] = field(default_factory=list)
+    markers: list[tuple[str, int, int]] = field(default_factory=list)
+    """Each marker as (label, times, line number); the label is empty for a bare count."""
     ends_verse: bool = False
     """A blank-slide note (or another note line) follows: the verse it is part of ends."""
 
@@ -71,6 +73,31 @@ def _token(label: str) -> str | None:
     return initial + number if number.isdigit() else initial
 
 
+def _read_marker(text: str) -> tuple[str, int] | None:
+    """Return (label, times) when ``text`` is a repeat marker, or ``None`` when it is words.
+
+    A line wholly in parentheses is a marker only when its label resolves to a road map token
+    (``Chorus``, ``Verse 1``) or it is just a count (``x2``, ``2x``); anything else is a lyric
+    line, such as an echo.
+    """
+    found = _PARENTHESES.fullmatch(text)
+    if found is None:
+        return None
+    parts = _REPEAT.fullmatch(found["inner"].strip())
+    if parts is None:
+        return None
+    label = parts["label"].strip()
+    times = parts["after"] or parts["before"]
+    if (label and _token(label) is None) or (not label and times is None):
+        return None
+    return label, int(times or 1)
+
+
+def _letters_of(text: str) -> str:
+    """Return the letters and digits of ``text`` in lower case: what makes two lines the same."""
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
 def _repeated(token: str, times: int) -> list[str]:
     """Return road map tokens for a section sung ``times`` times: ``CC``, or ``V1``, ``V1``."""
     return [token * times] if token.isalpha() else [token] * times
@@ -86,12 +113,15 @@ def _blocks(lines: Sequence[SourceLine], notes: NoteList) -> list[_Block]:
         if style is None:
             current = None
             continue
-        marker = _MARKER.fullmatch(text)
+        marker = _read_marker(text)
         if marker is not None:
-            if current is None:
+            label, times = marker
+            if current is None and not label and blocks and blocks[-1].lines:
+                current = blocks[-1]
+            elif current is None:
                 current = _Block(line.number)
                 blocks.append(current)
-            current.markers.append((marker["label"].strip(), int(marker["times"] or 1)))
+            current.markers.append((label, times, line.number))
             continue
         if style.italic or text.startswith("["):
             notes.left_out(f"line {line.number}: a note on the lyrics sheet was not kept")
@@ -178,14 +208,19 @@ def _slide_sizes(count: int) -> list[int]:
     return sizes
 
 
-def _close_verse(verse: Section | None, slides: list[int], notes: NoteList) -> None:
+def _close_verse(
+    sections: list[Section], open_verse: int | None, slides: list[int], notes: NoteList
+) -> None:
     """Note a joined verse whose slide breaks the four-line rule would not rebuild."""
-    if verse is not None and slides != _slide_sizes(sum(slides)):
+    if open_verse is None:
+        return
+    built = _slide_sizes(sum(slides))
+    if slides != built:
         given = ", ".join(str(size) for size in slides)
-        built = ", ".join(str(size) for size in _slide_sizes(sum(slides)))
+        cut = ", ".join(str(size) for size in built)
         notes.left_out(
-            f"{verse.label}: its slide breaks ({given} lines) are not kept; a slide sheet "
-            f"built from the source cuts it {built}"
+            f"{sections[open_verse].label}: its slide breaks ({given} lines) are not kept; a "
+            f"slide sheet built from the source cuts it {cut}"
         )
 
 
@@ -214,9 +249,10 @@ def _sections(
                 if clean.joined:
                     notes.changed(f"line {line.number}: joined {clean.joined} word(s)")
                 lyric_lines.append(Line(kind=LineKind.LYRIC, lyric=clean.text))
-            words = "\n".join(line.lyric for line in lyric_lines).casefold()
+            words = "\n".join(_letters_of(line.lyric) for line in lyric_lines)
+            long_block = join and len(block.lines) > _LONGEST_SLIDE
             if block.bold:
-                _close_verse(None if open_verse is None else sections[open_verse], slides, notes)
+                _close_verse(sections, open_verse, slides, notes)
                 open_verse = None
                 if words in choruses:
                     token = choruses[words]
@@ -231,30 +267,43 @@ def _sections(
                         )
                     sections.append(Section(SectionKind.CHORUS, label, tuple(lyric_lines)))
                 roadmap.append(token)
-            elif open_verse is not None:
+            elif open_verse is not None and not long_block:
                 verse = sections[open_verse]
                 sections[open_verse] = replace(verse, lines=verse.lines + tuple(lyric_lines))
                 slides.append(len(lyric_lines))
                 token = f"V{verses}"
             else:
+                if long_block:
+                    _close_verse(sections, open_verse, slides, notes)
+                    open_verse = None
+                    notes.guessed(
+                        f"line {block.number}: a block longer than a slide was kept as a verse "
+                        "of its own"
+                    )
                 verses += 1
                 token = f"V{verses}"
                 sections.append(Section(SectionKind.VERSE, f"Verse {verses}", tuple(lyric_lines)))
                 roadmap.append(token)
-                if join:
+                if join and not long_block:
                     open_verse = len(sections) - 1
                     slides = [len(lyric_lines)]
         if block.markers or block.ends_verse:
-            _close_verse(None if open_verse is None else sections[open_verse], slides, notes)
+            _close_verse(sections, open_verse, slides, notes)
             open_verse = None
-        for label, times in block.markers:
+        for label, times, number in block.markers:
             marked = _token(label) if label else token
             if not marked:
-                notes.left_out(f"line {block.number}: a repeat marker that was not read")
+                notes.left_out(f"line {number}: a repeat marker that was not read")
                 continue
+            if label and marked not in {f"V{n}" for n in range(1, verses + 1)} | set(
+                choruses.values()
+            ):
+                notes.guessed(
+                    f"line {number}: a repeat marker names a section the sheet does not have"
+                )
             if label:
                 roadmap.extend(_repeated(marked, times))
             else:
                 roadmap[-1:] = _repeated(marked, times)
-    _close_verse(None if open_verse is None else sections[open_verse], slides, notes)
+    _close_verse(sections, open_verse, slides, notes)
     return sections, roadmap

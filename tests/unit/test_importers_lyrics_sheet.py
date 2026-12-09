@@ -1,11 +1,19 @@
 """Unit tests for :mod:`songsheets.importers.lyrics_sheet` (spec sections 4.1 and 12.3)."""
 
+import pytest
+
 from songsheets.chordpro import Line, LineKind, Section, SectionKind
 from songsheets.docx_io import Document, Run
 from songsheets.docx_io import Line as DocxLine
 from songsheets.importers.lines import word_lines
 from songsheets.importers.lyrics_sheet import read_lyrics_sheet
-from songsheets.importers.result import Imported, ImportOptions, NoteKind, SourceKind
+from songsheets.importers.result import (
+    Imported,
+    ImportOptions,
+    NoteKind,
+    SongImportError,
+    SourceKind,
+)
 from tests.chart_helpers import authors, ccli, chart, spacer, title
 
 
@@ -156,7 +164,8 @@ class TestReadLyricsSheet:
         assert [item.label for item in result.song.body] == ["Chorus", "Chorus 2"]  # type: ignore[union-attr]
         assert result.song.roadmap == "C-C2-C-V1"
         assert [(found.kind, found.text) for found in result.notes] == [
-            (NoteKind.GUESSED, "line 6: a bold block with other words read as Chorus 2")
+            (NoteKind.GUESSED, "line 6: a bold block with other words read as Chorus 2"),
+            (NoteKind.GUESSED, "line 9: a repeat marker names a section the sheet does not have"),
         ]
 
     def test_plain_slides_in_a_row_are_one_verse(self) -> None:
@@ -261,6 +270,198 @@ class TestReadLyricsSheet:
         assert result.song.title is None
         assert any("title" in found.text for found in result.notes)
         assert all("0012345" not in found.text for found in result.notes)
+
+
+class TestReadLyricsSheetMarkers:
+    """Tests of how read_lyrics_sheet tells a repeat marker from a line in parentheses."""
+
+    def test_a_line_in_parentheses_that_is_no_marker_is_kept_as_words(self) -> None:
+        """When an echo line is wholly in parentheses, it should stay a lyric line.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem ipsum"), words("(Dolor sit)"), words("(Dolor x2)"))
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.body == (
+            Section(
+                SectionKind.VERSE, "Verse 1", lines("Lorem ipsum", "(Dolor sit)", "(Dolor x2)")
+            ),
+        )
+        assert [found.kind for found in result.notes] == [NoteKind.GUESSED, NoteKind.GUESSED]
+
+    def test_a_count_written_before_the_x_is_read_like_one_after_it(self) -> None:
+        """When a marker reads ``(2x)``, it should double the block above like ``(x2)``.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem ipsum"),
+            spacer(),
+            words("Amet lorem", bold=True),
+            marker("(2x)"),
+            spacer(),
+            words("Sit amet"),
+            marker("(Chorus)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.roadmap == "V1-CC-V2-C"
+
+    def test_a_count_marker_after_a_blank_line_repeats_the_block_above(self) -> None:
+        """When ``(x2)`` follows a blank line, it should still double the block before it.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem ipsum"),
+            spacer(),
+            words("Amet lorem", bold=True),
+            spacer(),
+            marker("(x2)"),
+            spacer(),
+            words("Sit amet"),
+            marker("(Chorus)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.roadmap == "V1-CC-V2-C"
+        assert all(found.kind is not NoteKind.LEFT_OUT for found in result.notes)
+
+    def test_refrain_is_read_as_the_chorus(self) -> None:
+        """When a marker says ``(Refrain)``, it should repeat the chorus.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Amet lorem", bold=True), spacer(), words("Lorem"), marker("(Refrain)")
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.roadmap == "C-V1-C"
+
+    def test_a_marker_for_a_section_the_sheet_lacks_is_noted(self) -> None:
+        """When a marker names a chorus the sheet does not have, it should be noted by line.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem ipsum"), marker("(Chorus)"))
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert [(found.kind, found.text) for found in result.notes] == [
+            (NoteKind.GUESSED, "line 5: a repeat marker names a section the sheet does not have"),
+            (
+                NoteKind.GUESSED,
+                "plain slides in a row were joined into one verse, up to each chorus, "
+                "repeat marker or blank slide; check where the verses divide",
+            ),
+        ]
+
+    def test_a_chorus_repeated_with_other_case_or_punctuation_is_the_same_chorus(self) -> None:
+        """When a bold block differs from the chorus only in case or punctuation, it is the chorus.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(
+            words("Lorem, ipsum", bold=True),
+            spacer(),
+            words("Dolor sit"),
+            spacer(),
+            words("LOREM ipsum!", bold=True),
+            marker("(Verse 1)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert [item.label for item in result.song.body] == ["Chorus", "Verse 1"]  # type: ignore[union-attr]
+        assert result.song.roadmap == "C-V1-C-V1"
+
+    def test_a_block_longer_than_a_slide_is_a_verse_of_its_own(self) -> None:
+        """When a slide sheet has a long block, it should not join the verses around it.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        long_block = [
+            words(text) for text in ("Lorem", "Ipsum", "Dolor", "Sit", "Amet", "Sed", "Do")
+        ]
+        document = sheet(
+            words("Lorem ipsum"),
+            spacer(),
+            *long_block,
+            spacer(),
+            words("Dolor sit"),
+            marker("(x2)"),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert [(item.label, len(item.lines)) for item in result.song.body] == [  # type: ignore[union-attr]
+            ("Verse 1", 1),
+            ("Verse 2", 7),
+            ("Verse 3", 1),
+        ]
+        assert result.song.roadmap == "V1-V2-V3-V3"
+        assert "line 6: a block longer than a slide was kept as a verse of its own" in [
+            found.text for found in result.notes
+        ]
+
+
+class TestReadLyricsSheetNotes:
+    """Tests of the notes and errors of read_lyrics_sheet."""
+
+    def test_a_different_license_is_noted_without_its_number(self) -> None:
+        """When the CCLI line names another license, the note should not hold the number.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem ipsum"))
+
+        # Act
+        result = read_lyrics_sheet(word_lines(document), ImportOptions(ccli_license="11111"))
+
+        # Assert
+        texts = [found.text for found in result.notes]
+        assert "the CCLI line names a different license number; it was not kept" in texts
+        assert all("11111" not in text and "00000" not in text for text in texts)
+
+    def test_a_sheet_with_no_words_is_an_error(self) -> None:
+        """When a sheet holds only a title, authors and CCLI line, read_lyrics_sheet should raise.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet()
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match="the lyrics sheet holds no words"):
+            read(document)
 
 
 class TestReadLyricsSheetBracketsAndBraces:

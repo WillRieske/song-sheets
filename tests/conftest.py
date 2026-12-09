@@ -39,3 +39,28 @@ def pytest_configure(config: pytest.Config) -> None:
             "A fitness test is switched off or never collected, so its rule would go "
             "unchecked with the run green:" + "".join(f"\n  {line}" for line in unreachable)
         )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Add the `@group` suffix to the id of each `xdist_group` test, on an xdist worker.
+
+    `--dist loadgroup` sends the tests whose id ends in the same `@group` to one worker; the
+    render tests rely on it so that only one of them starts LibreOffice at a time. xdist 3.8
+    adds the suffix by setting `item._nodeid`, but pytest 9.2 keeps the id in `item._id`,
+    so the suffix is lost and the group's tests spread over every worker. This hook runs after
+    xdist's and adds the suffix only where it is still missing, so it does nothing on a pytest
+    or xdist version where xdist's own suffix holds.
+    """
+    if not getattr(config.option, "loadgroup", False):  # set only on a loadgroup worker
+        return
+    for item in items:
+        names = {
+            str(mark.args[0] if mark.args else mark.kwargs.get("name", "default"))
+            for mark in item.iter_markers("xdist_group")
+        }
+        if not names:
+            continue
+        suffix = "@" + "_".join(sorted(names))
+        if not item.nodeid.endswith(suffix):
+            item._id = type(item._id).parse(item.nodeid + suffix)

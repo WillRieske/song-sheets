@@ -64,3 +64,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         suffix = "@" + "_".join(sorted(names))
         if not item.nodeid.endswith(suffix):
             item._id = type(item._id).parse(item.nodeid + suffix)
+        if not item.nodeid.endswith(suffix):
+            raise pytest.UsageError(
+                f"Could not add {suffix} to the id of {item.nodeid}: this pytest keeps its test "
+                "ids somewhere the conftest hook does not set, so the render tests would spread "
+                "over every xdist worker and start LibreOffice at the same time."
+            )

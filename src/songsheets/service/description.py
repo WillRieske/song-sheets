@@ -8,6 +8,7 @@ ignored. Every fault in the text is collected and reported together, each naming
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -28,6 +29,8 @@ _COLON_OPTIONS = ("note:", "chart:", "text:")
 _SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "hymnal")
 _ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
 _READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
+# CRLF, CR and LF each end one line; a lone CR must, or the next line is read as an option.
+_LINE_END = re.compile(r"\r\n|\r|\n")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # [0-9], not \d: \d also matches other scripts' digits, which the paragraphs plan's
 # notes.parse_range refuses, so both read a range by one rule; every number here is read so.
@@ -101,7 +104,11 @@ def parse_description(text: str) -> Service:
 
     """
     reader = _Reader()
-    for number, raw in enumerate(text.removeprefix("\ufeff").split("\n"), start=1):
+    for number, raw in enumerate(_LINE_END.split(text.removeprefix("\ufeff")), start=1):
+        if any(unicodedata.category(char) == "Cc" and char != "\t" for char in raw):
+            # Checked before strip(), which would hide one at either end; no text is named.
+            reader.fail(number, "holds a control character")
+            continue
         line = raw.strip()
         if not line:
             continue

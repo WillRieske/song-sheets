@@ -599,25 +599,146 @@ class TestParseDescription:
     @pytest.mark.parametrize(
         "separator",
         [
-            pytest.param("\r" + "\n", id="CRLF"),
+            pytest.param("\r\n", id="CRLF"),
             pytest.param("\n", id="LF"),
+            pytest.param("\r", id="CR"),
         ],
     )
     def test_line_numbers_follow_the_editor(self, separator: str) -> None:
-        """When a line holds a form feed, parse_description should count lines as an editor.
+        """When a line holds a form feed, parse_description should fault it and keep counting.
 
-        The text is tried with LF and with CRLF line ends.
+        The text is tried with each kind of line end.
 
         Function under test: :func:`songsheets.service.description.parse_description`
         """
         # Arrange
-        text = separator.join(["date: 2026-01-04", "item Lorem" + "\x0c" + "Ipsum", "song Ipsum"])
+        text = separator.join(["date: 2026-01-04", "item Lorem\x0cIpsum", "song Ipsum"])
 
         # Act
         problems = problems_of(text)
 
         # Assert
-        assert problems == ("line 3: song has no key option (key D, or key D,E for a key change)",)
+        assert problems == (
+            "line 2: holds a control character",
+            "line 3: song has no key option (key D, or key D,E for a key change)",
+        )
+
+    def test_lone_carriage_return_ends_a_line(self) -> None:
+        """When a line ends with a lone carriage return, parse_description should start a new one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\rsong Lorem | key D | note: Ipsum\ritem Prayer\r"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert [type(item) for item in service.items] == [SongEntry, ServiceSection]
+        assert service.songs[0].note == "Ipsum"
+
+    def test_mixed_line_ends(self) -> None:
+        """When line ends are mixed, parse_description should count each one as one line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\r\nsong Lorem | key D\ritem Prayer\nsong Ipsum\r\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 4: song has no key option (key D, or key D,E for a key change)",)
+
+    def test_carriage_return_in_a_note_does_not_hide_the_next_line(self) -> None:
+        """When a note holds a carriage return, parse_description should keep the next line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | note: Ipsum\ritem Closing")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        sections = [item for item in service.items if isinstance(item, ServiceSection)]
+        assert [section.heading for section in sections] == ["Prayer", "Closing"]
+        assert sections[0].note == "Ipsum"
+
+    @pytest.mark.parametrize(
+        "character",
+        [
+            pytest.param("\x0b", id="vertical tab"),
+            pytest.param("\x0c", id="form feed"),
+            pytest.param("\x00", id="null"),
+            pytest.param("\x7f", id="delete"),
+            pytest.param("\x85", id="next line"),
+        ],
+    )
+    def test_control_character_is_a_fault(self, character: str) -> None:
+        """When a line holds a control character, parse_description should fault it, naming no text.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | note: Ipsum" + character + "dolor")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: holds a control character",)
+
+    def test_control_character_alone_on_a_line_is_a_fault(self) -> None:
+        """When a line is only a control character, parse_description should not skip it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("\x0b")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: holds a control character",)
+
+    def test_tab_is_not_a_control_fault(self) -> None:
+        """When a line holds a tab, parse_description should read it as before.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | note: Lorem\tIpsum")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        section = service.items[1]
+        assert isinstance(section, ServiceSection)
+        assert section.note == "Lorem\tIpsum"
+
+    def test_line_separator_is_not_a_line_end(self) -> None:
+        """When a line holds U+2028, parse_description should not split it or fault it.
+
+        U+2028 is a separator (category Zl), not a control character.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Lorem\u2028Ipsum")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        section = service.items[1]
+        assert isinstance(section, ServiceSection)
+        assert section.heading == "Lorem\u2028Ipsum"
 
     def test_leading_byte_order_mark_is_dropped(self) -> None:
         """When the text starts with a byte order mark, parse_description should ignore it.

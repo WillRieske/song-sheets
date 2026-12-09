@@ -132,6 +132,11 @@ def spaced(doc: Document, after: int | None, line_spacing: int | None = 240) -> 
     )
 
 
+def _is_empty_line(item: Line) -> bool:
+    """Whether a line holds no text other than spaces."""
+    return not "".join(r.text for r in item.runs).strip(" ")
+
+
 def fixture(name: str) -> Document:
     """Read one of the four Lorem Ipsum fixture samples."""
     return read_docx(FIXTURES / f"lorem-sample-{name}.docx")
@@ -1905,6 +1910,75 @@ class TestCheckDocument:
 
         # Assert
         assert findings == []
+
+    @pytest.mark.parametrize(
+        ("rule", "expected"),
+        [
+            ("page", {"6.2"}),
+            ("footer", {"1.1"}),
+            ("left behind", {"1.3 item 2"}),
+            ("paragraphs", {"6.1"}),
+            ("paragraph spacing", {"3A item 2"}),
+            ("runs", {"6.3"}),
+            ("spacers", {"1.4 item 1"}),
+            ("ends", {"6.6"}),
+            ("chart lines", {"2.3 label line item 1"}),
+        ],
+    )
+    def test_runs_every_rule(self, rule: str, expected: set[str]) -> None:
+        """When a sheet breaks one rule, check_document should report exactly that rule.
+
+        One break for each of the nine checks it runs, so dropping any one of them is caught.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        doc = fixture("keyed")
+        lines = doc.paragraphs[0].lines
+        kind = KEYED
+        last = max(i for i, item in enumerate(lines) if not _is_empty_line(item))
+        broken: Document
+        if rule == "page":
+            broken = replace(doc, page=PageSetup(margin_top=500))
+        elif rule == "footer":
+            broken = replace(doc, footer=PACKET_FOOTER)
+        elif rule == "left behind":
+            broken = replace(doc, left_behind={"underlined text": 1})
+        elif rule == "paragraphs":
+            first = replace(doc.paragraphs[0], lines=lines[:31])
+            broken = replace(doc, paragraphs=(first, replace(first, lines=lines[31:])))
+        elif rule == "paragraph spacing":
+            chart_part = fixture("keyed").paragraphs[0].lines
+            broken = spaced(
+                document(
+                    (line(run("Lorem 22, 2026")),),
+                    chart_part,
+                    page=PageSetup(margin_bottom=720, margin_left=432, margin_right=720),
+                    footer=PACKET_FOOTER,
+                ),
+                400,
+            )
+            kind = COMBINED
+        elif rule == "runs":
+            broken = _with_lines(doc, tuple(_resized(item, 12.0, 11.0) for item in lines))
+        elif rule == "spacers":
+            broken = _with_lines(doc, (*lines[:3], lines[3], *lines[3:]))
+        elif rule == "ends":
+            ccli = lines[last]
+            text = replace(ccli.runs[0], text="Lorem ipsum")
+            broken = _with_lines(
+                doc, (*lines[:last], replace(ccli, runs=(text,)), *lines[last + 1 :])
+            )
+        else:
+            old = lines[32]
+            new = replace(old, runs=(replace(old.runs[0], text="Turn  "), *old.runs[1:]))
+            broken = _with_lines(doc, (*lines[:32], new, *lines[33:]))
+
+        # Act
+        findings = check_document(broken, kind)
+
+        # Assert
+        assert rules(findings) == expected
 
     def test_quotes_at_most_two_words(self) -> None:
         """When many breaks are reported, no output should hold three words of a line in a row.

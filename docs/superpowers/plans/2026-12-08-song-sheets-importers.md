@@ -3480,7 +3480,7 @@ the chart rows of 12.3. `read_chart` puts the earlier tasks together:
     `"<key>, from the file name"`, `"<key>, from <minor> in the file name"`,
     `"<key>, from the keyed chart given"`, `"C, no keyed chart given"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_chart.py`:
 
@@ -4145,7 +4145,7 @@ class TestReadChartHeaderAndCcli:
         assert result.song.copyright == "0000 Lorem"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_chart.py -q --no-testmon
@@ -4153,7 +4153,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.chart'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/chart.py`:
 
@@ -4529,7 +4529,7 @@ def read_chart(
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_chart.py -q --no-testmon
@@ -4541,7 +4541,7 @@ uv run lint-imports
 
 Expected: `26 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/chart.py tests/unit/test_importers_chart.py
@@ -4552,6 +4552,8 @@ git commit -m "feat(importers): read a chart into a song source"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`fef72dc`):** diverged — `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2).
 
 ### Task 11: Reading a lyrics sheet
 
@@ -6098,6 +6100,7 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 |---|---|---|
 | 2 | `743ba6f` | `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. |
 | 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). |
+| 10 | `fef72dc` | `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). |
 
 ## Resume State
 

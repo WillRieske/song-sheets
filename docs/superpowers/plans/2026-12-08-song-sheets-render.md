@@ -2631,7 +2631,7 @@ Three functions, each one Ghostscript run:
 - Produces, in `tests/integration/render_helpers.py`: `FLAT = chr(0x266D)`,
   `def lorem_chart(paragraph_count: int) -> Document`.
 
-- [ ] **Step 1: Add the Lorem chart helper**
+- [x] **Step 1: Add the Lorem chart helper**
 
 Add to `tests/integration/render_helpers.py`, with the import
 `from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run` at the top and
@@ -2667,7 +2667,7 @@ def lorem_chart(paragraph_count: int) -> Document:
     )
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/integration/test_render_ghostscript.py`:
 
@@ -2949,12 +2949,12 @@ class TestCharacters:
             characters(_not_a_pdf(tmp_path))
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.ghostscript'`.
 
-- [ ] **Step 4: Write `ghostscript.py`**
+- [x] **Step 4: Write `ghostscript.py`**
 
 Create `src/songsheets/render/ghostscript.py`:
 
@@ -3119,14 +3119,14 @@ from .ghostscript import GHOSTSCRIPT_TIMEOUT_S, characters, page_count, page_ima
 and add `"GHOSTSCRIPT_TIMEOUT_S"`, `"characters"`, `"page_count"` and `"page_images"` to
 `__all__`, keeping it sorted.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q --no-testmon`
 Expected: PASS (18 tests). If the chart does not come out at exactly three pages on this
 machine, record the measured count in `lorem_chart`'s docstring and the test together;
 do not loosen the assertion to a range.
 
-- [ ] **Step 6: Run the checks**
+- [x] **Step 6: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -3137,7 +3137,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: all pass.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/render/ghostscript.py src/songsheets/render/__init__.py tests/integration/render_helpers.py tests/integration/test_render_ghostscript.py
@@ -3146,6 +3146,8 @@ git add src/songsheets/render/ghostscript.py src/songsheets/render/__init__.py t
 ```bash
 git commit -m "feat(render): page count, page images and character positions from Ghostscript"
 ```
+
+> **As built (`c085579`):** diverged — `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff.
 
 ---
 
@@ -4353,6 +4355,7 @@ process that was running before the run started is the user's; leave it.
 | 2 | `db85cd8` | `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. |
 | 3 | `cd9372b` | `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff. |
 | 4 | `146b287` | `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff. |
+| 5 | `c085579` | `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff. |
 
 ## Resume State
 

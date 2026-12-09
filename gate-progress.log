@@ -16,3 +16,4 @@ c4cfef6 render task 1: fitness + render unit 110 passed
 db85cd8 render task 2: process + fitness 127 passed
 cd9372b render task 3: positions 27 passed
 146b287 render task 4: libreoffice 16 passed
+c085579 render task 5: ghostscript 25 passed

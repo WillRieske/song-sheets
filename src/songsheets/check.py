@@ -87,6 +87,28 @@ _KEY_PART = re.compile(rf"([A-G][#b]?m?)(?: {_NOTE_WORDS})*")
 _NOTE_PART = re.compile(rf"{_NOTE_WORDS}(?: {_NOTE_WORDS})*")
 
 
+_LYRICS_NOTES = ("congregation sheet", "no bridge")
+"""The notes in parentheses a lyrics sheet's name may carry."""
+
+
+def _check_lyrics_notes(name: str, notes: Sequence[str]) -> None:
+    """Refuse a lyrics name with large print or a note the checker does not know.
+
+    Raises:
+        CheckError: A note is ``large print`` (for charts only) or is not in ``_LYRICS_NOTES``.
+            The message starts with ``name``.
+
+    """
+    if "large print" in notes:
+        raise CheckError(f"{name}: large print is for charts only, not for a lyrics sheet")
+    for note in notes:
+        if note and note not in _LYRICS_NOTES:
+            raise CheckError(
+                f"{name}: '{note}' is not a note a lyrics sheet's name may carry; "
+                f"known notes: {', '.join(_LYRICS_NOTES)}"
+            )
+
+
 def _keys_of(tail: str) -> tuple[str, ...]:
     """Return the keys a name's tail gives, or ``()`` when the whole tail is not a key tail.
 
@@ -113,7 +135,8 @@ def kind_from_name(name: str) -> Kind:
     ``- D,E`` (or ``- D, E``) a keyed chart, a key optionally followed by ``capo N`` or
     ``short`` (``- G capo 3``, ``- G,A capo 2``); ``<Song> - lyrics`` and the older
     ``- PPT lyrics`` a slide lyrics sheet; ``- lyrics (congregation sheet)`` a congregation
-    lyrics sheet; ``<m-d-yy> chords`` and ``<m-d-yy> lyrics`` combined files. Notes in
+    lyrics sheet (a lyrics name takes only the notes ``congregation sheet`` and ``no bridge``,
+    and never ``large print``); ``<m-d-yy> chords`` and ``<m-d-yy> lyrics`` combined files. Notes in
     parentheses at the end (``(large print)``, ``(blues, no bridge)``) are read for
     ``large print`` and ``congregation sheet`` only; large print applies to charts and the
     combined chords file. Letter case is ignored except in a key. ``name`` may be a whole
@@ -130,19 +153,21 @@ def kind_from_name(name: str) -> Kind:
     stem = path.stem
     notes: list[str] = []
     while (match := _TRAILING_NOTE.search(stem)) is not None:
-        notes.extend(part.strip().lower() for part in match.group(1).split(","))
+        notes.extend(" ".join(part.lower().split()) for part in match.group(1).split(","))
         stem = stem[: match.start()]
     large_print = "large print" in notes
     combined = _COMBINED_STEM.fullmatch(stem.strip())
     if combined is not None:
         if combined.group(1).lower() == "chords":
             return Kind(Sheet.COMBINED_CHORDS, large_print=large_print)
+        _check_lyrics_notes(name, notes)
         return Kind(Sheet.COMBINED_LYRICS)
     _, dash, tail = stem.rpartition(" - ")
     tail = " ".join(tail.split())
     if dash and tail:
         lowered = tail.lower()
         if lowered in ("lyrics", "ppt lyrics"):
+            _check_lyrics_notes(name, notes)
             if "congregation sheet" in notes:
                 return Kind(Sheet.CONGREGATION_LYRICS)
             return Kind(Sheet.SLIDE_LYRICS)

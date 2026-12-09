@@ -5,6 +5,7 @@ Every document here is Lorem Ipsum, built in code or read from the four fixture 
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -181,7 +182,8 @@ class TestKindFromName:
             ("Lorem Ipsum - PPT Lyrics.docx", SLIDE),
             ("Lorem Ipsum - lyrics (congregation sheet).docx", CONGREGATION),
             ("Lorem Ipsum - lyrics (congregation sheet, no bridge).docx", CONGREGATION),
-            ("Lorem Ipsum - lyrics (large print).docx", SLIDE),
+            ("Lorem Ipsum - lyrics (congregation  sheet).docx", CONGREGATION),
+            ("Lorem Ipsum - G (large  print).docx", LARGE_KEYED),
             ("11-22-26 chords.docx", COMBINED),
             ("11-22-26 chords (large print).docx", Kind(Sheet.COMBINED_CHORDS, large_print=True)),
             ("1-5-27 lyrics.docx", COMBINED_LYRICS),
@@ -234,6 +236,41 @@ class TestKindFromName:
         """
         # Act & Assert
         with pytest.raises(CheckError, match="^" + name.replace(".", r"\.")):
+            kind_from_name(name)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Lorem Ipsum - lyrics (large print).docx",
+            "Lorem Ipsum - lyrics (congregation sheet, large print).docx",
+            "Lorem Ipsum - PPT lyrics (large  print).docx",
+            "1-5-27 lyrics (large print).docx",
+        ],
+    )
+    def test_large_print_lyrics_names(self, name: str) -> None:
+        """When a lyrics name says large print, kind_from_name should refuse it.
+
+        Function under test: :func:`songsheets.check.kind_from_name`
+        """
+        # Act & Assert
+        with pytest.raises(CheckError, match="large print is for charts only"):
+            kind_from_name(name)
+
+    @pytest.mark.parametrize(
+        ("name", "note"),
+        [
+            ("Lorem Ipsum - lyrics (congregation).docx", "congregation"),
+            ("Lorem Ipsum - lyrics (dolor sit, congregation sheet).docx", "dolor sit"),
+            ("1-5-27 lyrics (dolor).docx", "dolor"),
+        ],
+    )
+    def test_unknown_lyrics_notes(self, name: str, note: str) -> None:
+        """When a lyrics name has an unknown note, kind_from_name should name it and the known ones.
+
+        Function under test: :func:`songsheets.check.kind_from_name`
+        """
+        # Act & Assert
+        with pytest.raises(CheckError, match=rf"^{re.escape(name)}.*'{note}'.*congregation sheet"):
             kind_from_name(name)
 
 

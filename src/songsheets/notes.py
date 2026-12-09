@@ -34,7 +34,7 @@ HASH_DIGITS = 4
 NOTES_SUFFIXES = (".docx", ".md", ".txt")
 """The kinds of notes file ``read_notes`` reads."""
 
-_RANGE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+_RANGE = re.compile(r"([0-9]{1,6})(?:-([0-9]{1,6}))?")
 
 
 class NotesError(ValueError):
@@ -120,7 +120,7 @@ def text_paragraphs(text: str) -> tuple[str, ...]:
     """
     paragraphs: list[str] = []
     lines: list[str] = []
-    for line in [*text.splitlines(), ""]:
+    for line in [*text.split("\n"), ""]:
         if line.strip():
             lines.append(line)
         elif lines:
@@ -183,8 +183,9 @@ def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]:
 def parse_range(text: str) -> ParagraphRange:
     """Read a paragraph number or range as a service description writes it: ``4`` or ``4-6``.
 
-    Only the digits 0 to 9 and one hyphen are accepted, with no spaces. Raises ``NotesError``
-    for anything else, for a number below 1 and for a range written backwards (``3-2``).
+    Only the digits 0 to 9 (at most six in a number) and one hyphen are accepted, with no
+    spaces. Raises ``NotesError`` for anything else, for a number below 1 and for a range
+    written backwards (``3-2``).
     """
     found = _RANGE.fullmatch(text)
     if found is None:
@@ -208,8 +209,12 @@ def pick(paragraphs: Sequence[str], wanted: ParagraphRange) -> tuple[str, ...]:
     fewer paragraphs than were asked for.
     """
     if wanted.last > len(paragraphs):
+        if wanted.first == wanted.last:
+            subject = f"paragraph {wanted} is"
+        else:
+            subject = f"paragraphs {wanted} go"
         raise NotesError(
-            f"paragraphs {wanted} go past the end: the file has {_paragraph_count(len(paragraphs))}"
+            f"{subject} past the end: the file has {_paragraph_count(len(paragraphs))}"
         )
     return tuple(paragraphs[wanted.first - 1 : wanted.last])
 

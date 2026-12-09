@@ -146,6 +146,35 @@ class TestRun:
         assert status == 0
         assert raw.getvalue() == b"Lorem?\n"
 
+    def test_any_stream_that_can_be_reconfigured_is_asked_to_replace(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a stream is not a TextIOWrapper but has reconfigure, run should call it.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+
+        # Arrange
+        class Reconfigurable(io.StringIO):
+            """A stream that is not a TextIOWrapper but records how it is reconfigured."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.changes: list[dict[str, str]] = []
+
+            def reconfigure(self, **changes: str) -> None:
+                """Record the change asked for."""
+                self.changes.append(changes)
+
+        console = Reconfigurable()
+        monkeypatch.setattr(sys, "stdout", console)
+
+        # Act
+        run(["lorem", "Lorem"], [command("lorem")])
+
+        # Assert
+        assert console.changes == [{"errors": "replace"}]
+
 
 class TestMain:
     """Tests of :func:`songsheets.cli.main` and the installed `sheets` script."""

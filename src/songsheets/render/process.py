@@ -202,6 +202,12 @@ def run_limited(
     `RenderFailedError` when it cannot be started or put in the job, or exits with anything
     but 0 (the error holds the exit code and the last lines it printed). When it ends, any
     process it left running is stopped too.
+
+    The time limit covers the program's output pipes as well as the program: one that exits
+    0 while a process it started keeps the pipes open is waited for until ``timeout_s`` and
+    then reported as timed out. Real ``soffice.com`` and ``gswin64c.exe`` do not do this
+    (checked 2026-12-08); a program that does needs its helper to close the pipes, or this
+    function needs a bounded drain after the program exits.
     """
     if timeout_s <= 0:
         raise ValueError(f"timeout_s must be more than 0, not {timeout_s}")
@@ -295,15 +301,21 @@ def _remove_folder(folder: Path, *, quiet: bool) -> None:
 
 
 @contextlib.contextmanager
-def work_folder() -> Iterator[Path]:
-    """Yield a new empty folder in the temporary folder, and remove it and its files after."""
+def work_folder(*, quiet_removal: bool = False) -> Iterator[Path]:
+    """Yield a new empty folder in the temporary folder, and remove it and its files after.
+
+    A folder Windows will not let go of for five seconds raises `OSError` when the block
+    ends normally. With ``quiet_removal`` it is logged (``work-folder-left``) instead, for a
+    caller whose block ends by handing back a finished result that an error would hide.
+    When the block raises, the folder is removed quietly either way.
+    """
     folder = Path(tempfile.mkdtemp(prefix=_WORK_PREFIX))
     try:
         yield folder
     except BaseException:
         _remove_folder(folder, quiet=True)
         raise
-    _remove_folder(folder, quiet=False)
+    _remove_folder(folder, quiet=quiet_removal)
 
 
 def copy_to_new_file(source: Path, dest: Path) -> None:

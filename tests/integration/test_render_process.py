@@ -15,6 +15,7 @@ from typing import BinaryIO
 
 import pytest
 
+from songsheets.render import process
 from songsheets.render.errors import RenderFailedError, RenderTimeoutError
 from songsheets.render.process import (
     copy_to_new_file,
@@ -278,6 +279,67 @@ class TestWorkFolder:
 
         # Assert
         assert not folder.exists()
+
+
+class TestWorkFolderRemovalFailure:
+    """Tests of work_folder when the folder cannot be removed."""
+
+    @staticmethod
+    def _refuse_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make every folder removal fail at once, with no waiting."""
+
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError("locked")
+
+        monkeypatch.setattr(process, "_REMOVE_RETRY_S", 0.0)
+        monkeypatch.setattr(shutil, "rmtree", refuse)
+
+    def test_a_removal_that_fails_raises_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the folder cannot be removed, work_folder should raise by default.
+
+        Function under test: :func:`songsheets.render.process.work_folder`
+        """
+        # Arrange
+        real_rmtree = shutil.rmtree
+        self._refuse_removal(monkeypatch)
+        folder: Path | None = None
+
+        # Act
+        try:
+            with pytest.raises(PermissionError, match="locked"), work_folder() as folder:
+                pass
+        finally:
+            monkeypatch.undo()
+            if folder is not None:
+                real_rmtree(folder)
+
+    def test_a_removal_that_fails_is_logged_when_the_result_is_out(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """When quiet_removal is set and removal fails, work_folder should log and go on.
+
+        Function under test: :func:`songsheets.render.process.work_folder`
+        """
+        # Arrange
+        real_rmtree = shutil.rmtree
+        self._refuse_removal(monkeypatch)
+        folder: Path | None = None
+
+        # Act
+        try:
+            with (
+                caplog.at_level(logging.WARNING, logger="songsheets.render"),
+                work_folder(quiet_removal=True) as folder,
+            ):
+                pass
+
+            # Assert
+            assert [record.message for record in caplog.records] == ["work-folder-left"]
+            assert getattr(caplog.records[0], "folder", None) == str(folder)
+        finally:
+            monkeypatch.undo()
+            if folder is not None:
+                real_rmtree(folder)
 
 
 class TestOutputTail:

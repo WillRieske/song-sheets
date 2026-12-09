@@ -17,6 +17,7 @@ from songsheets.chords import (
     PieceStyle,
     check_key,
     format_chord,
+    key_pitch,
     parse_letters,
     parse_numbers,
     to_letters,
@@ -473,6 +474,49 @@ class TestCheckKey:
         # Assert
         assert repr(key) in str(caught.value)
         assert "not a major key" in str(caught.value)
+
+
+class TestKeyPitch:
+    """Tests for :func:`songsheets.chords.key_pitch`."""
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [
+            pytest.param("C", 0, id="C"),
+            pytest.param("Db", 1, id="Db"),
+            pytest.param("D", 2, id="D"),
+            pytest.param("Eb", 3, id="Eb"),
+            pytest.param("E", 4, id="E"),
+            pytest.param("F", 5, id="F"),
+            pytest.param("F#", 6, id="F#"),
+            pytest.param("Gb", 6, id="Gb, the same pitch as F#"),
+            pytest.param("G", 7, id="G"),
+            pytest.param("Ab", 8, id="Ab"),
+            pytest.param("A", 9, id="A"),
+            pytest.param("Bb", 10, id="Bb"),
+            pytest.param("B", 11, id="B"),
+        ],
+    )
+    def test_gives_the_half_steps_above_c(self, key: str, expected: int) -> None:
+        """When given an accepted key, key_pitch should give its half steps above C.
+
+        Function under test: :func:`songsheets.chords.key_pitch`
+        """
+        # Arrange & Act
+        pitch = key_pitch(key)
+
+        # Assert
+        assert pitch == expected
+
+    @pytest.mark.parametrize("key", ["Am", "C#", "H", ""])
+    def test_refuses_what_is_not_a_key(self, key: str) -> None:
+        """When given something that is not one of the keys, key_pitch should raise ChordError.
+
+        Function under test: :func:`songsheets.chords.key_pitch`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ChordError):
+            key_pitch(key)
 
 
 class TestToNumbers:

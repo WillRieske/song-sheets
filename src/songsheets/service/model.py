@@ -5,24 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from songsheets.chords import KEYS
-
-_PITCH: dict[str, int] = {
-    "C": 0,
-    "Db": 1,
-    "D": 2,
-    "Eb": 3,
-    "E": 4,
-    "F": 5,
-    "F#": 6,
-    "Gb": 6,
-    "G": 7,
-    "Ab": 8,
-    "A": 9,
-    "Bb": 10,
-    "B": 11,
-}
-"""The pitch of each accepted key, in half steps above C."""
+from songsheets.chords import KEYS, key_pitch
 
 
 class ServiceError(ValueError):
@@ -124,8 +107,8 @@ class SongEntry:
 
 def _key_below(key: str, half_steps: int) -> str:
     """Return the key ``half_steps`` below ``key``, spelled as the first match in ``KEYS``."""
-    pitch = (_PITCH[key] - half_steps) % 12
-    return next(name for name in KEYS if _PITCH[name] == pitch)
+    pitch = (key_pitch(key) - half_steps) % 12
+    return next(name for name in KEYS if key_pitch(name) == pitch)
 
 
 @dataclass(frozen=True)

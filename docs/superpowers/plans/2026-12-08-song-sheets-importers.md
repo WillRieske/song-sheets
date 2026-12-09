@@ -3013,7 +3013,7 @@ most one fine space, using `placement.fill_gap`, as a hand-made chart does.
     `ccli(text="")`, each returning a `docx_io.Line`, and
     `chart(*lines, column_break_at=None) -> docx_io.Document`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/chart_helpers.py`:
 
@@ -3308,7 +3308,7 @@ class TestIsHouseChart:
         assert not has_chord_lines(lines, house=house)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_classify.py -q --no-testmon
@@ -3316,7 +3316,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.classify'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/classify.py`:
 
@@ -3406,7 +3406,7 @@ def has_chord_lines(lines: Sequence[SourceLine], *, house: bool) -> bool:
     return any(classify(line, house=house) is Role.CHORDS for line in lines[1:])
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_classify.py -q --no-testmon
@@ -3418,7 +3418,7 @@ uv run lint-imports
 
 Expected: `8 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/classify.py tests/chart_helpers.py tests/unit/test_importers_classify.py
@@ -3429,6 +3429,8 @@ git commit -m "feat(importers): tell label, chord, lyric, note and CCLI lines ap
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`d70fa0f`):** matches plan.
 
 ### Task 10: Reading a chart into a song source
 

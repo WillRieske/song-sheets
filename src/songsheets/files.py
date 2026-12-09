@@ -518,11 +518,12 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     best-effort basis of :func:`_keep_attributes`: a failure to set them is logged as a
     warning and does not fail the replace. No other attribute is copied.
 
-    The size and modified time of ``target`` are noted as it is read, and checked again
-    immediately before every try at step 4. If another program has changed or deleted it
-    since, nothing is written: the temporary file is removed, ``target`` is left as that
-    program wrote it, and the backup just made is kept, as a true copy of what ``target``
-    was when it was read.
+    The size and modified time of ``target`` are noted before it is read, and checked again
+    right after the read and immediately before every try at step 4. If another program
+    changed it during the read, nothing is written and no backup is made. If it changed or
+    was deleted later, nothing is written: the temporary file is removed, ``target`` is
+    left as that program wrote it, and the backup just made is kept as a copy of the file
+    as it was read.
 
     If step 4 fails or the run is interrupted before ``target`` is replaced, the backup just
     made is removed, so a stopped run leaves nothing behind and ``target`` is unchanged. ``now``
@@ -538,7 +539,8 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         BackupError: the backup could not be made; nothing is written.
         WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
             in an editor); it is unchanged and no backup is left. Or ``target`` changed while
-            it was being replaced; it is as the other program left it and the backup is kept.
+            it was being read (no backup is made) or while it was being replaced (the backup
+            is kept); either way it is as the other program left it.
 
     """
     ensure_unlocked([target])
@@ -547,6 +549,13 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         info = target.stat()
         existing = target.read_bytes()
         read_only = bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+        # Stat again: bytes read while the file was changing may not be the earlier version.
+        _unchanged_check(target, _stat_signature(info))()
+    except _TargetChangedError as error:
+        raise WriteError(
+            f"{target.name} changed while it was being replaced; nothing was written. "
+            "Run the command again."
+        ) from error
     except FileNotFoundError as error:
         raise FileSafetyError(
             f"{target.name} does not exist, so there is nothing to replace"
@@ -580,7 +589,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         _remove_quietly(temp)
         raise WriteError(
             f"{target.name} changed while it was being replaced; nothing was written. A "
-            f"backup of the earlier version is in {BACKUPS_FOLDER}. Run the command again."
+            f"copy of the file as it was read is in {BACKUPS_FOLDER}. Run the command again."
         ) from error
     except OSError as error:
         _remove_quietly(temp)

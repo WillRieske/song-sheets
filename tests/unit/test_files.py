@@ -1439,7 +1439,7 @@ class TestReplaceWithBackup:
         monkeypatch.setattr(Path, "replace", real_replace)
         assert str(caught.value) == (
             "Lorem Ipsum - G.docx changed while it was being replaced; nothing was written. "
-            "A backup of the earlier version is in _backups. Run the command again."
+            "A copy of the file as it was read is in _backups. Run the command again."
         )
         assert len(tries) == 1
         assert len(pauses) == 1
@@ -1448,6 +1448,36 @@ class TestReplaceWithBackup:
         assert backup.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
         assert _names(backup.parent) == [backup.name]
+
+    def test_a_target_changed_during_the_read_stops_before_any_backup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When another program writes between the stat and the read, no backup should be made.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_read = Path.read_bytes
+
+        def other_program_writes_first(self: Path) -> bytes:
+            self.write_bytes(b"consectetur adipiscing")
+            return real_read(self)
+
+        monkeypatch.setattr(Path, "read_bytes", other_program_writes_first)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced") as caught:
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert str(caught.value) == (
+            "Lorem Ipsum - G.docx changed while it was being replaced; nothing was written. "
+            "Run the command again."
+        )
+        assert "backup" not in str(caught.value)
+        assert real_read(target) == b"consectetur adipiscing"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
     def test_a_target_changed_before_the_first_try_is_not_replaced(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

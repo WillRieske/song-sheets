@@ -3488,7 +3488,7 @@ run).
 - Consumes: every `check_*` function and `numbered_lines` (Tasks 3 to 6); `read_docx`.
 - Produces: `def check_document(document: Document, kind: Kind) -> list[Finding]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block with:
 
@@ -3775,7 +3775,7 @@ for a bold italic superscript 11 pt run on those two, the rule is right and the 
 older than the user's answer of 2026-12-08: report it to the user (open question 7), do not
 loosen the rule.
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -3783,7 +3783,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: collection errors, `ImportError: cannot import name 'check_document'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, add at the end:
 
@@ -3815,7 +3815,7 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
     ]
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -3825,7 +3825,7 @@ Expected: every test passes. If a clean-sample test fails, do not loosen a rule 
 pass: print the findings (they quote at most two words) and report them, since the sample
 or the rule may be what is wrong.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -3835,7 +3835,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -3846,6 +3846,8 @@ git commit -m "feat(check): run every rule on a document; prove it on the Lorem 
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`96a81f9`):** matches plan.
 
 ### Task 8: Page count, the report and `check_file`
 

@@ -18,3 +18,4 @@ a7b6159 Task 1 (rule-checker): test_profile+rules_doc 95 passed; test_check+fitn
 d160da6 Task 4 (rule-checker): test_check 115 passed
 f7838de Task 5 (rule-checker): test_check 141 passed
 50bf1d0 Task 6 (rule-checker): test_check 157 passed
+96a81f9 Task 7 (rule-checker): test_check + rules-document 178 passed (local included; the four samples pass)

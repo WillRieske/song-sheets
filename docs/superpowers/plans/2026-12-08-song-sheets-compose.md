@@ -5340,7 +5340,7 @@ git commit -m "test(compose): rebuild the four Lorem samples from one song sourc
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -5362,6 +5362,8 @@ The changes for the user's answers to open questions 1 to 3 (decision 6's distan
 its seven new tests, and the same-key error and its two tests, in Task 6; Task 8's road map
 and chart comparisons) came after those runs and were not run; with them the plan has 185
 compose tests.
+
+> **Run 2026-12-08 at `306e095`:** ruff format and check clean, `lint-imports` 2 kept, mypy clean on 49 files, and the whole suite `2115 passed` (`-n auto --no-testmon`, `SONGSHEETS_RULES_DOC` set). This repo has no `scripts/plan_end_gate.py`; this gate stood in for the plan-boundary backstop.
 
 ## Later checks (once `render` exists)
 
@@ -5408,12 +5410,8 @@ are listed so nothing here has to change for them:
 
 ## Resume State
 
-- Last completed task: none (plan not started)
-- Commit SHA: none yet
-- Checkboxes: 0/55 ticked
-- Next task: Task 1: The `compose` package, its results, text helpers and import layer
-- Known-failing tests / caveats: shared-file edits in Task 1 (Steps 6 and 7) may conflict
-  with sibling plans of the same wave. Every open question (1 to 6) was answered on
-  2026-12-08 and is folded in. The changes for questions 1 to 3 (Task 6's distance cue and
-  its tests; Task 8's road map and both chart comparisons) were not run when the plan was
-  written, so expect to adjust their assertions against the real output.
+- Last completed task: Task 8: The public names, and the four Lorem samples rebuilt
+- Commit SHA: 306e095
+- Checkboxes: 55/55 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: Task 8 diverged: the numbers sample's chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE`; re-placing the numbers fixture's chords is the user's call. Whole gate 2115 passed at 306e095. No `scripts/plan_end_gate.py` in this repo; the plan's own gate stood in. Deferred minor review findings are in the SDD ledger for the branch review.

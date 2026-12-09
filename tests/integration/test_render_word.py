@@ -11,6 +11,8 @@ import pytest
 
 from songsheets.render import word
 from songsheets.render.errors import ProgramMissingError, RenderFailedError, RenderTimeoutError
+from songsheets.render.process import pid_alive, run_limited
+from songsheets.render.programs import POWERSHELL, find_program
 from songsheets.render.word import WordHost, word_to_pdf
 from tests.integration.render_helpers import (
     FAKE_WORD,
@@ -181,3 +183,161 @@ class TestWordToPdf:
 
         # Assert
         assert existing.read_bytes() == b"lorem"
+
+    def test_word_is_stopped_when_the_script_fails_after_starting_it(
+        self,
+        tmp_path: Path,
+        host: WordHost,
+        fake_word_process: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When the script fails after naming Word, word_to_pdf should stop it and fail.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "fail")
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD_PID", str(fake_word_process))
+        monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 0.5)
+
+        # Act
+        with pytest.raises(RenderFailedError, match="stand-in failure"):
+            word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host)
+
+        # Assert
+        assert wait_for_gone(fake_word_process)
+
+    def test_a_single_stray_is_stopped_when_no_pid_file_was_written(
+        self,
+        tmp_path: Path,
+        host: WordHost,
+        fake_word_process: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When Word hangs before the pid file, word_to_pdf should stop the one stray found.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "hang-early")
+        monkeypatch.setattr(word, "stray_pids", lambda before, after: [fake_word_process])
+
+        # Act & Assert
+        with pytest.raises(RenderTimeoutError) as caught:
+            word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host, timeout_s=3)
+        assert caught.value.left_running == ()
+        assert wait_for_gone(fake_word_process)
+
+    def test_several_strays_are_all_left_and_named(
+        self,
+        tmp_path: Path,
+        host: WordHost,
+        fake_word_process: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When Word hangs before the pid file and two strays exist, none is stopped.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange: the second process stands in for another program's Word.
+        other_pid_file = tmp_path / "other.pid"
+        args = [sys.executable, str(SLEEPER), "--seconds", "600", "--pid-file", str(other_pid_file)]
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "hang-early")
+        with contained(args):
+            other = wait_for_pid(other_pid_file)
+            monkeypatch.setattr(
+                word, "stray_pids", lambda before, after: [fake_word_process, other]
+            )
+
+            # Act
+            with pytest.raises(RenderTimeoutError) as caught:
+                word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host, timeout_s=3)
+
+            # Assert
+            assert caught.value.left_running == (fake_word_process, other)
+            assert pid_alive(fake_word_process)
+            assert pid_alive(other)
+
+    def test_a_failed_search_does_not_replace_the_original_error(
+        self, tmp_path: Path, host: WordHost, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the search for a stray fails, word_to_pdf should still raise the timeout.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "hang-early")
+        calls: list[int] = []
+
+        def listing(image_name: str) -> dict[int, word.ProcessInfo]:
+            calls.append(1)
+            if len(calls) > 1:
+                raise RuntimeError("listing failed")
+            return {}
+
+        monkeypatch.setattr(word, "_running", listing)
+        monkeypatch.setattr(word, "stray_pids", lambda before, after: [1])
+
+        # Act & Assert
+        with pytest.raises(RenderTimeoutError):
+            word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host, timeout_s=3)
+
+    def test_a_failed_first_listing_does_not_fail_the_export(
+        self, tmp_path: Path, host: WordHost, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the listing of running Words fails, word_to_pdf should still export.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        made = tmp_path / "made.pdf"
+        made.write_bytes(FAKE_PDF)
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "export")
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD_PDF", str(made))
+
+        def listing(image_name: str) -> dict[int, word.ProcessInfo]:
+            raise RuntimeError("listing failed")
+
+        monkeypatch.setattr(word, "_running", listing)
+
+        # Act
+        pdf = word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host)
+
+        # Assert
+        assert pdf.read_bytes() == FAKE_PDF
+
+
+class TestWordScript:
+    """Tests of word_export.ps1 that need no Word."""
+
+    def test_a_class_that_is_not_registered_exits_with_the_missing_code(
+        self, tmp_path: Path
+    ) -> None:
+        """When the COM class is not registered, the script should exit with WORD_MISSING_EXIT.
+
+        Function under test: ``word_export.ps1``
+        """
+        # Arrange
+        args = [
+            str(find_program(POWERSHELL)),
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(word.WORD_SCRIPT),
+            "-Docx",
+            str(KEYED_SAMPLE),
+            "-Pdf",
+            str(tmp_path / "out.pdf"),
+            "-PidFile",
+            str(tmp_path / "word.pid"),
+            "-ProgId",
+            "Songsheets.NoSuchClass",
+        ]
+
+        # Act & Assert
+        with pytest.raises(RenderFailedError) as caught:
+            run_limited(POWERSHELL.name, args, timeout_s=60)
+        assert caught.value.exit_code == word.WORD_MISSING_EXIT
+        assert not (tmp_path / "word.pid").exists()

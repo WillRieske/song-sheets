@@ -8,20 +8,24 @@ stopped (after a short grace, since Word may still be quitting). The id cannot b
 any earlier: a probe on 2026-12-08 found that ``New-Object`` does not attach to a Word
 started beforehand but starts another.
 
-If the script was stopped at the time limit before it wrote that file (Word hung inside
-``New-Object``), the stray Word is looked for. A candidate was not running when the run
+If the script left no such file, whatever the reason (Word hung inside ``New-Object``,
+``New-Object`` failed after starting Word, or the run was interrupted), the stray Word is
+looked for. A candidate was not running when the run
 began, has no window title, and has ``/Automation`` in its command line: COM starts Word
 as ``WINWORD.EXE /Automation -Embedding``, a Word the user opens has a window and no
 ``/Automation``, and one that ran before is left alone. Exactly one candidate is stopped.
 Several are all left running, since another program may be automating Word at the same
-moment, and their ids go into the `RenderTimeoutError`. A script that ended by itself
-without the file never made a Word, so nothing is looked for. Word automation hung three
+moment, and their ids go into the `RenderTimeoutError`. The script itself writes
+an id only for the single new windowless ``/Automation`` Word, and an empty file when it
+cannot name one (COM may have attached to a Word already running, which it never quits
+and nothing here stops). Word automation hung three
 times on 2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving
 Word running too.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 from collections.abc import Mapping, Sequence
@@ -54,6 +58,7 @@ WORD_SCRIPT = Path(__file__).with_name("word_export.ps1")
 WORD_MISSING_EXIT = 3
 """The script's exit code when Word cannot be started."""
 
+_log = logging.getLogger("songsheets.render")
 _WORD_HINT = "Word is optional (decision D4): render with LibreOffice, the default."
 _WORD_QUIT_GRACE_S = 10.0
 _LIST_TIMEOUT_S = 60.0
@@ -177,26 +182,41 @@ def _running(image_name: str) -> dict[int, ProcessInfo]:
 
 
 def _stop_word(
-    pid_file: Path, before: Mapping[int, ProcessInfo], image_name: str, *, timed_out: bool
+    pid_file: Path,
+    before: Mapping[int, ProcessInfo] | None,
+    image_name: str,
+    *,
+    timed_out: bool,
 ) -> tuple[int, ...]:
     """Stop the Word this run started, if it still runs (see the module docstring).
 
     Return the ids of the candidates left running because there was more than one;
-    empty otherwise.
+    empty otherwise. Never raises an `Exception`: this runs while another error may be
+    on its way out, and a failure to look for a stray must not replace it.
     """
     listed = read_pid_file(pid_file)
     if listed is not None:
+        # The script was stopped before it could Quit, so a timed-out Word gets no grace.
+        grace_s = 0.0 if timed_out else _WORD_QUIT_GRACE_S
         for pid in listed:
-            terminate_process(pid, image_name, grace_s=_WORD_QUIT_GRACE_S)
+            terminate_process(pid, image_name, grace_s=grace_s)
         return ()
-    if not timed_out:
-        return ()  # the script ended by itself before COM made a Word: nothing to stop
-    candidates = stray_pids(before, _running(image_name))
-    stray = pick_stray(candidates)
-    if stray is None:
-        return tuple(candidates)  # none, or several that cannot be told apart
-    terminate_process(stray, image_name)
-    return ()
+    if before is None:
+        return ()  # no list of the Words that ran before: a stray cannot be told
+    try:
+        candidates = stray_pids(before, _running(image_name))
+        stray = pick_stray(candidates)
+        if stray is not None:
+            terminate_process(stray, image_name)
+            return ()
+    except Exception as error:
+        _log.warning(
+            "word-stray-search-failed", extra={"image_name": image_name, "error": repr(error)}
+        )
+        return ()
+    if candidates:
+        _log.warning("word-strays-left", extra={"image_name": image_name, "pids": candidates})
+    return tuple(candidates)  # none, or several that cannot be told apart
 
 
 def word_to_pdf(
@@ -210,9 +230,13 @@ def word_to_pdf(
 
     Word opens a copy, read-only, in a temporary folder. Raises `FileExistsError` when the
     target exists (before Word runs), `ProgramMissingError` when Word is not installed,
-    `RenderTimeoutError`, or `RenderFailedError`. The Word it started is stopped in every
-    case, except when it hung before its id was known and several new hidden Words could
-    not be told apart: those are left running and named in the `RenderTimeoutError`.
+    `RenderTimeoutError`, or `RenderFailedError`. The Word it started is stopped on every
+    path (success, failure, time limit, or an exception such as a keyboard interrupt) when
+    its id is known from the script's pid file. When the script left no pid file, the new
+    hidden ``/Automation`` Words are looked for. That search cannot tell this run's Word
+    from one that another program started through COM during the same run, so `pick_stray`
+    requires exactly one candidate; with several, none is stopped, and on a time limit
+    they are named in the `RenderTimeoutError`.
     """
     if not docx.is_file():
         raise FileNotFoundError(f"{docx} does not exist")
@@ -222,7 +246,13 @@ def word_to_pdf(
     if target.exists():
         raise FileExistsError(f"{target} already exists; render never replaces a file")
     word_host = default_word_host() if host is None else host
-    before = _running(word_host.image_name)
+    try:
+        before: dict[int, ProcessInfo] | None = _running(word_host.image_name)
+    except Exception as error:
+        _log.warning(
+            "word-list-failed", extra={"image_name": word_host.image_name, "error": repr(error)}
+        )
+        before = None  # unknown: no stray search later, but the export still runs
     with work_folder() as work:
         copy = work / f"input{docx.suffix.lower()}"
         shutil.copyfile(docx, copy)

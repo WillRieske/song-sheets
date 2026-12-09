@@ -7,6 +7,8 @@ what it does:
 - ``nothing``: exit 0 without writing a PDF
 - ``missing``: exit 3, as the script does when Word is not installed
 - ``hang``: sleep for ten minutes
+- ``fail``: exit 1 after writing the pid file, as the script does when a step throws
+- ``hang-early``: sleep for ten minutes without writing the pid file (Word hung in New-Object)
 
 In every mode but ``missing`` it first writes SONGSHEETS_TEST_FAKE_WORD_PID (the id of a
 process the test started, standing in for WINWORD.EXE) to -PidFile, or nothing when unset.
@@ -33,11 +35,17 @@ def main() -> int:
     if mode == "missing":
         sys.stderr.write("Word could not be started: stand-in\n")
         return 3
+    if mode == "hang-early":
+        time.sleep(600)
+        return 0
     args.PidFile.write_text(os.environ.get("SONGSHEETS_TEST_FAKE_WORD_PID", ""), encoding="ascii")
     if mode == "export":
         shutil.copyfile(os.environ["SONGSHEETS_TEST_FAKE_WORD_PDF"], args.Pdf)
     elif mode == "hang":
         time.sleep(600)
+    elif mode == "fail":
+        sys.stderr.write("stand-in failure\n")
+        return 1
     elif mode != "nothing":
         sys.stderr.write(f"unknown mode {mode}\n")
         return 2

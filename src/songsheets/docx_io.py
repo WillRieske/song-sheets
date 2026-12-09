@@ -13,8 +13,8 @@ cannot carry (a count is also the sign that a size or format may have been read 
   ``footnotes``, ``pictures``, ``links``, ``fields`` (a footer field other than the page number).
 - Paragraphs: ``alignment``, ``indents``, ``space before``, ``lists``, ``fixed line heights``,
   ``section breaks``, ``page breaks`` (a page break, or a break-before setting).
-- Whole file: ``tables``, ``content controls``, ``footers`` (a footer the file names but does not
-  hold).
+- Whole file: ``tables``, ``content controls`` (in the body; the footer's is not counted, since
+  the model footer has one), ``footers`` (a footer the file names but does not hold).
 - Named styles: ``styles`` (text that gets its size from a style, directly or through a style
   it is based on, which is read at the file's default size) and ``style formatting`` (bold,
   italic, superscript or a font given by a style, which is read from the run only).
@@ -787,13 +787,26 @@ class _FooterScan:
         self._field_size = None
 
 
+def _first_footer_paragraph(parent: ET.Element) -> ET.Element | None:
+    """Return the first ``w:p`` directly in ``parent`` or in a content control; skip tables."""
+    for child in parent:
+        if child.tag == _W + "p":
+            return child
+        content = child.find(_W + "sdtContent") if child.tag == _W + "sdt" else None
+        found = _first_footer_paragraph(content) if content is not None else None
+        if found is not None:
+            return found
+    return None
+
+
 def _read_footer(footer: ET.Element, context: _Context) -> Footer | None:
     """Read a packet footer: text between the first and second tab, and a page number field.
 
-    The first paragraph at any depth is read, so one that Word's page number gallery wraps in
-    a content control is found. The control itself is not counted: the model footer has one.
+    The first paragraph is read, looking into content controls (Word's page number gallery
+    wraps the footer paragraph in one) but not tables. The control itself is not counted: the
+    model footer has one.
     """
-    paragraph = next(footer.iter(_W + "p"), None)
+    paragraph = _first_footer_paragraph(footer)
     if paragraph is None:
         return None
     for _ in paragraph.iter(_W + "hyperlink"):

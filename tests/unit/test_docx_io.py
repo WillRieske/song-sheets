@@ -1381,12 +1381,11 @@ def make_footer_docx(
     target: str = "footer1.xml",
     mode: str = "",
     with_part: bool = True,
-    in_content_control: bool = False,
+    layout: str = "{}",
 ) -> Path:
     """Write a .docx whose section names a footer holding ``footer_body`` (a paragraph's XML).
 
-    With ``in_content_control`` the paragraph sits inside a ``w:sdt``, as Word's page number
-    gallery writes it.
+    ``layout`` is the footer's XML with ``{}`` where the paragraph goes.
     """
     office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     package = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -1402,14 +1401,17 @@ def make_footer_docx(
     parts = {"word/document.xml": document, "word/_rels/document.xml.rels": rels}
     if with_part:
         paragraph = f"<w:p>{footer_body}</w:p>"
-        if in_content_control:
-            paragraph = (
-                "<w:sdt><w:sdtPr><w:docPartObj>"
-                '<w:docPartGallery w:val="Page Numbers (Bottom of Page)"/><w:docPartUnique/>'
-                f"</w:docPartObj></w:sdtPr><w:sdtContent>{paragraph}</w:sdtContent></w:sdt>"
-            )
-        parts["word/footer1.xml"] = f"<w:ftr {NAMESPACE}>{paragraph}</w:ftr>"
+        parts["word/footer1.xml"] = f"<w:ftr {NAMESPACE}>{layout.replace('{}', paragraph)}</w:ftr>"
     return make_zip(tmp_path / "Lorem Footer.docx", parts)
+
+
+def in_content_control(inner: str) -> str:
+    """Wrap ``inner`` in a ``w:sdt``, as Word's page number gallery wraps a footer paragraph."""
+    return (
+        "<w:sdt><w:sdtPr><w:docPartObj>"
+        '<w:docPartGallery w:val="Page Numbers (Bottom of Page)"/><w:docPartUnique/>'
+        f"</w:docPartObj></w:sdtPr><w:sdtContent>{inner}</w:sdtContent></w:sdt>"
+    )
 
 
 FOOTER_TEXT = (
@@ -1417,20 +1419,23 @@ FOOTER_TEXT = (
     "<w:r><w:tab/></w:r>"
 )
 FOOTER_CENTER = Run(text="Lorem Ipsum", size=7.0, font="Calibri")
+OTHER_FOOTER_PARAGRAPH = (
+    "<w:p><w:r><w:tab/></w:r><w:r><w:t>Dolor</w:t></w:r><w:r><w:tab/></w:r></w:p>"
+)
 
 
 class TestReadDocxFooter:
     """Tests for the footers read_docx finds in files Word wrote."""
 
     @pytest.mark.parametrize(
-        "in_content_control",
+        "layout",
         [
-            pytest.param(False, id="paragraph directly in the footer"),
-            pytest.param(True, id="paragraph inside a content control"),
+            pytest.param("{}", id="paragraph directly in the footer"),
+            pytest.param(in_content_control("{}"), id="paragraph inside a content control"),
         ],
     )
     def test_when_the_footer_paragraph_is_in_a_content_control_read_docx_should_still_read_it(
-        self, tmp_path: Path, in_content_control: bool
+        self, tmp_path: Path, layout: str
     ) -> None:
         """When the footer paragraph sits in a content control, read_docx should read it as usual.
 
@@ -1448,7 +1453,7 @@ class TestReadDocxFooter:
             + field_run % "<w:t>1</w:t>"
             + field_run % '<w:fldChar w:fldCharType="end"/>'
         )
-        path = make_footer_docx(tmp_path, FOOTER_TEXT + page, in_content_control=in_content_control)
+        path = make_footer_docx(tmp_path, FOOTER_TEXT + page, layout=layout)
 
         # Act
         document = read_docx(path)
@@ -1456,6 +1461,41 @@ class TestReadDocxFooter:
         # Assert
         assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=12.0)
         assert document.left_behind == {}
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param(
+                in_content_control("{}" + OTHER_FOOTER_PARAGRAPH),
+                id="first of two paragraphs in a content control",
+            ),
+            pytest.param(
+                "{}" + in_content_control(OTHER_FOOTER_PARAGRAPH),
+                id="direct paragraph before a content control",
+            ),
+            pytest.param(
+                f"<w:tbl><w:tr><w:tc>{OTHER_FOOTER_PARAGRAPH}</w:tc></w:tr></w:tbl>{{}}",
+                id="direct paragraph after a table",
+            ),
+        ],
+    )
+    def test_when_the_footer_has_several_paragraphs_read_docx_should_read_the_first_outside_a_table(
+        self, tmp_path: Path, layout: str
+    ) -> None:
+        """When the footer has several paragraphs, read_docx should read the first, skipping tables.
+
+        A content control is looked into, as in the body; a table is not, as before.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_footer_docx(tmp_path, FOOTER_TEXT, layout=layout)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=None)
 
     def test_when_the_page_number_is_a_simple_field_read_docx_should_read_its_size(
         self, tmp_path: Path

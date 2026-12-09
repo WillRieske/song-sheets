@@ -6,7 +6,6 @@ import and an entry in ``COMMANDS``.
 """
 
 import argparse
-import io
 import sys
 from collections.abc import Sequence
 
@@ -48,8 +47,9 @@ def _replace_unprintable(stream: object) -> None:
     A Windows console or pipe often uses a code page that lacks some characters a file can
     hold; a hash or a file name must still print.
     """
-    if isinstance(stream, io.TextIOWrapper):
-        stream.reconfigure(errors="replace")
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="replace")
 
 
 def run(argv: Sequence[str] | None, commands: Sequence[Command]) -> int:

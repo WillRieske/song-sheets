@@ -30,17 +30,8 @@ from songsheets.notes import (
     service_option,
     text_paragraphs,
 )
-from tests.docx_helpers import word_part, write_docx
-
-SIX = (
-    "Lorem ipsum dolor sit amet.",
-    "Consectetur adipiscing elit sed.",
-    "Eiusmod tempor incididunt ut.",
-    "Labore et dolore magna.",
-    "Aliqua enim minim veniam.",
-    "Quis nostrud exercitation ullamco.",
-)
-"""Six numbered Lorem paragraphs, already normalized."""
+from tests.docx_helpers import write_body, write_docx
+from tests.lorem_notes import SIX
 
 SIX_HASHES = ("dd14", "da31", "93d4", "311e", "04f4", "9410")
 """The hash of each paragraph of ``SIX`` on its own."""
@@ -88,7 +79,7 @@ class TestParagraphText:
 
         Function under test: :func:`songsheets.notes.paragraph_text`
         """
-        assert paragraph_text(paragraph("Lorem ipsum ", " dolor sit")) == "Lorem ipsum dolor sit"
+        assert paragraph_text(paragraph("Lorem ipsum", "dolor sit")) == "Lorem ipsum dolor sit"
 
     def test_runs_of_one_line_are_joined_without_a_space(self) -> None:
         """When a word is split across two runs, paragraph_text should join the runs as typed.
@@ -147,6 +138,9 @@ class TestTextParagraphs:
             pytest.param("\n \n\tLorem\n\n \t\n\nIpsum", ("Lorem", "Ipsum"), id="many blanks"),
             pytest.param("# Lorem\n\n*Ipsum* dolor\n", ("# Lorem", "*Ipsum* dolor"), id="markup"),
             pytest.param("", (), id="empty"),
+            pytest.param(
+                "Lorem ipsum\x0c\ndolor sit\n", ("Lorem ipsum dolor sit",), id="form feed"
+            ),
         ],
     )
     def test_blank_lines_separate_paragraphs(self, text: str, expected: tuple[str, ...]) -> None:
@@ -168,9 +162,7 @@ class TestReadNotes:
         # Arrange
         path = tmp_path / "tab.docx"
         body = "<w:p><w:r><w:t>Lorem</w:t><w:tab/><w:t>ipsum</w:t></w:r></w:p>"
-        write_docx(
-            path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
-        )
+        write_body(path, body)
 
         # Act
         notes = read_notes(path)
@@ -215,6 +207,22 @@ class TestReadNotes:
         # Assert
         assert from_text == from_word == SIX[:2]
         assert reading_hash(from_text) == reading_hash(from_word)
+
+    @pytest.mark.parametrize("name", ["lorem.TXT", "lorem.Md"])
+    def test_a_capitalized_suffix_is_still_a_notes_file(self, tmp_path: Path, name: str) -> None:
+        """When a notes file's suffix is not in lower case, read_notes should still read it.
+
+        Function under test: :func:`songsheets.notes.read_notes`
+        """
+        # Arrange
+        path = tmp_path / name
+        path.write_text("Lorem ipsum", encoding="utf-8")
+
+        # Act
+        notes = read_notes(path)
+
+        # Assert
+        assert notes == NotesFile(("Lorem ipsum",))
 
     def test_a_byte_order_mark_is_not_text(self, tmp_path: Path) -> None:
         """When a .txt file starts with a byte order mark, read_notes should leave it out.
@@ -268,6 +276,14 @@ class TestFirstWords:
             pytest.param("Lorem", "Lorem", id="only one word"),
             pytest.param("", "", id="no words"),
             pytest.param("  Lorem \t ipsum  dolor", "Lorem ipsum", id="extra white space"),
+            pytest.param("Lorem—ipsum dolor sit", "Lorem ipsum", id="em dash after the first"),
+            pytest.param("Lorem\u2013ipsum dolor sit", "Lorem ipsum", id="en dash after the first"),
+            pytest.param("Lorem ipsum—dolor sit", "Lorem ipsum", id="dash after the second"),
+            pytest.param("Lorem — ipsum dolor sit", "Lorem ipsum", id="dash with spaces around"),
+            pytest.param("Lorem-ipsum dolor", "Lorem-ipsum dolor", id="plain hyphen is kept"),
+            pytest.param("———", "———", id="dashes only"),
+            pytest.param("—Lorem ipsum dolor", "Lorem ipsum", id="starts with a dash"),
+            pytest.param("Lorem——ipsum dolor", "Lorem ipsum", id="two dashes in a row"),
         ],
     )
     def test_first_two_words(self, text: str, expected: str) -> None:
@@ -422,6 +438,8 @@ class TestParseRange:
             pytest.param("\u0664", "not a paragraph number", id="a digit that is not 0 to 9"),
             pytest.param("0", "start at 1", id="zero"),
             pytest.param("3-2", "runs backwards", id="backwards"),
+            pytest.param("1" * 7, "not a paragraph number", id="seven digits"),
+            pytest.param("1" * 5000, "not a paragraph number", id="thousands of digits"),
         ],
     )
     def test_bad_ranges(self, text: str, message: str) -> None:
@@ -462,6 +480,7 @@ class TestPick:
                 SIX, ParagraphRange(9, 12), "9-12 go past the end: the file has 6 ", id="past"
             ),
             pytest.param(SIX, ParagraphRange(6, 7), "6-7 go past the end", id="one past"),
+            pytest.param(SIX, ParagraphRange(7, 7), "paragraph 7 is past the end", id="a single"),
             pytest.param(SIX[:1], ParagraphRange(2, 2), "has 1 paragraph with text", id="one"),
             pytest.param((), ParagraphRange(1, 1), "has no paragraphs with text", id="none"),
         ],

@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-__all__ = ["FIXTURES", "WORD_NAMESPACE", "copy_sample", "word_part", "write_docx"]
+__all__ = ["FIXTURES", "WORD_NAMESPACE", "copy_sample", "word_part", "write_body", "write_docx"]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -43,3 +43,8 @@ def copy_sample(folder: Path, name: str, sample: str = "keyed") -> Path:
     path = folder / name
     path.write_bytes((FIXTURES / f"lorem-sample-{sample}.docx").read_bytes())
     return path
+
+
+def write_body(path: Path, body: str) -> None:
+    """Write a minimal `.docx` whose `<w:body>` holds `body`, given as raw WordprocessingML."""
+    write_docx(path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")})

@@ -1633,7 +1633,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `compose` (single-song charts and lyrics sheets) | 2 | `2026-12-08-song-sheets-compose.md` | Plan written |
 | `importers` (reading one chart, lyrics sheet or text file) | 3 | `2026-12-08-song-sheets-importers.md` | Plan written |
 | `service` (reading a service description, shortcuts) | 5 | `2026-12-08-song-sheets-service.md` | Plan written |
-| `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Plan written |
+| `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Built |
 | Rule checker (`sheets check` without `--against`) | 8 | `2026-12-08-song-sheets-rule-checker.md` | Built |
 
 Done means, for the whole toolkit (details in section 12.4):

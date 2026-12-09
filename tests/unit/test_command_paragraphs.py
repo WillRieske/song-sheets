@@ -10,17 +10,8 @@ import pytest
 from songsheets.cli import main
 from songsheets.commands.paragraphs import format_rows, unread_notes
 from songsheets.notes import ParagraphRow
-from tests.docx_helpers import word_part, write_docx
-
-SIX = (
-    "Lorem ipsum dolor sit amet.",
-    "Consectetur adipiscing elit sed.",
-    "Eiusmod tempor incididunt ut.",
-    "Labore et dolore magna.",
-    "Aliqua enim minim veniam.",
-    "Quis nostrud exercitation ullamco.",
-)
-"""The six paragraphs with text in the notes file of spec table 12.4."""
+from tests.docx_helpers import write_body, write_docx
+from tests.lorem_notes import SIX
 
 SIX_LISTED = (
     "1  Lorem ipsum             @dd14\n"
@@ -149,9 +140,10 @@ class TestMain:
         modified = path.stat().st_mtime_ns
 
         # Act
-        main(["paragraphs", str(path), *extra])
+        status = main(["paragraphs", str(path), *extra])
 
         # Assert
+        assert status == 0
         assert path.read_bytes() == before
         assert path.stat().st_mtime_ns == modified
         assert sorted(tmp_path.iterdir()) == [path]
@@ -285,9 +277,7 @@ class TestMain:
             f"<w:p><w:r><w:t>{SIX[0]}</w:t></w:r></w:p>"
             f"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>{SIX[1]}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
         )
-        write_docx(
-            path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
-        )
+        write_body(path, body)
 
         # Act
         status = main(["paragraphs", str(path)])
@@ -314,9 +304,7 @@ class TestMain:
         # Arrange
         path = tmp_path / "gap.docx"
         body = f"<w:p><w:r><w:t>Lorem ipsum</w:t>{gap}<w:t>dolor</w:t></w:r></w:p>"
-        write_docx(
-            path, parts={"word/document.xml": word_part("document", f"<w:body>{body}</w:body>")}
-        )
+        write_body(path, body)
 
         # Act
         main(["paragraphs", str(path)])
@@ -341,3 +329,21 @@ class TestMain:
         # Assert
         assert status == 0
         assert capsys.readouterr().out == "1  # Lorem    @5e5e\n2  Dolor sit  @522a\n"
+
+    def test_a_text_notes_file_is_listed_like_a_word_one(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the notes file is plain text, main should list the same rows as for a .docx.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        path = tmp_path / "lorem notes.txt"
+        path.write_text("\n\n".join(SIX) + "\n", encoding="utf-8")
+
+        # Act
+        status = main(["paragraphs", str(path)])
+
+        # Assert
+        assert status == 0
+        assert capsys.readouterr().out == SIX_LISTED

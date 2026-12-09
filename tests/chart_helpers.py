@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from songsheets.chordpro import Section, Song
 from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import Widths, fill_gap
-from songsheets.profile import FINE_SPACE_SIZES_PT
+from songsheets.profile import ALLOWANCE, FINE_SPACE_SIZES_PT
 
 __all__ = [
     "authors",
@@ -25,6 +26,8 @@ __all__ = [
     "lyric",
     "note",
     "roadmap",
+    "section",
+    "sections_of",
     "spacer",
     "title",
 ]
@@ -32,6 +35,19 @@ __all__ = [
 BODY = 12.0
 CUE = 11.0
 COPYRIGHT_SIGN = chr(0xA9)
+SPACED_HYPHEN = text_width(" - ", BODY)
+"""The width of a spaced hyphen on a 12 pt lyric line in millipoints (10668), which
+``placement.Widths`` needs; ``chords`` never uses it, as it adds no hyphens."""
+
+
+def sections_of(song: Song) -> list[Section]:
+    """Return the sections of ``song``, leaving out its song-level lines."""
+    return [item for item in song.body if isinstance(item, Section)]
+
+
+def section(song: Song, index: int = 0) -> Section:
+    """Return the ``index``-th section of ``song``, so a test need not narrow the body's type."""
+    return sections_of(song)[index]
 
 
 def title(text: str) -> Line:
@@ -85,13 +101,18 @@ def chord_line(text: str) -> Line:
 def _widths() -> Widths:
     """Return the 12 pt bold spacing widths."""
     fine = tuple((size, text_width(" ", size, Face.BOLD)) for size in FINE_SPACE_SIZES_PT)
-    return Widths(space=text_width(" ", BODY, Face.BOLD), fine=fine, hyphen=10668)
+    return Widths(space=text_width(" ", BODY, Face.BOLD), fine=fine, hyphen=SPACED_HYPHEN)
 
 
 def chords(words: str, marks: Mapping[int, str]) -> Line:
     """Return a chord line that puts ``marks[i]`` over letter ``i`` of the lyric ``words``.
 
     A mark whose index is past the end of ``words`` sits that many regular spaces after it.
+
+    Raises:
+        ValueError: a mark cannot start within the allowance (0.8 pt) of its letter, because
+            the marks before it leave no room; space the marks further apart.
+
     """
     widths = _widths()
     space = text_width(" ", BODY)
@@ -103,6 +124,12 @@ def chords(words: str, marks: Mapping[int, str]) -> Line:
         else:
             wanted = text_width(words, BODY) + (index - len(words)) * space
         gap = fill_gap(wanted - x, widths, min_spaces=1 if runs else 0)
+        off = x + gap.width(widths) - wanted
+        if abs(off) > ALLOWANCE:
+            raise ValueError(
+                f"mark {name!r} would start {off} millipoints from letter {index}; "
+                f"the allowance is {ALLOWANCE}"
+            )
         if gap.spaces:
             runs.append(Run(" " * gap.spaces, BODY, bold=True))
         if gap.fine_pt is not None:

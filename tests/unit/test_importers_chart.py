@@ -84,7 +84,7 @@ class TestReadChartWholeSong:
             label("Verse 1", "lorem solum"),
             chords("Lorem ipsum dolor", {0: "1", 6: "4", 12: "5"}),
             lyric("Lorem ipsum dolor"),
-            chords("Sit amet", {0: "6m", 4: "2m7"}),
+            chords("Sit amet", {0: "6m", 5: "2m7"}),
             lyric("Sit amet", "cresc."),
             spacer(),
             label("Chorus"),
@@ -107,7 +107,7 @@ class TestReadChartWholeSong:
                 Line(
                     LineKind.LYRIC,
                     "Sit amet  ",
-                    (ChordMark(0, "Em"), ChordMark(4, "Am7"), ChordMark(10, "cresc.", True)),
+                    (ChordMark(0, "Em"), ChordMark(5, "Am7"), ChordMark(10, "cresc.", True)),
                 ),
             ),
         )

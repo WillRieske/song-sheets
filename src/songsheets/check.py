@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import enum
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import PurePath
+from pathlib import Path, PurePath
 
 from songsheets import chords, profile
-from songsheets.docx_io import Document, Line, PageSetup, Run
+from songsheets.docx_io import Document, DocxError, Line, PageSetup, Run, read_docx
 from songsheets.profile import SheetProfile
 
 
@@ -840,3 +840,63 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
         *check_ends(lines, kind),
         *check_chart_lines(lines, kind),
     ]
+
+
+def check_page_count(pages: int, kind: Kind) -> list[Finding]:
+    """Check the rendered page count: a single chart is one page (rules 2.8 item 1).
+
+    Raises:
+        ValueError: ``pages`` is less than 1.
+
+    """
+    if pages < 1:
+        raise ValueError(f"a rendered file has at least one page, not {pages}")
+    if kind.is_chart and pages > 1:
+        return [Finding("2.8 item 1", "file", f"{pages} pages; a chart is one page")]
+    return []
+
+
+@dataclass(frozen=True)
+class Report:
+    """What ``check_file`` found: the kind assumed, the page count (if counted), the breaks."""
+
+    kind: Kind
+    pages: int | None
+    findings: tuple[Finding, ...]
+
+    def lines(self, name: str) -> list[str]:
+        """Return the report as printed lines, starting with the kind assumed for ``name``."""
+        printed = [f"{name}: checked as a {self.kind.describe()}, from the file name"]
+        if self.pages is not None:
+            printed.append(f"pages: {self.pages}")
+        printed.extend(f"  {finding}" for finding in self.findings)
+        count = len(self.findings)
+        printed.append(
+            "no rule breaks" if not count else f"{count} rule break{'s' if count > 1 else ''}"
+        )
+        return printed
+
+
+def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) -> Report:
+    """Read ``path`` and check it against the rules for the kind its name gives.
+
+    ``count_pages`` renders the file and returns its page count; ``None`` leaves the page
+    count out. The file is read only, never written.
+
+    Raises:
+        CheckError: The file is not there, its kind is not known from its name, or it is not
+            a readable Word file. The message names the file.
+
+    """
+    if not path.is_file():
+        raise CheckError(f"{path}: no such file")
+    kind = kind_from_name(str(path))
+    try:
+        document = read_docx(path)
+    except DocxError as error:
+        raise CheckError(str(error)) from error
+    findings = check_document(document, kind)
+    pages = count_pages(path) if count_pages is not None else None
+    if pages is not None:
+        findings += check_page_count(pages, kind)
+    return Report(kind, pages, tuple(findings))

@@ -16,14 +16,17 @@ from songsheets.check import (
     Finding,
     Format,
     Kind,
+    Report,
     Sheet,
     allowed_formats,
     check_chart_lines,
     check_document,
     check_ends,
+    check_file,
     check_footer,
     check_left_behind,
     check_page,
+    check_page_count,
     check_paragraph_spacing,
     check_paragraphs,
     check_runs,
@@ -1613,3 +1616,163 @@ class TestCheckDocument:
         # Assert
         assert printed
         assert [triple for triple in triples if triple in printed] == []
+
+
+class TestCheckPageCount:
+    """Tests of :func:`songsheets.check.check_page_count`."""
+
+    @pytest.mark.parametrize(
+        ("pages", "kind", "expected"),
+        [
+            (1, KEYED, []),
+            (2, KEYED, [Finding("2.8 item 1", "file", "2 pages; a chart is one page")]),
+            (2, SLIDE, []),
+            (3, COMBINED, []),
+        ],
+    )
+    def test_pages(self, pages: int, kind: Kind, expected: list[Finding]) -> None:
+        """When a rendered page count is given, only a chart over one page should be reported.
+
+        Function under test: :func:`songsheets.check.check_page_count`
+        """
+        # Act
+        findings = check_page_count(pages, kind)
+
+        # Assert
+        assert findings == expected
+
+    def test_no_pages(self) -> None:
+        """When the page count is 0, check_page_count should raise.
+
+        Function under test: :func:`songsheets.check.check_page_count`
+        """
+        # Act & Assert
+        with pytest.raises(ValueError, match="at least one page"):
+            check_page_count(0, KEYED)
+
+
+class TestReportLines:
+    """Tests of :meth:`songsheets.check.Report.lines`."""
+
+    def test_clean(self) -> None:
+        """When nothing was found, lines should name the kind and say there are no breaks.
+
+        Function under test: :meth:`songsheets.check.Report.lines`
+        """
+        # Arrange
+        report = Report(KEYED, None, ())
+
+        # Act
+        printed = report.lines("Lorem - G.docx")
+
+        # Assert
+        assert printed == [
+            "Lorem - G.docx: checked as a keyed chart in G, from the file name",
+            "no rule breaks",
+        ]
+
+    def test_pages_and_breaks(self) -> None:
+        """When pages were counted and breaks found, lines should list them and a count.
+
+        Function under test: :meth:`songsheets.check.Report.lines`
+        """
+        # Arrange
+        finding = Finding("6.5", "line 4", "an empty line whose break is 12 pt, not 7 pt")
+        report = Report(KEYED, 1, (finding, finding))
+
+        # Act
+        printed = report.lines("Lorem - G.docx")
+
+        # Assert
+        assert printed == [
+            "Lorem - G.docx: checked as a keyed chart in G, from the file name",
+            "pages: 1",
+            f"  {finding}",
+            f"  {finding}",
+            "2 rule breaks",
+        ]
+
+
+class TestCheckFile:
+    """Tests of :func:`songsheets.check.check_file`."""
+
+    def test_clean_sample(self, tmp_path: Path) -> None:
+        """When the keyed sample is checked under a house name, nothing should be found.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Ipsum - G.docx"
+        path.write_bytes((FIXTURES / "lorem-sample-keyed.docx").read_bytes())
+
+        # Act
+        report = check_file(path)
+
+        # Assert
+        assert report == Report(KEYED, None, ())
+
+    def test_counts_pages_and_reads_only(self, tmp_path: Path) -> None:
+        """When a page counter is given, check_file should use it and leave the file unchanged.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Ipsum - G.docx"
+        original = (FIXTURES / "lorem-sample-keyed.docx").read_bytes()
+        path.write_bytes(original)
+        counted: list[Path] = []
+
+        def two_pages(file: Path) -> int:
+            counted.append(file)
+            return 2
+
+        # Act
+        report = check_file(path, count_pages=two_pages)
+
+        # Assert
+        assert counted == [path]
+        assert report.pages == 2
+        assert [finding.rule for finding in report.findings] == ["2.8 item 1"]
+        assert path.read_bytes() == original
+        assert sorted(tmp_path.iterdir()) == [path]
+
+    def test_missing_file(self, tmp_path: Path) -> None:
+        """When the file is not there, check_file should raise naming it.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Ipsum - G.docx"
+
+        # Act & Assert
+        with pytest.raises(CheckError, match="no such file") as caught:
+            check_file(path)
+        assert str(path) in str(caught.value)
+
+    def test_unreadable_file(self, tmp_path: Path) -> None:
+        """When the file is not a Word file, check_file should raise a CheckError naming it.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Ipsum - G.docx"
+        path.write_bytes(b"lorem ipsum")
+
+        # Act & Assert
+        with pytest.raises(CheckError) as caught:
+            check_file(path)
+        assert str(path) in str(caught.value)
+
+    def test_unknown_name(self, tmp_path: Path) -> None:
+        """When the name gives no kind, check_file should raise naming the whole path.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem Ipsum.docx"
+        path.write_bytes(b"lorem ipsum")
+
+        # Act & Assert
+        with pytest.raises(CheckError, match="not known from the name") as caught:
+            check_file(path)
+        assert str(caught.value).startswith(str(path))

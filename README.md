@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | Not started. No plan written yet |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | Not started, except the `paragraphs` piece of step 5 (with the `sheets` command line), which is built. No plan written yet for the rest |
 
 ## How it works
 

@@ -1083,7 +1083,7 @@ git commit -m "feat(notes): read a notes file, number its paragraphs and hash th
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`d600868`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved).
+> **As built (`b48e84e`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved).
 
 ### Task 2: Paragraph ranges and the service line (`notes`)
 
@@ -2714,7 +2714,7 @@ No open questions remain.
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `d600868` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). |
+| 1 | `b48e84e` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). |
 
 ## Resume State
 

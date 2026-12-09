@@ -253,7 +253,8 @@ def _body(
     """Return the lines of column one, of column two, and the count of lines before a label.
 
     Column two is empty unless a section printed is in another key than the one printed before
-    it (a skipped section counts for nothing) and ``columns`` is True. The count is the
+    it (a skipped section counts for nothing) and ``columns`` is True. The first section
+    printed is never a change, whatever key it is in. The count is the
     number of lines (intro notes) printed before the first section label, which column two
     lines up with (rules 2.4, item 1c).
     """
@@ -263,7 +264,7 @@ def _body(
     second: list[Line] = []
     current = first
     key_number = 0
-    printed_key = source_keys[0]
+    printed_key: str | None = None
     position = 0
     lead = 0
     labeled = False
@@ -282,7 +283,7 @@ def _body(
             if index in skipped:
                 continue
             modulate: str | None = None
-            if _PITCH[source_keys[key_number]] != _PITCH[printed_key]:
+            if printed_key is not None and _PITCH[source_keys[key_number]] != _PITCH[printed_key]:
                 modulate = _modulate_cue(printed_key, source_keys[key_number], targets[key_number])
                 if columns and current is first:
                     current = second

@@ -608,8 +608,60 @@ class TestKeyChangeCue:
         assert "Verse 2  modulate down a whole step" in [text_of(line) for line in second.lines]
         assert not any("modulate" in text_of(line) for line in first.lines)
 
-    def test_the_second_key_alone_is_a_change_from_the_first_section_printed(self) -> None:
-        """When the first section is skipped, the next one in the same key carries no cue.
+    @pytest.mark.parametrize("builder", ["numbers", "keyed"])
+    def test_the_first_section_printed_carries_no_cue_when_its_key_is_not_the_songs_first(
+        self, builder: str
+    ) -> None:
+        """When every G section is skipped, the A sections should have no cue and one column.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "A", "A")
+
+        # Act
+        built = (
+            numbers_chart(song, skip=("Verse 1",))
+            if builder == "numbers"
+            else keyed_chart(song, ("G",), skip=("Verse 1",))
+        )
+
+        # Assert
+        assert not any("modulate" in line for line in texts(built.document))
+        assert len(built.document.paragraphs) == 1
+
+    @pytest.mark.parametrize("builder", ["numbers", "keyed"])
+    def test_a_change_after_the_first_section_printed_is_worked_from_its_key(
+        self, builder: str
+    ) -> None:
+        """When the G section is skipped, A should have no cue and B one, starting column two.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = keys_song("G", "A", "B")
+
+        # Act
+        built = (
+            numbers_chart(song, skip=("Verse 1",))
+            if builder == "numbers"
+            else keyed_chart(song, ("G",), skip=("Verse 1",))
+        )
+
+        # Assert
+        lines = texts(built.document)
+        cues = [line for line in lines if "modulate" in line]
+        expected = "Verse 2  modulate up a whole step"
+        if builder == "keyed":
+            expected = "Verse 2  modulate to B"
+        assert cues == [expected]
+        first, second = built.document.paragraphs
+        assert not any("Verse 2" in text_of(line) for line in first.lines)
+        assert any("Verse 2" in text_of(line) for line in second.lines)
+        assert any(text_of(line) == "Chorus" for line in first.lines)
+
+    def test_a_later_key_is_a_change_from_the_first_section_printed(self) -> None:
+        """When Verse 1 is skipped, the G chorus should carry no cue and the A section should.
 
         Function under test: :func:`songsheets.compose.chart.numbers_chart`
         """

@@ -153,7 +153,7 @@ class TestResolve:
         )
 
     def test_notes_file_missing(self, songs: Path, service_folder: Path) -> None:
-        """When the notes file is not in the service folder, resolve should raise, naming it.
+        """When a bare notes file name is not found, resolve should say it looked in the folder.
 
         Function under test: :func:`songsheets.service.resolve.resolve`
         """
@@ -162,9 +162,83 @@ class TestResolve:
 
         # Act & Assert
         with pytest.raises(
-            ServiceError, match=r"^readings-from: 'notes\.docx' is not in the service folder$"
+            ServiceError,
+            match=r"^readings-from: 'notes\.docx' was not found; looked for notes\.docx in the "
+            r"service folder$",
         ):
             resolved_service(songs, service_folder)
+
+    def test_notes_file_by_relative_path(self, songs: Path, service_folder: Path) -> None:
+        """When the notes file is a relative path, resolve should take it from the folder.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        (service_folder.parent / "notes.docx").write_bytes(b"")
+        text = SERVICE.replace("readings-from: notes.docx", "readings-from: ../notes.docx")
+
+        # Act
+        resolved = resolved_service(songs, service_folder, text)
+
+        # Assert
+        assert resolved.readings_from is not None
+        assert resolved.readings_from.resolve() == (service_folder.parent / "notes.docx").resolve()
+
+    def test_notes_file_by_relative_path_missing(self, songs: Path, service_folder: Path) -> None:
+        """When a relative notes path is not found, resolve should name its file, from the folder.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        text = SERVICE.replace("readings-from: notes.docx", "readings-from: ../lorem/notes.docx")
+
+        # Act & Assert
+        with pytest.raises(
+            ServiceError,
+            match=r"^readings-from: '\.\./lorem/notes\.docx' was not found; looked for "
+            r"notes\.docx from the service folder$",
+        ):
+            resolved_service(songs, service_folder, text)
+
+    def test_notes_file_by_absolute_path(
+        self, songs: Path, service_folder: Path, tmp_path: Path
+    ) -> None:
+        """When the notes file is an absolute path, resolve should use it as it is.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        notes = elsewhere / "notes.docx"
+        notes.write_bytes(b"")
+        text = SERVICE.replace("readings-from: notes.docx", f"readings-from: {notes}")
+
+        # Act
+        resolved = resolved_service(songs, service_folder, text)
+
+        # Assert
+        assert resolved.readings_from == notes
+
+    def test_notes_file_by_absolute_path_missing(
+        self, songs: Path, service_folder: Path, tmp_path: Path
+    ) -> None:
+        """When an absolute notes path is not found, resolve should print only its file name.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        missing = tmp_path / "elsewhere" / "notes.docx"
+        text = SERVICE.replace("readings-from: notes.docx", f"readings-from: {missing}")
+
+        # Act
+        with pytest.raises(ServiceError) as caught:
+            resolved_service(songs, service_folder, text)
+
+        # Assert
+        assert caught.value.problems == (
+            "readings-from: 'notes.docx' was not found; the path given was absolute",
+        )
 
 
 class TestCombinedFileNames:

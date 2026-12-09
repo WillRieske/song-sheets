@@ -115,7 +115,9 @@ def _key_below(key: str, half_steps: int) -> str:
 class Service:
     """A whole service description, its songs and sections in the order written.
 
-    ``readings_from`` is the notes file's name as written, relative to the service folder.
+    ``readings_from`` is the notes file as written: a bare file name is looked for in the
+    service folder, a relative path is taken from the service folder, and an absolute path
+    is used as it is.
     ``lyrics_file`` is ``False`` for ``lyrics-file: none``; ``skip_last`` is the ``N`` of
     ``lyrics-file: skip last N songs``. ``warnings`` are things to tell the person that do
     not stop the run.

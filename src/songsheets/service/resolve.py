@@ -62,7 +62,8 @@ class ResolvedService:
 def resolve(service: Service, songs_root: Path, service_folder: Path) -> ResolvedService:
     """Find every song of ``service`` under ``songs_root``, and its notes file.
 
-    The notes file is looked for relative to ``service_folder``. Nothing is read beyond what
+    A bare notes file name is looked for in ``service_folder``; a relative path is taken from
+    ``service_folder``; an absolute path is used as it is. Nothing is read beyond what
     finding needs: an ``{x_arrangement}`` is read only for a song with ``arrangement``.
 
     Raises:
@@ -75,9 +76,7 @@ def resolve(service: Service, songs_root: Path, service_folder: Path) -> Resolve
     if service.readings_from is not None:
         readings_from = service_folder / service.readings_from
         if not readings_from.is_file():
-            problems.append(
-                f"readings-from: {service.readings_from!r} is not in the service folder"
-            )
+            problems.append(_missing_notes_fault(service.readings_from))
     items: list[ResolvedSong | ServiceSection] = []
     for item in service.items:
         if isinstance(item, ServiceSection):
@@ -90,6 +89,22 @@ def resolve(service: Service, songs_root: Path, service_folder: Path) -> Resolve
     if problems:
         raise ServiceError(tuple(problems))
     return ResolvedService(service, service_folder, readings_from, tuple(items))
+
+
+def _missing_notes_fault(readings_from: str) -> str:
+    """Say the notes file was not found, and where, without printing an absolute path."""
+    path = Path(readings_from)
+    if path.is_absolute():
+        return f"readings-from: {path.name!r} was not found; the path given was absolute"
+    if len(path.parts) == 1:
+        return (
+            f"readings-from: {readings_from!r} was not found; "
+            f"looked for {path.name} in the service folder"
+        )
+    return (
+        f"readings-from: {readings_from!r} was not found; "
+        f"looked for {path.name} from the service folder"
+    )
 
 
 def _resolve_song(entry: SongEntry, songs_root: Path) -> ResolvedSong:

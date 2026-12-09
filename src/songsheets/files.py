@@ -30,6 +30,7 @@ import stat
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
+from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import datetime
 from io import BufferedWriter
@@ -474,6 +475,12 @@ _KEPT_ATTRIBUTES: int = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
 front and no other attribute is copied."""
 
 
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_SET_FILE_ATTRIBUTES = _kernel32.SetFileAttributesW
+_SET_FILE_ATTRIBUTES.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
+_SET_FILE_ATTRIBUTES.restype = wintypes.BOOL
+
+
 def _set_attributes(path: Path, attributes: int) -> None:
     """Set ``path``'s Windows file attributes to exactly ``attributes``.
 
@@ -481,8 +488,7 @@ def _set_attributes(path: Path, attributes: int) -> None:
         OSError: Windows refused; the error code is the call's last error.
 
     """
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    if not kernel32.SetFileAttributesW(str(path), attributes):
+    if not _SET_FILE_ATTRIBUTES(str(path), attributes):
         raise ctypes.WinError(ctypes.get_last_error())
 
 

@@ -219,6 +219,151 @@ class TestResolverResolve:
             for token in parsed:
                 resolver.resolve(token)
 
+    def test_a_numbered_r_names_the_reading_with_that_number(self) -> None:
+        """When R2 is resolved, resolve should give Reading 2 and leave plain R the others.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        parts = [section("verse", f"Reading {number}", "Lorem ipsum") for number in (1, 2, 3)]
+        resolver = Resolver(song(None, *parts))
+
+        # Act
+        found = [resolver.resolve(parse_roadmap(text)[0]) for text in ("R2", "R", "R")]
+
+        # Assert
+        assert [item.section if item else None for item in found] == [1, 0, 2]
+        assert resolver.notes == []
+
+    @pytest.mark.parametrize(
+        ("token", "message"),
+        [
+            pytest.param("R4", "road map token R4 names no section", id="no such number"),
+            pytest.param("R2R2", "a reading is not repeated", id="repeated"),
+        ],
+    )
+    def test_a_numbered_r_with_no_reading_or_repeated_stops(self, token: str, message: str) -> None:
+        """When R<n> has no Reading <n>, or repeats, resolve should stop and name the token.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        parts = [section("verse", f"Reading {number}", "Lorem ipsum") for number in (1, 2)]
+        resolver = Resolver(song(None, *parts))
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=message):
+            resolver.resolve(parse_roadmap(token)[0])
+
+    def test_a_star_names_the_label_with_a_star(self) -> None:
+        """When C* is resolved, resolve should give Chorus*, and C the plain Chorus.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        parts = [section("chorus", label, "Dolor sit") for label in ("Chorus*", "Chorus")]
+        resolver = Resolver(song(None, *parts))
+
+        # Act
+        found = [resolver.resolve(parse_roadmap(text)[0]) for text in ("C*", "C")]
+
+        # Assert
+        assert [item.section if item else None for item in found] == [0, 1]
+        assert parse_roadmap("C*-C*C*") == (Token("C*", "C*", 1), Token("C*C*", "C*", 2))
+        assert resolver.notes == []
+
+    def test_a_star_with_no_such_label_stops(self) -> None:
+        """When C* has no Chorus* section, resolve should stop and name the token.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(song(None, CHORUS))
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"road map token C\* names no section"):
+            resolver.resolve(Token("C*", "C*", 1))
+
+    def test_a_table_letter_takes_the_first_kept_section_with_its_label(self) -> None:
+        """When the first of two choruses is skipped, resolve should give the second.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        again = section("chorus", "", "Dolor, sit amet")
+        source = song(None, VERSE_1, CHORUS, again)
+        resolver = Resolver(source, skipped=frozenset({1}))
+
+        # Act
+        found = resolver.resolve(Token("C", "C", 1))
+
+        # Assert
+        assert found is not None and found.section == 2
+
+    def test_a_table_letter_with_every_copy_skipped_still_names_one(self) -> None:
+        """When every chorus is skipped, resolve should still name the first, to be dropped.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(song(None, VERSE_1, CHORUS), skipped=frozenset({1}))
+
+        # Act
+        found = resolver.resolve(Token("C", "C", 1))
+
+        # Assert
+        assert found is not None and found.section == 1
+
+    def test_a_guess_ignores_a_skipped_section(self) -> None:
+        """When T fits Tag and a skipped Turn, resolve should take Tag without stopping.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        parts = [section("verse", label, "Lorem ipsum") for label in ("Turn", "Tag")]
+        resolver = Resolver(song(None, *parts), skipped=frozenset({0}))
+
+        # Act
+        found = resolver.resolve(Token("T", "T", 1))
+
+        # Assert
+        assert found is not None and found.section == 1
+        assert resolver.notes == ["road map token T is taken to mean Tag"]
+
+    def test_a_guess_among_only_skipped_sections_names_the_skipped_one(self) -> None:
+        """When the only match for T is skipped, resolve should name it so it is dropped.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        source = song(None, VERSE_1, section("verse", "Tag", "Lorem"))
+        resolver = Resolver(source, skipped=frozenset({1}))
+
+        # Act
+        found = resolver.resolve(Token("T", "T", 1))
+
+        # Assert
+        assert found is not None and found.section == 1
+
+    def test_the_same_note_is_given_once(self) -> None:
+        """When I, E and a guess repeat, resolve should report each note once.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(song(None, VERSE_1, section("verse", "Tag", "Lorem")))
+
+        # Act
+        for text in ("I", "I", "E", "E", "T", "T"):
+            resolver.resolve(Token(text, text, 1))
+
+        # Assert
+        assert resolver.notes == [
+            "road map token I has no section, so it makes no slide",
+            "road map token E has no section, so it makes no slide",
+            "road map token T is taken to mean Tag",
+        ]
+
 
 class TestKeptRoadmap:
     """Tests of :func:`songsheets.compose.roadmap.kept_roadmap`."""
@@ -250,6 +395,35 @@ class TestKeptRoadmap:
 
         # Assert
         assert kept == "V1-V2-X"
+
+    def test_a_token_names_the_kept_copy_of_a_section_written_twice(self) -> None:
+        """When the first of two choruses is skipped, kept_roadmap should keep both C tokens.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        again = section("chorus", "", "Dolor sit lorem")
+        source = song("V1-C-V2-C", VERSE_1, CHORUS, VERSE_2, again)
+
+        # Act
+        kept = kept_roadmap(source, frozenset({1}))
+
+        # Assert
+        assert kept == "V1-C-V2-C"
+
+    def test_a_road_map_with_every_token_removed_is_none(self) -> None:
+        """When every token is skipped, kept_roadmap should give None, not an empty text.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = song("B", VERSE_1, BRIDGE)
+
+        # Act
+        kept = kept_roadmap(source, frozenset({1}))
+
+        # Assert
+        assert kept is None
 
 
 class TestSplitBlocks:
@@ -511,6 +685,57 @@ class TestSlideOrder:
 
         # Assert
         assert shape(items) == expected
+
+    def test_a_skipped_first_chorus_leaves_the_second_on_the_sheet(self) -> None:
+        """When the first of two different choruses is skipped, slide_order prints the second.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        again = section("chorus", "", "Dolor sit lorem")
+        source = song("V1-C-V2-C", VERSE_1, CHORUS, VERSE_2, again)
+
+        # Act
+        items = slide_order(source, frozenset({1}), (), [])
+
+        # Assert
+        assert shape(items) == ["Lorem ipsum", "*Dolor sit lorem", "Amet lorem", "(Chorus)"]
+
+    def test_a_skipped_first_copy_prints_the_kept_copys_words(self) -> None:
+        """When the first copy of a chorus is skipped, slide_order should print the kept copy.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        again = section("chorus", "", "DOLOR, sit amet!", "Lorem ipsum")
+        source = song("V1-C", VERSE_1, CHORUS, again)
+
+        # Act
+        items = slide_order(source, frozenset({1}), (), [])
+
+        # Assert
+        assert shape(items) == ["Lorem ipsum", "*DOLOR, sit amet!"]
+
+    def test_a_numbered_reading_and_a_starred_chorus_are_named(self) -> None:
+        """When the road map has R2 and C*, slide_order should print those sections.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        parts = [
+            section("verse", "Reading 1", "Lorem one"),
+            section("verse", "Reading 2", "Lorem two"),
+            section("chorus", "Chorus*", "Dolor starred"),
+        ]
+        source = song("R2-C*-R", *parts)
+        notes: list[str] = []
+
+        # Act
+        items = slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert shape(items) == ["Lorem two", "*Dolor starred", "Lorem one"]
+        assert notes == []
 
 
 class TestCongregationOrder:

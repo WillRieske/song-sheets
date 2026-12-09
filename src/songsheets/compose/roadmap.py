@@ -24,7 +24,7 @@ _ALSO = {"C": ("Refrain",), "P": ("Prechorus",), "I": ("Instrumental",)}
 _NEED_NO_SECTION = frozenset({"I", "E", "O"})
 """Letters that may name a passage written only as a note: with no section, no slide."""
 
-_TABLE = re.compile(r"(?P<letter>[A-Z])(?P<number>\d*)")
+_TABLE = re.compile(r"(?P<letter>[A-Z])(?P<number>\d*)(?P<star>\*?)")
 _WORD_BREAK = re.compile(r"[\s-]+")
 
 
@@ -88,11 +88,19 @@ class Resolver:
     """Finds the section each road map token names, taking the tokens in road map order.
 
     ``notes`` collects what the build reports: tokens matched by a guess, and ``I``, ``E`` or
-    ``O`` tokens with no section.
+    ``O`` tokens with no section. A token picks among the sections ``skipped`` leaves in; only
+    when every section it could name is skipped does it name a skipped one, which the caller
+    then drops with its group.
     """
 
-    def __init__(self, song: Song, folder_charts: tuple[FolderChart, ...] = ()) -> None:
+    def __init__(
+        self,
+        song: Song,
+        folder_charts: tuple[FolderChart, ...] = (),
+        skipped: frozenset[int] = frozenset(),
+    ) -> None:
         """Prepare to resolve the tokens of ``song``'s road map."""
+        self._skipped = skipped
         self._sections = sections(song)
         self._groups = groups(song)
         self._charts = folder_charts
@@ -106,7 +114,9 @@ class Resolver:
     def resolve(self, token: Token) -> Found | None:
         """Return the section ``token`` names, or None for ``I``, ``E`` or ``O`` with none.
 
-        Each ``R`` takes the next ``Reading`` section in the order written.
+        A table letter names the first kept section with its label: ``C*`` names ``Chorus*``,
+        ``R2`` names ``Reading 2``. Each plain ``R`` takes the next ``Reading`` section in
+        the order written, leaving out any that an ``R<n>`` token has named.
 
         Raises:
             ComposeError: naming the token, when it names no section (and is not ``I``,
@@ -117,23 +127,38 @@ class Resolver:
         match = _TABLE.fullmatch(token.base)
         if match is None or match["letter"] not in ROADMAP_TOKENS:
             return self._look_up(token)
-        letter, number = match["letter"], match["number"]
+        letter, number, star = match["letter"], match["number"], match["star"]
         if letter == "R":
-            return self._reading(token)
+            if token.count > 1:
+                raise ComposeError(f"road map token {token.text}: a reading is not repeated")
+            if not number and not star:
+                return self._reading(token)
         for name in (ROADMAP_TOKENS[letter], *_ALSO.get(letter, ())):
-            label = f"{name} {number}" if number else name
-            for index, section in enumerate(self._sections):
-                if section.label == label:
-                    return Found(index, self._groups[index])
+            label = (f"{name} {number}" if number else name) + star
+            index = self._first_kept(label)
+            if index is not None:
+                if letter == "R" and index in self._readings:
+                    self._readings.remove(index)
+                return Found(index, self._groups[index])
         if letter in _NEED_NO_SECTION:
-            self.notes.append(f"road map token {token.text} has no section, so it makes no slide")
+            self._note(f"road map token {token.text} has no section, so it makes no slide")
             return None
         raise ComposeError(f"road map token {token.text} names no section of the song source")
 
+    def _note(self, text: str) -> None:
+        """Report ``text`` once, however many tokens give rise to it."""
+        if text not in self.notes:
+            self.notes.append(text)
+
+    def _first_kept(self, label: str) -> int | None:
+        """Return the first section labeled ``label`` that is kept, else the first at all."""
+        matches = [index for index, section in enumerate(self._sections) if section.label == label]
+        kept = [index for index in matches if index not in self._skipped]
+        pool = kept or matches
+        return pool[0] if pool else None
+
     def _reading(self, token: Token) -> Found:
         """Return the next ``Reading`` section for an ``R`` token."""
-        if token.count > 1:
-            raise ComposeError(f"road map token {token.text}: a reading is not repeated")
         if not self._readings:
             raise ComposeError(f"road map token {token.text}: no Reading section is left for it")
         index = self._readings.pop(0)
@@ -141,19 +166,24 @@ class Resolver:
 
     def _look_up(self, token: Token) -> Found:
         """Match a token that is not in the table by the song's labels, then the charts'."""
-        matches = sorted(
-            {
-                self._groups[index]
-                for index, section in enumerate(self._sections)
-                if _abbreviates(token.base, section.label)
-            }
-        )
+        candidates = [
+            (index, section)
+            for index, section in enumerate(self._sections)
+            if _abbreviates(token.base, section.label)
+        ]
+        kept = [item for item in candidates if item[0] not in self._skipped]
+        first_of: dict[int, int] = {}
+        for index, _ in kept or candidates:
+            first_of.setdefault(self._groups[index], index)
+        matches = sorted(first_of)
         if len(matches) == 1:
-            label = self._sections[matches[0]].label
-            self.notes.append(f"road map token {token.text} is taken to mean {label}")
-            return Found(matches[0], matches[0])
+            index = first_of[matches[0]]
+            self._note(
+                f"road map token {token.text} is taken to mean {self._sections[index].label}"
+            )
+            return Found(index, matches[0])
         if matches:
-            labels = ", ".join(self._sections[group].label for group in matches)
+            labels = ", ".join(self._sections[first_of[group]].label for group in matches)
             raise ComposeError(
                 f"road map token {token.text} matches more than one section: {labels}"
             )
@@ -176,7 +206,7 @@ def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
     if song.roadmap is None:
         return None
     removed = removed_groups(song, skipped)
-    resolver = Resolver(song)
+    resolver = Resolver(song, skipped=skipped)
     kept: list[str] = []
     for token in parse_roadmap(song.roadmap):
         try:
@@ -202,7 +232,7 @@ def _walk(
         )
         return None
     removed = removed_groups(song, skipped)
-    resolver = Resolver(song, folder_charts)
+    resolver = Resolver(song, folder_charts, skipped)
     walked: list[tuple[Found, int]] = []
     for token in tokens:
         found = resolver.resolve(token)

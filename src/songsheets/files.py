@@ -306,6 +306,9 @@ def write_new(target: Path, data: bytes) -> None:
     except OSError as error:
         _remove_quietly(temp)
         raise WriteError(f"could not write {target.name}: {error}") from error
+    except BaseException:
+        _remove_quietly(temp)
+        raise
 
 
 class BackupError(FileSafetyError):
@@ -364,7 +367,7 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     existing backup is never replaced, and a stopped run never leaves half a backup under a
     dated name. A rename refused because a file is in use is tried again
     (:func:`_rename_patiently`). On failure, the temporary file and a folder this call made
-    are removed.
+    are removed, whether it failed or the run was interrupted.
 
     Raises:
         BackupError: the folder or the copy could not be made.
@@ -378,6 +381,9 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
     except OSError as error:
         _remove_folder_if_made(folder, made_folder)
         raise BackupError(_backup_failed(original, error)) from error
+    except BaseException:
+        _remove_folder_if_made(folder, made_folder)
+        raise
     for name in itertools.islice(backup_names(original.name, now), MAX_NAME_TRIES):
         backup = folder / name
         try:
@@ -388,6 +394,10 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
             _remove_quietly(temp)
             _remove_folder_if_made(folder, made_folder)
             raise BackupError(_backup_failed(original, error)) from error
+        except BaseException:
+            _remove_quietly(temp)
+            _remove_folder_if_made(folder, made_folder)
+            raise
         return _Backup(path=backup, made_folder=made_folder)
     _remove_quietly(temp)
     _remove_folder_if_made(folder, made_folder)
@@ -423,8 +433,9 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
 
-    If step 4 fails, the backup just made is removed, so a failed run leaves nothing behind
-    and ``target`` is unchanged. ``now`` defaults to the current local time.
+    If step 4 fails or the run is interrupted before ``target`` is replaced, the backup just
+    made is removed, so a stopped run leaves nothing behind and ``target`` is unchanged. ``now``
+    defaults to the current local time.
 
     Returns:
         The backup's path, or None when nothing was written.
@@ -460,6 +471,9 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             f"could not write the new {target.name}: {error}. It is unchanged, and the "
             "backup just made was removed."
         ) from error
+    except BaseException:
+        _discard_backup(backup)
+        raise
     try:
         _rename_patiently(temp.replace, target)
     except OSError as error:
@@ -469,6 +483,13 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             f"could not replace {target.name}; it may be open in an editor ({error}). It is "
             "unchanged, and the backup just made was removed."
         ) from error
+    except BaseException:
+        # An interrupt can arrive just after the replace worked. The temporary file being
+        # gone is then the only proof the target was replaced, and the backup must stay.
+        if temp.exists():
+            _remove_quietly(temp)
+            _discard_backup(backup)
+        raise
     return backup.path
 
 

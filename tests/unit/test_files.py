@@ -359,10 +359,13 @@ def _names(folder: Path) -> list[str]:
     return sorted(path.name for path in folder.iterdir())
 
 
-def _fail_on_call(number: int) -> Callable[[BufferedWriter], None]:
+def _fail_on_call(
+    number: int, error: BaseException | None = None
+) -> Callable[[BufferedWriter], None]:
     """Return a ``_flush_to_disk`` that raises on its ``number``-th call and works otherwise.
 
-    The bytes are already written when it raises, so the write fails halfway.
+    The bytes are already written when it raises, so the write fails halfway. It raises
+    ``error``, or an ``OSError`` for a full disk when none is given.
     """
     real = files._flush_to_disk
     calls = 0
@@ -371,7 +374,7 @@ def _fail_on_call(number: int) -> Callable[[BufferedWriter], None]:
         nonlocal calls
         calls += 1
         if calls == number:
-            raise OSError("lorem ipsum: the disk is full")
+            raise error or OSError("lorem ipsum: the disk is full")
         real(handle)
 
     return flush
@@ -380,6 +383,16 @@ def _fail_on_call(number: int) -> Callable[[BufferedWriter], None]:
 def _refuse(self: Path, target: Path) -> Path:
     """Stand in for ``Path.rename`` or ``Path.replace`` when the file is open elsewhere."""
     raise PermissionError("lorem ipsum: the file is in use")
+
+
+def _interrupt(self: Path, target: Path) -> Path:
+    """Stand in for ``Path.rename`` or ``Path.replace`` when the user presses Ctrl+C."""
+    raise KeyboardInterrupt
+
+
+def _interrupt_pause(seconds: float) -> None:
+    """Stand in for ``_pause`` when the user presses Ctrl+C during a wait."""
+    raise KeyboardInterrupt
 
 
 @pytest.fixture(autouse=True)
@@ -516,6 +529,23 @@ class TestWriteNew:
 
         # Act
         with pytest.raises(WriteError, match=r"could not write Lorem Ipsum - G\.docx"):
+            write_new(tmp_path / "Lorem Ipsum - G.docx", b"lorem ipsum")
+
+        # Assert
+        assert _names(tmp_path) == []
+
+    def test_an_interrupted_rename_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Ctrl+C stops the final rename, write_new should leave no temporary file.
+
+        Function under test: :func:`songsheets.files.write_new`
+        """
+        # Arrange
+        monkeypatch.setattr(Path, "rename", _interrupt)
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
             write_new(tmp_path / "Lorem Ipsum - G.docx", b"lorem ipsum")
 
         # Assert
@@ -772,6 +802,44 @@ class TestMakeBackup:
         # Assert
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_an_interrupted_copy_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Ctrl+C stops the copy halfway, make_backup should remove it and its folder.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(1, KeyboardInterrupt()))
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_an_interrupted_backup_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Ctrl+C stops the backup's rename, make_backup should leave no backup or folder.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        monkeypatch.setattr(Path, "rename", _interrupt)
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
     def test_a_rename_refused_once_succeeds_on_the_next_try(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
     ) -> None:
@@ -960,6 +1028,76 @@ class TestReplaceWithBackup:
         assert "the backup just made was removed" in str(caught.value)
         assert target.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_an_interrupted_write_removes_the_backup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Ctrl+C stops the new file's write, the original and folder should be as before.
+
+        The first flush is the backup's, the second the new file's.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(2, KeyboardInterrupt()))
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_an_interrupted_replace_removes_the_backup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Ctrl+C stops the final replace, it should leave the original and nothing else.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        monkeypatch.setattr(Path, "replace", _refuse)
+        monkeypatch.setattr(files, "_pause", _interrupt_pause)
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_an_interrupt_after_a_successful_replace_keeps_the_backup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When Ctrl+C arrives just after the replace worked, the backup should be kept.
+
+        The temporary file being gone is the proof that the file was replaced.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_replace = Path.replace
+
+        def replace_then_interrupt(self: Path, destination: Path) -> Path:
+            real_replace(self, destination)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(Path, "replace", replace_then_interrupt)
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert target.read_bytes() == b"dolor sit amet"
+        backup = tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
 
     def test_a_failed_rename_keeps_older_backups(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

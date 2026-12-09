@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | Not started. No plan written yet |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. The rule checker (step 8, the rules part: `sheets check`) is built |
 
 ## How it works
 
@@ -32,6 +32,15 @@ Design approved, building in progress.
 The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraphs`,
 `catalog` and `check`. Three Claude skills (`song-chart`, `service-files`,
 `chart-format`) will tell Claude which command to run and what to check afterward.
+
+## Commands built so far
+
+Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
+
+| Command | What it does |
+|---|---|
+| `sheets check <file.docx>` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. Exit status 0 when it passes, 1 when it breaks a rule, 2 when it cannot be checked. Reads the file and changes nothing |
+| `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
 
 ## Rules the toolkit keeps
 
@@ -95,6 +104,21 @@ Some values stay on this machine and are never committed:
 
 Set the environment variables with `setx` from a normal terminal, not from inside the
 Claude desktop app.
+
+### Rendering
+
+`songsheets.render` runs LibreOffice and Ghostscript to turn a `.docx` into a PDF, a page
+count, page images and the position of every character. Each program runs with a time
+limit, in a Windows job object, so nothing it starts is left running. It finds them in
+this order:
+
+| Program | First, if set | Then |
+|---|---|---|
+| LibreOffice (`soffice.com`) | `SONGSHEETS_SOFFICE`, the full path | `PATH`, then `C:\Program Files\LibreOffice\program` |
+| Ghostscript (`gswin64c.exe`) | `SONGSHEETS_GHOSTSCRIPT`, the full path | `PATH`, then the newest `C:\Program Files\gs\gs*\bin` |
+
+Word is optional: `render` can use it for a second look at a layout, but no command needs
+it. Rendering tests start real programs and fail, never skip, when one is missing.
 
 ## Converting the existing Songs folder to ChordPro
 

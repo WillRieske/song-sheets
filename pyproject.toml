@@ -6,6 +6,9 @@ requires-python = ">=3.12"
 # No runtime dependencies: every module in this plan uses the standard library only.
 dependencies = []
 
+[project.scripts]
+sheets = "songsheets.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",
@@ -78,7 +81,10 @@ root_package = "songsheets"
 name = "The pure modules form layers and never import upward"
 type = "layers"
 layers = [
-    "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
+    "songsheets.cli",
+    "songsheets.commands",
+    "songsheets.check | songsheets.notes",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.render",
     "songsheets.chords",
     "songsheets.metrics",
     "songsheets.profile",
@@ -89,3 +95,9 @@ name = "placement works on widths it is handed and never imports metrics"
 type = "forbidden"
 source_modules = ["songsheets.placement"]
 forbidden_modules = ["songsheets.metrics"]
+
+[[tool.importlinter.contracts]]
+name = "check judges a file's contents and never renders it or reaches the command line"
+type = "forbidden"
+source_modules = ["songsheets.check"]
+forbidden_modules = ["songsheets.render", "songsheets.commands", "songsheets.cli"]

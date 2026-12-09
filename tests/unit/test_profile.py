@@ -13,6 +13,7 @@ from songsheets.profile import (
     CONGREGATION_LYRICS,
     PACKET,
     PACKET_LARGE_PRINT,
+    PACKET_LYRICS,
     SLIDE_LYRICS,
     SheetProfile,
 )
@@ -24,6 +25,7 @@ ALL_PROFILES = [
     CONGREGATION_LYRICS,
     PACKET,
     PACKET_LARGE_PRINT,
+    PACKET_LYRICS,
 ]
 
 SIZE_FIELDS = [
@@ -124,6 +126,20 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         **_PACKET_MARGINS,
         "small_word_pt": 11,
         "cue_pt": 12,
+        "footer_license_pt": 6,
+        "footer_page_number_pt": 12,
+    },
+    "packet-lyrics": {
+        **_NO_EXTRAS,
+        **_LYRICS_SIZES,
+        "margin_top": 432,
+        "margin_bottom": 432,
+        "margin_left": 288,
+        "margin_right": 288,
+        "authors_break_pt": 10,
+        "repeat_marker_pt": 12,
+        "repeat_marker_break_pt": 7,
+        "blank_slide_note_pt": 12,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
     },
@@ -305,8 +321,8 @@ class TestSheetProfile:
         # Assert
         assert large == regular
 
-    def test_only_the_slide_sheet_has_a_repeat_marker(self) -> None:
-        """When every profile is read, SheetProfile should give a repeat marker to slides only.
+    def test_only_slide_lyrics_have_a_repeat_marker(self) -> None:
+        """When profiles are read, SheetProfile should give a repeat marker to slide lyrics only.
 
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
@@ -317,10 +333,10 @@ class TestSheetProfile:
         with_marker = [sheet.name for sheet in profiles if sheet.repeat_marker_pt]
 
         # Assert
-        assert with_marker == ["slide-lyrics"]
+        assert with_marker == ["slide-lyrics", "packet-lyrics"]
 
-    def test_only_the_packets_have_a_footer(self) -> None:
-        """When every profile is read, SheetProfile should give a footer to the packets only.
+    def test_only_the_combined_files_have_a_footer(self) -> None:
+        """When every profile is read, SheetProfile should give a footer to combined files only.
 
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
@@ -331,7 +347,7 @@ class TestSheetProfile:
         with_footer = [sheet.name for sheet in profiles if sheet.footer_license_pt]
 
         # Assert
-        assert with_footer == ["packet", "packet-large-print"]
+        assert with_footer == ["packet", "packet-large-print", "packet-lyrics"]
 
 
 class TestConstants:

@@ -217,7 +217,7 @@ class TestLoadRules:
             load_rules(pyproject)
 
     def test_the_real_rules_are_the_six_modules_and_the_placement_pair(self) -> None:
-        """When the real pyproject.toml is read, LAYERS should hold the six modules.
+        """When the real pyproject.toml is read, LAYERS should hold every module.
 
         Rule under test: one source of truth for the layer order, with placement never
         importing metrics.
@@ -226,8 +226,23 @@ class TestLoadRules:
         names = {name for layer in LAYERS for name in layer}
 
         # Assert
-        assert names == {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}
-        assert {"placement": frozenset({"metrics"})} == NEVER_IMPORTS
+        assert names == {
+            "profile",
+            "metrics",
+            "chords",
+            "chordpro",
+            "placement",
+            "docx_io",
+            "render",
+            "check",
+            "notes",
+            "commands",
+            "cli",
+        }
+        assert {
+            "placement": frozenset({"metrics"}),
+            "check": frozenset({"render", "commands", "cli"}),
+        } == NEVER_IMPORTS
 
 
 class TestModuleFiles:
@@ -352,6 +367,41 @@ class TestAllowedInternal:
             ("chordpro", {"profile", "metrics", "chords"}),
             ("placement", {"profile", "chords"}),
             ("docx_io", {"profile", "metrics", "chords"}),
+            ("render", {"profile", "metrics", "chords"}),
+            ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
+            (
+                "notes",
+                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"},
+            ),
+            (
+                "commands",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "render",
+                    "check",
+                    "notes",
+                },
+            ),
+            (
+                "cli",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "render",
+                    "check",
+                    "notes",
+                    "commands",
+                },
+            ),
         ],
     )
     def test_each_module_may_import_the_lower_layers(self, module: str, expected: set[str]) -> None:

@@ -303,7 +303,7 @@ name; the output says which kind was assumed." Names follow rules document secti
   - `@dataclass(frozen=True) class Finding: rule: str; where: str; message: str` with
     `__str__` giving `"<where>: <message> (rules <rule>)"`.
 
-- [ ] **Step 1: Add the combined lyrics file's profile (shared file: `profile.py`)**
+- [x] **Step 1: Add the combined lyrics file's profile (shared file: `profile.py`)**
 
 The user's answer to open question 2 (2026-12-08) gives the combined lyrics file a page of
 its own, the one their real combined lyrics files use, and adds it to rules document 3A
@@ -443,7 +443,7 @@ this step to these lines so a merge stays simple.
 
    Then check it landed: `git log --oneline -1` shows the message above.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_check.py`:
 
@@ -604,7 +604,7 @@ class TestFinding:
         assert text == "line 4: an empty line whose break is 12 pt, not 7 pt (rules 6.5)"
 ```
 
-- [ ] **Step 3: Run the tests and see them fail**
+- [x] **Step 3: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -612,7 +612,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.check'`.
 
-- [ ] **Step 4: Write the implementation**
+- [x] **Step 4: Write the implementation**
 
 Create `src/songsheets/check.py`:
 
@@ -766,7 +766,7 @@ class Finding:
         return f"{self.where}: {self.message} (rules {self.rule})"
 ```
 
-- [ ] **Step 5: Run the tests and see them pass**
+- [x] **Step 5: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -774,7 +774,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 6: Add `check` to the import layers (shared file: `pyproject.toml`)**
+- [x] **Step 6: Add `check` to the import layers (shared file: `pyproject.toml`)**
 
 This edit may conflict with sibling plans that add their own layers; keep every line.
 In `pyproject.toml`, in the `layers` list of the first import-linter contract, put
@@ -796,7 +796,7 @@ Never put `check` in the `compose` entry or in its own entry stacked above or be
 `importers`, `notes` or `service`: either would let one of them import the other and make a
 `TestAllowedInternal` row wrong.
 
-- [ ] **Step 7: Add `check` to the expected module set (shared file: the fitness test)**
+- [x] **Step 7: Add `check` to the expected module set (shared file: the fitness test)**
 
 These two edits may conflict with sibling plans; keep every module name and every row both
 sides add. In `tests/fitness/test_pure_imports.py`:
@@ -834,7 +834,7 @@ sides add. In `tests/fitness/test_pure_imports.py`:
    `importers`, `notes` and `service`, which share the entry, do not change. Write a changed
    row on one line, then run `uv run ruff format tests/fitness/test_pure_imports.py`.
 
-- [ ] **Step 8: Run the import rules and the fitness tests**
+- [x] **Step 8: Run the import rules and the fitness tests**
 
 ```bash
 uv run lint-imports
@@ -843,7 +843,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: `lint-imports` reports every contract kept; every test passes.
 
-- [ ] **Step 9: Format, lint and type-check**
+- [x] **Step 9: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/fitness/test_pure_imports.py
@@ -853,7 +853,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -864,6 +864,8 @@ git commit -m "feat(check): tell the kind of sheet from its file name"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `a7b6159`; minor fixes in `ed95575`) the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." (the brief's line was over ruff's 100-character limit); in `ed95575` the test covering both `is_chart` and `is_combined` was split into `test_is_chart` and `test_is_combined`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `299ae87`, `a7b6159`. Deep review: `kind_from_name` reads the first word of every comma part, so `- G,A capo 2` is a keyed chart in G,A (`61d77c7`); reason: deep review part A Minor 2. Then: a key in a file name counts only at the end of the name (`_keys_of`): a key alone or comma-separated keys, each optionally followed by `capo N` or `short`, and optionally a parenthesized note, so `Lorem - A new day` and `Lorem - Em dolor` are not keyed charts; `- #` and `- lyrics` count only as the whole tail (`d36082a`); a lyrics name takes only the notes `congregation sheet` and `no bridge` (white space inside a note is normalized), and `large print` on a lyrics name is a `CheckError` ("large print is for charts only") (`d1972e0`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. Re-review: the unknown-names test also covers `Lorem - capo 2, G` (the first part of a key tail must be a key); reason: re-review of the review fixes, 2026-12-09.
 
 ### Task 2: The run formats each kind of sheet allows
 
@@ -902,7 +904,7 @@ samples for Task 7 to 9 (the `compose` plan's keyed comparison accepts either fo
   - `def allowed_formats(kind: Kind) -> frozenset[Format]` (raises `ValueError` for a
     combined file).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block (everything from
 `from __future__ import annotations` to the last `from songsheets...` line) with:
@@ -1136,7 +1138,7 @@ class TestAllowedFormatsAgainstTheRules:
         assert listed <= ours
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -1144,7 +1146,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: collection errors, `ImportError: cannot import name 'Format' from 'songsheets.check'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the import block with:
 
@@ -1237,7 +1239,7 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
     return frozenset(formats)
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -1248,7 +1250,7 @@ fail by design with a message saying so. They also need the user's edit of rules
 (the "large print only" row; the user is making it): until then `test_the_large_print_only_row`
 fails, and says what is missing.
 
-- [ ] **Step 5: Put the cue's ordinal ending on the line in the two chart fixtures**
+- [x] **Step 5: Put the cue's ordinal ending on the line in the two chart fixtures**
 
 The keyed and numbers fixtures each hold one cue `1st` whose `st` is a bold italic
 superscript run. Rewrite each file with that run on the line, keeping every other byte of
@@ -1285,7 +1287,7 @@ Expected: `keyed rewritten`, `numbers rewritten`; every test passes (the `docx_i
 still find the numbers fixture's superscript `7` runs, and the Lorem-only fitness test reads
 the same words). Running the script a second time stops at its `assert`: run it once.
 
-- [ ] **Step 6: Format, lint and type-check**
+- [x] **Step 6: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -1295,7 +1297,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py tests/fixtures/lorem-sample-keyed.docx tests/fixtures/lorem-sample-numbers.docx
@@ -1306,6 +1308,8 @@ git commit -m "feat(check): list the run formats each kind of sheet allows"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `89e80a9`; minor fixes in `ed95575`) `allowed_formats` raises `ValueError` naming the profile instead of an `assert` for mypy narrowing; the rules-document helpers moved to a new public shared module `tests/rules_document.py` (`RULES_DOC_ENV`, `rules_text`, `section`), so no test imports a private `_section`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts).
 
 ### Task 3: Page setup, footer, and what the file holds that the format never uses
 
@@ -1340,7 +1344,7 @@ and anything else (1.2 item 3). Lengths are printed in inches with the raw value
     line constants `TITLE`, `AUTHORS`, `ROAD_MAP`, `SPACER`, `VERSE`, `CHORDS`, `LYRIC`,
     `CCLI`, `MARK`, and `PACKET_FOOTER`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block with:
 
@@ -1666,7 +1670,7 @@ class TestCheckLeftBehind:
         assert rules(findings) == {rule}
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -1674,7 +1678,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_footer'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the line `from songsheets.docx_io import Run` with:
 
@@ -1797,7 +1801,7 @@ def check_left_behind(document: Document) -> list[Finding]:
     ]
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -1805,7 +1809,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -1815,7 +1819,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -1826,6 +1830,8 @@ git commit -m "feat(check): check page setup, footer and what the file should no
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `8f3f77c`; minor fixes in `ed95575`) `check_page` uses typed attribute access instead of `getattr` over a `_PAGE_FIELDS` name table (same order and findings) and says "1 column" not "1 columns"; `test_rule_of_each_key` covers every `_LEFT_BEHIND_RULES` key plus the fallback; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Deep review: a left-behind finding reads `<key>: <count> in the file` (`b266fa1`); `check_footer` also reports a license text that is not Arial (6.3) or is bold (1.5 item 4) (`a0517f5`); reason: deep review part A Minor 1 and 4.
 
 ### Task 4: Lines, labels and run formats
 
@@ -1869,7 +1875,7 @@ or without a number, since rules 2.3 numbers verses and allows `Chorus 1`, `Chor
     `_is_regular_line`, `_is_note`, `_is_ccli`, `_Tallies` (with `add(rule, message, line)`
     and `findings()`).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block with:
 
@@ -2201,7 +2207,7 @@ class TestCheckRuns:
         assert [finding.message for finding in findings] == ["text in Calibri, not Arial"]
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -2209,7 +2215,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_runs'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the import block with:
 
@@ -2491,7 +2497,7 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     return tallies.findings()
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -2499,7 +2505,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -2510,7 +2516,7 @@ uv run lint-imports
 
 Expected: no errors; `check` now imports `chords`, which is a lower layer.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -2521,6 +2527,10 @@ git commit -m "feat(check): check each run's font and format, and fine spaces"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `d160da6`; minor fixes in `ed95575`) a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring; task review finding, controller ruling, confirmed by the coordinator. In `ed95575`: tests for `_header_numbers` edge cases (through `check_chart_lines`) and for two different breaks giving two findings; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `1e3b978`, `d160da6`. Deep review: `_is_empty` and `_worded` count a line of only non-breaking spaces as empty, and `_header_numbers` ends the header at the first label or all-chord bold line when no spacer follows it (`75573f7`); reason: deep review part B Minor 3 and 5. Then: `_first_words` ends a word at an em or en dash as well as white space (a hyphen does not; a line of only dashes falls back to the white-space split), so `Lorem<em dash>ipsum dolor sit` quotes `Lorem ipsum` (`759edf7`); a label is a house label word in any letter case followed only by numbers, with an optional trailing colon (`is_label`, new `label_breaks` naming a wrong letter case or a colon), `looks_like_label` is one capitalized non-chord word then only numbers (so `Turn G` and `Lorem Ipsum 2` are not labels), and `is_chord_only(text, sheet)` also needs every token to be a chord or bar in the chart's spelling (`ed52b91`, `73c0b09`); reason: deep review, the user's and coordinator's decisions of 2026-12-09.
+>
+> **As built (later):** diverged — `is_chord_only` also accepts one repeat count (`x` and digits, any case) as the last token after at least one chord (`G C | D x2`); `check_runs` needed no change, since a line holding a chord is already a chord line and its count run is held to bold; reason: count of the owner's charts, 2026-12-09.
 
 ### Task 5: Paragraphs, column breaks and spacers
 
@@ -2560,7 +2570,7 @@ spacing).
   - `def check_paragraph_spacing(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
   - `def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, add `check_paragraph_spacing,`, `check_paragraphs,` and
 `check_spacers,` to the names imported from `songsheets.check`, keeping them in the order
@@ -2893,7 +2903,7 @@ class TestCheckSpacers:
         assert findings == []
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -2901,7 +2911,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_paragraph_spacing'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, add after `check_runs`:
 
@@ -3048,7 +3058,7 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
     return tallies.findings()
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -3056,7 +3066,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -3066,7 +3076,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -3077,6 +3087,8 @@ git commit -m "feat(check): check paragraphs, their spacing, column breaks and s
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `f7838de`; minor fixes in `ed95575`) `_KEY_CHANGE_CUES` moved above `_modulates`; the column-break finding names the kind's cue ("modulate up/down" for a numbers chart, "modulate to" otherwise); line spacing prints with three decimals (241 gives 1.004); new tests for the numbers chart's cue, a column break at the end of the file and `spaced` with `None`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Deep review: docstrings name the numbers chart's `modulate up` and `modulate down` cues (`75573f7`); reason: deep review part B Minor 7. Then: `check_paragraphs` also reports a `modulate to` / `modulate up` / `modulate down` cue on a label section that does not start a new column, under rules `2.4 item 1b` ("a key change cue on a section that does not start a new column"); the reverse check (a column break on a chart named with one key) is not added (`eb82684`); reason: deep review, the user's and coordinator's decisions of 2026-12-09.
 
 ### Task 6: First and last lines, labels and chord lines
 
@@ -3106,7 +3118,7 @@ every section); a note or a chord-only line there is not reported.
   - `def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
   - `def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, add `check_chart_lines,` and `check_ends,` to the names
 imported from `songsheets.check`, in alphabetical order (both go after `allowed_formats,`).
@@ -3327,7 +3339,7 @@ class TestCheckChartLines:
         assert findings == []
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -3335,7 +3347,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'check_chart_lines'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, add after `check_spacers`:
 
@@ -3418,7 +3430,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
     return findings
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -3426,7 +3438,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -3436,7 +3448,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -3447,6 +3459,8 @@ git commit -m "feat(check): check the title, CCLI line, labels and chord lines"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `50bf1d0`; minor fixes in `ed95575`) the docstrings of `test_title_and_ccli`, `test_labels` and `test_chord_line_without_lyric` rewritten to the When/should form, and the parametrize id "intro: alone" is now "alone"; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Deep review: `check_ends` first judged only that the first line is bold, leaving its size to `check_runs`; the re-review found that let a title at the size of another allowed format pass, so now `check_ends` also reports 6.6 when a worded title run is not bold at the profile's title size ("the title is not ..."), and `check_runs` skips the worded runs of line 1, so a wrong-size title is reported once, under 6.6 (a half-bold title and a bold title followed by a non-breaking-space run are tested); a chord line directly above the CCLI line has no lyric under it (`75573f7`); reason: deep review part B Minor 2 and 4. Then: `check_chart_lines` reports wrong-case labels and labels with a colon once per kind under `2.3 label line item 1`, judges a bold single-spaced line that is neither a label nor all chords (in the chart's spelling) as an ordinary chord line (6.7), and still allows a single chord alone (`ed52b91`, `73c0b09`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. Re-review: a bold line with no chord in the chart's spelling (`Pre Chorus`, `Chorus x2`, `Final Chorus`) is reported under 2.3 as "a bold line that is neither a house label nor chords", counts as a section's start (no false "words before the first section label"), and is not treated as a chord line by `check_runs`; `Turn G` and `Chorus G` stay chord lines; tests added for `bridge:` (both spelling breaks); reason: re-review of the review fixes, 2026-12-09.
 
 ### Task 7: `check_document`, on the Lorem samples and the spec's cases
 
@@ -3476,7 +3490,7 @@ run).
 - Consumes: every `check_*` function and `numbered_lines` (Tasks 3 to 6); `read_docx`.
 - Produces: `def check_document(document: Document, kind: Kind) -> list[Finding]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, replace the import block with:
 
@@ -3763,7 +3777,7 @@ for a bold italic superscript 11 pt run on those two, the rule is right and the 
 older than the user's answer of 2026-12-08: report it to the user (open question 7), do not
 loosen the rule.
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -3771,7 +3785,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: collection errors, `ImportError: cannot import name 'check_document'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, add at the end:
 
@@ -3803,7 +3817,7 @@ def check_document(document: Document, kind: Kind) -> list[Finding]:
     ]
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py tests/unit/test_check_rules_document.py -q --no-testmon
@@ -3813,7 +3827,7 @@ Expected: every test passes. If a clean-sample test fails, do not loosen a rule 
 pass: print the findings (they quote at most two words) and report them, since the sample
 or the rule may be what is wrong.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -3823,7 +3837,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py tests/unit/test_check_rules_document.py
@@ -3834,6 +3848,8 @@ git commit -m "feat(check): run every rule on a document; prove it on the Lorem 
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `96a81f9`; minor fixes in `ed95575`) the test helpers `fixture`, `_with_lines` and `_resized` moved up beside the other builders; `test_quotes_at_most_two_words` no longer forces every break to 12 pt; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Then: `test_quotes_at_most_two_words` also holds a line joined by an em and an en dash, so a whole-line quote would be caught (`759edf7`); reason: deep review, the user's and coordinator's decisions of 2026-12-09.
 
 ### Task 8: Page count, the report and `check_file`
 
@@ -3860,7 +3876,7 @@ plan. The file is only read.
   - `def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) -> Report`
     (raises `CheckError` whose message holds `str(path)`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`, add `Report,` (after `Kind,`), `check_file,` (after
 `check_ends,`) and `check_page_count,` (after `check_page,`) to the names imported from
@@ -4029,7 +4045,7 @@ class TestCheckFile:
         assert str(caught.value).startswith(str(path))
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -4037,7 +4053,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: a collection error, `ImportError: cannot import name 'Report'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `src/songsheets/check.py`, replace the import block with:
 
@@ -4118,7 +4134,7 @@ def check_file(path: Path, *, count_pages: Callable[[Path], int] | None = None) 
     return Report(kind, pages, tuple(findings))
 ```
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.py -q --no-testmon
@@ -4126,7 +4142,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_check.
 
 Expected: every test passes.
 
-- [ ] **Step 5: Format, lint and type-check**
+- [x] **Step 5: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/check.py tests/unit/test_check.py
@@ -4136,7 +4152,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -4147,6 +4163,8 @@ git commit -m "feat(check): count pages, build the report and check a file by pa
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ed95575`):** diverged — (task commit `ba7fec7`; minor fixes in `ed95575`) `check_file` says "not a file" for a path that exists but is not a file (still starting with the path), with `test_directory`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Then: `check_file`'s `count_pages` may return `None` (it could not count), which leaves the page count out (`e563a9c`); reason: deep review, the user's and coordinator's decisions of 2026-12-09.
 
 ### Task 9: The `sheets check` command (depends on the `render` plan)
 
@@ -4202,7 +4220,7 @@ nothing is written beside the checked file. `--against`, `--all` and `--pages` a
   - `songsheets.commands.check.COMMAND: Command` (name `"check"`)
   - `def count_pages(docx: Path) -> int` in `songsheets.commands.check`
 
-- [ ] **Step 1: Check what is already on the branch**
+- [x] **Step 1: Check what is already on the branch**
 
 ```bash
 grep -n "def convert\|def page_count\|class RenderError\|\"convert\"\|\"page_count\"\|\"RenderError\"" src/songsheets/render/*.py || echo "render: absent"
@@ -4220,7 +4238,7 @@ grep -n "project.scripts" -A 1 pyproject.toml || echo "scripts: absent"
   the as-built note.
 - Note whether `commands` and `cli` are absent or present: Step 3 has a part for each.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_command_check.py`:
 
@@ -4441,7 +4459,7 @@ Expected: a collection error: `ImportError: cannot import name 'check' from
 'songsheets.commands'` when `commands` exists, or `No module named 'songsheets.cli'` (or
 `songsheets.commands`) when it does not.
 
-- [ ] **Step 3a: Write the command**
+- [x] **Step 3a: Write the command**
 
 Create `src/songsheets/commands/check.py`:
 
@@ -4531,7 +4549,7 @@ COMMAND = Command(
 )
 ```
 
-- [ ] **Step 3b: Register it in `cli.py` (shared with the `paragraphs` plan)**
+- [x] **Step 3b: Register it in `cli.py` (shared with the `paragraphs` plan)**
 
 **If `cli.py` and `commands/__init__.py` are present** (the `paragraphs` plan ran first): in
 `src/songsheets/cli.py`, add `check` to the names imported from `songsheets.commands` and
@@ -4690,7 +4708,7 @@ if __name__ == "__main__":
 When the `paragraphs` plan later runs its Task 3 here, it finds these files and adds only
 `paragraphs` to the import and to `COMMANDS` (that plan's "For sibling plans" says so).
 
-- [ ] **Step 3c: The shared configuration (`pyproject.toml`, the fitness test)**
+- [x] **Step 3c: The shared configuration (`pyproject.toml`, the fitness test)**
 
 Each edit is small and may conflict with the `paragraphs` and `render` plans' own; on a
 conflict keep one copy of each line and every module both sides name.
@@ -4768,7 +4786,7 @@ conflict keep one copy of each line and every module both sides name.
    `allowed_internal` returns. (`check` gets `render` in its row only because `render` shares
    the `docx_io` line; `check` never imports it.)
 
-- [ ] **Step 4: Install the entry point and run the tests**
+- [x] **Step 4: Install the entry point and run the tests**
 
 ```bash
 uv sync
@@ -4781,7 +4799,7 @@ Expected: `git diff --stat uv.lock` prints nothing; every test passes; every imp
 is kept. If the `paragraphs` plan's `tests/unit/test_cli.py` is on the branch, run it too: it
 must still pass.
 
-- [ ] **Step 5: Try the command on a copy of a Lorem sample**
+- [x] **Step 5: Try the command on a copy of a Lorem sample**
 
 This runs LibreOffice and Ghostscript through `render`, on a copy in a new temporary folder,
 never in a song folder:
@@ -4800,7 +4818,7 @@ file name`, `pages: 1`, `no rule breaks` and `exit 0`; the second prints
 `sheets check: ...missing - G.docx: no such file` on standard error and `exit 2`; `ls`
 lists only `Lorem Ipsum - G.docx`, so nothing was written beside the checked file.
 
-- [ ] **Step 6: Say in the README that the command exists (shared file)**
+- [x] **Step 6: Say in the README that the command exists (shared file)**
 
 The `paragraphs` plan (its Task 4, Step 6) adds a `## Commands built so far` section to
 `README.md`, directly above `## Rules the toolkit keeps`, with a table of commands. If the
@@ -4829,7 +4847,7 @@ uv run pre-commit run markdownlint-cli2 --files README.md
 
 Expected: `Passed`.
 
-- [ ] **Step 7: Format, lint and type-check**
+- [x] **Step 7: Format, lint and type-check**
 
 ```bash
 uv run ruff format src/songsheets/commands src/songsheets/cli.py tests/unit/test_command_check.py tests/fitness/test_pure_imports.py
@@ -4839,7 +4857,7 @@ uv run mypy
 
 Expected: no errors.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 Add the files this task created or changed (Step 3b names which of `cli.py` and
 `commands/__init__.py` are new):
@@ -4855,9 +4873,11 @@ git commit -m "feat(cli): add sheets check, with the page count from render"
 Then check it landed: `git log --oneline -1` shows the message above. (`git add` of an
 unchanged file is harmless.)
 
+> **As built (`ae1fa3e`):** diverged — besides `CheckError` and `RenderError`, `sheets check` also turns a `ValueError` (for example a page count under 1, worded "the check could not run") and an `OSError` (reading the file or the temporary folder) into status 2, with a test each, and the test's `fake_convert` has the real `convert` signature; reason: Minor review findings fixed under the user's standing rule (a traceback exited 1, which reads as "rule breaks"). Step 3b took the "files already exist" path (one import and one `COMMANDS` entry) and Step 3c needed no change, because the `render` and `paragraphs` branches were merged first (`a6acf50`, `133451a`). Commits `d494284`, `9363b7e`, `ae1fa3e`. Deep review: `sheets check` also catches any other exception, prints `sheets check: <path>: the check failed: <Type>: <message>` and the traceback, and returns 2 (`9b28cf3`); `count_pages` uses `render.process.work_folder` (retries removal) and returns a good count if the folder still will not go (`a06de86`); an import-linter contract bars `check` from `render`, `commands` and `cli` (`37d823a`); reason: deep review part B Important 2 and 3, Minor 6. Then: when only the render fails, `sheets check` prints the report of the rule findings, then the one-line render error on standard error, and returns 2 (a file that cannot be read is unchanged) (`e563a9c`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. Re-review: an `OSError` while making or using the temporary render folder is handled the same way (findings, one-line error, status 2), `count_pages` still lets that error out (tested for `convert` and `work_folder`), and the unreadable-file message now says only that the file could not be read; reason: re-review of the review fixes, 2026-12-09.
+
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -4870,7 +4890,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -
 Expected: every command passes. The `local` tests need `SONGSHEETS_RULES_DOC` set to the
 rules document's path; unset, they fail by design.
 
-- [ ] **Update the spec and the README Status**
+- [x] **Update the spec and the README Status**
 
 These are shared files; keep each change to its own lines. In the spec, mark build-order
 step 8's rules part done in the plans table (section 11, the rule checker row's State). In
@@ -4939,20 +4959,36 @@ Then check it landed: `git log --oneline -1` shows the message above.
    check on 2026-12-08. **Answered 2026-12-08:** the rules document's 2.3 opening paragraph now
    says every lyric line belongs to a section, so a chart's first lyric line comes after a
    label; Task 6 reports the break under `2.3`.
+9. **Behaviors parked at the end of the plan** (the Resume State caveats: a song-name tail
+   that starts with a bare A-G word is read as a key; `(large print)` is ignored on lyrics
+   sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts
+   as a chord-only line). **Answered 2026-12-09:** a key in a name counts only at the end of
+   the name; a lyrics name takes only the notes the checker knows and refuses large print; a
+   label is a label word then only numbers; a chord-only line is all chords in the chart's
+   spelling (one chord alone stays allowed); the quoted words end at an em or en dash;
+   findings print when the page count fails; a key change cue needs its column break. See the
+   as-built notes of Tasks 1, 4, 5, 6, 7, 8 and 9.
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `ed95575` | (task commit `a7b6159`; minor fixes in `ed95575`) the renamed repeat-marker test docstring in `tests/unit/test_profile.py` reads "When profiles are read, ..." (the brief's line was over ruff's 100-character limit); in `ed95575` the test covering both `is_chart` and `is_combined` was split into `test_is_chart` and `test_is_combined`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `299ae87`, `a7b6159`. Deep review: `kind_from_name` reads the first word of every comma part, so `- G,A capo 2` is a keyed chart in G,A (`61d77c7`); reason: deep review part A Minor 2. Then: a key in a file name counts only at the end of the name (`_keys_of`): a key alone or comma-separated keys, each optionally followed by `capo N` or `short`, and optionally a parenthesized note, so `Lorem - A new day` and `Lorem - Em dolor` are not keyed charts; `- #` and `- lyrics` count only as the whole tail (`d36082a`); a lyrics name takes only the notes `congregation sheet` and `no bridge` (white space inside a note is normalized), and `large print` on a lyrics name is a `CheckError` ("large print is for charts only") (`d1972e0`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. Re-review: the unknown-names test also covers `Lorem - capo 2, G` (the first part of a key tail must be a key); reason: re-review of the review fixes, 2026-12-09. |
+| 2 | `ed95575` | (task commit `89e80a9`; minor fixes in `ed95575`) `allowed_formats` raises `ValueError` naming the profile instead of an `assert` for mypy narrowing; the rules-document helpers moved to a new public shared module `tests/rules_document.py` (`RULES_DOC_ENV`, `rules_text`, `section`), so no test imports a private `_section`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). |
+| 3 | `ed95575` | (task commit `8f3f77c`; minor fixes in `ed95575`) `check_page` uses typed attribute access instead of `getattr` over a `_PAGE_FIELDS` name table (same order and findings) and says "1 column" not "1 columns"; `test_rule_of_each_key` covers every `_LEFT_BEHIND_RULES` key plus the fallback; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Deep review: a left-behind finding reads `<key>: <count> in the file` (`b266fa1`); `check_footer` also reports a license text that is not Arial (6.3) or is bold (1.5 item 4) (`a0517f5`); reason: deep review part A Minor 1 and 4. |
+| 4 | `ed95575` | (task commit `d160da6`; minor fixes in `ed95575`) a finding's "and N more" counts distinct lines, not runs (`_Tally` keeps a set of line numbers; new test `test_two_runs_on_one_line_count_once`); `check_page`'s loop variable renamed `field` to `name`; reason: the plan's code counted runs against its own prose and docstring; task review finding, controller ruling, confirmed by the coordinator. In `ed95575`: tests for `_header_numbers` edge cases (through `check_chart_lines`) and for two different breaks giving two findings; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Commits `1e3b978`, `d160da6`. Deep review: `_is_empty` and `_worded` count a line of only non-breaking spaces as empty, and `_header_numbers` ends the header at the first label or all-chord bold line when no spacer follows it (`75573f7`); reason: deep review part B Minor 3 and 5. Then: `_first_words` ends a word at an em or en dash as well as white space (a hyphen does not; a line of only dashes falls back to the white-space split), so `Lorem<em dash>ipsum dolor sit` quotes `Lorem ipsum` (`759edf7`); a label is a house label word in any letter case followed only by numbers, with an optional trailing colon (`is_label`, new `label_breaks` naming a wrong letter case or a colon), `looks_like_label` is one capitalized non-chord word then only numbers (so `Turn G` and `Lorem Ipsum 2` are not labels), and `is_chord_only(text, sheet)` also needs every token to be a chord or bar in the chart's spelling (`ed52b91`, `73c0b09`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. |
+| 5 | `ed95575` | (task commit `f7838de`; minor fixes in `ed95575`) `_KEY_CHANGE_CUES` moved above `_modulates`; the column-break finding names the kind's cue ("modulate up/down" for a numbers chart, "modulate to" otherwise); line spacing prints with three decimals (241 gives 1.004); new tests for the numbers chart's cue, a column break at the end of the file and `spaced` with `None`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Deep review: docstrings name the numbers chart's `modulate up` and `modulate down` cues (`75573f7`); reason: deep review part B Minor 7. Then: `check_paragraphs` also reports a `modulate to` / `modulate up` / `modulate down` cue on a label section that does not start a new column, under rules `2.4 item 1b` ("a key change cue on a section that does not start a new column"); the reverse check (a column break on a chart named with one key) is not added (`eb82684`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. |
+| 6 | `ed95575` | (task commit `50bf1d0`; minor fixes in `ed95575`) the docstrings of `test_title_and_ccli`, `test_labels` and `test_chord_line_without_lyric` rewritten to the When/should form, and the parametrize id "intro: alone" is now "alone"; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Deep review: `check_ends` first judged only that the first line is bold, leaving its size to `check_runs`; the re-review found that let a title at the size of another allowed format pass, so now `check_ends` also reports 6.6 when a worded title run is not bold at the profile's title size ("the title is not ..."), and `check_runs` skips the worded runs of line 1, so a wrong-size title is reported once, under 6.6 (a half-bold title and a bold title followed by a non-breaking-space run are tested); a chord line directly above the CCLI line has no lyric under it (`75573f7`); reason: deep review part B Minor 2 and 4. Then: `check_chart_lines` reports wrong-case labels and labels with a colon once per kind under `2.3 label line item 1`, judges a bold single-spaced line that is neither a label nor all chords (in the chart's spelling) as an ordinary chord line (6.7), and still allows a single chord alone (`ed52b91`, `73c0b09`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. Re-review: a bold line with no chord in the chart's spelling (`Pre Chorus`, `Chorus x2`, `Final Chorus`) is reported under 2.3 as "a bold line that is neither a house label nor chords", counts as a section's start (no false "words before the first section label"), and is not treated as a chord line by `check_runs`; `Turn G` and `Chorus G` stay chord lines; tests added for `bridge:` (both spelling breaks); reason: re-review of the review fixes, 2026-12-09. |
+| 7 | `ed95575` | (task commit `96a81f9`; minor fixes in `ed95575`) the test helpers `fixture`, `_with_lines` and `_resized` moved up beside the other builders; `test_quotes_at_most_two_words` no longer forces every break to 12 pt; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Then: `test_quotes_at_most_two_words` also holds a line joined by an em and an en dash, so a whole-line quote would be caught (`759edf7`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. |
+| 8 | `ed95575` | (task commit `ba7fec7`; minor fixes in `ed95575`) `check_file` says "not a file" for a path that exists but is not a file (still starting with the path), with `test_directory`; reason: Minor review findings fixed under the user's standing rule (no change to what the checker accepts). Then: `check_file`'s `count_pages` may return `None` (it could not count), which leaves the page count out (`e563a9c`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. |
+| 9 | `ae1fa3e` | besides `CheckError` and `RenderError`, `sheets check` also turns a `ValueError` (for example a page count under 1, worded "the check could not run") and an `OSError` (reading the file or the temporary folder) into status 2, with a test each, and the test's `fake_convert` has the real `convert` signature; reason: Minor review findings fixed under the user's standing rule (a traceback exited 1, which reads as "rule breaks"). Step 3b took the "files already exist" path (one import and one `COMMANDS` entry) and Step 3c needed no change, because the `render` and `paragraphs` branches were merged first (`a6acf50`, `133451a`). Commits `d494284`, `9363b7e`, `ae1fa3e`. Deep review: `sheets check` also catches any other exception, prints `sheets check: <path>: the check failed: <Type>: <message>` and the traceback, and returns 2 (`9b28cf3`); `count_pages` uses `render.process.work_folder` (retries removal) and returns a good count if the folder still will not go (`a06de86`); an import-linter contract bars `check` from `render`, `commands` and `cli` (`37d823a`); reason: deep review part B Important 2 and 3, Minor 6. Then: when only the render fails, `sheets check` prints the report of the rule findings, then the one-line render error on standard error, and returns 2 (a file that cannot be read is unchanged) (`e563a9c`); reason: deep review, the user's and coordinator's decisions of 2026-12-09. Re-review: an `OSError` while making or using the temporary render folder is handled the same way (findings, one-line error, status 2), `count_pages` still lets that error out (tested for `convert` and `work_folder`), and the unreadable-file message now says only that the file could not be read; reason: re-review of the review fixes, 2026-12-09. |
 
 ## Resume State
 
-- Last completed task: none (no task started)
-- Commit SHA: none
-- Checkboxes: 0/65 ticked
-- Next task: Task 1, The kind of sheet from its file name
-- Known-failing tests / caveats: Tasks 1 to 8 need only `main`. Task 1, Step 1 adds
-  `PACKET_LYRICS` to `profile.py`; its `local` test needs rules document 3A item 11 to state
-  the combined lyrics file's page (the user is adding it); Task 2's `local` test needs the
-  section 4 "large print only" row the user is adding, and Task 2, Step 5 rewrites the two
-  chart fixtures once (run it once only). Task 9 needs the `render`
-  package's `convert`, `page_count` and `RenderError` on the branch (it stops BLOCKED
-  without them), and creates `cli.py` and `commands/__init__.py` as the `paragraphs` plan
-  writes them unless that plan has already run. Edits to `pyproject.toml`,
-  `tests/fitness/test_pure_imports.py`, `cli.py`, `commands/__init__.py` and `README.md` may
-  conflict with sibling plans; keep both sides (Task 9, Step 3b for `cli.py`).
+- Last completed task: Task 9: The `sheets check` command (depends on the `render` plan)
+- Commit SHA: be1a8df
+- Checkboxes: 65/65 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none blocking. Final gate: 2421 passed (no testmon, -n auto, local included). Parked for the user (behavior, not changed): a song-name tail starting with a bare A-G word is read as a key; `(large print)` is ignored on lyrics sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts as a chord-only line. `gate-progress.log` is appended by every wave-1 branch: keep both sides on merge.

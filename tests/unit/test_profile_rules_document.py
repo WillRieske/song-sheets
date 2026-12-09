@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import functools
-import os
 import re
-from pathlib import Path
 
 import pytest
 
@@ -15,81 +12,37 @@ from songsheets.profile import (
     CHART_LARGE_PRINT,
     CONGREGATION_LYRICS,
     PACKET,
+    PACKET_LYRICS,
     SLIDE_LYRICS,
     SheetProfile,
 )
+from tests.rules_document import section, table_rows
 
 pytestmark = pytest.mark.local
 
-RULES_DOC_ENV = "SONGSHEETS_RULES_DOC"
-HEADING = re.compile(r"^#{2,3} (\d+A?(?:\.\d+)?)\.?\s")
-ANY_HEADING = re.compile(r"^#+\s")
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3}
-
-
-@functools.cache
-def _rules_text() -> str:
-    """Return the rules document's text, failing with a clear message when it is not there."""
-    value = os.environ.get(RULES_DOC_ENV)
-    if not value:
-        pytest.fail(
-            f"{RULES_DOC_ENV} is not set. Set it to the path of "
-            "'Song Sheet Formatting Rules.md' (in Songs/__About, Other/Template)."
-        )
-    path = Path(value)
-    if not path.is_file():
-        pytest.fail(f"{RULES_DOC_ENV} points at {path}, which is not a file.")
-    return path.read_text(encoding="utf-8")
-
-
-def _section(number: str) -> list[str]:
-    """Return the lines under the heading numbered ``number`` (for example ``2.6``).
-
-    The section ends at the next heading of any kind, numbered or not. Fails the test when the
-    heading is not in the document, so a renumbered rules document is reported instead of read
-    as empty.
-    """
-    lines: list[str] = []
-    inside = False
-    for line in _rules_text().splitlines():
-        match = HEADING.match(line)
-        if match:
-            inside = match.group(1) == number
-            continue
-        if ANY_HEADING.match(line):
-            inside = False
-            continue
-        if inside:
-            lines.append(line)
-    if not lines:
-        pytest.fail(f"the rules document has no section {number}")
-    return lines
 
 
 def _flat(number: str) -> str:
     """Return the section's text on one line, with every run of whitespace made one space."""
-    return re.sub(r"\s+", " ", "\n".join(_section(number)))
+    return re.sub(r"\s+", " ", "\n".join(section(number)))
 
 
 def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
     """Return one cell of the table row in a section whose name cell is ``row_name``.
 
-    The section's table lines are searched in order after the first two (the header row and
-    the ``|---|`` separator). Bold and code marks are removed from every cell. The name must
+    The section's table rows are searched in order (``table_rows`` drops the header row and
+    the ``|---|`` separator and removes bold and code marks from every cell). The name must
     match the whole cell. A name ending in ``*`` is a deliberate prefix and must match exactly
     one row. When a whole-cell name matches several rows (the spacer rows of a table), they
     must all give the same cell. Fails the test when nothing matches or the rows disagree.
     """
     prefix = row_name.endswith("*")
     wanted = row_name.removesuffix("*")
-    table_lines = [line for line in _section(number) if line.startswith("|")]
     found: list[str] = []
-    for line in table_lines[2:]:
-        cells = [
-            cell.strip().replace("`", "").replace("**", "") for cell in line.strip("|\n").split("|")
-        ]
+    for cells in table_rows(number):
         if len(cells) <= max(column, name_column):
-            pytest.fail(f"section {number} row {line!r} has too few cells for {row_name!r}")
+            pytest.fail(f"section {number} row {cells!r} has too few cells for {row_name!r}")
         name = cells[name_column]
         if name.startswith(wanted) if prefix else name == wanted:
             found.append(cells[column])
@@ -319,6 +272,40 @@ class TestPageValues:
 
         # Assert
         assert found == ((top, left, right, bottom), round(float(gap.group(1)) * 1440), 2)
+
+    def test_packet_lyrics_page_item(self) -> None:
+        """When rules document 3A item 11 is read, PACKET_LYRICS should hold its page.
+
+        Function under test: :data:`songsheets.profile.PACKET_LYRICS`
+        """
+        # Arrange
+        text = _flat("3A")
+        item = text[text.index("Combined lyrics file") :]
+        margins = _search(
+            r"margins top ([\d.]+) in, left ([\d.]+) in, right ([\d.]+) in, bottom ([\d.]+) in",
+            item,
+        )
+        gap = _search(r"two columns with a ([\d.]+) in gap", item)
+        top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
+        paper = _numbers(_cell("1.1", "Paper", 1, 0), r"\((\d+) x (\d+)\)")
+        sheet = PACKET_LYRICS
+
+        # Act
+        found = (
+            (sheet.page_width, sheet.page_height),
+            (sheet.margin_top, sheet.margin_left, sheet.margin_right, sheet.margin_bottom),
+            sheet.column_gap,
+            sheet.columns,
+        )
+
+        # Assert
+        assert "US Letter" in item
+        assert found == (
+            tuple(paper),
+            (top, left, right, bottom),
+            round(float(gap.group(1)) * 1440),
+            2,
+        )
 
 
 class TestPlacementConstants:

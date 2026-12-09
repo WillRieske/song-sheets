@@ -12,3 +12,27 @@ d2019f4 task 11: placement 91 passed; fitness 79
 2260ebe task 12: docx_io + fitness 163 passed
 f298150 task 13: docx_io 159 passed; fitness 79
 e813156 plan complete: full gate 1393 passed
+c4cfef6 render task 1: fitness + render unit 110 passed
+db85cd8 render task 2: process + fitness 127 passed
+cd9372b render task 3: positions 27 passed
+146b287 render task 4: libreoffice 16 passed
+c085579 render task 5: ghostscript 25 passed
+2fbabfa render task 6: word unit+integration 31 passed; real Word step 7 ok
+cc4cadd render task 7: render 5 passed
+2508f1a render plan end: full gate 2019 passed (no testmon, -n auto, not local)
+a7b6159 Task 1 (rule-checker): test_profile+rules_doc 95 passed; test_check+fitness 139 passed; local rules-doc 52 passed
+89e80a9 Task 2 (rule-checker): check + rules-document 52 passed (local included); docx_io + fitness 401 passed
+8f3f77c Task 3 (rule-checker): test_check 70 passed
+d160da6 Task 4 (rule-checker): test_check 115 passed
+f7838de Task 5 (rule-checker): test_check 141 passed
+50bf1d0 Task 6 (rule-checker): test_check 157 passed
+96a81f9 Task 7 (rule-checker): test_check + rules-document 178 passed (local included; the four samples pass)
+ba7fec7 Task 8 (rule-checker): test_check 184 passed
+ed95575 minor fixes Tasks 1-8 (rule-checker): test_check + rules-document + profile rules-document 272 passed
+d600868 task 1: notes 35 + docx_io 249 + fitness = 438 passed
+1d36f69 task 2: test_notes 66 + fitness 154 passed
+ac61c5f task 3: test_cli + fitness 173 passed
+9f49e9b task 4: paragraphs + cli 34 passed; fitness 185 passed
+after-last-task: final gate 1986 not-local + 162 fitness + 51 local passed at 48d39ef
+ae1fa3e Task 9 (rule-checker): test_command_check + test_check + test_pure_imports + test_cli 348 passed; test_command_check 10 passed after fixes
+81aa963 rule-checker plan end: full gate 2421 passed (no testmon, -n auto, local included); ruff, lint-imports, mypy clean

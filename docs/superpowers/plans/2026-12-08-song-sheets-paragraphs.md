@@ -339,7 +339,7 @@ dropped. Steps 5 to 10 write `notes`.
   - `def reading_hash(texts: Sequence[str]) -> str` (raises `NotesError` when empty)
   - `def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]`
 
-- [ ] **Step 1: Write the failing `docx_io` test (shared file)**
+- [x] **Step 1: Write the failing `docx_io` test (shared file)**
 
 In `tests/unit/test_docx_io.py`, add this test at the end of `class TestReadDocx`, directly
 above the module-level `def make_footer_docx(` (it uses the file's own `make_docx`, `para`
@@ -373,7 +373,7 @@ and `texts` helpers):
         assert document.left_behind == {"tabs": 1}
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q --no-testmon
@@ -383,7 +383,7 @@ Expected: one failure, `read as the text given`, with
 `TypeError: read_docx() got an unexpected keyword argument 'tab_text'`; every other test
 passes.
 
-- [ ] **Step 3: Add the `tab_text` keyword to `docx_io` (shared file)**
+- [x] **Step 3: Add the `tab_text` keyword to `docx_io` (shared file)**
 
 Five small edits to `src/songsheets/docx_io.py`; nothing else in the file changes.
 
@@ -440,7 +440,7 @@ Five small edits to `src/songsheets/docx_io.py`; nothing else in the file change
    ``tabs`` either way.
    ```
 
-- [ ] **Step 4: Run the tests and checks, then commit**
+- [x] **Step 4: Run the tests and checks, then commit**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_docx_io.py -q --no-testmon
@@ -464,7 +464,7 @@ git commit -m "feat(docx_io): read a tab as given text when asked, still countin
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-- [ ] **Step 5: Write the failing `notes` tests**
+- [x] **Step 5: Write the failing `notes` tests**
 
 Create `tests/unit/test_notes.py`:
 
@@ -822,7 +822,7 @@ class TestRows:
         assert all(len(row.first_words.split()) == 2 for row in found)
 ```
 
-- [ ] **Step 6: Run the tests and see them fail**
+- [x] **Step 6: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
@@ -830,7 +830,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.notes'`.
 
-- [ ] **Step 7: Write the implementation**
+- [x] **Step 7: Write the implementation**
 
 Create `src/songsheets/notes.py`:
 
@@ -988,7 +988,7 @@ def rows(paragraphs: Sequence[str]) -> tuple[ParagraphRow, ...]:
     )
 ```
 
-- [ ] **Step 8: Run the tests and checks and see them pass**
+- [x] **Step 8: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
@@ -1000,7 +1000,7 @@ uv run mypy src/songsheets/notes.py tests/unit/test_notes.py
 Expected: `35 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
 `Success: no issues found in 2 source files`.
 
-- [ ] **Step 9: Put `notes` in the layers contract (shared files)**
+- [x] **Step 9: Put `notes` in the layers contract (shared files)**
 
 `tests/fitness/test_pure_imports.py` now fails: `src/songsheets/notes.py` belongs to no
 layer, so it would never be checked. This step edits two files other wave-1 plans also edit;
@@ -1071,7 +1071,7 @@ Expected: `1 file already formatted` (the `ruff format` above already ran);
 `Contracts: 2 kept, 0 broken.`; every fitness test passes, with `notes`'s imports now
 checked.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add src/songsheets/notes.py tests/unit/test_notes.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -1082,6 +1082,8 @@ git commit -m "feat(notes): read a notes file, number its paragraphs and hash th
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`d600868`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved).
 
 ### Task 2: Paragraph ranges and the service line (`notes`)
 
@@ -1106,7 +1108,7 @@ what `sheets paragraphs <notes file> 4-6` prints and the `service-files` skill c
   - `def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str`, for
     example `"paragraphs 2-3 @8bad"`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_notes.py`, replace the `from songsheets.notes import (...)` block with:
 
@@ -1285,7 +1287,7 @@ class TestServiceOption:
             service_option(SIX, ParagraphRange(7, 7))
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
@@ -1294,7 +1296,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.
 Expected: a collection error, `ImportError: cannot import name 'ParagraphRange' from
 'songsheets.notes'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Replace the whole of `src/songsheets/notes.py` with the file below. Compared with Task 1 it
 adds `import re`, `_RANGE`, the `ParagraphRange` class after `ParagraphRow`, and
@@ -1526,7 +1528,7 @@ def service_option(paragraphs: Sequence[str], wanted: ParagraphRange) -> str:
     return f"paragraphs {wanted} @{reading_hash(pick(paragraphs, wanted))}"
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_notes.py -q --no-testmon
@@ -1539,7 +1541,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness -q --no-
 Expected: `66 passed`; ruff `All checks passed!` and `2 files already formatted`; mypy
 `Success: no issues found in 2 source files`; every fitness test passes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/notes.py tests/unit/test_notes.py
@@ -1550,6 +1552,8 @@ git commit -m "feat(notes): read paragraph ranges and write the service line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`1d36f69`):** matches plan.
 
 ### Task 3: The `sheets` command line (`cli`, `commands`)
 
@@ -1588,7 +1592,7 @@ words of a line of song words or Scripture.
     `def main(argv: Sequence[str] | None = None) -> int`
   - The console script `sheets = "songsheets.cli:main"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_cli.py`:
 
@@ -1788,7 +1792,7 @@ class TestMain:
         assert finished.stdout.startswith("usage: sheets ")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q --no-testmon
@@ -1798,7 +1802,7 @@ Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.
 the rule checker plan's Task 9 already ran on this branch, the files exist and the tests pass
 already; go on.
 
-- [ ] **Step 3: Write the `commands` package**
+- [x] **Step 3: Write the `commands` package**
 
 First check whether the rule checker plan's Task 9 already wrote the two files:
 
@@ -1856,7 +1860,7 @@ class Command:
     run: Callable[[argparse.Namespace], int]
 ```
 
-- [ ] **Step 4: Write `cli`**
+- [x] **Step 4: Write `cli`**
 
 Create `src/songsheets/cli.py`:
 
@@ -1942,7 +1946,7 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-- [ ] **Step 5: Add the console script and the layers (shared files)**
+- [x] **Step 5: Add the console script and the layers (shared files)**
 
 These edits touch files other wave-1 plans also edit; keep them to exactly these lines. If
 `[project.scripts]` already exists with `sheets = "songsheets.cli:main"` (the rule checker
@@ -2007,7 +2011,7 @@ Expected: `git diff --stat uv.lock` prints nothing (a console script is not part
 `uv run sheets --help` prints `usage: sheets [-h] <command> ...` and an empty `commands:`
 list (or one listing `check`, when the rule checker plan ran first).
 
-- [ ] **Step 6: Run the tests and checks and see them pass**
+- [x] **Step 6: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_cli.py -q --no-testmon
@@ -2023,7 +2027,7 @@ Expected: `11 passed`; ruff `All checks passed!` and `4 files already formatted`
 `commands/check.py` is there); `Contracts: 2 kept, 0 broken.`; every fitness test passes,
 with `cli` and `commands` now checked.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_cli.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -2034,6 +2038,8 @@ git commit -m "feat(cli): add the sheets command line"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`ac61c5f`):** matches plan.
 
 ### Task 4: `sheets paragraphs`
 
@@ -2073,7 +2079,7 @@ Task 1's hashes, is:
   - The output the `service-files` skill copies from: rows `<n>  <two words>  @<hash>`, and
     for a range the one line `paragraphs <range> @<hash>`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_command_paragraphs.py`:
 
@@ -2423,7 +2429,7 @@ class TestMain:
         assert capsys.readouterr().out == "1  # Lorem    @5e5e\n2  Dolor sit  @522a\n"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py -q --no-testmon
@@ -2432,7 +2438,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_comman
 Expected: a collection error, `ModuleNotFoundError: No module named
 'songsheets.commands.paragraphs'`.
 
-- [ ] **Step 3: Write the command**
+- [x] **Step 3: Write the command**
 
 Create `src/songsheets/commands/paragraphs.py`:
 
@@ -2547,7 +2553,7 @@ COMMAND = Command(
 )
 ```
 
-- [ ] **Step 4: Register the command in `cli` (shared file)**
+- [x] **Step 4: Register the command in `cli` (shared file)**
 
 In `src/songsheets/cli.py`, change the import line and the `COMMANDS` line to these two
 lines:
@@ -2571,7 +2577,7 @@ from songsheets.commands import Command, CommandError, check, paragraphs
 COMMANDS: tuple[Command, ...] = (check.COMMAND, paragraphs.COMMAND)
 ```
 
-- [ ] **Step 5: Run the tests and checks and see them pass**
+- [x] **Step 5: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_paragraphs.py tests/unit/test_cli.py -q --no-testmon
@@ -2588,7 +2594,7 @@ Expected: `34 passed`; ruff `All checks passed!` and `4 files already formatted`
 `commands/check.py`); `Contracts: 2 kept, 0 broken.`; every fitness test passes; the help
 starts `usage: sheets paragraphs [-h] <notes file> [<paragraphs>]`.
 
-- [ ] **Step 6: Say in the README that the command exists (shared file)**
+- [x] **Step 6: Say in the README that the command exists (shared file)**
 
 In `README.md`, add this section directly above `## Rules the toolkit keeps`. If the rule
 checker plan already added the section (the same heading, the same sentence and the same
@@ -2614,7 +2620,7 @@ uv run pre-commit run markdownlint-cli2 --files README.md
 
 Expected: `Passed`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/commands/paragraphs.py tests/unit/test_command_paragraphs.py src/songsheets/cli.py README.md
@@ -2626,9 +2632,11 @@ git commit -m "feat(paragraphs): add sheets paragraphs"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
+> **As built (`9f49e9b`):** matches plan.
+
 ## After the last task
 
-- [ ] Run the whole gate once, each line as `.claude/gate.json` lists it:
+- [x] Run the whole gate once, each line as `.claude/gate.json` lists it:
 
 ```bash
 uv run ruff format --check .
@@ -2644,7 +2652,7 @@ Expected: every line passes. The `local` line needs the user's own settings
 (`SONGSHEETS_RULES_DOC`) and fails, never skips, without them; this plan adds no `local`
 test.
 
-- [ ] Try it once by hand on Lorem notes files in a new temporary folder (never on the
+- [x] Try it once by hand on Lorem notes files in a new temporary folder (never on the
   user's own files, and never in the repository, so nothing is left to commit):
 
 ```bash
@@ -2700,12 +2708,18 @@ then one line `paragraphs 1-2 @....`; then `1  # Lorem    @5e5e` and `2  Dolor s
 
 No open questions remain.
 
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `d600868` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). |
+
 ## Resume State
 
-- **Last task completed:** none; no task started.
-- **Commit SHA at start:** the `main` commit this plan is executed from.
-- **Checkboxes:** all unchecked.
-- **Next task:** Task 1, Step 1.
-- **Caveats:** the shared-file steps (Task 1 Steps 1 to 4 and 9, Task 3 Steps 3 and 5,
-  Task 4 Steps 4 and 6) may conflict with sibling wave-1 plans; see "For sibling plans"
-  before resolving one. Task 1 makes two commits (`docx_io`, then `notes`).
+- Last completed task: Task 4: `sheets paragraphs`
+- Commit SHA: 48d39ef
+- Checkboxes: 31/31 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none. Final gate at 48d39ef: ruff format/check, lint-imports (2 kept), mypy clean; pytest not-local 1986 passed, fitness 162 passed, local 51 passed. scripts/plan_end_gate.py does not exist in this repo, so the plan's "After the last task" gate served as the plan-boundary backstop. The hand try matched the expected output.

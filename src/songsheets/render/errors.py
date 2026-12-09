@@ -33,18 +33,33 @@ class RenderTimeoutError(RenderError):
 
     ``left_running`` lists processes that may belong to the run but could not be told
     apart from others, so were not stopped (Word's fallback, Task 6); the message names
-    them so the user can check them.
+    them so the user can check them. ``left_reason``, when given with no ids, says why a
+    process may have been left running whose id is not known (the search for it failed),
+    and the message says so too.
     """
 
-    def __init__(self, program: str, seconds: float, *, left_running: Sequence[int] = ()) -> None:
+    def __init__(
+        self,
+        program: str,
+        seconds: float,
+        *,
+        left_running: Sequence[int] = (),
+        left_reason: str = "",
+    ) -> None:
         self.program = program
         self.seconds = seconds
         self.left_running = tuple(left_running)
+        self.left_reason = left_reason
         if self.left_running:
             ids = ", ".join(str(pid) for pid in self.left_running)
             ending = (
                 "; it may have left one of these processes running, which could not be told "
                 f"apart from others and were not stopped: {ids}. Check them in Task Manager."
+            )
+        elif self.left_reason:
+            ending = (
+                "; it may have left a process running whose id is not known "
+                f"({self.left_reason}). Check for it in Task Manager."
             )
         else:
             ending = ", with every process it started."
@@ -70,14 +85,25 @@ class WordLeftRunningWarning(UserWarning):
     Issued with `warnings.warn`, since the PDF is good and an error would hide it; a caller
     that wants it to fail can turn it into an error with a warnings filter.
     ``left_running`` holds the process ids (empty when the id is not known) and ``reason``
-    says why it was not stopped.
+    says why it was not stopped. ``kept`` is True when Word was left running on purpose
+    because it holds a document of the user's: then the message asks the user to save it
+    and close Word, and never to end Word in Task Manager, which would lose the document.
     """
 
-    def __init__(self, left_running: Sequence[int], reason: str) -> None:
+    def __init__(self, left_running: Sequence[int], reason: str, *, kept: bool = False) -> None:
         self.left_running = tuple(left_running)
         self.reason = reason
+        self.kept = kept
         ids = ", ".join(str(pid) for pid in self.left_running) or "id not known"
-        super().__init__(
-            f"Microsoft Word may still be running (process {ids}): {reason}. "
-            "Check it in Task Manager."
-        )
+        if kept:
+            message = (
+                f"Microsoft Word was left running (process {ids}): {reason}. "
+                "It is a Word window that was started for a conversion, and a document of "
+                "yours is open in it. Save it there, then close Word."
+            )
+        else:
+            message = (
+                f"Microsoft Word may still be running (process {ids}): {reason}. "
+                "Check it in Task Manager."
+            )
+        super().__init__(message)

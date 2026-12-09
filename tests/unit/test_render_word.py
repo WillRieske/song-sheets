@@ -7,14 +7,16 @@ stubbed, so these tests start no program and stop nothing.
 from __future__ import annotations
 
 import logging
+import shutil
 import warnings
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from songsheets.render import word
+from songsheets.render import process, word
 from songsheets.render.errors import (
     ProgramMissingError,
     RenderFailedError,
@@ -423,11 +425,13 @@ class TestWordToPdfStopping:
         ):
             pdf = _run(tmp_path, monkeypatch, _Script("keep 1234 5678"))
 
-        # Assert: the PDF is still handed back; nothing is stopped or searched for.
+        # Assert: the PDF is still handed back; nothing is stopped or searched for; the
+        # user is told to save their document and close Word, not to end it.
         assert pdf.read_bytes() == _FAKE_PDF
         assert machine.stops == []
         assert machine.listings == 1
         assert [w.message.left_running for w in warned] == [(1234,)]  # type: ignore[union-attr]
+        assert [w.message.kept for w in warned] == [True]  # type: ignore[union-attr]
         assert [e["pid"] for e in _events(caplog, "word-not-stopped")] == [1234]
 
     def test_a_kept_word_with_no_id_is_still_reported(
@@ -644,6 +648,112 @@ class TestWordToPdfStopping:
 
         # Assert
         assert machine.stops == [(30, 7.0, None)]
+
+    @pytest.mark.parametrize("failing", [1, 2], ids=["first listing", "stray search"])
+    def test_a_failed_listing_after_a_time_limit_is_reported_in_the_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        failing: int,
+    ) -> None:
+        """When a listing failed and the script timed out, the error should say Word may run.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.failing_listings = {failing}
+        script = _Script(None, pdf=False, error=RenderTimeoutError(word.WORD, 3))
+
+        # Act
+        with pytest.raises(RenderTimeoutError) as caught:
+            _run(tmp_path, monkeypatch, script)
+
+        # Assert
+        assert caught.value.left_running == ()
+        assert caught.value.left_reason
+        assert "Task Manager" in str(caught.value)
+        assert machine.stops == []
+
+    def test_a_word_kept_when_its_marker_could_not_be_written_is_not_stopped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script exits with WORD_KEPT_EXIT, word_to_pdf should keep Word and warn.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange: the file still names the Word, since writing "keep" failed.
+        error = RenderFailedError(word.WORD, word.WORD_KEPT_EXIT, "lorem")
+
+        # Act
+        with pytest.warns(WordLeftRunningWarning, match="Save it there") as warned:
+            pdf = _run(tmp_path, monkeypatch, _Script("1234 5678", error=error))
+
+        # Assert
+        assert pdf.read_bytes() == _FAKE_PDF
+        assert machine.stops == []
+        assert machine.listings == 1
+        assert [w.message.left_running for w in warned] == [(1234,)]  # type: ignore[union-attr]
+
+    def test_a_kept_word_with_no_pdf_is_a_failure_that_stops_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script exits with WORD_KEPT_EXIT and no PDF, it should fail and stop none.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        error = RenderFailedError(word.WORD, word.WORD_KEPT_EXIT, "lorem")
+
+        # Act
+        with pytest.raises(RenderFailedError) as caught:
+            _run(tmp_path, monkeypatch, _Script("1234 5678", pdf=False, error=error))
+
+        # Assert
+        assert caught.value.exit_code == word.WORD_KEPT_EXIT
+        assert machine.stops == []
+
+    def test_a_work_folder_that_will_not_go_does_not_hide_the_pdf(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """When the work folder cannot be removed, word_to_pdf should still return the PDF.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        real_rmtree = shutil.rmtree
+        made: list[Path] = []
+        real_work_folder = process.work_folder
+
+        @contextmanager
+        def recording_work_folder(**kwargs: bool) -> Iterator[Path]:
+            with real_work_folder(**kwargs) as folder:
+                made.append(folder)
+                yield folder
+
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError("locked")
+
+        monkeypatch.setattr(word, "work_folder", recording_work_folder)
+        monkeypatch.setattr("songsheets.render.process._REMOVE_RETRY_S", 0.0)
+        monkeypatch.setattr(shutil, "rmtree", refuse)
+
+        # Act
+        try:
+            with caplog.at_level(logging.WARNING, logger="songsheets.render"):
+                pdf = _run(tmp_path, monkeypatch, _Script("1234"))
+        finally:
+            monkeypatch.undo()
+            for left in made:
+                real_rmtree(left, ignore_errors=True)
+
+        # Assert
+        assert pdf.read_bytes() == _FAKE_PDF
+        assert "work-folder-left" in [record.message for record in caplog.records]
 
     def test_several_strays_still_running_are_reported(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine

@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from songsheets.render.errors import ProgramMissingError, RenderTimeoutError
+from songsheets.render.errors import (
+    ProgramMissingError,
+    RenderTimeoutError,
+    WordLeftRunningWarning,
+)
 from songsheets.render.programs import POWERSHELL, Program, find_program
 
 ENV_VAR = "SONGSHEETS_TEST_LOREM"
@@ -214,6 +218,32 @@ class TestFindProgram:
         # Assert
         assert found == given
 
+    @pytest.mark.parametrize(
+        "value",
+        ["lorem.exe", r"bin\lorem.exe", '"lorem.exe"', r"\lorem.exe", "C:lorem.exe"],
+        ids=["bare name", "relative folder", "quoted", "rooted without a drive", "drive-relative"],
+    )
+    def test_an_environment_variable_that_is_not_an_absolute_path_is_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        """When the environment variable is not an absolute path, find_program should raise.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange: the relative names would find these files from the current folder.
+        _touch(tmp_path / "lorem.exe")
+        _touch(tmp_path / "bin" / "lorem.exe")
+        monkeypatch.chdir(tmp_path)
+
+        # Act
+        with pytest.raises(ProgramMissingError) as caught:
+            find_program(_program(tmp_path), environ={ENV_VAR: value})
+
+        # Assert
+        assert caught.value.looked_in == (
+            f"{ENV_VAR}={value.strip(chr(34))}, which is not an absolute path",
+        )
+
     def test_only_one_pair_of_quotes_is_removed(self, tmp_path: Path) -> None:
         """When the environment variable holds a doubly quoted path, find_program should raise.
 
@@ -324,3 +354,54 @@ class TestRenderTimeoutError:
         assert error.left_running == (30, 40)
         assert str(error).startswith("Lorem did not finish within 120 seconds and was stopped;")
         assert "were not stopped: 30, 40. Check them in Task Manager." in str(error)
+
+    def test_a_process_left_running_with_no_id_is_still_reported(self) -> None:
+        """When a process may be left but its id is unknown, RenderTimeoutError should say so.
+
+        Function under test: :class:`songsheets.render.errors.RenderTimeoutError`
+        """
+        # Arrange & Act
+        error = RenderTimeoutError("Lorem", 120, left_reason="the search for it failed")
+
+        # Assert
+        assert error.left_running == ()
+        assert error.left_reason == "the search for it failed"
+        assert str(error) == (
+            "Lorem did not finish within 120 seconds and was stopped; it may have left a "
+            "process running whose id is not known (the search for it failed). "
+            "Check for it in Task Manager."
+        )
+
+
+class TestWordLeftRunningWarning:
+    """Tests of WordLeftRunningWarning's message."""
+
+    def test_a_word_that_may_hang_points_to_task_manager(self) -> None:
+        """When Word may be hung, WordLeftRunningWarning should say to check Task Manager.
+
+        Function under test: :class:`songsheets.render.errors.WordLeftRunningWarning`
+        """
+        # Arrange & Act
+        warning = WordLeftRunningWarning([30], "lorem")
+
+        # Assert
+        assert warning.kept is False
+        assert str(warning) == (
+            "Microsoft Word may still be running (process 30): lorem. Check it in Task Manager."
+        )
+
+    def test_a_kept_word_asks_the_user_to_save_and_close_it(self) -> None:
+        """When Word was kept for a user's document, the warning should say to save and close it.
+
+        Function under test: :class:`songsheets.render.errors.WordLeftRunningWarning`
+        """
+        # Arrange & Act
+        warning = WordLeftRunningWarning([30], "lorem", kept=True)
+
+        # Assert: ending it in Task Manager would lose the user's document.
+        message = str(warning)
+        assert warning.kept is True
+        assert "Task Manager" not in message
+        assert "process 30" in message
+        assert "a document of yours is open" in message
+        assert "Save it there, then close Word." in message

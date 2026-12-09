@@ -17,8 +17,9 @@ __all__ = ["GHOSTSCRIPT", "LIBREOFFICE", "POWERSHELL", "Program", "find_program"
 class Program:
     """An external program and the places it may be installed.
 
-    When ``env_var`` is set in the environment it must hold the program's full path (one
-    pair of surrounding quotes is allowed), and nothing else is tried. Otherwise each of
+    When ``env_var`` is set in the environment it must hold the program's full, absolute
+    path (one pair of surrounding quotes is allowed), and nothing else is tried; a relative
+    path is refused. Otherwise each of
     ``path_names`` is looked up in the absolute folders of ``PATH`` (never the current
     folder), then each ``(folder, glob pattern)`` of ``install_folders`` is tried; with
     ``install_first`` the install folders come before ``PATH``, for a program that must be
@@ -131,10 +132,15 @@ def find_program(
         value = _unquoted(env.get(program.env_var, "").strip())
         if value:
             given = Path(value)
-            if given.is_file():
+            # A relative path would be looked up from the current folder, like a bare name.
+            if not given.is_absolute():
+                problem = "which is not an absolute path"
+            elif not given.is_file():
+                problem = "which is not a file"
+            else:
                 return given
             raise ProgramMissingError(
-                program.name, [f"{program.env_var}={value}, which is not a file"], program.hint
+                program.name, [f"{program.env_var}={value}, {problem}"], program.hint
             )
     looked: list[str] = []
     if program.install_first and (installed := _installed(program, looked)) is not None:

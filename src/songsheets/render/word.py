@@ -5,16 +5,19 @@ WINWORD.EXE itself, outside the job object `run_limited` uses, so the job cannot
 The Word ``New-Object`` returns is always a new one (a probe on 2026-12-08 found that it
 does not attach to a Word started beforehand but starts another), so the script always
 quits it when it is done, unless that Word holds a document this run did not open (Office
-can hand a document the user opens to a running hidden Word): then it leaves it running
-and writes ``keep`` to its pid file, and nothing here stops it.
+can hand a document the user opens to a running hidden Word): then it leaves it running,
+makes it visible with its alerts back on so the document can be seen and saved, and
+writes ``keep`` to its pid file (or exits `WORD_KEPT_EXIT` when it cannot), and nothing
+here stops it.
 
 Before it opens anything, the script also writes to that file the id and start time of
 the Word it started, when it can name it: the single new, windowless Word with
 ``/Automation`` as a whole argument on its command line. `word_to_pdf` stops that process
 if it still runs once the script has ended or been stopped (after a short grace, since
 Word may still be quitting; none after a time limit), and only if its start time still
-matches, so a reused id is never stopped. When ``New-Object`` itself failed, the script
-writes ``none``, and nothing is looked for.
+matches, so a reused id is never stopped. When ``New-Object`` itself failed and no new
+windowless ``/Automation`` Word is running, the script writes ``none``, and nothing is
+looked for; when one is, it leaves the file empty.
 
 If the script left no id (Word hung inside ``New-Object``, the run was interrupted, or
 it could not name exactly one Word because another program started a COM Word at the
@@ -30,11 +33,12 @@ a candidate is most likely another program's (or another render's) and is never 
 the candidates get the grace to end, and those still running are reported.
 
 A Word of this run that may still be running is never silent: after a time limit its id
-goes into the `RenderTimeoutError`; after a successful export a `WordLeftRunningWarning`
-is issued (the PDF is good, so it is not an error). Each Word stopped or not stopped is
-logged (``word-stopped``, ``word-not-stopped``). Word automation hung three times on
-2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving Word
-running too.
+goes into the `RenderTimeoutError` (or, when it could not be looked for, the reason);
+after a successful export a `WordLeftRunningWarning` is issued (the PDF is good, so it
+is not an error); for a kept Word it asks the user to save their document and close
+Word. Each Word stopped or not stopped is logged (``word-stopped``, ``word-not-stopped``).
+Word automation hung three times on 2026-11-21 (spec section 6); a probe on 2026-12-08
+showed a script error leaving Word running too.
 """
 
 from __future__ import annotations
@@ -67,6 +71,7 @@ from .programs import POWERSHELL, find_program
 
 __all__ = [
     "WORD",
+    "WORD_KEPT_EXIT",
     "WORD_MISSING_EXIT",
     "WORD_SCRIPT",
     "WORD_TIMEOUT_S",
@@ -88,6 +93,9 @@ WORD_TIMEOUT_S = 120.0
 WORD_SCRIPT = Path(__file__).with_name("word_export.ps1")
 WORD_MISSING_EXIT = 3
 """The script's exit code when Word cannot be started."""
+WORD_KEPT_EXIT = 4
+"""The script's exit code when it left Word running (it holds a document this run did not
+open) but could not write ``keep`` to its pid file. Word is then kept, never stopped."""
 
 _log = logging.getLogger("songsheets.render")
 _WORD_HINT = "Word is optional (decision D4): render with LibreOffice, the default."
@@ -103,6 +111,8 @@ _FROM_PID_FILE = "pid file"
 _FROM_STRAY_SEARCH = "stray search"
 _KEPT = "it holds a document this run did not open, so it was left running"
 _UNTOLD = "it could not be told apart from a Word another program started"
+_NOT_LISTED = "the Words running before it could not be listed, so it was not looked for"
+_SEARCH_FAILED = "the search for it failed"
 _MAY_STILL_RUN = frozenset({StopResult.FAILED, StopResult.START_UNKNOWN})
 """What `stop_process` returns when the Word it was asked about may still be running."""
 
@@ -262,10 +272,15 @@ def _running(image_name: str) -> dict[int, ProcessInfo]:
 
 @dataclass(frozen=True)
 class _LeftRunning:
-    """Words this run may have left running: their ids (empty when not known), and why."""
+    """Words this run may have left running: their ids (empty when not known), and why.
+
+    ``kept`` is True when the script left Word running on purpose (it holds a document
+    this run did not open).
+    """
 
     pids: tuple[int, ...]
     reason: str
+    kept: bool = False
 
 
 def _stop_one(
@@ -306,15 +321,18 @@ def _stop_word(
     *,
     timed_out: bool,
     script_finished: bool,
+    kept: bool = False,
 ) -> _LeftRunning | None:
     """Stop the Word this run started, if it still runs (see the module docstring).
 
     ``script_finished`` is False only after a time limit or an interrupt, when the script
     may not have run its ``finally``. Only then is a stray the search finds stopped: once
     the script has finished, it has quit or kept its own Word, so a candidate is waited for
-    and reported, never stopped. Return what may have been left running, or None. Never
-    raises an `Exception`: this runs while another error may be on its way out, and a
-    failure to look for a stray must not replace it.
+    and reported, never stopped. ``kept`` is True when the script exited with
+    `WORD_KEPT_EXIT`: Word is kept as for ``keep`` in the pid file. Return what may have
+    been left running, or None; after a time limit that includes a Word that could not be
+    looked for. Never raises an `Exception`: this runs while another error may be on its
+    way out, and a failure to look for a stray must not replace it.
     """
     try:
         written = read_pid_file(pid_file)
@@ -323,14 +341,15 @@ def _stop_word(
         written = None  # unknown, like a missing file
     # The script was stopped before it could Quit, so a timed-out Word gets no grace.
     grace_s = 0.0 if timed_out else _WORD_QUIT_GRACE_S
-    if written is not None and written.kind is PidFileKind.NO_WORD:
-        return None  # New-Object failed: no Word was started, so none is looked for
-    if written is not None and written.kind is PidFileKind.KEPT:
+    if kept or (written is not None and written.kind is PidFileKind.KEPT):
+        pid = None if written is None else written.pid
         _log.warning(
             "word-not-stopped",
-            extra={"pid": written.pid, "source": _FROM_PID_FILE, "reason": _KEPT},
+            extra={"pid": pid, "source": _FROM_PID_FILE, "reason": _KEPT},
         )
-        return _LeftRunning(() if written.pid is None else (written.pid,), _KEPT)
+        return _LeftRunning(() if pid is None else (pid,), _KEPT, kept=True)
+    if written is not None and written.kind is PidFileKind.NO_WORD:
+        return None  # New-Object failed: no Word was started, so none is looked for
     if written is not None and written.pid is not None:
         reason = _stop_one(
             written.pid,
@@ -342,7 +361,9 @@ def _stop_word(
         return None if reason is None else _LeftRunning((written.pid,), reason)
     # No file, a damaged one, or an empty one (the script could name no single Word).
     if before is None:
-        return None  # no list of the Words that ran before: a stray cannot be told
+        # No list of the Words that ran before: a stray cannot be told. A Word of ours
+        # that the script did not get to quit may still run, so say so.
+        return None if script_finished else _LeftRunning((), _NOT_LISTED)
     try:
         candidates = stray_pids(before, _running(image_name))
         # Once the script has finished, its own Word was quit (or kept) and has usually
@@ -359,7 +380,7 @@ def _stop_word(
         _log.warning(
             "word-stray-search-failed", extra={"image_name": image_name, "error": repr(error)}
         )
-        return None
+        return None if script_finished else _LeftRunning((), _SEARCH_FAILED)
     for pid in left:
         _log.warning(
             "word-not-stopped",
@@ -407,12 +428,14 @@ def word_to_pdf(
             "word-list-failed", extra={"image_name": word_host.image_name, "error": repr(error)}
         )
         before = None  # unknown: no stray search later, but the export still runs
-    with work_folder() as work:
+    # A work folder Windows still holds once the PDF is copied out is logged, not raised.
+    with work_folder(quiet_removal=True) as work:
         copy = work / f"input{docx.suffix.lower()}"
         shutil.copyfile(docx, copy)
         pdf = work / "output.pdf"
         pid_file = work / "word.pid"
         timeout: RenderTimeoutError | None = None
+        kept_exit: RenderFailedError | None = None
         # Stays False after a time limit or an interrupt: the script may not have run its
         # finally, so a hung Word of ours may be left and a lone stray may be stopped.
         script_finished = False
@@ -439,7 +462,9 @@ def word_to_pdf(
                 raise ProgramMissingError(
                     WORD, ["the Word.Application COM class"], _WORD_HINT
                 ) from error
-            raise
+            if error.exit_code != WORD_KEPT_EXIT:
+                raise
+            kept_exit = error  # Word was kept; the PDF may still be good (checked below)
         finally:
             left = _stop_word(
                 pid_file,
@@ -447,16 +472,22 @@ def word_to_pdf(
                 word_host.image_name,
                 timed_out=timeout is not None,
                 script_finished=script_finished,
+                kept=kept_exit is not None,
             )
         if timeout is not None:
-            if left is not None and left.pids:
+            if left is not None:
                 raise RenderTimeoutError(
-                    timeout.program, timeout.seconds, left_running=left.pids
+                    timeout.program,
+                    timeout.seconds,
+                    left_running=left.pids,
+                    left_reason=left.reason,
                 ) from timeout
             raise timeout
         if not pdf.is_file() or not pdf.read_bytes().startswith(b"%PDF-"):
+            if kept_exit is not None:
+                raise kept_exit
             raise RenderFailedError(WORD, 0, f"wrote no PDF for {docx.name}")
         copy_to_new_file(pdf, target)
     if left is not None:
-        warnings.warn(WordLeftRunningWarning(left.pids, left.reason), stacklevel=2)
+        warnings.warn(WordLeftRunningWarning(left.pids, left.reason, kept=left.kept), stacklevel=2)
     return target

@@ -82,6 +82,72 @@ class TestMergeWords:
             Line(LineKind.LYRIC, "Lorem   ", (ChordMark(8, "A7/C#"),)),
         )
 
+    def test_a_fragment_with_no_words_but_a_chord_is_rejected_naming_the_place(self) -> None:
+        """When a fragment has chords but no letters, merge_words should raise naming the place.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(lyric("Lorem"), Line(LineKind.LYRIC, "  ", (ChordMark(0, "C"),)), key="C")
+        words = song(lyric("Lorem"))
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match="Verse 1, line 2"):
+            merge_words(chords, words)
+
+    def test_a_trailing_bar_is_kept_when_no_chord_is_past_the_words(self) -> None:
+        """When a last fragment ends in a bar and no chord is past the words, the bar should stay.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(Line(LineKind.LYRIC, "Lorem ipsum  |", (ChordMark(0, "C"),)), key="C")
+        words = song(lyric("Lorem ipsum"))
+
+        # Act
+        merged = merge_words(chords, words)
+
+        # Assert
+        assert merged.body[0].lines == (  # type: ignore[union-attr]
+            Line(LineKind.LYRIC, "Lorem ipsum  |", (ChordMark(0, "C"),)),
+        )
+
+    def test_a_chord_on_trailing_punctuation_goes_after_the_word(self) -> None:
+        """When a chord is on a comma the sheet lacks, it should follow the last word.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(lyric("Lorem,", (5, "G")), key="C")
+        words = song(lyric("Lorem"))
+
+        # Act
+        merged = merge_words(chords, words)
+
+        # Assert
+        assert merged.body[0].lines == (lyric("Lorem", (5, "G")),)  # type: ignore[union-attr]
+
+    def test_a_lead_in_annotation_keeps_its_flag(self) -> None:
+        """When a lead-in is an annotation, the merged mark should still be an annotation.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        lead_in = ChordMark(0, "Lorem", annotation=True)
+        chords = song(
+            Line(LineKind.LYRIC, "Lorem", (), lead_in=lead_in),
+            key="C",
+        )
+        words = song(lyric("Lorem"))
+
+        # Act
+        merged = merge_words(chords, words)
+
+        # Assert
+        assert merged.body[0].lines[0].chords == (  # type: ignore[union-attr]
+            ChordMark(0, "Lorem", annotation=True),
+        )
+
     def test_words_that_differ_are_rejected_naming_the_line(self) -> None:
         """When the words do not match, merge_words should raise naming section and line.
 

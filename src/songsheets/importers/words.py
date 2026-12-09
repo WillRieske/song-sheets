@@ -44,7 +44,7 @@ def _marks_of(fragment: Line) -> list[ChordMark]:
     """Return a fragment's marks, its lead-in first, at their indexes in the fragment's lyric."""
     marks = list(fragment.chords)
     if fragment.lead_in is not None:
-        marks.insert(0, ChordMark(0, fragment.lead_in.text))
+        marks.insert(0, ChordMark(0, fragment.lead_in.text, fragment.lead_in.annotation))
     return marks
 
 
@@ -57,7 +57,7 @@ def _placed(target: str, group: list[Line]) -> Line:
     """
     letters = _letters(target)
     marks: list[ChordMark] = []
-    tail = ""
+    tail = group[-1].lyric[len(group[-1].lyric.rstrip(" |")) :]
     base = 0
     for number, fragment in enumerate(group):
         fragment_letters = _letters(fragment.lyric)
@@ -70,8 +70,7 @@ def _placed(target: str, group: list[Line]) -> Line:
             elif not last:
                 at = letters[base + len(fragment_letters)]
             else:
-                tail = fragment.lyric[words_end:]
-                at = len(target) + mark.index - words_end
+                at = max(len(target) + mark.index - words_end, letters[-1] + 1)
             marks.append(ChordMark(at, mark.text, mark.annotation))
         base += len(fragment_letters)
     return Line(kind=LineKind.LYRIC, lyric=target + tail, chords=tuple(marks))
@@ -85,7 +84,14 @@ def merge_words(chords: Song, words: Song) -> Song:
             line number of the first line that differs, never its words.
 
     """
-    fragments = [line for _, _, line in _lyric_lines(chords) if _key(line.lyric)]
+    fragments: list[Line] = []
+    for label, number, line in _lyric_lines(chords):
+        if _key(line.lyric):
+            fragments.append(line)
+        elif line.chords or line.lead_in is not None or "|" in line.lyric:
+            raise SongImportError(
+                f"{label}, line {number}: the chords file has chords or bars with no words"
+            )
     queue = list(reversed(fragments))
     body: list[Section | Line] = []
     for item in words.body:

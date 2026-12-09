@@ -228,6 +228,7 @@ How each part of the house format is written:
 | Order of slides on the lyrics sheet | Worked out from the road map; nothing extra is written (below) |
 | Arrangement | `{x_arrangement: blues}` in the arrangement's own file |
 | Things a Word chart holds that ChordPro cannot (pictures, comments, highlights, colored or underlined text, links) | Not carried over. Import counts each kind it left behind and reports the counts; the Word file stays as the only copy |
+| A tab in a Word chart | A tab on a chord line, or on the lyric line under one, makes import refuse the file, naming each such line (`lines 4, 7 and 12 hold tabs, so the chords cannot be placed; replace each tab with spaces and import again`), because the chords after the tab would land over the wrong syllables. A tab on any other line (title, authors, road map, label, comment, a lyric line with no chord line over it, footer) is read as one space and noted as guessed (`lines 2 and 9 held a tab, read as a space`). A lyrics sheet never refuses: its tabs are read as spaces and noted the same way. A text file's tabs are 8 columns. The notes name lines and quote no text |
 | Repeat brace (`}` plus `last time x3`) | an annotation at the end of the block's last line: `[*} last time x3]` |
 
 **Chords are letters in a reference key**, not numbers. `{key}` names the reference key. The

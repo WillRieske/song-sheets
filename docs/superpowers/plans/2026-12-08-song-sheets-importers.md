@@ -2218,7 +2218,7 @@ the test; two tests build Word-measured lines by hand.
   - `chord_only_line(chords: SourceLine, spelling: Spelling) -> chordpro.Line`
   - `note_text(line: SourceLine, spelling: Spelling) -> str`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_importers_marks.py`:
 
@@ -2674,7 +2674,7 @@ class TestNoteText:
         assert result == "instrumental: lorem, Chorus"
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_marks.py -q --no-testmon
@@ -2682,7 +2682,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_import
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.importers.marks'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/importers/marks.py`:
 
@@ -2950,7 +2950,7 @@ def note_text(line: SourceLine, spelling: Spelling) -> str:
     return " ".join(words)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_marks.py -q --no-testmon
@@ -2962,7 +2962,7 @@ uv run lint-imports
 
 Expected: `49 passed`; ruff, mypy and lint-imports clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/marks.py tests/unit/test_importers_marks.py
@@ -2973,6 +2973,8 @@ git commit -m "feat(importers): place chords and cues on the letters of a lyric"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`53234f6`):** matches plan.
 
 ### Task 9: What each line of a chart is, and a helper that builds house charts
 

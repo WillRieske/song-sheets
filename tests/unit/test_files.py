@@ -171,11 +171,10 @@ class TestFindLock:
     def test_a_lock_in_other_letter_case(self, tmp_path: Path) -> None:
         """When the lock's name differs only in letter case, find_lock should still find it.
 
-        Windows file names ignore letter case, so LibreOffice's lock is that file's lock.
-
         Function under test: :func:`songsheets.files.find_lock`
         """
         # Arrange
+        # Windows file names ignore letter case, so LibreOffice's lock is that file's lock.
         _make_lock(tmp_path, "lorem ipsum - g.docx")
 
         # Act
@@ -233,12 +232,11 @@ class TestFindLock:
     def test_an_unrelated_word_lock(self, tmp_path: Path, lock_name: str) -> None:
         """When a ``~$`` file is not the file's Word lock, find_lock should return None.
 
-        ``~$sum - G.docx`` is Word's lock for ``Ipsum - G.docx``: the end of the target's name,
-        but more than two characters shorter.
-
         Function under test: :func:`songsheets.files.find_lock`
         """
         # Arrange
+        # ``~$sum - G.docx`` is Word's lock for ``Ipsum - G.docx``: the end of the target's
+        # name, but more than two characters shorter.
         target = tmp_path / "Lorem Ipsum - G.docx"
         target.write_bytes(b"lorem ipsum")
         _make_word_lock(tmp_path, lock_name)
@@ -444,8 +442,8 @@ class TestWriteNew:
         # Assert
         assert len(renamed) == 1
         assert renamed[0].parent == tmp_path
-        assert renamed[0].name.startswith("~songsheets-")
-        assert renamed[0].name.endswith(".tmp")
+        assert renamed[0].name.startswith(TEMP_PREFIX)
+        assert renamed[0].name.endswith(TEMP_SUFFIX)
 
     def test_an_existing_file_is_refused(self, tmp_path: Path) -> None:
         """When the name is taken, write_new should refuse and leave the file as it was.
@@ -518,7 +516,7 @@ class TestWriteNew:
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
     def test_a_failed_rename_leaves_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
     ) -> None:
         """When the final rename fails, write_new should leave no file and no temporary file.
 
@@ -532,6 +530,7 @@ class TestWriteNew:
             write_new(tmp_path / "Lorem Ipsum - G.docx", b"lorem ipsum")
 
         # Assert
+        assert len(pauses) == files.RENAME_TRIES - 1
         assert _names(tmp_path) == []
 
     def test_an_interrupted_rename_leaves_nothing(
@@ -784,7 +783,7 @@ class TestMakeBackup:
         assert _names(folder) == []
 
     def test_a_backup_that_cannot_be_renamed_leaves_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
     ) -> None:
         """When the backup's rename fails, make_backup should leave no backup or temp file.
 
@@ -800,6 +799,7 @@ class TestMakeBackup:
             make_backup(original, now=_NOW)
 
         # Assert
+        assert len(pauses) == files.RENAME_TRIES - 1
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
     def test_an_interrupted_copy_leaves_nothing(
@@ -1019,11 +1019,10 @@ class TestReplaceWithBackup:
     ) -> None:
         """When the new file's write fails halfway, the original and folder should be as before.
 
-        The first flush is the backup's, the second the new file's.
-
         Function under test: :func:`songsheets.files.replace_with_backup`
         """
         # Arrange
+        # The first flush is the backup's, the second the new file's.
         target = self._chart(tmp_path)
         monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(2))
 
@@ -1036,7 +1035,7 @@ class TestReplaceWithBackup:
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
     def test_a_failed_rename_removes_the_backup(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
     ) -> None:
         """When the final rename fails, it should say the file may be open and undo the backup.
 
@@ -1052,6 +1051,7 @@ class TestReplaceWithBackup:
 
         # Assert
         assert "the backup just made was removed" in str(caught.value)
+        assert len(pauses) == files.RENAME_TRIES - 1
         assert target.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
@@ -1060,11 +1060,10 @@ class TestReplaceWithBackup:
     ) -> None:
         """When Ctrl+C stops the new file's write, the original and folder should be as before.
 
-        The first flush is the backup's, the second the new file's.
-
         Function under test: :func:`songsheets.files.replace_with_backup`
         """
         # Arrange
+        # The first flush is the backup's, the second the new file's.
         target = self._chart(tmp_path)
         monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(2, KeyboardInterrupt()))
 
@@ -1101,11 +1100,10 @@ class TestReplaceWithBackup:
     ) -> None:
         """When Ctrl+C arrives just after the replace worked, the backup should be kept.
 
-        The temporary file being gone is the proof that the file was replaced.
-
         Function under test: :func:`songsheets.files.replace_with_backup`
         """
         # Arrange
+        # The temporary file being gone is the proof that the file was replaced.
         target = self._chart(tmp_path)
         real_replace = Path.replace
 
@@ -1413,11 +1411,10 @@ class TestProposedName:
     ) -> None:
         """When (new) copies exist, proposed_name should take the first free name and warn.
 
-        The warning comes from ``(new 2)`` on and counts every ``(new)`` copy of the file.
-
         Function under test: :func:`songsheets.files.proposed_name`
         """
         # Arrange
+        # The warning comes from ``(new 2)`` on and counts every ``(new)`` copy of the file.
         target = tmp_path / "Lorem Ipsum - G.docx"
         for name in [target.name, *existing]:
             (tmp_path / name).write_bytes(b"lorem ipsum")

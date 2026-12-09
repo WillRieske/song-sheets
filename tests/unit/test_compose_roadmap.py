@@ -37,6 +37,18 @@ VERSE_2 = section("verse", "Verse 2", "Amet lorem", "Ipsum dolor")
 CHORUS = section("chorus", "", "Dolor sit amet", "Lorem ipsum")
 BRIDGE = section("bridge", "", "Excepteur sint")
 
+CHORUS_IN_TWO_KEYS = song_of(
+    "{title: Lorem}",
+    "{key: G}",
+    "{x_roadmap: V1-C-V2-C}",
+    *VERSE_1,
+    *CHORUS,
+    *VERSE_2,
+    "{key: A}",
+    *section("chorus", "", "Dolor sit amet", "Lorem ipsum"),
+)
+"""Verse 1, Chorus, Verse 2, then the same Chorus written again after a key change."""
+
 
 class TestParseRoadmap:
     """Tests of :func:`songsheets.compose.roadmap.parse_roadmap`."""
@@ -73,6 +85,7 @@ class TestResolverResolve:
             pytest.param(["Verse", "Prechorus"], "P", 1, id="P is Prechorus too"),
             pytest.param(["Pre-Chorus 2", "Chorus 1"], "P2", 0, id="P2 is Pre-Chorus 2"),
             pytest.param(["Chorus 1", "Outro"], "O", 1, id="O is Outro"),
+            pytest.param(["Verse", "Instrumental"], "I", 1, id="I is Instrumental too"),
             pytest.param(["Bridge 2", "Ending 2"], "B2", 0, id="B2 is Bridge 2"),
             pytest.param(["Verse 1", "Refrain"], "C", 1, id="C is the refrain with no chorus"),
             pytest.param(["Refrain", "Chorus"], "C", 1, id="C is the chorus when there is one"),
@@ -633,16 +646,7 @@ class TestSlideOrder:
         Function under test: :func:`songsheets.compose.roadmap.slide_order`
         """
         # Arrange
-        again = ["{key: A}", *section("chorus", "", "Dolor sit amet", "Lorem ipsum")]
-        source = song_of(
-            "{title: Lorem}",
-            "{key: G}",
-            "{x_roadmap: V1-C-V2-C}",
-            *VERSE_1,
-            *CHORUS,
-            *VERSE_2,
-            *again,
-        )
+        source = CHORUS_IN_TWO_KEYS
 
         # Act
         items = slide_order(source, NONE, (), [])
@@ -669,16 +673,7 @@ class TestSlideOrder:
         Function under test: :func:`songsheets.compose.roadmap.slide_order`
         """
         # Arrange
-        again = ["{key: A}", *section("chorus", "", "Dolor sit amet", "Lorem ipsum")]
-        source = song_of(
-            "{title: Lorem}",
-            "{key: G}",
-            "{x_roadmap: V1-C-V2-C}",
-            *VERSE_1,
-            *CHORUS,
-            *VERSE_2,
-            *again,
-        )
+        source = CHORUS_IN_TWO_KEYS
 
         # Act
         items = slide_order(source, frozenset(skipped), (), [])

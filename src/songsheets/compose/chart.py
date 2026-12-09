@@ -26,7 +26,7 @@ from songsheets.compose.sections import (
     sections,
     skipped_sections,
 )
-from songsheets.compose.text import cue_runs, is_blank, line_of, spacer
+from songsheets.compose.text import cue_runs, is_blank, line_of, present, spacer
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CHART, MIN_CHORD_GAP_SPACES, SheetProfile
 
@@ -193,9 +193,9 @@ def _chart(
     notes.extend(dropped_notes(song, skipped))
     header = title_lines(song, sheet, authors_break_italic=False)
     roadmap = kept_roadmap(song, skipped)
-    if song.roadmap is None:
+    if present(song.roadmap) is None:
         notes.append("no {x_roadmap}: the road map is left out")
-    if song.tempo is None:
+    if present(song.tempo) is None:
         notes.append("no {tempo}: the tempo is left out")
     top = roadmap_line(roadmap, song.tempo, sheet, numbers=keys is None)
     if top is not None:

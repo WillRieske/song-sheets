@@ -13,7 +13,7 @@ from songsheets.compose.header import (
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, PageSetup, Run
 from songsheets.profile import CCLI_LICENSE_ENV, CHART, SLIDE_LYRICS
-from tests.compose_helpers import LICENSE, lorem_license, song_of  # noqa: F401
+from tests.compose_helpers import LICENSE, song_of
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -43,6 +43,12 @@ class TestCcliLine:
                 id="copyright only",
             ),
             pytest.param([], None, id="neither: no line"),
+            pytest.param(["{copyright: }"], None, id="blank copyright: no line"),
+            pytest.param(
+                ["{meta: ccli 0000000}", "{copyright:   }"],
+                f"CCLI Song # 0000000 CCLI License # {LICENSE}",
+                id="blank copyright is left out",
+            ),
         ],
     )
     def test_the_parts_present_are_printed(
@@ -118,6 +124,14 @@ class TestMissingNotes:
                 ["no {meta: ccli} and no {copyright}: the CCLI line is left out"],
                 id="both CCLI parts",
             ),
+            pytest.param(
+                ["{composer: }", "{meta: ccli 0000000}", "{copyright: }"],
+                [
+                    "no {composer}: the authors line is left out",
+                    "no {copyright}: the CCLI line has no copyright",
+                ],
+                id="blank composer and copyright",
+            ),
         ],
     )
     def test_each_missing_part_is_named(self, directives: list[str], expected: list[str]) -> None:
@@ -169,6 +183,28 @@ class TestTitleLines:
         # Assert
         assert lines[1] == Line((Run("Dolor Sit", 10, italic=True),), 10, False, True)
 
+    def test_a_blank_composer_has_no_authors_line(self) -> None:
+        """When the composer is blank, title_lines should leave the authors line out.
+
+        Function under test: :func:`songsheets.compose.header.title_lines`
+        """
+        # Arrange & Act
+        lines = title_lines(
+            song_of("{title: Lorem}", "{composer: }"), CHART, authors_break_italic=False
+        )
+
+        # Assert
+        assert len(lines) == 1
+
+    def test_a_blank_title_is_an_error(self) -> None:
+        """When the title is blank, title_lines should refuse as it does for none.
+
+        Function under test: :func:`songsheets.compose.header.title_lines`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match=r"no \{title\}"):
+            title_lines(song_of("{title: }"), CHART, authors_break_italic=False)
+
     def test_no_composer_no_authors_line(self) -> None:
         """When there is no composer, title_lines should leave the authors line out.
 
@@ -215,6 +251,12 @@ class TestRoadmapLine:
                 id="numbers, tempo already with bpm",
             ),
             pytest.param(None, "64", False, (Run("64 bpm", 12),), id="no road map"),
+            pytest.param("V1-C", "   ", False, (Run("V1-C", 12, bold=True),), id="blank tempo"),
+            pytest.param(None, "  64 ", False, (Run("64 bpm", 12),), id="tempo is stripped"),
+            pytest.param(None, "120 BPM", False, (Run("120 BPM", 12),), id="BPM in capitals"),
+            pytest.param(
+                None, "60 bpm (half time)", False, (Run("60 bpm (half time)", 12),), id="bpm inside"
+            ),
             pytest.param("V1-C", None, False, (Run("V1-C", 12, bold=True),), id="no tempo"),
             pytest.param(None, None, True, (Run("Key: ", 12, bold=True),), id="numbers, only Key"),
         ],
@@ -232,12 +274,22 @@ class TestRoadmapLine:
         # Assert
         assert line == Line(expected, 7)
 
+    def test_a_blank_road_map_is_left_out(self) -> None:
+        """When the road map is blank, roadmap_line should print the tempo alone.
+
+        Function under test: :func:`songsheets.compose.header.roadmap_line`
+        """
+        # Arrange & Act
+        line = roadmap_line("  ", "64", CHART, numbers=False)
+
+        # Assert
+        assert line == Line((Run("64 bpm", 12),), 7)
+
     def test_nothing_to_print_gives_none(self) -> None:
         """When a keyed chart has neither road map nor tempo, roadmap_line should give None.
 
         Function under test: :func:`songsheets.compose.header.roadmap_line`
         """
-        # Arrange & Act & Assert
         assert roadmap_line(None, None, CHART, numbers=False) is None
 
 

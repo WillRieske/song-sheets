@@ -4,9 +4,9 @@ The lyrics sheets are compared run for run. The charts are compared by measured 
 positions, from ``metrics`` widths: within 2.5 pt of the sample, and no chord reported off its
 syllable by more than 0.8 pt. The rendered comparison in LibreOffice comes with ``render``.
 
-Both chart copies carry the road map ``V1-C-V2-C-V3-CC`` and agree chord for chord, so
-each chart matches its copy in every line but the chord lines, and those are compared by
-chord names and positions. The numbers sample does not agree on the lines of
+The two chart copies share one road map and name the same chords.
+A built chart matches its copy in every line except the chord lines; those are compared
+by chord names and positions. The numbers sample does not agree on the lines of
 ``NUMBERS_FIXTURE_OFF_SYLLABLE``: its hand-placed chords sit off their syllables there, so those
 lines are bounded by ``NUMBERS_FIXTURE_LARGEST_MOVE`` instead. The chart copies were made
 before decision 12, so their cue ordinal endings are put on the line first
@@ -21,10 +21,9 @@ import pytest
 from songsheets.chordpro import read_file
 from songsheets.compose import congregation_lyrics, keyed_chart, numbers_chart, slide_lyrics
 from songsheets.docx_io import Document, Line, from_bytes, read_docx, to_bytes
-from tests.compose_helpers import (  # noqa: F401
+from tests.compose_helpers import (
     all_lines,
     chord_starts,
-    lorem_license,
     text_of,
     with_format,
 )

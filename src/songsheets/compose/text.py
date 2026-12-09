@@ -20,6 +20,12 @@ _FACES = {
 }
 
 
+def present(value: str | None) -> str | None:
+    """Return a directive's ``value`` stripped, or None when it is missing or blank."""
+    text = (value or "").strip()
+    return text or None
+
+
 def merge_runs(runs: Iterable[Run]) -> tuple[Run, ...]:
     """Join neighboring runs that share one format, and drop runs with no text."""
     merged: list[Run] = []

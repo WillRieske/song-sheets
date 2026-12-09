@@ -1,8 +1,10 @@
 """The lines every sheet shares: title, authors, road map line, CCLI line (rules 1.5, 2.1, 2.2)."""
 
+import re
+
 from songsheets.chordpro import Song
 from songsheets.compose.model import ComposeError
-from songsheets.compose.text import is_blank, line_of, spacer
+from songsheets.compose.text import is_blank, line_of, present, spacer
 from songsheets.docx_io import Line, PageSetup, Run
 from songsheets.profile import SheetProfile, ccli_license
 
@@ -13,6 +15,10 @@ _KEY_GAP = "       "
 """Seven spaces before ``Key:`` on a numbers chart (rules 2.2, item 3)."""
 
 _COPYRIGHT_SIGN = chr(0xA9)
+"""The copyright sign, written as a code point so the source file stays plain ASCII."""
+
+_BPM = re.compile(r"\bbpm\b", re.IGNORECASE)
+"""The word ``bpm`` in a tempo, in any capitals."""
 
 
 def page_setup(sheet: SheetProfile) -> PageSetup:
@@ -41,10 +47,10 @@ def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
 
     """
     parts: list[str] = []
-    if song.ccli is not None:
-        parts.append(f"CCLI Song # {song.ccli}")
-    if song.copyright is not None:
-        parts.append(f"{_COPYRIGHT_SIGN} {song.copyright}")
+    if (ccli := present(song.ccli)) is not None:
+        parts.append(f"CCLI Song # {ccli}")
+    if (copyright_text := present(song.copyright)) is not None:
+        parts.append(f"{_COPYRIGHT_SIGN} {copyright_text}")
     if not parts:
         return None
     if with_license:
@@ -58,13 +64,14 @@ def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
 def missing_notes(song: Song) -> list[str]:
     """Return a note for each part of the header and CCLI line the source lacks (D10)."""
     notes: list[str] = []
-    if song.composer is None:
+    ccli, copyright_text = present(song.ccli), present(song.copyright)
+    if present(song.composer) is None:
         notes.append("no {composer}: the authors line is left out")
-    if song.ccli is None and song.copyright is None:
+    if ccli is None and copyright_text is None:
         notes.append("no {meta: ccli} and no {copyright}: the CCLI line is left out")
-    elif song.ccli is None:
+    elif ccli is None:
         notes.append("no {meta: ccli}: the CCLI line has no song number")
-    elif song.copyright is None:
+    elif copyright_text is None:
         notes.append("no {copyright}: the CCLI line has no copyright")
     return notes
 
@@ -76,15 +83,16 @@ def title_lines(song: Song, sheet: SheetProfile, *, authors_break_italic: bool) 
         ComposeError: the source has no ``{title}``.
 
     """
-    if song.title is None:
+    title, composer = present(song.title), present(song.composer)
+    if title is None:
         raise ComposeError("the song source has no {title}")
     lines = [
-        line_of([Run(song.title, sheet.title_pt, bold=True)], sheet.title_break_pt, break_bold=True)
+        line_of([Run(title, sheet.title_pt, bold=True)], sheet.title_break_pt, break_bold=True)
     ]
-    if song.composer is not None:
+    if composer is not None:
         lines.append(
             line_of(
-                [Run(song.composer, sheet.authors_pt, italic=True)],
+                [Run(composer, sheet.authors_pt, italic=True)],
                 sheet.authors_break_pt,
                 break_italic=authors_break_italic,
             )
@@ -102,11 +110,10 @@ def roadmap_line(
     """
     size = sheet.body_pt
     runs: list[Run] = []
-    if roadmap:
+    if roadmap and roadmap.strip():
         runs.append(Run(roadmap, size, bold=True))
-    if tempo:
-        text = tempo.strip()
-        if not text.lower().endswith("bpm"):
+    if (text := present(tempo)) is not None:
+        if _BPM.search(text) is None:
             text += " bpm"
         runs.append(Run((_TEMPO_GAP if runs else "") + text, size))
     if numbers:

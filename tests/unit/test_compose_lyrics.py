@@ -5,7 +5,7 @@ import pytest
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import ComposeError, FolderChart
 from songsheets.docx_io import Line, Run
-from tests.compose_helpers import LICENSE, all_lines, lorem_license, song_of, texts  # noqa: F401
+from tests.compose_helpers import LICENSE, all_lines, song_of, texts
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 

@@ -9,11 +9,10 @@ from songsheets.compose.model import ComposeError
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Line, Run, from_bytes, to_bytes
 from songsheets.profile import ALLOWANCE
-from tests.compose_helpers import (  # noqa: F401
+from tests.compose_helpers import (
     LICENSE,
     all_lines,
     chord_starts,
-    lorem_license,
     song_of,
     text_of,
     texts,
@@ -437,3 +436,23 @@ class TestKeyedChart:
 def _x(lyric: str, index: int) -> int:
     """Return where character ``index`` of a regular 12 pt lyric starts."""
     return run_width(Run(lyric[:index], 12)) if index else 0
+
+
+class TestBlankHeaderDirectives:
+    """Tests of the notes a chart gives for blank header directives."""
+
+    def test_a_blank_tempo_and_road_map_are_noted_as_missing(self) -> None:
+        """When {tempo} and {x_roadmap} are blank, numbers_chart should note both as missing.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        lines = [line for line in KEY_CHANGE if not line.startswith("{x_roadmap")]
+        song = song_of(*lines[:4], "{tempo:  }", "{x_roadmap: }", *lines[4:])
+
+        # Act
+        notes = numbers_chart(song).notes
+
+        # Assert
+        assert "no {x_roadmap}: the road map is left out" in notes
+        assert "no {tempo}: the tempo is left out" in notes

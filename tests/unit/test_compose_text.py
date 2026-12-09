@@ -9,10 +9,12 @@ from songsheets.compose.text import (
     is_blank,
     line_of,
     merge_runs,
+    present,
     run_width,
     spacer,
 )
 from songsheets.docx_io import Line, Run
+from songsheets.metrics import Face, text_width
 from songsheets.profile import CHART
 
 FLAT_SIGN = chr(0x266D)
@@ -57,6 +59,40 @@ class TestMergeRuns:
             Run("7", 12, bold=True, superscript=True),
             Run(" ", 6, bold=True),
         )
+
+    def test_runs_that_differ_only_in_font_stay_apart(self) -> None:
+        """When two runs differ only in font, merge_runs should keep them apart.
+
+        Function under test: :func:`songsheets.compose.text.merge_runs`
+        """
+        # Arrange
+        runs = [Run("b", 12, bold=True), Run("c", 12, bold=True, font=SYMBOL_FONT)]
+
+        # Act
+        merged = merge_runs(runs)
+
+        # Assert
+        assert merged == tuple(runs)
+
+
+class TestPresent:
+    """Tests of :func:`songsheets.compose.text.present`."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(None, None, id="none"),
+            pytest.param("", None, id="empty"),
+            pytest.param("  \t ", None, id="spaces only"),
+            pytest.param(" Lorem ipsum ", "Lorem ipsum", id="stripped"),
+        ],
+    )
+    def test_blank_is_none(self, value: str | None, expected: str | None) -> None:
+        """When a directive's value is blank or missing, present should give None.
+
+        Function under test: :func:`songsheets.compose.text.present`
+        """
+        assert present(value) == expected
 
 
 class TestLineOf:
@@ -130,6 +166,15 @@ class TestCueRuns:
         # Assert
         assert runs == [Run("cresc.", 11, bold=True, italic=True)]
 
+    def test_an_empty_cue_has_no_runs(self) -> None:
+        """When a cue is empty, cue_runs should give no run, with or without ordinals.
+
+        Function under test: :func:`songsheets.compose.text.cue_runs`
+        """
+        # Arrange & Act & Assert
+        assert cue_runs("", 11) == []
+        assert cue_runs("", 11, superscript_ordinals=True) == []
+
 
 class TestRunWidth:
     """Tests of :func:`songsheets.compose.text.run_width`."""
@@ -165,7 +210,29 @@ class TestRunWidth:
         width = run_width(run)
 
         # Assert
-        assert width > 0
+        assert width == 5412
+
+    @pytest.mark.parametrize(
+        ("bold", "italic", "face"),
+        [
+            (False, False, Face.REGULAR),
+            (True, False, Face.BOLD),
+            (False, True, Face.ITALIC),
+            (True, True, Face.BOLD_ITALIC),
+        ],
+    )
+    def test_each_format_is_measured_in_its_face(
+        self, bold: bool, italic: bool, face: Face
+    ) -> None:
+        """When a run is bold or italic, run_width should measure it in that face.
+
+        Function under test: :func:`songsheets.compose.text.run_width`
+        """
+        # Arrange
+        run = Run("Lorem", 12, bold=bold, italic=italic)
+
+        # Act & Assert
+        assert run_width(run) == text_width("Lorem", 12, face)
 
 
 class TestFirstWords:

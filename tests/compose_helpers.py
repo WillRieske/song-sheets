@@ -4,18 +4,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pytest
-
 from songsheets.chordpro import Song, read
 from songsheets.compose.text import merge_runs, run_width
 from songsheets.docx_io import Document, Line
-from songsheets.profile import CCLI_LICENSE_ENV
 
 __all__ = [
     "LICENSE",
     "all_lines",
     "chord_starts",
-    "lorem_license",
     "song_of",
     "text_of",
     "texts",
@@ -24,12 +20,6 @@ __all__ = [
 
 LICENSE = "00000"
 """The Lorem CCLI license number the compose tests set; no real number is written anywhere."""
-
-
-@pytest.fixture
-def lorem_license(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set the CCLI license variable to :data:`LICENSE` for one test."""
-    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
 
 
 def song_of(*lines: str) -> Song:

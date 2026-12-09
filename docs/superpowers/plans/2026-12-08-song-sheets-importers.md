@@ -6029,7 +6029,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .

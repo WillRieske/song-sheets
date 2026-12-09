@@ -47,6 +47,13 @@ def is_chord_line_word(word: str) -> bool:
     return is_chord(word) or _BAR.fullmatch(word) is not None or _REPEAT.fullmatch(word) is not None
 
 
+def _ordinal(number: int) -> str:
+    """Return ``number`` as an ordinal: ``1st``, ``2nd``, ``3rd``, ``4th``, ``11th``."""
+    if number % 100 in (11, 12, 13):
+        return f"{number}th"
+    return f"{number}{({1: 'st', 2: 'nd', 3: 'rd'}).get(number % 10, 'th')}"
+
+
 @dataclass(frozen=True)
 class Spelling:
     """How a chart writes its chords: in numbers counted from ``key``, or in letters."""
@@ -54,20 +61,32 @@ class Spelling:
     numbers: bool
     key: str
 
-    def name(self, word: str, number: int) -> str:
+    def name(self, word: str, number: int, position: int) -> str:
         """Return the song source's letter name for a chord written as ``word`` on line ``number``.
+
+        ``position`` counts the item from 1 along the chord line.
 
         Raises:
             SongImportError: ``word`` is not a chord of the chart's kind; the message names the
-                line and the chord.
+                line and the item's place on it, never the word.
 
         """
         try:
             if self.numbers:
                 return format_chord(to_letters(parse_numbers(word), self.key))
             return format_chord(parse_letters(word))
-        except ChordError as error:
-            raise SongImportError(f"line {number}: {error}") from error
+        except ChordError:
+            raise SongImportError(
+                f"line {number}: the {_ordinal(position)} item on the chord line is not a chord"
+            ) from None
+
+    def reads(self, word: str) -> bool:
+        """Return whether ``word`` is a chord in this chart's own spelling (letters or numbers)."""
+        try:
+            (parse_numbers if self.numbers else parse_letters)(word)
+        except ChordError:
+            return False
+        return True
 
 
 @dataclass(frozen=True)
@@ -79,6 +98,8 @@ class Token:
     end: int
     kind: Literal["chord", "bar", "cue"]
     positioned: bool = True
+    position: int = 0
+    """Where the item stands on its chord line, counting from 1 (0 for a cue on a lyric line)."""
 
 
 def _annotation(text: str) -> str:
@@ -106,7 +127,9 @@ def chord_tokens(line: SourceLine) -> list[Token]:
             stop = end
             while text[stop - 1].isspace():
                 stop -= 1
-            tokens.append(Token(text[position:stop], xs[position], xs[stop], "cue"))
+            tokens.append(
+                Token(text[position:stop], xs[position], xs[stop], "cue", position=len(tokens) + 1)
+            )
         else:
             while end < len(text) and not text[end].isspace() and not styles[end].italic:
                 end += 1
@@ -116,7 +139,7 @@ def chord_tokens(line: SourceLine) -> list[Token]:
                 kind = "bar"
             elif _REPEAT.fullmatch(word):
                 kind = "cue"
-            tokens.append(Token(word, xs[position], xs[end], kind))
+            tokens.append(Token(word, xs[position], xs[end], kind, position=len(tokens) + 1))
         position = end
     return tokens
 
@@ -186,35 +209,37 @@ def pair_line(
     text = clean.text
     tail_marks: list[ChordMark] = []
     in_tail = False
+    bar_noted = False
+    chord_seen = False
     previous_end = 0
-    for number, token in enumerate(items):
-        name = (
-            spelling.name(token.text, chords.number if chords is not None else lyric.number)
-            if token.kind == "chord"
-            else _annotation(token.text)
-        )
+    number = chords.number if chords is not None else lyric.number
+    letters = [index for index in range(first, last) if not raw[index].isspace()]
+    for token in items:
+        name = _name(token, spelling, number)
         is_lead_in = (
-            number == 0
+            not chord_seen
             and token.kind == "chord"
             and first > 0
             and token.start < xs[first] - lyric.allowance
         )
+        chord_seen = chord_seen or token.kind == "chord"
         if is_lead_in:
             lead_in = ChordMark(0, name)
             continue
         if token.positioned:
-            nearest = min(range(first, last + 1), key=lambda i: (abs(xs[i] - token.start), i))
+            nearest = min([*letters, last], key=lambda i: (abs(xs[i] - token.start), i))
         else:
             nearest = last
         if nearest < last:
-            if token.kind == "bar":
+            if token.kind == "bar" and not bar_noted:
                 notes.guessed(f"{where}: a bar line over the words is kept as an annotation")
+                bar_noted = True
             over.append(ChordMark(clean.index[nearest], name, annotation=token.kind != "chord"))
         else:
             if in_tail:
                 gap = _spaces(token.start - previous_end, lyric.space, 1)
             else:
-                gap = _spaces(token.start - xs[last], lyric.space, 0)
+                gap = _spaces(token.start - xs[last], lyric.space, 1 if token.kind == "bar" else 0)
             in_tail = True
             text += " " * gap
             if token.kind == "bar":
@@ -225,16 +250,19 @@ def pair_line(
     return Line(kind=LineKind.LYRIC, lyric=text, chords=(*over, *tail_marks), lead_in=lead_in)
 
 
+def _name(token: Token, spelling: Spelling, number: int) -> str:
+    """Return a token's name in the song source: a chord's letter name, or a cue's text."""
+    if token.kind == "chord":
+        return spelling.name(token.text, number, token.position)
+    return _annotation(token.text)
+
+
 def chord_only_line(chords: SourceLine, spelling: Spelling) -> Line:
     """Return the song source line for a chord line with no lyric under it."""
     tokens: list[str] = []
     for token in chord_tokens(chords):
-        if token.kind == "chord":
-            tokens.append(spelling.name(token.text, chords.number))
-        elif token.kind == "bar":
-            tokens.append("|")
-        else:
-            tokens.append("*" + _annotation(token.text))
+        name = _name(token, spelling, chords.number)
+        tokens.append(name if token.kind == "chord" else "|" if token.kind == "bar" else "*" + name)
     return Line(kind=LineKind.CHORDS_ONLY, tokens=tuple(tokens))
 
 
@@ -253,8 +281,8 @@ def note_text(line: SourceLine, spelling: Spelling) -> str:
         while end < len(text) and (styles[end].italic or text[end].isspace()) == italic:
             end += 1
         for word in text[position:end].split():
-            if not italic and is_chord(word):
-                words.append(f"[{spelling.name(word, line.number)}]")
+            if not italic and spelling.reads(word):
+                words.append(f"[{spelling.name(word, line.number, 0)}]")
             else:
                 words.append(word.replace("[", "(").replace("]", ")"))
         position = end

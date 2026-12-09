@@ -45,6 +45,18 @@ def styled(text: str, styles: list[Style], number: int = 1) -> SourceLine:
     )
 
 
+def measured(text: str, *, step: int = 1000, start: int = 0, allowance: int = 800) -> SourceLine:
+    """Return a plain line whose characters are ``step`` millipoints wide, starting at ``start``."""
+    return SourceLine(
+        number=1,
+        text=text,
+        xs=tuple(start + step * i for i in range(len(text) + 1)),
+        styles=(PLAIN,) * len(text),
+        space=step,
+        allowance=allowance,
+    )
+
+
 class TestIsChord:
     """Tests of :func:`songsheets.importers.marks.is_chord`."""
 
@@ -109,19 +121,49 @@ class TestSpellingName:
         Function under test: :meth:`songsheets.importers.marks.Spelling.name`
         """
         # Arrange & Act
-        name = spelling.name(word, 4)
+        name = spelling.name(word, 4, 1)
 
         # Assert
         assert name == expected
 
-    def test_an_unreadable_chord_names_the_line(self) -> None:
-        """When a chord cannot be read, name should raise naming the line and the chord.
+    @pytest.mark.parametrize(
+        ("position", "ordinal"), [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (11, "11th")]
+    )
+    def test_an_unreadable_chord_names_its_position_and_never_the_token(
+        self, position: int, ordinal: str
+    ) -> None:
+        """When a chord cannot be read, name should raise naming the line and the item's place.
 
         Function under test: :meth:`songsheets.importers.marks.Spelling.name`
         """
         # Arrange & Act & Assert
-        with pytest.raises(SongImportError, match=r"line 4: .*'CM'"):
-            LETTERS.name("CM", 4)
+        with pytest.raises(SongImportError) as caught:
+            LETTERS.name("lorem", 4, position)
+        assert str(caught.value) == f"line 4: the {ordinal} item on the chord line is not a chord"
+
+
+class TestSpellingReads:
+    """Tests of :meth:`songsheets.importers.marks.Spelling.reads`."""
+
+    @pytest.mark.parametrize(
+        ("spelling", "word", "expected"),
+        [
+            (LETTERS, "A", True),
+            (LETTERS, "2", False),
+            (LETTERS, "lorem", False),
+            (NUMBERS_IN_G, "2", True),
+            (NUMBERS_IN_G, "A", False),
+        ],
+    )
+    def test_says_whether_the_word_is_a_chord_in_the_charts_spelling(
+        self, spelling: Spelling, word: str, expected: bool
+    ) -> None:
+        """When asked about a word, reads should say whether it is a chord of the chart's kind.
+
+        Function under test: :meth:`songsheets.importers.marks.Spelling.reads`
+        """
+        # Act & Assert
+        assert spelling.reads(word) is expected
 
 
 class TestChordTokens:
@@ -384,6 +426,16 @@ class TestPairLine:
         assert line.lyric == "lorem ip -"
         assert [note.kind for note in notes.all()] == [NoteKind.GUESSED]
 
+    def test_an_unreadable_item_on_the_chord_line_is_named_by_place_not_by_word(self) -> None:
+        """When a chord line holds a word that is no chord, pair_line should name its place only.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(SongImportError) as caught:
+            pair("G Lorem C", "Lorem ipsum dolor")
+        assert str(caught.value) == "line 1: the 2nd item on the chord line is not a chord"
+
     def test_a_lyric_line_with_no_words_is_an_error(self) -> None:
         """When a lyric line holds only a cue, pair_line should raise naming the line.
 
@@ -395,6 +447,114 @@ class TestPairLine:
         # Act & Assert
         with pytest.raises(SongImportError, match="line 7"):
             pair_line(None, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+
+class TestPairLinePlacement:
+    """Tests of where :func:`songsheets.importers.marks.pair_line` puts a mark."""
+
+    @pytest.mark.parametrize(("start", "is_lead_in"), [(2199, True), (2200, False)])
+    def test_a_chord_is_a_lead_in_only_when_it_starts_more_than_the_allowance_left(
+        self, start: int, is_lead_in: bool
+    ) -> None:
+        """When a chord starts left of the first letter, the 0.8 pt allowance should decide.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        lyric_line = measured("   Lorem")
+        chord_line = SourceLine(1, "G", (start, start + 700), (BOLD,), 1000, 800)
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert (line.lead_in == ChordMark(0, "G")) is is_lead_in
+        assert (line.chords == ()) is is_lead_in
+
+    @pytest.mark.parametrize(
+        ("distance", "spaces"), [(400, 0), (500, 0), (501, 1), (1500, 1), (1501, 2)]
+    )
+    def test_a_chord_past_the_words_rounds_to_whole_spaces_with_a_half_rounded_down(
+        self, distance: int, spaces: int
+    ) -> None:
+        """When a chord follows the words, its distance should round to whole spaces.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        lyric_line = measured("Lorem")
+        start = 5000 + distance
+        chord_line = SourceLine(1, "G", (start, start + 700), (BOLD,), 1000, 800)
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.lyric == "Lorem" + " " * spaces
+        assert line.chords == (ChordMark(5 + spaces, "G"),)
+
+    def test_a_chord_over_a_space_goes_to_the_earlier_neighbor_letter(self) -> None:
+        """When a chord sits over a space, it should go to the nearest letter, not the space.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G    C", "Lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(4, "C"))
+
+    def test_a_bar_at_the_end_of_the_words_follows_a_space(self) -> None:
+        """When a bar sits right at the end of the words, pair_line should put a space before it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G    |", "Lorem")
+
+        # Assert
+        assert line.lyric == "Lorem |"
+
+    def test_a_lead_in_is_found_even_after_a_bar_over_the_indent(self) -> None:
+        """When a bar comes before the first chord over the indent, the chord should be a lead-in.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("| G C", "   Lorem")
+
+        # Assert
+        assert line.lead_in == ChordMark(0, "G")
+
+    def test_one_note_is_made_for_all_the_bars_over_the_words_of_a_line(self) -> None:
+        """When several bars sit over the words, pair_line should note the line once.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line, lyric_line = text_lines("G | C | D\nLorem ipsum dolor sit")
+
+        # Act
+        pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert [note.kind for note in notes.all()] == [NoteKind.GUESSED]
+
+    def test_a_pointing_cue_on_the_chord_line_goes_to_the_letter_under_its_caret(self) -> None:
+        """When an italic ``^one beat`` sits over a point of the words, it should go to that letter.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("      ^one beat", [PLAIN] * 6 + [BOLD_ITALIC] * 9)
+        lyric_line = styled("Lorem ipsum dolor", [PLAIN] * 17, number=2)
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(6, "one beat", annotation=True),)
 
 
 class TestChordOnlyLine:
@@ -413,6 +573,23 @@ class TestChordOnlyLine:
 
         # Assert
         assert result == Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "C", "|", "D", "*x2"))
+
+
+class TestChordOnlyLineErrors:
+    """Tests of the errors of :func:`songsheets.importers.marks.chord_only_line`."""
+
+    def test_an_unreadable_item_is_named_by_place_not_by_word(self) -> None:
+        """When a chord-only line holds a word that is no chord, the error should name its place.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        (line,) = text_lines("G C Lorem")
+
+        # Act & Assert
+        with pytest.raises(SongImportError) as caught:
+            chord_only_line(line, LETTERS)
+        assert str(caught.value) == "line 1: the 3rd item on the chord line is not a chord"
 
 
 class TestNoteText:
@@ -447,3 +624,20 @@ class TestNoteText:
 
         # Assert
         assert result == "instrumental: lorem, Chorus"
+
+    def test_a_bold_word_that_is_no_chord_of_the_charts_spelling_is_kept_as_a_word(self) -> None:
+        """When a note's bold word is a chord only in the other spelling, it should not abort.
+
+        Function under test: :func:`songsheets.importers.marks.note_text`
+        """
+        # Arrange
+        letters = styled("A 2 lorem", [BOLD] * 9)
+        numbers = styled("A 2 lorem", [BOLD] * 9)
+
+        # Act
+        in_letters = note_text(letters, LETTERS)
+        in_numbers = note_text(numbers, NUMBERS_IN_G)
+
+        # Assert
+        assert in_letters == "[A] 2 lorem"
+        assert in_numbers == "A [A] lorem"

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from songsheets.render.errors import ProgramMissingError, RenderTimeoutError
-from songsheets.render.programs import Program, find_program
+from songsheets.render.programs import POWERSHELL, Program, find_program
 
 ENV_VAR = "SONGSHEETS_TEST_LOREM"
 
@@ -101,6 +103,128 @@ class TestFindProgram:
 
         # Assert
         assert found.samefile(on_path)
+
+    def test_a_program_in_the_current_folder_is_not_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the program is only in the current folder, find_program should not return it.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange: Windows puts the current folder ahead of PATH for a bare name.
+        planted = _touch(tmp_path / "work" / "lorem.exe")
+        monkeypatch.chdir(planted.parent)
+        monkeypatch.setenv("PATH", "")
+
+        # Act
+        with pytest.raises(ProgramMissingError):
+            find_program(_program(tmp_path), environ={})
+
+    @pytest.mark.parametrize("entry", [".", "work", "", "C:work"])
+    def test_a_path_entry_that_is_not_an_absolute_folder_is_ignored(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
+    ) -> None:
+        """When PATH holds a relative entry, find_program should not look in it.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        _touch(tmp_path / "work" / "lorem.exe")
+        monkeypatch.chdir(tmp_path)
+
+        # Act
+        with pytest.raises(ProgramMissingError):
+            find_program(_program(tmp_path), environ={}, search_path=entry)
+
+    def test_every_entry_of_the_search_path_is_tried_in_order(self, tmp_path: Path) -> None:
+        """When PATH holds several folders, find_program should take the first that has it.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        first = _touch(tmp_path / "first" / "lorem.exe")
+        _touch(tmp_path / "second" / "lorem.exe")
+        search_path = os.pathsep.join(
+            [str(tmp_path / "empty"), f'"{first.parent}"', str(tmp_path / "second")]
+        )
+
+        # Act
+        found = find_program(_program(tmp_path), environ={}, search_path=search_path)
+
+        # Assert
+        assert found.samefile(first)
+
+    def test_an_install_first_program_is_taken_from_its_install_folder(
+        self, tmp_path: Path
+    ) -> None:
+        """When install_first is set and both exist, find_program should take the install.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        on_path = _touch(tmp_path / "on-path" / "lorem.exe")
+        installed = _touch(tmp_path / "gs" / "gs1" / "bin" / "lorem.exe")
+        program = replace(_program(tmp_path), install_first=True)
+
+        # Act
+        found = find_program(program, environ={}, search_path=str(on_path.parent))
+
+        # Assert
+        assert found == installed
+
+    def test_an_install_first_program_still_falls_back_to_the_path(self, tmp_path: Path) -> None:
+        """When install_first is set and nothing is installed, find_program should use PATH.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        on_path = _touch(tmp_path / "on-path" / "lorem.exe")
+        program = replace(_program(tmp_path), install_first=True)
+
+        # Act
+        found = find_program(program, environ={}, search_path=str(on_path.parent))
+
+        # Assert
+        assert found.samefile(on_path)
+
+    def test_windows_powershell_is_taken_from_the_system_folder_first(self) -> None:
+        """When PowerShell is installed, POWERSHELL should look in the system folder first.
+
+        Function under test: :data:`songsheets.render.programs.POWERSHELL`
+        """
+        assert POWERSHELL.install_first
+        assert POWERSHELL.install_folders[0][0].parts[-3:] == (
+            "System32",
+            "WindowsPowerShell",
+            "v1.0",
+        )
+
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_a_quoted_environment_variable_is_unquoted(self, tmp_path: Path, quote: str) -> None:
+        """When the environment variable holds a quoted path, find_program should unquote it.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        given = _touch(tmp_path / "elsewhere" / "lorem.exe")
+
+        # Act
+        found = find_program(_program(tmp_path), environ={ENV_VAR: f"{quote}{given}{quote}"})
+
+        # Assert
+        assert found == given
+
+    def test_only_one_pair_of_quotes_is_removed(self, tmp_path: Path) -> None:
+        """When the environment variable holds a doubly quoted path, find_program should raise.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        given = _touch(tmp_path / "elsewhere" / "lorem.exe")
+
+        # Act & Assert
+        with pytest.raises(ProgramMissingError, match=ENV_VAR):
+            find_program(_program(tmp_path), environ={ENV_VAR: f'""{given}""'})
 
     def test_the_highest_installed_version_wins(self, tmp_path: Path) -> None:
         """When two versions are installed, find_program should take the higher number.

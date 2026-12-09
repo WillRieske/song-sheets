@@ -16,7 +16,9 @@ COPYRIGHT_SIGN = chr(0xA9)
 _LICENSE = re.compile(r"\s*CCLI\s+License\s*(?::\s*#?|#|No\.?)\s*(?P<number>\d+)\s*$", re.I)
 _SONG = re.compile(r"^CCLI\s+Song\s*(?:#|No\.?)\s*(?P<number>\d+)", re.IGNORECASE)
 _SIGN = re.compile(rf"{COPYRIGHT_SIGN}|\(c\)", re.IGNORECASE)
-_LICENSE_WORDS = re.compile(r"CCLI\s+License", re.IGNORECASE)
+# What a copyright or authors text must not hold: a license label in any spelling or a number sign
+# with digits. Such a line is refused whole, so a license number is never kept (spec 7.1a).
+_LEFTOVER = re.compile(r"\blicen[cs]e\b|\blic\.|\bCCLI\b|#\s*\d", re.IGNORECASE)
 _WRITTEN_BY = re.compile(r"\bw\.\s*by\b", re.IGNORECASE)
 
 
@@ -54,8 +56,6 @@ def read_ccli_line(text: str) -> CcliLine | None:
     license_number = license_match["number"] if license_match is not None else None
     if license_match is not None:
         rest = rest[: license_match.start()]
-    if _LICENSE_WORDS.search(rest) is not None:
-        return None
     song = _SONG.match(rest)
     ccli = song["number"] if song is not None else None
     if song is not None:
@@ -72,5 +72,7 @@ def read_ccli_line(text: str) -> CcliLine | None:
             return None
         copyright_text = rest[sign.end() :].strip() or None
     if ccli is None and copyright_text is None:
+        return None
+    if any(_LEFTOVER.search(part) for part in (copyright_text, composer) if part is not None):
         return None
     return CcliLine(ccli=ccli, copyright=copyright_text, composer=composer, license=license_number)

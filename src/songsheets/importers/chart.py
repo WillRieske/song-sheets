@@ -30,6 +30,7 @@ from songsheets.importers.result import (
     SongImportError,
     SourceKind,
     checked_song,
+    withhold_license,
 )
 
 _MODULATE = re.compile(
@@ -362,6 +363,7 @@ def read_chart(
         roadmap=header.line.roadmap if header.line is not None else None,
         body=reader.body(),
     )
+    song = withhold_license(song, options, notes)
     return Imported(
         song=checked_song(song),
         kind=kind,

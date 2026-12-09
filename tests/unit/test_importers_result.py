@@ -3,7 +3,15 @@
 import pytest
 
 from songsheets.chordpro import Extra, Line, LineKind, Section, SectionKind, Song
-from songsheets.importers.result import Note, NoteKind, NoteList, SongImportError, checked_song
+from songsheets.importers.ccli import CcliLine
+from songsheets.importers.result import (
+    ImportOptions,
+    Note,
+    NoteKind,
+    NoteList,
+    SongImportError,
+    checked_song,
+)
 
 
 class TestNote:
@@ -22,6 +30,38 @@ class TestNote:
 
         # Assert
         assert text == "left out: line 4: CCLI line not read"
+
+
+class TestLicenseNumberIsNotPrinted:
+    """Tests that a church's license number never shows in a repr."""
+
+    def test_import_options_do_not_show_the_license(self) -> None:
+        """When ImportOptions are printed, the license number should not appear.
+
+        Function under test: :class:`songsheets.importers.result.ImportOptions`
+        """
+        # Arrange
+        options = ImportOptions(numbers_key="G", ccli_license="0012345")
+
+        # Act
+        text = repr(options)
+
+        # Assert
+        assert "0012345" not in text
+
+    def test_a_ccli_line_does_not_show_its_license(self) -> None:
+        """When a CcliLine is printed, the license number should not appear.
+
+        Function under test: :class:`songsheets.importers.ccli.CcliLine`
+        """
+        # Arrange
+        line = CcliLine("0000000", "0000 Lorem", None, "0012345")
+
+        # Act
+        text = repr(line)
+
+        # Assert
+        assert "0012345" not in text
 
 
 class TestNoteList:

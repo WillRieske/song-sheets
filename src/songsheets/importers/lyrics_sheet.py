@@ -28,6 +28,7 @@ from songsheets.importers.result import (
     SongImportError,
     SourceKind,
     checked_song,
+    withhold_license,
 )
 from songsheets.profile import ROADMAP_TOKENS
 
@@ -157,6 +158,7 @@ def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Im
     if not slide:
         notes.left_out("no road map: a congregation sheet does not show repeats")
     kind = SourceKind.SLIDE_SHEET if slide else SourceKind.CONGREGATION_SHEET
+    song = withhold_license(song, options, notes)
     return Imported(song=checked_song(song), kind=kind, notes=notes.all())
 
 

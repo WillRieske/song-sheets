@@ -7,7 +7,8 @@ Every note names a place by section label and line number and never quotes the f
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 
 from songsheets.chordpro import ChordProError, Line, Section, Song, read, write
 
@@ -69,11 +70,12 @@ class ImportOptions:
 
     ``numbers_key`` is the reference key for a numbers chart (decision D20: the key of the
     folder's most recently saved plain keyed chart); ``None`` gives C. ``ccli_license`` is the
-    church's license number, to report a CCLI line that names another; ``None`` skips that.
+    church's license number, to report a CCLI line that names another; ``None`` skips that. It is
+    left out of the repr, so a printed option never holds the number.
     """
 
     numbers_key: str | None = None
-    ccli_license: str | None = None
+    ccli_license: str | None = field(default=None, repr=False)
 
 
 class NoteList:
@@ -162,6 +164,30 @@ def _writes(song: Song) -> bool:
     except ChordProError:
         return False
     return True
+
+
+def withhold_license(song: Song, options: ImportOptions, notes: NoteList) -> Song:
+    """Return ``song`` without any title, composer or copyright holding the church's license.
+
+    A backstop for a license number that got past the CCLI line reader (spec 7.1a). Each field
+    dropped is noted by name only, never with the number.
+    """
+    number = options.ccli_license
+    if not number:
+        return song
+    found = re.compile(rf"(?<!\d){re.escape(number)}(?!\d)")
+    dropped: set[str] = set()
+    for name in ("title", "composer", "copyright"):
+        value = getattr(song, name)
+        if value is not None and found.search(value) is not None:
+            dropped.add(name)
+            notes.left_out(f"the {name} held the church's CCLI license number; it was not kept")
+    return replace(
+        song,
+        title=None if "title" in dropped else song.title,
+        composer=None if "composer" in dropped else song.composer,
+        copyright=None if "copyright" in dropped else song.copyright,
+    )
 
 
 def checked_song(song: Song) -> Song:

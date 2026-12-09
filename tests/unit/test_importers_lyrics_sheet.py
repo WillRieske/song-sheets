@@ -243,3 +243,21 @@ class TestReadLyricsSheet:
             "guessed: plain slides in a row were joined into one verse, up to each chorus, "
             "repeat marker or blank slide; check where the verses divide",
         ]
+
+    def test_a_title_holding_the_church_license_is_dropped_and_noted(self) -> None:
+        """When the title holds the church's license number, it should be dropped, not noted.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem 0012345"), authors("Dolor Sit"), spacer(), words("Lorem ipsum"), spacer()
+        )
+
+        # Act
+        result = read_lyrics_sheet(word_lines(document), ImportOptions(ccli_license="0012345"))
+
+        # Assert
+        assert result.song.title is None
+        assert any("title" in found.text for found in result.notes)
+        assert all("0012345" not in found.text for found in result.notes)

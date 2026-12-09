@@ -77,6 +77,12 @@ class TestReadCcliLine:
             f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI License # 00000.",
             f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI License #: 00000",
             f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI License # 00000 Dolor",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI Licence # 00000",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI # 00000",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum License # 00000",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum Streaming License # 00000",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI-License # 00000",
+            f"CCLI Song # 0000000 {SIGN} 0000 Lorem Ipsum CCLI Lic. # 00000",
         ],
     )
     def test_an_unknown_shape_gives_none(self, text: str) -> None:

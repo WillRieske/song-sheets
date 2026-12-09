@@ -682,6 +682,25 @@ class TestReadChartHeaderAndCcli:
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
         assert all("99999" not in found.text for found in result.notes)
 
+    def test_a_kept_field_holding_the_church_license_is_dropped_and_noted(self) -> None:
+        """When a kept header field holds the church's license number, it should be dropped.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem 0012345"), roadmap("V1"), spacer(), label("Verse 1"), lyric("Lorem")
+        )
+
+        # Act
+        result = imported(document, ccli_license="0012345")
+
+        # Assert
+        assert result.song.title is None
+        assert [kind for kind, _ in notes_of(result)][-1] is NoteKind.LEFT_OUT
+        assert all("0012345" not in found.text for found in result.notes)
+        assert any("title" in found.text for found in result.notes)
+
     def test_authors_from_the_ccli_line_when_there_is_no_authors_line(self) -> None:
         """When the chart has no authors line, the CCLI line's ``w. by`` should give them.
 

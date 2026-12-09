@@ -1,17 +1,37 @@
-"""Unit tests for the pure parts of songsheets.render.word."""
+"""Unit tests for songsheets.render.word: its pure parts, and `word_to_pdf` with no process.
+
+`word_to_pdf` runs here with ``run_limited``, the process listing and ``stop_process``
+stubbed, so these tests start no program and stop nothing.
+"""
 
 from __future__ import annotations
 
+import logging
+import warnings
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from songsheets.render import word
+from songsheets.render.errors import (
+    ProgramMissingError,
+    RenderFailedError,
+    RenderTimeoutError,
+    WordLeftRunningWarning,
+)
+from songsheets.render.process import Finished, StopResult
 from songsheets.render.word import (
+    PidFile,
+    PidFileKind,
     ProcessInfo,
+    WordHost,
     parse_process_list,
     pick_stray,
     read_pid_file,
     stray_pids,
+    word_to_pdf,
 )
 
 COM_WORD = r'"C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE" /Automation -Embedding'
@@ -148,12 +168,21 @@ class TestReadPidFile:
 
     @pytest.mark.parametrize(
         ("content", "expected"),
-        [("1234\r\n", (1234,)), ("1234,5678", (1234, 5678)), ("\r\n", ()), ("", ())],
+        [
+            ("1234\r\n", PidFile(PidFileKind.NAMED, 1234)),
+            ("1234 133781234567890123\r\n", PidFile(PidFileKind.NAMED, 1234, 133781234567890123)),
+            ("\r\n", PidFile(PidFileKind.UNNAMED)),
+            ("", PidFile(PidFileKind.UNNAMED)),
+            ("none\r\n", PidFile(PidFileKind.NO_WORD)),
+            ("keep\r\n", PidFile(PidFileKind.KEPT)),
+            ("keep 1234 5678\r\n", PidFile(PidFileKind.KEPT, 1234, 5678)),
+        ],
+        ids=["id", "id and start", "blank line", "empty", "none", "keep", "keep with id"],
     )
-    def test_the_ids_are_read(
-        self, tmp_path: Path, content: str, expected: tuple[int, ...]
+    def test_what_the_script_wrote_is_read(
+        self, tmp_path: Path, content: str, expected: PidFile
     ) -> None:
-        """When the file lists ids, or none, read_pid_file should return them.
+        """When the file holds an id, a marker or nothing, read_pid_file should return it.
 
         Function under test: :func:`songsheets.render.word.read_pid_file`
         """
@@ -171,14 +200,371 @@ class TestReadPidFile:
         """
         assert read_pid_file(tmp_path / "word.pid") is None
 
-    def test_a_damaged_file_is_none(self, tmp_path: Path) -> None:
-        """When the file holds something other than ids, read_pid_file should return None.
+    @pytest.mark.parametrize(
+        "content",
+        ["lorem", "1234,5678", "1234 lorem", "1 2 3", "none 1234", "keep lorem", "keep 1 2 3"],
+    )
+    def test_a_damaged_file_is_none(self, tmp_path: Path, content: str) -> None:
+        """When the file holds anything else, read_pid_file should return None.
 
         Function under test: :func:`songsheets.render.word.read_pid_file`
         """
         # Arrange
         path = tmp_path / "word.pid"
-        path.write_text("lorem", encoding="ascii")
+        path.write_text(content, encoding="ascii")
 
         # Act & Assert
         assert read_pid_file(path) is None
+
+
+_FAKE_PDF = b"%PDF-1.4\n% lorem ipsum stand-in\n"
+_HOST = WordHost(command=("stand-in",))
+
+
+@dataclass
+class _Script:
+    """Stands in for ``run_limited`` running ``word_export.ps1``.
+
+    It writes ``pid_text`` to the pid file (nothing when None), writes a PDF when ``pdf``,
+    then raises ``error`` when given.
+    """
+
+    pid_text: str | None
+    pdf: bool = True
+    error: Exception | None = None
+
+    def __call__(self, program: str, args: Sequence[str], *, timeout_s: float) -> Finished:
+        named = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i].startswith("-")}
+        if self.pid_text is not None:
+            Path(named["-PidFile"]).write_text(self.pid_text, encoding="ascii")
+        if self.pdf:
+            Path(named["-Pdf"]).write_bytes(_FAKE_PDF)
+        if self.error is not None:
+            raise self.error
+        return Finished("", "", 0.1)
+
+
+@dataclass
+class _Machine:
+    """The stubbed process listing, `stop_process` and `pid_alive`, and what they were asked.
+
+    The first listing (before the script) is empty; later ones return ``after``.
+    ``stop_process`` returns ``results[pid]`` (STOPPED when absent); ``pid_alive`` is true
+    for the ids in ``alive``.
+    """
+
+    after: dict[int, ProcessInfo] = field(default_factory=dict)
+    results: dict[int, StopResult] = field(default_factory=dict)
+    alive: set[int] = field(default_factory=set)
+    stops: list[tuple[int, float, int | None]] = field(default_factory=list)
+    listings: int = 0
+
+    def running(self, image_name: str) -> dict[int, ProcessInfo]:
+        self.listings += 1
+        return {} if self.listings == 1 else self.after
+
+    def stop(
+        self, pid: int, image_name: str, *, grace_s: float = 0.0, created: int | None = None
+    ) -> StopResult:
+        self.stops.append((pid, grace_s, created))
+        return self.results.get(pid, StopResult.STOPPED)
+
+    def pid_alive(self, pid: int) -> bool:
+        return pid in self.alive
+
+
+@pytest.fixture
+def machine(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Machine]:
+    """Stub every process call `word_to_pdf` makes, and yield the record of them.
+
+    A `WordLeftRunningWarning` is an error in these tests unless one is expected with
+    ``pytest.warns`` (which records every warning inside its block).
+    """
+    stubs = _Machine()
+    monkeypatch.setattr(word, "_running", stubs.running)
+    monkeypatch.setattr(word, "stop_process", stubs.stop)
+    monkeypatch.setattr(word, "pid_alive", stubs.pid_alive)
+    monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 7.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", WordLeftRunningWarning)
+        yield stubs
+
+
+def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: _Script) -> Path:
+    """Run word_to_pdf on a Lorem input with ``script`` standing in for the export script."""
+    monkeypatch.setattr(word, "run_limited", script)
+    docx = tmp_path / "lorem.docx"
+    docx.write_bytes(b"lorem")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    return word_to_pdf(docx, out_dir, host=_HOST)
+
+
+def _events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, object]]:
+    """Return the pid, source and reason of each log record named ``name``."""
+    return [
+        {key: getattr(record, key, None) for key in ("pid", "source", "reason")}
+        for record in caplog.records
+        if record.getMessage() == name
+    ]
+
+
+class TestWordToPdfStopping:
+    """Tests of which Word word_to_pdf stops, keeps and reports."""
+
+    def test_the_named_word_gets_the_grace_and_its_start_time(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script names a Word, word_to_pdf should stop only it, by start time.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.results[1234] = StopResult.ENDED
+
+        # Act
+        pdf = _run(tmp_path, monkeypatch, _Script("1234 5678"))
+
+        # Assert: the Word quit by itself, so it was not stopped and there is no stray search.
+        assert pdf.read_bytes() == _FAKE_PDF
+        assert machine.stops == [(1234, 7.0, 5678)]
+        assert machine.listings == 1
+
+    def test_a_stopped_word_is_logged_with_its_source(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """When the named Word is stopped, word_to_pdf should log word-stopped from the file.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Act
+        with caplog.at_level(logging.INFO, logger="songsheets.render"):
+            _run(tmp_path, monkeypatch, _Script("1234"))
+
+        # Assert
+        assert _events(caplog, "word-stopped") == [
+            {"pid": 1234, "source": "pid file", "reason": None}
+        ]
+
+    def test_after_a_time_limit_the_grace_is_zero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script timed out, word_to_pdf should stop the named Word with no grace.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        script = _Script("1234", pdf=False, error=RenderTimeoutError(word.WORD, 3))
+
+        # Act
+        with pytest.raises(RenderTimeoutError):
+            _run(tmp_path, monkeypatch, script)
+
+        # Assert
+        assert machine.stops == [(1234, 0.0, None)]
+
+    @pytest.mark.parametrize(
+        ("error", "raised"),
+        [
+            (RenderFailedError(word.WORD, word.WORD_MISSING_EXIT, "lorem"), ProgramMissingError),
+            (RenderFailedError(word.WORD, 1, "lorem"), RenderFailedError),
+        ],
+        ids=["class not registered", "another New-Object failure"],
+    )
+    def test_no_word_started_means_no_stray_search(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        error: Exception,
+        raised: type[Exception],
+    ) -> None:
+        """When the script wrote none (New-Object failed), word_to_pdf should look for nothing.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange: a stray that a search would find and stop.
+        machine.after = {30: ProcessInfo("", COM_WORD)}
+
+        # Act
+        with pytest.raises(raised):
+            _run(tmp_path, monkeypatch, _Script("none", pdf=False, error=error))
+
+        # Assert
+        assert machine.listings == 1
+        assert machine.stops == []
+
+    def test_a_kept_word_is_left_running_and_reported(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """When the script kept Word (it holds another document), word_to_pdf should warn.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.after = {1234: ProcessInfo("", COM_WORD)}
+
+        # Act
+        with (
+            caplog.at_level(logging.INFO, logger="songsheets.render"),
+            pytest.warns(WordLeftRunningWarning, match="did not open") as warned,
+        ):
+            pdf = _run(tmp_path, monkeypatch, _Script("keep 1234 5678"))
+
+        # Assert: the PDF is still handed back; nothing is stopped or searched for.
+        assert pdf.read_bytes() == _FAKE_PDF
+        assert machine.stops == []
+        assert machine.listings == 1
+        assert [w.message.left_running for w in warned] == [(1234,)]  # type: ignore[union-attr]
+        assert [e["pid"] for e in _events(caplog, "word-not-stopped")] == [1234]
+
+    def test_a_kept_word_with_no_id_is_still_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script kept a Word it could not name, word_to_pdf should still warn.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Act
+        with pytest.warns(WordLeftRunningWarning) as warned:
+            _run(tmp_path, monkeypatch, _Script("keep"))
+
+        # Assert
+        assert [w.message.left_running for w in warned] == [()]  # type: ignore[union-attr]
+        assert machine.stops == []
+
+    def test_a_word_that_cannot_be_stopped_is_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When Windows refuses to stop the named Word, word_to_pdf should warn with its id.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.results[1234] = StopResult.FAILED
+
+        # Act
+        with pytest.warns(WordLeftRunningWarning, match="1234") as warned:
+            _run(tmp_path, monkeypatch, _Script("1234"))
+
+        # Assert
+        assert [w.message.left_running for w in warned] == [(1234,)]  # type: ignore[union-attr]
+
+    @pytest.mark.parametrize(
+        "result",
+        [StopResult.OTHER_PROCESS, StopResult.OTHER_PROGRAM, StopResult.ENDED],
+        ids=["reused id", "another program", "ended"],
+    )
+    def test_a_word_that_is_gone_is_logged_not_reported(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        caplog: pytest.LogCaptureFixture,
+        result: StopResult,
+    ) -> None:
+        """When the named id is no longer our Word, word_to_pdf should log why, and not warn.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.results[1234] = result
+
+        # Act
+        with caplog.at_level(logging.INFO, logger="songsheets.render"):
+            _run(tmp_path, monkeypatch, _Script("1234 5678"))
+
+        # Assert: a warning would have failed the run (the machine fixture).
+        assert _events(caplog, "word-not-stopped") == [
+            {"pid": 1234, "source": "pid file", "reason": result.value}
+        ]
+
+    def test_a_single_stray_is_stopped_after_the_grace(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        machine: _Machine,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """When the script named no Word and one stray is found, word_to_pdf should stop it.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.after = {30: ProcessInfo("", COM_WORD)}
+
+        # Act
+        with caplog.at_level(logging.INFO, logger="songsheets.render"):
+            _run(tmp_path, monkeypatch, _Script(""))
+
+        # Assert: the script has quit it, so it gets the grace to end by itself first.
+        assert machine.stops == [(30, 7.0, None)]
+        assert _events(caplog, "word-stopped") == [
+            {"pid": 30, "source": "stray search", "reason": None}
+        ]
+
+    def test_several_strays_still_running_are_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When several strays are found, word_to_pdf should stop none and warn of the living.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange: 30 ended within the grace (ours, quitting); 40 and 50 still run.
+        monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 0.0)
+        machine.after = {pid: ProcessInfo("", COM_WORD) for pid in (30, 40, 50)}
+        machine.alive = {40, 50}
+
+        # Act
+        with pytest.warns(WordLeftRunningWarning, match="told apart") as warned:
+            _run(tmp_path, monkeypatch, _Script(""))
+
+        # Assert
+        assert machine.stops == []
+        assert [w.message.left_running for w in warned] == [(40, 50)]  # type: ignore[union-attr]
+
+    def test_several_strays_that_end_are_not_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When several strays all end within the grace, word_to_pdf should not warn.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 0.0)
+        machine.after = {pid: ProcessInfo("", COM_WORD) for pid in (30, 40)}
+
+        # Act
+        pdf = _run(tmp_path, monkeypatch, _Script(""))
+
+        # Assert: a warning would have failed the run (the machine fixture).
+        assert pdf.read_bytes() == _FAKE_PDF
+        assert machine.stops == []
+
+    def test_several_strays_after_a_time_limit_are_named_in_the_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: _Machine
+    ) -> None:
+        """When the script timed out with no id and two strays run, the error should name them.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        machine.after = {pid: ProcessInfo("", COM_WORD) for pid in (30, 40)}
+        machine.alive = {30, 40}
+        script = _Script(None, pdf=False, error=RenderTimeoutError(word.WORD, 3))
+
+        # Act
+        with pytest.raises(RenderTimeoutError) as caught:
+            _run(tmp_path, monkeypatch, script)
+
+        # Assert
+        assert caught.value.left_running == (30, 40)
+        assert machine.stops == []

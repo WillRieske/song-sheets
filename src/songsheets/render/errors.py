@@ -1,10 +1,16 @@
-"""The errors `render` raises: a program is missing, ran too long, or failed."""
+"""The errors `render` raises (a program is missing, ran too long, or failed) and its warning."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-__all__ = ["ProgramMissingError", "RenderError", "RenderFailedError", "RenderTimeoutError"]
+__all__ = [
+    "ProgramMissingError",
+    "RenderError",
+    "RenderFailedError",
+    "RenderTimeoutError",
+    "WordLeftRunningWarning",
+]
 
 
 class RenderError(Exception):
@@ -56,3 +62,22 @@ class RenderFailedError(RenderError):
         self.detail = detail
         how = "no exit code" if exit_code is None else f"exit code {exit_code}"
         super().__init__(f"{program} failed ({how}): {detail}")
+
+
+class WordLeftRunningWarning(UserWarning):
+    """An export with Word succeeded, but a Word it started may still be running.
+
+    Issued with `warnings.warn`, since the PDF is good and an error would hide it; a caller
+    that wants it to fail can turn it into an error with a warnings filter.
+    ``left_running`` holds the process ids (empty when the id is not known) and ``reason``
+    says why it was not stopped.
+    """
+
+    def __init__(self, left_running: Sequence[int], reason: str) -> None:
+        self.left_running = tuple(left_running)
+        self.reason = reason
+        ids = ", ".join(str(pid) for pid in self.left_running) or "id not known"
+        super().__init__(
+            f"Microsoft Word may still be running (process {ids}): {reason}. "
+            "Check it in Task Manager."
+        )

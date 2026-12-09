@@ -15,7 +15,13 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import ProgramMissingError, RenderError, RenderFailedError, RenderTimeoutError
+from .errors import (
+    ProgramMissingError,
+    RenderError,
+    RenderFailedError,
+    RenderTimeoutError,
+    WordLeftRunningWarning,
+)
 from .ghostscript import (
     GHOSTSCRIPT_TIMEOUT_S,
     characters,
@@ -48,6 +54,7 @@ __all__ = [
     "RenderTimeoutError",
     "Rendering",
     "WordHost",
+    "WordLeftRunningWarning",
     "characters",
     "convert",
     "default_word_host",

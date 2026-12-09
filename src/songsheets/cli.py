@@ -10,9 +10,9 @@ import io
 import sys
 from collections.abc import Sequence
 
-from songsheets.commands import Command, CommandError, paragraphs
+from songsheets.commands import Command, CommandError, check, paragraphs
 
-COMMANDS: tuple[Command, ...] = (paragraphs.COMMAND,)
+COMMANDS: tuple[Command, ...] = (check.COMMAND, paragraphs.COMMAND)
 """Every `sheets` subcommand, in the order ``sheets --help`` lists them."""
 
 PROGRAM = "sheets"

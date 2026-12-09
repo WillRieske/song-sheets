@@ -1,0 +1,83 @@
+"""`sheets check <file.docx>`: report a sheet's breaks of the house format and its page count.
+
+Spec section 4.3 and rules document section 6. The kind of sheet is taken from the file name,
+and the first line printed says which kind was assumed. To count its pages the file is
+rendered in LibreOffice into a new temporary folder, which is removed afterward; nothing is
+written beside the file. ``--against``, ``--all`` and ``--pages`` come in a later plan.
+
+Exit status, as the repository's other checks: 0 when the sheet passes, 1 when it breaks a
+rule, 2 when it cannot be checked. Unlike the other commands, ``check`` does not raise
+``CommandError`` (which ``sheets`` turns into status 1); it prints the same
+``sheets check: <message>`` line itself and returns 2.
+"""
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+from songsheets import render
+from songsheets.check import CheckError, check_file
+from songsheets.commands import Command
+
+_CANNOT_CHECK = 2
+"""The exit status for a file that cannot be checked; 1 means rule breaks were found."""
+
+
+def count_pages(docx: Path) -> int:
+    """Render ``docx`` to a PDF in a new temporary folder and return the PDF's page count.
+
+    Raises:
+        render.RenderError: LibreOffice or Ghostscript is missing, timed out or failed.
+
+    """
+    with tempfile.TemporaryDirectory(prefix="sheets-check-") as folder:
+        pdf = render.convert(docx, Path(folder), "pdf")
+        return render.page_count(pdf)
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the file to check."""
+    parser.add_argument(
+        "file",
+        type=Path,
+        metavar="<file.docx>",
+        help="the chart or lyrics sheet to check; it is read, never changed",
+    )
+
+
+def _cannot_check(message: str) -> int:
+    """Print why the file cannot be checked, as ``sheets`` prints an error, and return 2."""
+    print(f"sheets check: {message}", file=sys.stderr)
+    return _CANNOT_CHECK
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Print the kind assumed, the page count and every rule break.
+
+    Returns 0 when the sheet passes, 1 when it breaks a rule, and 2 when it cannot be checked.
+    """
+    path: Path = args.file
+    try:
+        report = check_file(path, count_pages=count_pages)
+    except CheckError as error:
+        return _cannot_check(str(error))
+    except render.RenderError as error:
+        return _cannot_check(f"{path}: the page count needs a rendered file: {error}")
+    for text in report.lines(path.name):
+        print(text)
+    return 1 if report.findings else 0
+
+
+COMMAND = Command(
+    name="check",
+    summary="report a chart's or lyrics sheet's breaks of the house format",
+    description=(
+        "Check a chart or lyrics sheet against the rules document and print its page count. "
+        "The kind of sheet is taken from the file name, and the first line says which kind "
+        "was assumed. Exit status: 0 when nothing breaks a rule; 1 when something does; 2 "
+        "when the file cannot be checked (the message on standard error says which file)."
+    ),
+    add_arguments=_add_arguments,
+    run=_run,
+)

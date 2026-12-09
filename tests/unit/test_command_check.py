@@ -1,0 +1,206 @@
+"""Tests of ``sheets check`` (:mod:`songsheets.commands.check`), run through ``cli.main``.
+
+The renderer is replaced in every test, so no test starts LibreOffice or Ghostscript.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from songsheets import cli, render
+from songsheets.commands import check as check_command
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+
+
+def pages(count: int) -> Callable[[Path], int]:
+    """Return a page counter that always says ``count``."""
+
+    def counter(path: Path) -> int:
+        return count
+
+    return counter
+
+
+def no_renderer(path: Path) -> int:
+    """Fail as the renderer does when LibreOffice cannot be found."""
+    raise render.RenderError("LibreOffice was not found")
+
+
+def sample(tmp_path: Path, name: str = "Lorem Ipsum - G.docx") -> Path:
+    """Copy the keyed Lorem sample into ``tmp_path`` under ``name`` and return its path."""
+    path = tmp_path / name
+    path.write_bytes((FIXTURES / "lorem-sample-keyed.docx").read_bytes())
+    return path
+
+
+class TestCountPages:
+    """Tests of :func:`songsheets.commands.check.count_pages`."""
+
+    def test_renders_in_a_temporary_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a sheet is counted, count_pages should render it in a folder it then removes.
+
+        Function under test: :func:`songsheets.commands.check.count_pages`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        folders: list[Path] = []
+
+        def fake_convert(source: Path, out_dir: Path, extension: str) -> Path:
+            folders.append(out_dir)
+            pdf = out_dir / f"{source.stem}.{extension}"
+            pdf.write_bytes(b"%PDF-1.7")
+            return pdf
+
+        def fake_page_count(pdf: Path) -> int:
+            return 3 if pdf.is_file() else 0
+
+        monkeypatch.setattr(render, "convert", fake_convert)
+        monkeypatch.setattr(render, "page_count", fake_page_count)
+
+        # Act
+        count = check_command.count_pages(path)
+
+        # Assert
+        assert count == 3
+        assert len(folders) == 1
+        assert folders[0].parent != tmp_path
+        assert not folders[0].exists()
+        assert sorted(tmp_path.iterdir()) == [path]
+
+
+class TestRun:
+    """Tests of ``sheets check`` through :func:`songsheets.cli.main`."""
+
+    def test_registered(self) -> None:
+        """When the command list is read, it should hold check.
+
+        Function under test: :data:`songsheets.cli.COMMANDS`
+        """
+        # Act
+        names = [command.name for command in cli.COMMANDS]
+
+        # Assert
+        assert "check" in names
+
+    def test_clean_sheet(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a clean chart is checked, it should print its kind and pages and return 0.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        monkeypatch.setattr(check_command, "count_pages", pages(1))
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        assert (code, out) == (
+            0,
+            [
+                "Lorem Ipsum - G.docx: checked as a keyed chart in G, from the file name",
+                "pages: 1",
+                "no rule breaks",
+            ],
+        )
+
+    def test_rule_breaks(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the chart runs to two pages, it should list the break and return 1.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        monkeypatch.setattr(check_command, "count_pages", pages(2))
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        assert code == 1
+        assert out[-2:] == [
+            "  file: 2 pages; a chart is one page (rules 2.8 item 1)",
+            "1 rule break",
+        ]
+
+    @pytest.mark.parametrize(
+        ("name", "make", "message"),
+        [
+            ("Lorem Ipsum - G.docx", False, "no such file"),
+            ("Lorem Ipsum.docx", True, "not known from the name"),
+        ],
+    )
+    def test_cannot_check(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        name: str,
+        make: bool,
+        message: str,
+    ) -> None:
+        """When the file is missing or its name gives no kind, it should say so and return 2.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path, name) if make else tmp_path / name
+        monkeypatch.setattr(check_command, "count_pages", pages(1))
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out == ""
+        assert captured.err.startswith("sheets check: ")
+        assert str(path) in captured.err
+        assert message in captured.err
+
+    def test_no_renderer(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When LibreOffice cannot be run, it should name the file and the cause and return 2.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        monkeypatch.setattr(check_command, "count_pages", no_renderer)
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out == ""
+        assert captured.err.startswith("sheets check: ")
+        assert str(path) in captured.err
+        assert "LibreOffice was not found" in captured.err
+
+    def test_no_file_argument(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """When no file is named, it should stop with argparse's usage error, status 2.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Act
+        with pytest.raises(SystemExit) as caught:
+            cli.main(["check"])
+
+        # Assert
+        assert caught.value.code == 2
+        assert "<file.docx>" in capsys.readouterr().err

@@ -788,8 +788,12 @@ class _FooterScan:
 
 
 def _read_footer(footer: ET.Element, context: _Context) -> Footer | None:
-    """Read a packet footer: text between the first and second tab, and a page number field."""
-    paragraph = footer.find(_W + "p")
+    """Read a packet footer: text between the first and second tab, and a page number field.
+
+    The first paragraph at any depth is read, so one that Word's page number gallery wraps in
+    a content control is found. The control itself is not counted: the model footer has one.
+    """
+    paragraph = next(footer.iter(_W + "p"), None)
     if paragraph is None:
         return None
     for _ in paragraph.iter(_W + "hyperlink"):

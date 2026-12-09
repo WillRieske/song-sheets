@@ -1381,8 +1381,13 @@ def make_footer_docx(
     target: str = "footer1.xml",
     mode: str = "",
     with_part: bool = True,
+    in_content_control: bool = False,
 ) -> Path:
-    """Write a .docx whose section names a footer holding ``footer_body`` (a paragraph's XML)."""
+    """Write a .docx whose section names a footer holding ``footer_body`` (a paragraph's XML).
+
+    With ``in_content_control`` the paragraph sits inside a ``w:sdt``, as Word's page number
+    gallery writes it.
+    """
     office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     package = "http://schemas.openxmlformats.org/package/2006/relationships"
     document = (
@@ -1396,7 +1401,14 @@ def make_footer_docx(
     )
     parts = {"word/document.xml": document, "word/_rels/document.xml.rels": rels}
     if with_part:
-        parts["word/footer1.xml"] = f"<w:ftr {NAMESPACE}><w:p>{footer_body}</w:p></w:ftr>"
+        paragraph = f"<w:p>{footer_body}</w:p>"
+        if in_content_control:
+            paragraph = (
+                "<w:sdt><w:sdtPr><w:docPartObj>"
+                '<w:docPartGallery w:val="Page Numbers (Bottom of Page)"/><w:docPartUnique/>'
+                f"</w:docPartObj></w:sdtPr><w:sdtContent>{paragraph}</w:sdtContent></w:sdt>"
+            )
+        parts["word/footer1.xml"] = f"<w:ftr {NAMESPACE}>{paragraph}</w:ftr>"
     return make_zip(tmp_path / "Lorem Footer.docx", parts)
 
 
@@ -1409,6 +1421,41 @@ FOOTER_CENTER = Run(text="Lorem Ipsum", size=7.0, font="Calibri")
 
 class TestReadDocxFooter:
     """Tests for the footers read_docx finds in files Word wrote."""
+
+    @pytest.mark.parametrize(
+        "in_content_control",
+        [
+            pytest.param(False, id="paragraph directly in the footer"),
+            pytest.param(True, id="paragraph inside a content control"),
+        ],
+    )
+    def test_when_the_footer_paragraph_is_in_a_content_control_read_docx_should_still_read_it(
+        self, tmp_path: Path, in_content_control: bool
+    ) -> None:
+        """When the footer paragraph sits in a content control, read_docx should read it as usual.
+
+        Word's page number gallery wraps the footer paragraph in a ``w:sdt``. The control is
+        not counted: the model packet footer has one, so counting it would report the model.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        field_run = '<w:r><w:rPr><w:sz w:val="24"/></w:rPr>%s</w:r>'
+        page = (
+            field_run % '<w:fldChar w:fldCharType="begin"/>'
+            + field_run % "<w:instrText> PAGE </w:instrText>"
+            + field_run % '<w:fldChar w:fldCharType="separate"/>'
+            + field_run % "<w:t>1</w:t>"
+            + field_run % '<w:fldChar w:fldCharType="end"/>'
+        )
+        path = make_footer_docx(tmp_path, FOOTER_TEXT + page, in_content_control=in_content_control)
+
+        # Act
+        document = read_docx(path)
+
+        # Assert
+        assert document.footer == Footer(center=(FOOTER_CENTER,), page_number_size=12.0)
+        assert document.left_behind == {}
 
     def test_when_the_page_number_is_a_simple_field_read_docx_should_read_its_size(
         self, tmp_path: Path

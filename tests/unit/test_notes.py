@@ -276,6 +276,11 @@ class TestFirstWords:
             pytest.param("Lorem", "Lorem", id="only one word"),
             pytest.param("", "", id="no words"),
             pytest.param("  Lorem \t ipsum  dolor", "Lorem ipsum", id="extra white space"),
+            pytest.param("Lorem—ipsum dolor sit", "Lorem ipsum", id="em dash after the first"),
+            pytest.param("Lorem\u2013ipsum dolor sit", "Lorem ipsum", id="en dash after the first"),
+            pytest.param("Lorem ipsum—dolor sit", "Lorem ipsum", id="dash after the second"),
+            pytest.param("Lorem — ipsum dolor sit", "Lorem ipsum", id="dash with spaces around"),
+            pytest.param("Lorem-ipsum dolor", "Lorem-ipsum dolor", id="plain hyphen is kept"),
         ],
     )
     def test_first_two_words(self, text: str, expected: str) -> None:

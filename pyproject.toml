@@ -79,7 +79,7 @@ name = "The pure modules form layers and never import upward"
 type = "layers"
 layers = [
     "songsheets.check",
-    "songsheets.chordpro | songsheets.placement | songsheets.docx_io",
+    "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.render",
     "songsheets.chords",
     "songsheets.metrics",
     "songsheets.profile",

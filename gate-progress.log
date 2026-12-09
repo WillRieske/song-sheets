@@ -12,6 +12,14 @@ d2019f4 task 11: placement 91 passed; fitness 79
 2260ebe task 12: docx_io + fitness 163 passed
 f298150 task 13: docx_io 159 passed; fitness 79
 e813156 plan complete: full gate 1393 passed
+c4cfef6 render task 1: fitness + render unit 110 passed
+db85cd8 render task 2: process + fitness 127 passed
+cd9372b render task 3: positions 27 passed
+146b287 render task 4: libreoffice 16 passed
+c085579 render task 5: ghostscript 25 passed
+2fbabfa render task 6: word unit+integration 31 passed; real Word step 7 ok
+cc4cadd render task 7: render 5 passed
+2508f1a render plan end: full gate 2019 passed (no testmon, -n auto, not local)
 a7b6159 Task 1 (rule-checker): test_profile+rules_doc 95 passed; test_check+fitness 139 passed; local rules-doc 52 passed
 89e80a9 Task 2 (rule-checker): check + rules-document 52 passed (local included); docx_io + fitness 401 passed
 8f3f77c Task 3 (rule-checker): test_check 70 passed

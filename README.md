@@ -96,6 +96,21 @@ Some values stay on this machine and are never committed:
 Set the environment variables with `setx` from a normal terminal, not from inside the
 Claude desktop app.
 
+### Rendering
+
+`songsheets.render` runs LibreOffice and Ghostscript to turn a `.docx` into a PDF, a page
+count, page images and the position of every character. Each program runs with a time
+limit, in a Windows job object, so nothing it starts is left running. It finds them in
+this order:
+
+| Program | First, if set | Then |
+|---|---|---|
+| LibreOffice (`soffice.com`) | `SONGSHEETS_SOFFICE`, the full path | `PATH`, then `C:\Program Files\LibreOffice\program` |
+| Ghostscript (`gswin64c.exe`) | `SONGSHEETS_GHOSTSCRIPT`, the full path | `PATH`, then the newest `C:\Program Files\gs\gs*\bin` |
+
+Word is optional: `render` can use it for a second look at a layout, but no command needs
+it. Rendering tests start real programs and fail, never skip, when one is missing.
+
 ## Converting the existing Songs folder to ChordPro
 
 The plan is for ChordPro to become the base file type for the whole catalog, not only for

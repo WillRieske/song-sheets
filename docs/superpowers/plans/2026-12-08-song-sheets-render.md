@@ -310,7 +310,7 @@ LibreOffice on `PATH`; on this machine it is found in `C:\Program Files\LibreOff
   - constants `LIBREOFFICE` (env var `SONGSHEETS_SOFFICE`, `soffice.com`), `GHOSTSCRIPT` (env var `SONGSHEETS_GHOSTSCRIPT`, `gswin64c.exe`), `POWERSHELL` (`powershell.exe`)
   - `def find_program(program: Program, *, environ: Mapping[str, str] | None = None, search_path: str | None = None) -> Path` (`environ` defaults to `os.environ`; `search_path` to `PATH`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_render_programs.py`:
 
@@ -519,12 +519,12 @@ class TestRenderTimeoutError:
         assert "were not stopped: 30, 40. Check them in Task Manager." in str(error)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render'`.
 
-- [ ] **Step 3: Write the errors and the program finder**
+- [x] **Step 3: Write the errors and the program finder**
 
 Create `src/songsheets/render/errors.py`:
 
@@ -733,12 +733,12 @@ __all__ = [
 ]
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_programs.py -q --no-testmon`
 Expected: PASS (11 tests).
 
-- [ ] **Step 5: Place `render` in the import rules (shared files; may conflict with sibling plans)**
+- [x] **Step 5: Place `render` in the import rules (shared files; may conflict with sibling plans)**
 
 Follow "The wave-1 import layers" (above "File Structure"); on `main` the edits are these.
 In `pyproject.toml`, add `| songsheets.render` at the end of the `chordpro` entry of the
@@ -794,7 +794,7 @@ and add `"render"`, after `"docx_io"` and `"files"`, to the row of each of `chec
 (write a changed row on one line). Then run
 `uv run ruff format tests/fitness/test_pure_imports.py`.
 
-- [ ] **Step 6: Run the fitness tests, the import rules and the checks**
+- [x] **Step 6: Run the fitness tests, the import rules and the checks**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pure_imports.py tests/unit/test_render_programs.py -q --no-testmon
@@ -807,7 +807,7 @@ uv run mypy
 Expected: all pass. `test_module_imports_only_the_standard_library_and_lower_layers[render]`
 now runs on the three new files.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/render/__init__.py src/songsheets/render/errors.py src/songsheets/render/programs.py tests/unit/test_render_programs.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -816,6 +816,8 @@ git add src/songsheets/render/__init__.py src/songsheets/render/errors.py src/so
 ```bash
 git commit -m "feat(render): add the render package, its errors and the program finder"
 ```
+
+> **As built (`c4cfef6`):** matches plan.
 
 ---
 
@@ -871,7 +873,7 @@ Log events are key/value (methodology: structured logging at boundaries) on the
   (starts `args` in a kill-on-close `Job` the test holds; ends it and everything it started
   when the block ends, and when the test process dies).
 
-- [ ] **Step 1: Write the stand-in program and the test helpers**
+- [x] **Step 1: Write the stand-in program and the test helpers**
 
 Create `tests/integration/__init__.py`:
 
@@ -1035,7 +1037,7 @@ def contained(args: Sequence[str]) -> Iterator[subprocess.Popen[bytes]]:
         process.wait(timeout=30)
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/integration/test_render_process.py`:
 
@@ -1419,12 +1421,12 @@ class TestTerminateProcess:
         assert not stopped
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_process.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.process'`.
 
-- [ ] **Step 4: Write `process.py`**
+- [x] **Step 4: Write `process.py`**
 
 Create `src/songsheets/render/process.py`:
 
@@ -1779,14 +1781,14 @@ def terminate_process(pid: int, image_name: str, *, grace_s: float = 0.0) -> boo
         _kernel32.CloseHandle(handle)
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_process.py -q --no-testmon`
 Expected: PASS (21 tests). If `test_a_finished_process_is_not_alive` fails because the
 venv's `python.exe` is a launcher whose child is still exiting, keep the assertion and add
 `wait_for_gone(process.pid)` before it instead of weakening it.
 
-- [ ] **Step 6: Run the checks**
+- [x] **Step 6: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -1800,7 +1802,7 @@ Expected: all pass. If mypy reports an attribute of a ctypes function or structu
 untyped, add the narrowest `# type: ignore[<code>]` with a comment naming the typeshed gap;
 do not loosen the mypy settings.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/render/process.py tests/integration/__init__.py tests/integration/render_helpers.py tests/integration/stand_ins/__init__.py tests/integration/stand_ins/sleeper.py tests/integration/test_render_process.py
@@ -1809,6 +1811,8 @@ git add src/songsheets/render/process.py tests/integration/__init__.py tests/int
 ```bash
 git commit -m "feat(render): run a program in a job object with a time limit"
 ```
+
+> **As built (`db85cd8`):** diverged — `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling.
 
 ---
 
@@ -1839,7 +1843,7 @@ fails loudly with its line number.
   - `def parse_txtwrite(text: str) -> tuple[Page, ...]`
   - constant `UNIT_MILLIPOINTS = 10`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_render_positions.py`:
 
@@ -2009,12 +2013,12 @@ class TestParseTxtwrite:
         assert what in str(caught.value)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.positions'`.
 
-- [ ] **Step 3: Write `positions.py`**
+- [x] **Step 3: Write `positions.py`**
 
 Create `src/songsheets/render/positions.py`:
 
@@ -2139,12 +2143,12 @@ from .positions import Char, Page
 
 and add `"Char"` and `"Page"` to `__all__`, keeping it sorted.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_positions.py -q --no-testmon`
 Expected: PASS (17 tests).
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -2155,7 +2159,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/render/positions.py src/songsheets/render/__init__.py tests/unit/test_render_positions.py
@@ -2164,6 +2168,8 @@ git add src/songsheets/render/positions.py src/songsheets/render/__init__.py tes
 ```bash
 git commit -m "feat(render): read character positions from Ghostscript text output"
 ```
+
+> **As built (`cd9372b`):** diverged — `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff.
 
 ---
 
@@ -2201,7 +2207,7 @@ A separate profile also keeps a conversion apart from any LibreOffice the user h
   - `@contextlib.contextmanager def libreoffice_profile() -> Iterator[LibreOfficeProfile]`
   - `def convert(source: Path, out_dir: Path, extension: str, *, profile: LibreOfficeProfile | None = None, timeout_s: float = LIBREOFFICE_TIMEOUT_S) -> Path` (sources `.docx`, `.doc`, any case; extensions `"pdf"`, `"docx"`, `"doc"`, not the source's own)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/integration/test_render_libreoffice.py`:
 
@@ -2425,12 +2431,12 @@ class TestLibreofficeProfile:
         assert not profile.folder.parent.exists()
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.libreoffice'`.
 
-- [ ] **Step 3: Write `libreoffice.py`**
+- [x] **Step 3: Write `libreoffice.py`**
 
 Create `src/songsheets/render/libreoffice.py`:
 
@@ -2558,12 +2564,12 @@ from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, lib
 and add `"LIBREOFFICE_TIMEOUT_S"`, `"LibreOfficeProfile"`, `"convert"` and
 `"libreoffice_profile"` to `__all__`, keeping it sorted.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_libreoffice.py -q --no-testmon`
 Expected: PASS (13 tests), in about a minute (two fresh profiles, several warm conversions).
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -2576,7 +2582,7 @@ Expected: all pass. Then check by hand that nothing was left running:
 `powershell -NoProfile -Command "Get-Process soffice* -ErrorAction SilentlyContinue"`
 prints nothing (unless the user has LibreOffice open).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/render/libreoffice.py src/songsheets/render/__init__.py tests/integration/test_render_libreoffice.py
@@ -2585,6 +2591,8 @@ git add src/songsheets/render/libreoffice.py src/songsheets/render/__init__.py t
 ```bash
 git commit -m "feat(render): convert .docx and .doc files with LibreOffice"
 ```
+
+> **As built (`146b287`):** diverged — `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff.
 
 ---
 
@@ -2623,7 +2631,7 @@ Three functions, each one Ghostscript run:
 - Produces, in `tests/integration/render_helpers.py`: `FLAT = chr(0x266D)`,
   `def lorem_chart(paragraph_count: int) -> Document`.
 
-- [ ] **Step 1: Add the Lorem chart helper**
+- [x] **Step 1: Add the Lorem chart helper**
 
 Add to `tests/integration/render_helpers.py`, with the import
 `from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run` at the top and
@@ -2659,7 +2667,7 @@ def lorem_chart(paragraph_count: int) -> Document:
     )
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/integration/test_render_ghostscript.py`:
 
@@ -2941,12 +2949,12 @@ class TestCharacters:
             characters(_not_a_pdf(tmp_path))
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.ghostscript'`.
 
-- [ ] **Step 4: Write `ghostscript.py`**
+- [x] **Step 4: Write `ghostscript.py`**
 
 Create `src/songsheets/render/ghostscript.py`:
 
@@ -3111,14 +3119,14 @@ from .ghostscript import GHOSTSCRIPT_TIMEOUT_S, characters, page_count, page_ima
 and add `"GHOSTSCRIPT_TIMEOUT_S"`, `"characters"`, `"page_count"` and `"page_images"` to
 `__all__`, keeping it sorted.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render_ghostscript.py -q --no-testmon`
 Expected: PASS (18 tests). If the chart does not come out at exactly three pages on this
 machine, record the measured count in `lorem_chart`'s docstring and the test together;
 do not loosen the assertion to a range.
 
-- [ ] **Step 6: Run the checks**
+- [x] **Step 6: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -3129,7 +3137,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: all pass.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/render/ghostscript.py src/songsheets/render/__init__.py tests/integration/render_helpers.py tests/integration/test_render_ghostscript.py
@@ -3138,6 +3146,8 @@ git add src/songsheets/render/ghostscript.py src/songsheets/render/__init__.py t
 ```bash
 git commit -m "feat(render): page count, page images and character positions from Ghostscript"
 ```
+
+> **As built (`c085579`):** diverged — `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff.
 
 ---
 
@@ -3213,7 +3223,7 @@ runs it once by hand.
   - `def stray_pids(before: Mapping[int, ProcessInfo], after: Mapping[int, ProcessInfo]) -> list[int]` (new, windowless, `/Automation`; sorted)
   - `def pick_stray(candidates: Sequence[int]) -> int | None` (the one candidate; `None` when there are none or more than one)
 
-- [ ] **Step 1: Write the failing unit tests**
+- [x] **Step 1: Write the failing unit tests**
 
 Create `tests/unit/test_render_word.py`:
 
@@ -3368,7 +3378,7 @@ class TestReadPidFile:
         assert read_pid_file(path) is None
 ```
 
-- [ ] **Step 2: Write the stand-in host and the failing integration tests**
+- [x] **Step 2: Write the stand-in host and the failing integration tests**
 
 Create `tests/integration/stand_ins/fake_word.py`:
 
@@ -3611,12 +3621,12 @@ class TestWordToPdf:
         assert existing.read_bytes() == b"lorem"
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
 Expected: FAIL at collection with `ModuleNotFoundError: No module named 'songsheets.render.word'`.
 
-- [ ] **Step 4: Write the PowerShell script**
+- [x] **Step 4: Write the PowerShell script**
 
 Create `src/songsheets/render/word_export.ps1` (this is the script probed on 2026-12-08;
 note `[ref]$false` in `Close` and `Quit`, which plain `0` does not satisfy):
@@ -3656,7 +3666,7 @@ try {
 exit 0
 ```
 
-- [ ] **Step 5: Write `word.py`**
+- [x] **Step 5: Write `word.py`**
 
 Create `src/songsheets/render/word.py`:
 
@@ -3932,12 +3942,12 @@ from .word import WORD_TIMEOUT_S, WordHost, default_word_host, word_to_pdf
 and add `"WORD_TIMEOUT_S"`, `"WordHost"`, `"default_word_host"` and `"word_to_pdf"` to
 `__all__`, keeping it sorted.
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_word.py tests/integration/test_render_word.py -q --no-testmon`
 Expected: PASS (24 tests).
 
-- [ ] **Step 7: Run the real script once by hand (only on a machine with Word)**
+- [x] **Step 7: Run the real script once by hand (only on a machine with Word)**
 
 Word is optional and not in CI, so this is a manual check, not a test. Skip it, and say so
 in the task report, when `reg query HKCR\Word.Application\CurVer` finds nothing. Otherwise
@@ -3951,7 +3961,7 @@ Expected: it prints a path ending in `lorem-sample-keyed.pdf` in about 10 s, and
 `powershell -NoProfile -Command "Get-Process WINWORD -ErrorAction SilentlyContinue"`
 lists no Word process that was not running before. Delete the printed folder afterward.
 
-- [ ] **Step 8: Run the checks**
+- [x] **Step 8: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -3962,7 +3972,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/test_pur
 
 Expected: all pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add src/songsheets/render/word.py src/songsheets/render/word_export.ps1 src/songsheets/render/__init__.py tests/integration/stand_ins/fake_word.py tests/unit/test_render_word.py tests/integration/test_render_word.py
@@ -3971,6 +3981,8 @@ git add src/songsheets/render/word.py src/songsheets/render/word_export.ps1 src/
 ```bash
 git commit -m "feat(render): export with Word as an optional second opinion, with a time limit"
 ```
+
+> **As built (`2fbabfa`):** diverged — `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks.
 
 ---
 
@@ -3996,7 +4008,7 @@ fails loudly rather than shifting every later page's characters onto the wrong p
   - `@dataclass(frozen=True) class Rendering`: `pdf: Path`, `page_count: int`, `pages: tuple[Page, ...]`, `images: tuple[Path, ...]`
   - `def render(docx: Path, out_dir: Path, *, engine: Engine = Engine.LIBREOFFICE, image_dpi: int | None = None, profile: LibreOfficeProfile | None = None, word_host: WordHost | None = None) -> Rendering`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/integration/test_render.py`:
 
@@ -4116,12 +4128,12 @@ class TestRender:
             render(KEYED_SAMPLE, _out(tmp_path), profile=profile)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q --no-testmon`
 Expected: FAIL at collection with `ImportError: cannot import name 'Engine' from 'songsheets.render'`.
 
-- [ ] **Step 3: Write `render()`**
+- [x] **Step 3: Write `render()`**
 
 Replace `src/songsheets/render/__init__.py` with its final form:
 
@@ -4230,12 +4242,12 @@ def render(
 `render` looks up `page_count` in this module's namespace at call time, which is what the
 mismatch test replaces; keep the call unqualified.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_render.py -q --no-testmon`
 Expected: PASS (4 tests).
 
-- [ ] **Step 5: Run the checks**
+- [x] **Step 5: Run the checks**
 
 ```bash
 uv run ruff format --check .
@@ -4247,7 +4259,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/fitness/ -q --no
 
 Expected: all pass.
 
-- [ ] **Step 6: Add the README section (shared file; may conflict with sibling plans)**
+- [x] **Step 6: Add the README section (shared file; may conflict with sibling plans)**
 
 In `README.md`, add this subsection at the **end** of the `## Development` section: after
 the paragraph that ends "not from inside the Claude desktop app." and directly before
@@ -4276,7 +4288,7 @@ it. Rendering tests start real programs and fail, never skip, when one is missin
 Then run `uv run pre-commit run markdownlint-cli2 --files README.md` and fix anything it
 reports.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/render/__init__.py tests/integration/test_render.py README.md
@@ -4286,11 +4298,13 @@ git add src/songsheets/render/__init__.py tests/integration/test_render.py READM
 git commit -m "feat(render): render a .docx to PDF, page count, positions and images in one call"
 ```
 
+> **As built (`cc4cadd`):** diverged — `render()` removes the PDF it wrote when a later step (`page_count`, `characters`, the agreement guard or `page_images`) fails, then re-raises (docstring says so); extra test: rendering twice into one folder raises `FileExistsError` and leaves the first result untouched; the mismatch test also checks that `out_dir` is left empty; the code was written by an implementer cut off by a usage limit and committed unchanged by a second one after checking it against the brief (the guard test was shown failing by a temporary mutation); reason: task review minor (controller ruling, consistent with `page_images` rolling back its own images).
+
 ---
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -4303,7 +4317,15 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -
 Expected: every command passes. The render tests run in one xdist worker (the `render`
 group) and take a few minutes in all.
 
-- [ ] **Check that nothing was left behind**
+> **As run (`2508f1a`):** the first two runs were red (LibreOffice aborted with exit
+> 0xC0000409 in several workers at once; one pid-file read hit `PermissionError`): the
+> `render` group did not hold, because xdist 3.8 adds the `@group` suffix through
+> `item._nodeid`, which pytest 9.2 no longer reads. Fixed in `e0cb38a` (a trylast
+> `pytest_collection_modifyitems` in `tests/conftest.py` adds the suffix where missing) and
+> `2508f1a` (`wait_for_pid` also waits out `PermissionError`); the third run passed:
+> `2019 passed`; ruff, mypy and lint-imports clean.
+
+- [x] **Check that nothing was left behind**
 
 ```bash
 powershell -NoProfile -Command "Get-Process soffice*,gswin64c,WINWORD -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime"
@@ -4336,13 +4358,23 @@ process that was running before the run started is the user's; leave it.
   `.github/workflows/ci.yml` in the same commit (the comment there says so) and re-run the
   render tests: the 14.50 pt left edge and the three-page chart are measured values.
 
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 2 | `db85cd8` | `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. |
+| 3 | `cd9372b` | `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff. |
+| 4 | `146b287` | `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff. |
+| 5 | `c085579` | `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff. |
+| 6 | `2fbabfa` | `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks. |
+| 7 | `cc4cadd` | `render()` removes the PDF it wrote when a later step (`page_count`, `characters`, the agreement guard or `page_images`) fails, then re-raises (docstring says so); extra test: rendering twice into one folder raises `FileExistsError` and leaves the first result untouched; the mismatch test also checks that `out_dir` is left empty; the code was written by an implementer cut off by a usage limit and committed unchanged by a second one after checking it against the brief (the guard test was shown failing by a temporary mutation); reason: task review minor (controller ruling, consistent with `page_images` rolling back its own images). |
+
 ## Resume State
 
-- **Last task completed:** none; no task has been started.
-- **Last commit SHA:** none from this plan.
-- **Checkboxes:** all unticked.
-- **Next task:** Task 1 (the package, its errors, and finding the programs).
-- **Caveats:** sibling wave-1 plans may have changed the import-linter `layers` line, the
-  expected module set and the `TestAllowedInternal` rows in
-  `tests/fitness/test_pure_imports.py` first; merge, do not overwrite (see "The wave-1
-  import layers" and "Parallel plans and shared files").
+- Last completed task: Task 7: `render()`, one call for PDF, page count, positions and images
+- Commit SHA: 2508f1a
+- Checkboxes: 51/51 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: all 7 tasks and both After-the-last-task steps done; final gate 2019 passed (after fixing xdist group scheduling in e0cb38a and the pid-file wait in 2508f1a). No scripts/plan_end_gate.py in this repo: the plan's After-the-last-task gate served as the plan-boundary backstop. Spec Status left unchanged: sibling wave-1 plans are not complete on this branch. Shared files (pyproject.toml layers, tests/fitness/test_pure_imports.py, README.md, tests/conftest.py) meet sibling edits at merge: follow The wave-1 import layers recipe. Next: /review-will on this branch.

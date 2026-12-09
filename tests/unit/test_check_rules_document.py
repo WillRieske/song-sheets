@@ -7,15 +7,26 @@ rules-document helpers are shared with the profile's own local test.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
-from songsheets.check import Format, Kind, Sheet, allowed_formats
-from tests.unit.test_profile_rules_document import _section
+from songsheets.check import Format, Kind, Sheet, allowed_formats, check_document, kind_from_name
+from songsheets.docx_io import read_docx
+from tests.unit.test_profile_rules_document import RULES_DOC_ENV, _rules_text, _section
 
 pytestmark = pytest.mark.local
 
 LARGE_PRINT_ONLY = "large print only"
 """Marks a section 4 row for large print alone, such as a cue's superscript ordinal ending."""
+
+SAMPLES = (
+    "Lorem Ipsum Sample - #.docx",
+    "Lorem Ipsum Sample - G.docx",
+    "Lorem Ipsum Sample - lyrics.docx",
+    "Lorem Ipsum Sample - lyrics (congregation sheet).docx",
+)
 
 
 def _table_formats(*, large_print_only: bool = False) -> set[Format]:
@@ -83,3 +94,25 @@ class TestAllowedFormatsAgainstTheRules:
         # Assert
         assert listed == {Format(12, bold=True, italic=True, superscript=True)}
         assert listed <= ours
+
+
+class TestTheUsersSamples:
+    """The four Lorem Ipsum samples beside the rules document (rules document, Samples)."""
+
+    @pytest.mark.parametrize("name", SAMPLES)
+    def test_sample_passes(self, name: str) -> None:
+        """When a sample in the Template folder is checked, check_document should find nothing.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        _rules_text()  # fails the test with a clear message when the variable is not set
+        path = Path(os.environ[RULES_DOC_ENV]).parent / name
+        if not path.is_file():
+            pytest.fail(f"the sample {name!r} is not beside the rules document")
+
+        # Act
+        findings = check_document(read_docx(path), kind_from_name(name))
+
+        # Assert
+        assert findings == []

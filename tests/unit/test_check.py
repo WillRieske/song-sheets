@@ -6,6 +6,7 @@ Every document here is Lorem Ipsum, built in code or read from the four fixture 
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,7 @@ from songsheets.check import (
     Sheet,
     allowed_formats,
     check_chart_lines,
+    check_document,
     check_ends,
     check_footer,
     check_left_behind,
@@ -32,7 +34,7 @@ from songsheets.check import (
     looks_like_label,
     numbered_lines,
 )
-from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
+from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run, read_docx
 
 NUMBERS = Kind(Sheet.NUMBERS_CHART)
 KEYED = Kind(Sheet.KEYED_CHART, keys=("G",))
@@ -43,6 +45,7 @@ CONGREGATION = Kind(Sheet.CONGREGATION_LYRICS)
 COMBINED = Kind(Sheet.COMBINED_CHORDS)
 COMBINED_LYRICS = Kind(Sheet.COMBINED_LYRICS)
 FLAT = chr(0x266D)
+FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
 def run(
@@ -1428,3 +1431,185 @@ class TestCheckChartLines:
 
         # Assert
         assert findings == []
+
+
+def fixture(name: str) -> Document:
+    """Read one of the four Lorem Ipsum fixture samples."""
+    return read_docx(FIXTURES / f"lorem-sample-{name}.docx")
+
+
+def _with_lines(doc: Document, lines: tuple[Line, ...]) -> Document:
+    """Return ``doc`` with its one paragraph's lines replaced."""
+    return replace(doc, paragraphs=(replace(doc.paragraphs[0], lines=lines),))
+
+
+def _resized(item: Line, old: float, new: float) -> Line:
+    """Return ``item`` with every run and break of size ``old`` set to ``new``."""
+    return replace(
+        item,
+        runs=tuple(replace(r, size=new) if r.size == old else r for r in item.runs),
+        break_size=new if item.break_size == old else item.break_size,
+    )
+
+
+class TestCheckDocument:
+    """Tests of :func:`songsheets.check.check_document` (spec section 12.4)."""
+
+    @pytest.mark.parametrize(
+        ("sample", "name"),
+        [
+            ("numbers", "Lorem Ipsum Sample - #.docx"),
+            ("keyed", "Lorem Ipsum Sample - G.docx"),
+            ("lyrics", "Lorem Ipsum Sample - lyrics.docx"),
+            ("congregation", "Lorem Ipsum Sample - lyrics (congregation sheet).docx"),
+        ],
+    )
+    def test_clean_samples(self, sample: str, name: str) -> None:
+        """When a Lorem Ipsum sample is checked as its own kind, nothing should be reported.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        doc = fixture(sample)
+
+        # Act
+        findings = check_document(doc, kind_from_name(name))
+
+        # Assert
+        assert findings == []
+
+    def test_eleven_point_body(self) -> None:
+        """When a chart's body text is 11 pt, only rule 6.3 should be reported.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        doc = fixture("keyed")
+        lines = tuple(_resized(item, 12.0, 11.0) for item in doc.paragraphs[0].lines)
+
+        # Act
+        findings = check_document(_with_lines(doc, lines), KEYED)
+
+        # Assert
+        assert rules(findings) == {"6.3"}
+
+    def test_two_paragraphs(self) -> None:
+        """When a chart is split into two paragraphs, only rule 6.1 should be reported.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        doc = fixture("keyed")
+        first, second = doc.paragraphs[0].lines[:31], doc.paragraphs[0].lines[31:]
+        two = replace(
+            doc,
+            paragraphs=(
+                replace(doc.paragraphs[0], lines=first),
+                replace(doc.paragraphs[0], lines=second),
+            ),
+        )
+
+        # Act
+        findings = check_document(two, KEYED)
+
+        # Assert
+        assert rules(findings) == {"6.1"}
+
+    @pytest.mark.parametrize(
+        ("cue", "expected"),
+        [
+            ("lorem", {"6.4"}),
+            ("modulate to A", set()),
+            ("modulate up a whole step", set()),
+            ("modulate down 5 half steps", set()),
+            ("modulate", {"6.4"}),
+        ],
+    )
+    def test_column_break(self, cue: str, expected: set[str]) -> None:
+        """When a chart has a column break, only a break with no modulate cue is reported.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        doc = fixture("keyed")
+        lines = doc.paragraphs[0].lines
+        label = lines[32]
+        cued = replace(label, runs=(label.runs[0], replace(label.runs[1], text=cue)))
+        split = replace(
+            doc,
+            paragraphs=(
+                replace(doc.paragraphs[0], lines=lines[:31]),
+                replace(
+                    doc.paragraphs[0],
+                    lines=(lines[31], cued, *lines[33:]),
+                    column_break_before=True,
+                ),
+            ),
+        )
+
+        # Act
+        findings = check_document(split, KEY_CHANGE)
+
+        # Assert
+        assert rules(findings) == expected
+
+    @pytest.mark.parametrize(
+        ("label", "expected"), [("Turn", {"2.3 label line item 1"}), ("Refrain", set())]
+    )
+    def test_label(self, label: str, expected: set[str]) -> None:
+        """When a section is labeled Turn it should be reported; Refrain should not.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        doc = fixture("keyed")
+        lines = doc.paragraphs[0].lines
+        old = lines[32]
+        new = replace(old, runs=(replace(old.runs[0], text=f"{label}  "), *old.runs[1:]))
+
+        # Act
+        findings = check_document(_with_lines(doc, (*lines[:32], new, *lines[33:])), KEYED)
+
+        # Assert
+        assert rules(findings) == expected
+
+    def test_combined_file(self) -> None:
+        """When a combined file has many paragraphs and a column break, neither is reported.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        chart_part = fixture("keyed").paragraphs[0].lines
+        doc = document(
+            (line(run("Lorem 22, 2026")),),
+            chart_part,
+            chart_part,
+            breaks=(False, False, True),
+            page=PageSetup(margin_bottom=720, margin_left=432, margin_right=720),
+            footer=PACKET_FOOTER,
+        )
+
+        # Act
+        findings = check_document(doc, COMBINED)
+
+        # Assert
+        assert findings == []
+
+    def test_quotes_at_most_two_words(self) -> None:
+        """When many breaks are reported, no output should hold three words of a line in a row.
+
+        Function under test: :func:`songsheets.check.check_document` (spec rule 7.1)
+        """
+        # Arrange
+        doc = fixture("keyed")
+        lines = tuple(_resized(item, 12.0, 11.0) for item in doc.paragraphs[0].lines)
+        broken = _with_lines(doc, tuple(replace(item, break_size=12.0) for item in lines))
+        texts = ["".join(r.text for r in item.runs).split() for item in lines]
+        triples = {" ".join(words[i : i + 3]) for words in texts for i in range(len(words) - 2)}
+
+        # Act
+        printed = "\n".join(str(finding) for finding in check_document(broken, KEYED))
+
+        # Assert
+        assert printed
+        assert [triple for triple in triples if triple in printed] == []

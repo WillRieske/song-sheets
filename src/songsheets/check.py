@@ -813,3 +813,30 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
             Finding("2.3", _where(words_before), "words before the first section label")
         )
     return findings
+
+
+# ---------- putting it together ----------
+
+
+def check_document(document: Document, kind: Kind) -> list[Finding]:
+    """Return every rule break in ``document``, checked as a sheet of ``kind``.
+
+    In this order: the page (6.2), the footer (1.1, 1.5), what the file holds that the house
+    format never uses (6.1, 6.4, 1.2, 1.3), paragraphs and column breaks (6.1, 6.4), a
+    combined file's paragraph spacing (3A item 2), run fonts and formats (6.3, and a cue's
+    ordinal ending, 2.5 item 3), empty lines (6.5, 1.4), the first and last lines (6.6), and a
+    chart's labels, words before the first label and chord lines (2.3, 6.7). An empty list
+    means the sheet passes.
+    """
+    lines = numbered_lines(document)
+    return [
+        *check_page(document.page, kind),
+        *check_footer(document, kind),
+        *check_left_behind(document),
+        *check_paragraphs(document, lines, kind),
+        *check_paragraph_spacing(document, lines, kind),
+        *check_runs(lines, kind),
+        *check_spacers(document, lines, kind),
+        *check_ends(lines, kind),
+        *check_chart_lines(lines, kind),
+    ]

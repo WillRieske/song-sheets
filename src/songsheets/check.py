@@ -88,8 +88,8 @@ def kind_from_name(name: str) -> Kind:
     """Return the kind of sheet a file name says it is (rules document section 5).
 
     ``<Song> - #`` is a numbers chart; ``<Song> - G`` or ``- D,E`` (or ``- D, E``) a keyed
-    chart, with any words after the key (``- G capo 3``) taken as a variant note;
-    ``<Song> - lyrics`` and the older ``- PPT lyrics`` a slide lyrics sheet;
+    chart, with any words after a key (``- G capo 3``, ``- G,A capo 2``) taken as a variant
+    note; ``<Song> - lyrics`` and the older ``- PPT lyrics`` a slide lyrics sheet;
     ``- lyrics (congregation sheet)`` a congregation lyrics sheet; ``<m-d-yy> chords`` and
     ``<m-d-yy> lyrics`` combined files. Notes in parentheses at the end (``(large print)``,
     ``(blues, no bridge)``) are read for ``large print`` and ``congregation sheet`` only;
@@ -127,7 +127,8 @@ def kind_from_name(name: str) -> Kind:
         if words[0] == "#":
             return Kind(Sheet.NUMBERS_CHART, large_print=large_print)
         if _KEY.fullmatch(words[0]) is not None:
-            more = [part for part in parts[1:] if _KEY.fullmatch(part) is not None]
+            firsts = [part.split()[0] for part in parts[1:] if part.split()]
+            more = [word for word in firsts if _KEY.fullmatch(word) is not None]
             return Kind(Sheet.KEYED_CHART, large_print=large_print, keys=(words[0], *more))
     raise CheckError(
         f"{name}: the kind of sheet is not known from the name; check reads "

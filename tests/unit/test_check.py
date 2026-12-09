@@ -163,6 +163,10 @@ class TestKindFromName:
             ("Lorem Ipsum - G, A.docx", KEY_CHANGE),
             ("Lorem Ipsum - Bb.docx", Kind(Sheet.KEYED_CHART, keys=("Bb",))),
             ("Lorem Ipsum - G capo 3.docx", KEYED),
+            ("Lorem Ipsum - G,A capo 2.docx", KEY_CHANGE),
+            ("Lorem Ipsum - G capo 2, A capo 3.docx", KEY_CHANGE),
+            ("Lorem Ipsum - F#m.docx", Kind(Sheet.KEYED_CHART, keys=("F#m",))),
+            ("Lorem Ipsum - Am capo 2.docx", Kind(Sheet.KEYED_CHART, keys=("Am",))),
             ("Lorem Ipsum - G, short.docx", KEYED),
             ("Lorem - Ipsum - G.docx", KEYED),
             ("Lorem Ipsum - G (large print).docx", LARGE_KEYED),
@@ -192,7 +196,13 @@ class TestKindFromName:
 
     @pytest.mark.parametrize(
         "name",
-        ["Lorem Ipsum.docx", "Lorem Ipsum - Copy.docx", "Lorem Ipsum - G.doc", "Lorem - .docx"],
+        [
+            "Lorem Ipsum.docx",
+            "Lorem Ipsum - Copy.docx",
+            "Lorem Ipsum - G.doc",
+            "Lorem - .docx",
+            "11-22-2026 chords.docx",
+        ],
     )
     def test_unknown_names(self, name: str) -> None:
         """When a name is none of the house shapes, kind_from_name should raise naming it.

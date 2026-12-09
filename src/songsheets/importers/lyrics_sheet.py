@@ -28,6 +28,10 @@ from songsheets.importers.result import (
     SongImportError,
     SourceKind,
     checked_song,
+    has_brackets,
+    note_parenthesized,
+    parenthesize_header,
+    parenthesized,
     withhold_license,
 )
 from songsheets.profile import ROADMAP_TOKENS
@@ -158,7 +162,7 @@ def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Im
     if not slide:
         notes.left_out("no road map: a congregation sheet does not show repeats")
     kind = SourceKind.SLIDE_SHEET if slide else SourceKind.CONGREGATION_SHEET
-    song = withhold_license(song, options, notes)
+    song = withhold_license(parenthesize_header(song, notes), options, notes)
     return Imported(song=checked_song(song), kind=kind, notes=notes.all())
 
 
@@ -204,7 +208,9 @@ def _sections(
         if block.lines:
             lyric_lines: list[Line] = []
             for line in block.lines:
-                clean = clean_lyric(line.text)
+                if has_brackets(line.text):
+                    note_parenthesized(notes, f"line {line.number}")
+                clean = clean_lyric(parenthesized(line.text))
                 if clean.joined:
                     notes.changed(f"line {line.number}: joined {clean.joined} word(s)")
                 lyric_lines.append(Line(kind=LineKind.LYRIC, lyric=clean.text))

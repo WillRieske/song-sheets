@@ -261,3 +261,34 @@ class TestReadLyricsSheet:
         assert result.song.title is None
         assert any("title" in found.text for found in result.notes)
         assert all("0012345" not in found.text for found in result.notes)
+
+
+class TestReadLyricsSheetBracketsAndBraces:
+    """Tests of how read_lyrics_sheet turns brackets and braces into parentheses."""
+
+    def test_brackets_in_the_title_and_the_words_become_parentheses(self) -> None:
+        """When the title and a line hold brackets or braces, the sheet should still import.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem [Ipsum]"),
+            authors("Dolor Sit"),
+            spacer(),
+            words("Lorem {ipsum}"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.song.title == "Lorem (Ipsum)"
+        assert result.song.body[0].lines == lines("Lorem (ipsum)")  # type: ignore[union-attr]
+        texts = [note.text for note in result.notes if note.kind is NoteKind.CHANGED]
+        assert texts == [
+            "line 4: brackets or braces were changed to parentheses",
+            "the title line held brackets or braces; changed to parentheses",
+        ]

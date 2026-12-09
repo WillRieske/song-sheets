@@ -30,6 +30,10 @@ from songsheets.importers.result import (
     SongImportError,
     SourceKind,
     checked_song,
+    has_brackets,
+    note_parenthesized,
+    parenthesize_header,
+    parenthesized,
     place_of,
     withhold_license,
 )
@@ -235,6 +239,9 @@ class _Body:
         written, cue = split_cue(bold_part)
         if italic:
             cue = f"{cue} {text[italic[0] :].strip()}".strip()
+        if has_brackets(written) or has_brackets(cue):
+            note_parenthesized(self.notes, f"line {line.number}")
+            written, cue = parenthesized(written), parenthesized(cue)
         label = read_label(written)
         cue = self.take_key_change(cue, line)
         self.current = _Section(label.text, label.kind, self.pending_key)
@@ -255,6 +262,9 @@ class _Body:
     def note(self, line: SourceLine) -> None:
         """Keep a note line as a comment, after acting on any key change in it."""
         text = self.take_key_change(note_text(line, self.spelling), line)
+        if has_brackets(line.text):
+            note_parenthesized(self.notes, self.where(line))
+            text = text.replace("{", "(").replace("}", ")")
         if text:
             self.append(Line(kind=LineKind.COMMENT, text=text))
 
@@ -278,7 +288,7 @@ class _Body:
         if self.current is not None and self.current.kind is SectionKind.READING:
             raise SongImportError(f"line {line.number}: a Reading section carries no chords")
         if below is None:
-            self.append(chord_only_line(line, self.spelling))
+            self.append(chord_only_line(line, self.spelling, self.notes, self.where(line)))
             return
         self.open_for_words(below)
         self.append(pair_line(line, below, self.spelling, self.notes, self.where(below)))
@@ -362,7 +372,7 @@ def read_chart(
         roadmap=header.line.roadmap if header.line is not None else None,
         body=reader.body(),
     )
-    song = withhold_license(song, options, notes)
+    song = withhold_license(parenthesize_header(song, notes), options, notes)
     return Imported(
         song=checked_song(song),
         kind=kind,

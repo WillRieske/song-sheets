@@ -24,7 +24,13 @@ from songsheets.chords import (
 )
 from songsheets.importers.lines import SourceLine
 from songsheets.importers.lyric import clean_lyric
-from songsheets.importers.result import NoteList, SongImportError
+from songsheets.importers.result import (
+    NoteList,
+    SongImportError,
+    has_brackets,
+    note_parenthesized,
+    parenthesized,
+)
 
 _BAR = re.compile(r"\|+")
 _REPEAT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
@@ -100,6 +106,11 @@ class Token:
     positioned: bool = True
     position: int = 0
     """Where the item stands on its chord line, counting from 1 (0 for a cue on a lyric line)."""
+
+
+def _cue_has_brackets(token: Token) -> bool:
+    """Return whether a cue or bar holds a square bracket (its braces are kept)."""
+    return token.kind != "chord" and ("[" in token.text or "]" in token.text)
 
 
 def _annotation(text: str) -> str:
@@ -189,7 +200,7 @@ def pair_line(
 
     """
     words_end, cue = _words_and_cue(lyric)
-    raw = lyric.text[:words_end]
+    raw = parenthesized(lyric.text[:words_end])
     shown = [index for index, char in enumerate(raw) if not char.isspace()]
     if not shown:
         raise SongImportError(f"line {lyric.number}: a lyric line with no words")
@@ -204,6 +215,8 @@ def pair_line(
     if cue is not None:
         items.append(cue)
     items.sort(key=lambda token: token.start)
+    if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in items):
+        note_parenthesized(notes, where)
     over: list[ChordMark] = []
     lead_in: ChordMark | None = None
     text = clean.text
@@ -257,10 +270,16 @@ def _name(token: Token, spelling: Spelling, number: int) -> str:
     return _annotation(token.text)
 
 
-def chord_only_line(chords: SourceLine, spelling: Spelling) -> Line:
-    """Return the song source line for a chord line with no lyric under it."""
+def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, where: str) -> Line:
+    """Return the song source line for a chord line with no lyric under it.
+
+    A cue with square brackets is written with parentheses and the line is noted.
+    """
     tokens: list[str] = []
-    for token in chord_tokens(chords):
+    found = chord_tokens(chords)
+    if any(_cue_has_brackets(token) for token in found):
+        note_parenthesized(notes, where)
+    for token in found:
         name = _name(token, spelling, chords.number)
         tokens.append(name if token.kind == "chord" else "|" if token.kind == "bar" else "*" + name)
     return Line(kind=LineKind.CHORDS_ONLY, tokens=tuple(tokens))

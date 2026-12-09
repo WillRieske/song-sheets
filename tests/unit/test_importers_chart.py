@@ -708,6 +708,101 @@ class TestReadChartKeyChange:
         assert result.song.body[0].key is None  # type: ignore[union-attr]
 
 
+class TestReadChartBracketsAndBraces:
+    """Tests of how read_chart turns brackets and braces into parentheses."""
+
+    def test_a_title_and_authors_line_with_brackets_are_changed_and_noted_by_field(self) -> None:
+        """When the title and authors hold brackets or braces, they should become parentheses.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem [Ipsum]"),
+            authors("Dolor {Sit}"),
+            roadmap("V1-C"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert (result.song.title, result.song.composer) == ("Lorem (Ipsum)", "Dolor (Sit)")
+        assert notes_of(result) == [
+            (NoteKind.CHANGED, "the title line held brackets or braces; changed to parentheses"),
+            (NoteKind.CHANGED, "the composer line held brackets or braces; changed to parentheses"),
+        ]
+
+    def test_a_lyric_line_with_brackets_is_changed_and_noted_by_place(self) -> None:
+        """When a lyric line holds brackets or braces, the import should go on and note the place.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), lyric("Lorem [ipsum] {dolor}")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body[0].lines == (lyric_line("Lorem (ipsum) (dolor)"),)  # type: ignore[union-attr]
+        assert notes_of(result) == [
+            (NoteKind.CHANGED, "Verse 1, line 6: brackets or braces were changed to parentheses")
+        ]
+
+    def test_a_label_and_its_cue_and_a_note_with_brackets_are_changed_without_printing_words(
+        self,
+    ) -> None:
+        """When a label, a cue or a note holds brackets or braces, they should become parentheses.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Chorus", "lorem [ipsum]"),
+                lyric("Lorem"),
+                note("intro:", "dolor {sit}"),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        section = result.song.body[0]
+        assert section.lines[0] == Line(LineKind.COMMENT, text="lorem (ipsum)")  # type: ignore[union-attr]
+        assert section.lines[2] == Line(LineKind.COMMENT, text="intro: dolor (sit)")  # type: ignore[union-attr]
+        assert [text for _, text in notes_of(result)] == [
+            "line 5: brackets or braces were changed to parentheses",
+            "Chorus, line 7: brackets or braces were changed to parentheses",
+        ]
+
+    def test_a_label_with_brackets_is_changed_and_never_printed(self) -> None:
+        """When an unknown label holds brackets, it should be changed and noted by line only.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Lorem [ipsum] dolor"), lyric("Sit")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body[0].label == "Lorem (ipsum) dolor"  # type: ignore[union-attr]
+        assert [text for _, text in notes_of(result)] == [
+            "line 5: brackets or braces were changed to parentheses",
+            "the label on line 5 is unknown; kept as written",
+        ]
+
+
 class TestReadChartHeaderAndCcli:
     """Tests of how :func:`songsheets.importers.chart.read_chart` reads the header and CCLI line."""
 

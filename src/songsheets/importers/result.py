@@ -103,6 +103,43 @@ class NoteList:
         return tuple(self._notes)
 
 
+_TO_PARENTHESES = str.maketrans("[]{}", "()()")
+_CHANGED = "brackets or braces were changed to parentheses"
+
+
+def has_brackets(text: str) -> bool:
+    """Return whether ``text`` holds a square bracket or a curly brace."""
+    return any(char in text for char in "[]{}")
+
+
+def parenthesized(text: str) -> str:
+    """Return ``text`` with square brackets and curly braces written as parentheses."""
+    return text.translate(_TO_PARENTHESES)
+
+
+def note_parenthesized(notes: NoteList, place: str) -> None:
+    """Note that the brackets or braces on one line or field were changed to parentheses."""
+    notes.changed(f"{place}: {_CHANGED}")
+
+
+def parenthesize_header(song: Song, notes: NoteList) -> Song:
+    """Return ``song`` with brackets and braces in its title, authors and copyright changed.
+
+    ChordPro cannot hold them in a header value. Each field changed is noted by its name only.
+    """
+    values = {name: getattr(song, name) for name in ("title", "composer", "copyright")}
+    fixed = {
+        name: parenthesized(value) if value is not None and has_brackets(value) else value
+        for name, value in values.items()
+    }
+    for name, value in values.items():
+        if fixed[name] != value:
+            notes.changed(f"the {name} line held brackets or braces; changed to parentheses")
+    return replace(
+        song, title=fixed["title"], composer=fixed["composer"], copyright=fixed["copyright"]
+    )
+
+
 def place_of(label: str | None, line: int, *, section: int | None = None) -> str:
     """Return the place a note names: a house label in full, else the line (or section) alone.
 

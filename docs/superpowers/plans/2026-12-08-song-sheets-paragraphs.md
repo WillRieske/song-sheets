@@ -858,6 +858,7 @@ first two words of a paragraph (spec rule 7.1).
 """
 
 import hashlib
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -869,6 +870,8 @@ HASH_DIGITS = 4
 
 NOTES_SUFFIXES = (".docx", ".md", ".txt")
 """The kinds of notes file ``read_notes`` reads."""
+
+_WORD_BREAK = re.compile(r"[\s\u2014\u2013]")
 
 
 class NotesError(ValueError):
@@ -964,8 +967,14 @@ def read_notes(path: Path) -> NotesFile:
 
 
 def first_words(text: str, count: int = 2) -> str:
-    """Return the first ``count`` words of ``text``, one space apart (fewer if it has fewer)."""
-    return " ".join(text.split()[:count])
+    """Return the first ``count`` words of ``text``, one space apart (fewer if it has fewer).
+
+    A word ends at white space, and also at an em dash or an en dash, so ``Lorem—ipsum dolor``
+    gives ``Lorem ipsum`` (some Bible translations join words that way). A plain hyphen does
+    not end a word.
+    """
+    words = [word for word in _WORD_BREAK.split(text) if word]
+    return " ".join(words[:count])
 
 
 def reading_hash(texts: Sequence[str]) -> str:
@@ -1083,7 +1092,7 @@ git commit -m "feat(notes): read a notes file, number its paragraphs and hash th
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`b48e84e`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved).
+> **As built (`b48e84e`):** diverged — the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). Also diverged — the first two words also end at an em or en dash; reason: deep review Important 1, the user's decision of 2026-12-09 (no length cap) (`f9e5760`).
 
 ### Task 2: Paragraph ranges and the service line (`notes`)
 
@@ -1340,6 +1349,8 @@ HASH_DIGITS = 4
 NOTES_SUFFIXES = (".docx", ".md", ".txt")
 """The kinds of notes file ``read_notes`` reads."""
 
+_WORD_BREAK = re.compile(r"[\s\u2014\u2013]")
+
 _RANGE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
 
 
@@ -1462,8 +1473,14 @@ def read_notes(path: Path) -> NotesFile:
 
 
 def first_words(text: str, count: int = 2) -> str:
-    """Return the first ``count`` words of ``text``, one space apart (fewer if it has fewer)."""
-    return " ".join(text.split()[:count])
+    """Return the first ``count`` words of ``text``, one space apart (fewer if it has fewer).
+
+    A word ends at white space, and also at an em dash or an en dash, so ``Lorem—ipsum dolor``
+    gives ``Lorem ipsum`` (some Bible translations join words that way). A plain hyphen does
+    not end a word.
+    """
+    words = [word for word in _WORD_BREAK.split(text) if word]
+    return " ".join(words[:count])
 
 
 def reading_hash(texts: Sequence[str]) -> str:
@@ -2714,7 +2731,7 @@ No open questions remain.
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `b48e84e` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). |
+| 1 | `b48e84e` | the `read_docx` and `from_bytes` docstrings put a blank line between the summary line and the new tab sentence; reason: ruff D205 rejects the sentence directly under the summary (implementer, review approved). Also diverged — the first two words also end at an em or en dash; reason: deep review Important 1, the user's decision of 2026-12-09 (no length cap) (`f9e5760`). |
 
 ## Resume State
 

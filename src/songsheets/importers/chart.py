@@ -42,7 +42,8 @@ from songsheets.importers.result import (
 # key, and noted as changed like a minor key's relative major.
 _RESPELLED = {"G#": "Ab", "D#": "Eb", "A#": "Bb", "Cb": "B", "E#": "F", "B#": "C", "Fb": "E"}
 _MODULATE = re.compile(
-    r"[;,]?\s*modulate\s+to\s+(?P<key>(?-i:[A-G][#b]?m?))(?![\w#])\s*[;,]?", re.IGNORECASE
+    r"[;,]?\s*modulate\s+to\s+(?P<key>(?-i:[A-G][#b\u266d\u266f]?m?))(?![\w#\u266d\u266f])\s*[;,]?",
+    re.IGNORECASE,
 )
 _BY = re.compile(r"\s+by\s+")
 
@@ -222,7 +223,8 @@ class _Body:
             )
             return text
         try:
-            key, minor = major_key(match["key"])
+            written = match["key"].replace(chr(0x266D), "b").replace(chr(0x266F), "#")
+            key, minor = major_key(written)
         except ChordError as error:
             raise SongImportError(f"line {line.number}: {error}") from error
         if minor:

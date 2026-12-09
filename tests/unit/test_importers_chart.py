@@ -35,6 +35,8 @@ from tests.chart_helpers import (
 
 HOUSE = SourceKind.HOUSE_CHART
 DEGREE_SIGN = chr(0xB0)
+FLAT_SIGN = chr(0x266D)
+SHARP_SIGN = chr(0x266F)
 
 
 def imported(
@@ -671,6 +673,9 @@ class TestReadChartKeyChange:
             ("Modulate to F#;", "F#"),
             ("modulate to C#m", "E"),
             ("modulate to Bb", "Bb"),
+            ("modulate to E" + FLAT_SIGN, "Eb"),
+            ("modulate to F" + SHARP_SIGN, "F#"),
+            ("modulate to B" + FLAT_SIGN + "m", "Db"),
         ],
     )
     def test_a_sharp_or_flat_key_is_read_whole(self, cue: str, key: str) -> None:

@@ -8,6 +8,7 @@ ignored. Every fault in the text is collected and reported together, each naming
 from __future__ import annotations
 
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
@@ -31,6 +32,7 @@ _ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
 _READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
 # CRLF, CR and LF each end one line; a lone CR must, or the next line is read as an option.
 _LINE_END = re.compile(r"\r\n|\r|\n")
+_PROBLEM_LINE = re.compile(r"line ([0-9]+):")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # [0-9], not \d: \d also matches other scripts' digits, which the paragraphs plan's
 # notes.parse_range refuses, so both read a range by one rule; every number here is read so.
@@ -124,7 +126,11 @@ def parse_description(text: str) -> Service:
                 "song, item, reading or lyrics-file:",
             )
             continue
-        parts = [part.strip() for part in _SEPARATOR_AT.split(rest)]
+        # A first option with no name before it ("song | key D") has the separator at the start.
+        parts = [
+            part.strip()
+            for part in _SEPARATOR_AT.split(" " + rest if rest.startswith("|") else rest)
+        ]
         if kind == "song":
             _song(reader, number, parts)
         else:
@@ -309,6 +315,7 @@ def _section(reader: _Reader, number: int, kind: str, parts: list[str]) -> None:
 def _reading(reader: _Reader, number: int, written: str, options: dict[str, str]) -> Reading | None:
     """Return the reading a line describes, or ``None`` after recording its faults."""
     reference, _, translation = written.rpartition(" ")
+    reference = reference.rstrip()
     if not reference:
         reader.fail(
             number,
@@ -381,7 +388,7 @@ def _finish(reader: _Reader) -> Service:
                     f"{name} uses paragraphs, but there is no readings-from: line",
                 )
     if reader.problems or day is None:
-        raise ServiceError(tuple(reader.problems))
+        raise ServiceError(tuple(sorted(reader.problems, key=_line_of)))
     return Service(
         date=day,
         items=tuple(reader.items),
@@ -390,6 +397,12 @@ def _finish(reader: _Reader) -> Service:
         skip_last=skip_last,
         warnings=tuple(reader.warnings),
     )
+
+
+def _line_of(problem: str) -> int:
+    """Return the line number a problem starts with, or a number past every line if none."""
+    match = _PROBLEM_LINE.match(problem)
+    return int(match.group(1)) if match else sys.maxsize
 
 
 def _date(reader: _Reader) -> date | None:

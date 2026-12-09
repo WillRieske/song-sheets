@@ -872,6 +872,89 @@ class TestParseDescription:
         assert len(warnings) == 1
         assert "GAMMA" not in warnings[0]
 
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            pytest.param(
+                "song | key D", "line 3: song has no song name", id="song with only options"
+            ),
+            pytest.param(
+                "item | note: Ipsum", "line 3: item has no heading", id="item with only options"
+            ),
+            pytest.param("song |", "line 3: song has no song name", id="song with a bare bar"),
+        ],
+    )
+    def test_line_starting_with_a_separator_has_no_name(self, line: str, expected: str) -> None:
+        """When a line's value is missing but options follow, parse_description should say so.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(line)
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (expected,)
+
+    def test_faults_are_listed_in_line_order(self) -> None:
+        """When faults come from different checks, parse_description should list them by line.
+
+        A fault with no line number comes last.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "\n".join(
+            [
+                "date: 2026-01-04",
+                "item Lorem | reading Psalm 1 ESV | paragraphs 2 @3f9a",
+                "song Ipsum | key X",
+                "lyrics-file: none",
+            ]
+        )
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert [problem.split(":")[0] for problem in problems] == ["line 2", "line 3"]
+
+    def test_fault_with_no_line_comes_last(self) -> None:
+        """When a fault names no line, parse_description should list it after the others.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "item Lorem | reading Psalm 1 ESV | paragraphs 2 @3f9a\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert [problem.split(":")[0] for problem in problems] == [
+            "line 1",
+            "the description has no date",
+            "the description lists no songs",
+        ]
+
+    def test_double_space_before_the_translation_is_dropped(self) -> None:
+        """When a reading has two spaces before its code, parse_description should drop both.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("reading Psalm 1:1-2  ESV | text: Lorem.")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        section = service.items[1]
+        assert isinstance(section, ServiceSection)
+        assert section.reading == Reading("Psalm 1:1-2", "ESV", text="Lorem.")
+
 
 class TestReadDescription:
     """Tests of :func:`songsheets.service.description.read_description`."""

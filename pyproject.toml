@@ -95,3 +95,9 @@ name = "placement works on widths it is handed and never imports metrics"
 type = "forbidden"
 source_modules = ["songsheets.placement"]
 forbidden_modules = ["songsheets.metrics"]
+
+[[tool.importlinter.contracts]]
+name = "check judges a file's contents and never renders it or reaches the command line"
+type = "forbidden"
+source_modules = ["songsheets.check"]
+forbidden_modules = ["songsheets.render", "songsheets.commands", "songsheets.cli"]

@@ -239,7 +239,10 @@ class TestLoadRules:
             "commands",
             "cli",
         }
-        assert {"placement": frozenset({"metrics"})} == NEVER_IMPORTS
+        assert {
+            "placement": frozenset({"metrics"}),
+            "check": frozenset({"render", "commands", "cli"}),
+        } == NEVER_IMPORTS
 
 
 class TestModuleFiles:
@@ -365,10 +368,7 @@ class TestAllowedInternal:
             ("placement", {"profile", "chords"}),
             ("docx_io", {"profile", "metrics", "chords"}),
             ("render", {"profile", "metrics", "chords"}),
-            (
-                "check",
-                {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"},
-            ),
+            ("check", {"profile", "metrics", "chords", "chordpro", "placement", "docx_io"}),
             (
                 "notes",
                 {"profile", "metrics", "chords", "chordpro", "placement", "docx_io", "render"},

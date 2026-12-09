@@ -450,6 +450,34 @@ class TestCheckPage:
             )
         ]
 
+    @pytest.mark.parametrize(
+        ("field", "words"),
+        [
+            ("page_width", "page width"),
+            ("page_height", "page height"),
+            ("margin_top", "top margin"),
+            ("margin_bottom", "bottom margin"),
+            ("margin_left", "left margin"),
+            ("margin_right", "right margin"),
+            ("column_gap", "column gap"),
+        ],
+    )
+    def test_each_length_is_compared(self, field: str, words: str) -> None:
+        """When one page length is a twip off, check_page should report exactly that length.
+
+        Function under test: :func:`songsheets.check.check_page`
+        """
+        # Arrange
+        page = replace(PageSetup(), **{field: getattr(PageSetup(), field) + 1})
+
+        # Act
+        findings = check_page(page, KEYED)
+
+        # Assert
+        assert len(findings) == 1
+        assert findings[0].rule == "6.2"
+        assert findings[0].message.startswith(words)
+
     def test_one_column(self) -> None:
         """When the page has one column, check_page should report the column count.
 
@@ -957,6 +985,115 @@ class TestCheckRuns:
 
         # Assert
         assert rules(findings) == expected
+
+    @staticmethod
+    def _large_print(lyric: Line, ccli: Line) -> Document:
+        """Return a large print chart with ``lyric`` under its label and ``ccli`` at the end."""
+        return document(
+            (
+                line(run("Lorem Ipsum", 18, bold=True)),
+                line(run("Dolor Sit", 10, italic=True)),
+                SPACER,
+                line(run("Verse 1", 14, bold=True)),
+                lyric,
+                ccli,
+            )
+        )
+
+    def test_large_print_small_lyric_line(self) -> None:
+        """When a large print chart has a regular 6 pt lyric line, check_runs should report 6.3.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        doc = self._large_print(
+            line(run("Lorem ipsum", 6)), line(run("CCLI Song # 0000000", 6), break_size=6)
+        )
+
+        # Act
+        findings = check_runs(numbered_lines(doc), LARGE_KEYED)
+
+        # Assert
+        assert [finding.rule for finding in findings] == ["6.3"]
+        assert "regular 6 pt" in findings[0].message
+
+    def test_large_print_ccli_line_over_its_size(self) -> None:
+        """When a large print chart's CCLI line is 9 pt, check_runs should report 6.3.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        doc = self._large_print(
+            line(run("Lorem ipsum", 14)), line(run("CCLI Song # 0000000", 9), break_size=6)
+        )
+
+        # Act
+        findings = check_runs(numbered_lines(doc), LARGE_KEYED)
+
+        # Assert
+        assert [finding.rule for finding in findings] == ["6.3"]
+        assert "regular 9 pt" in findings[0].message
+
+    def test_header_is_not_a_chord_line(self) -> None:
+        """When a bold road map has a regular run of spaces, check_runs should not judge it.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        road_map = line(run("V1-C", bold=True), run("    "), run("V2", bold=True), break_size=7)
+        lines = (TITLE, AUTHORS, road_map, SPACER, VERSE, CHORDS, LYRIC, SPACER, CCLI, MARK)
+
+        # Act
+        findings = check_runs(numbered_lines(document(lines)), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_note_is_not_a_chord_line(self) -> None:
+        """When a note has bold chords and regular spaces, check_runs should not judge it.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        note = line(
+            run("outro:", italic=True),
+            run("  "),
+            run("G", bold=True),
+            run("   "),
+            run("C", bold=True),
+        )
+        doc = chart(VERSE, note, CHORDS, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize("ordinal", ["2nd", "3rd", "4th"])
+    def test_large_print_ordinal_endings(self, ordinal: str) -> None:
+        """When a large print cue holds any ordinal on the line, check_runs should report 2.5.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        label = line(
+            run("Verse 1  ", 14, bold=True), run(f"intro: {ordinal}", 12, bold=True, italic=True)
+        )
+        lines = (
+            line(run("Lorem Ipsum", 18, bold=True)),
+            line(run("Dolor Sit", 10, italic=True)),
+            SPACER,
+            label,
+            line(run("Lorem ipsum", 14)),
+            line(run("CCLI Song # 0000000", 6), break_size=6),
+        )
+
+        # Act
+        findings = check_runs(numbered_lines(document(lines)), LARGE_KEYED)
+
+        # Assert
+        assert rules(findings) == {"2.5 item 3"}
 
     def test_combined_file_fonts_only(self) -> None:
         """When a combined file has odd sizes, check_runs should check only its fonts.

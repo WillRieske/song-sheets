@@ -527,6 +527,185 @@ class TestMergeWords:
         # Assert
         assert section(merged, 0).lines == (lyric("Lorem ipsum", (0, "C"), (5, "G")),)
 
+    def test_a_chord_over_a_space_stays_when_the_files_differ_only_in_capitals(self) -> None:
+        """When a chord sits on a space and only capitals differ, merge_words should keep it there.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(lyric("Lorem ipsum", (0, "C"), (5, "G")), key="C")
+        words = song(lyric("LOREM ipsum"))
+
+        # Act
+        merged = merge_words(chords, words).song
+
+        # Assert
+        assert section(merged, 0).lines == (lyric("LOREM ipsum", (0, "C"), (5, "G")),)
+
+    def test_a_chord_over_punctuation_the_sheet_drops_moves_to_the_next_letter(self) -> None:
+        """When a chord sits on a comma the sheet lacks, merge_words should move it forward.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(lyric("Lorem, ipsum", (0, "C"), (5, "G")), key="C")
+        words = song(lyric("Lorem ipsum"))
+
+        # Act
+        merged = merge_words(chords, words).song
+
+        # Assert
+        assert section(merged, 0).lines == (lyric("Lorem ipsum", (0, "C"), (6, "G")),)
+
+    def test_a_turnaround_ending_a_section_is_carried_after_its_last_line(self) -> None:
+        """When a section ends in a chord line, merge_words should carry it after the last lyric.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = sections(verse("Verse 1", lyric("Lorem", (0, "C")), chord_line("G", "C")))
+        words = sections(verse("Verse 1", lyric("Lorem")))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert section(result.song).lines == (lyric("Lorem", (0, "C")), chord_line("G", "C"))
+        assert texts(result, NoteKind.GUESSED) == [
+            "Verse 1, line 1: carried 1 line(s) of the chords file that hold no words"
+        ]
+
+    def test_a_song_level_line_after_the_last_section_is_carried_to_the_end(self) -> None:
+        """When a comment follows the last section, merge_words should carry it to the end.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = sections(verse("Verse 1", lyric("Lorem", (0, "C"))), comment("repeat"))
+        words = sections(verse("Verse 1", lyric("Lorem")))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert result.song.body[-1] == comment("repeat")
+        assert texts(result, NoteKind.GUESSED) == [
+            "a line of the chords file after its last section was carried to the end"
+        ]
+
+    def test_a_song_level_line_inside_a_words_section_is_carried_in_place(self) -> None:
+        """When one words section joins two chord sections, merge_words should carry the line.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = sections(
+            verse("Verse 1", lyric("Lorem", (0, "C"))),
+            comment("softly"),
+            verse("Verse 2", lyric("Ipsum", (0, "F"))),
+        )
+        words = sections(verse("Verse 1", lyric("Lorem"), lyric("Ipsum")))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert section(result.song).lines == (
+            lyric("Lorem", (0, "C")),
+            comment("softly"),
+            lyric("Ipsum", (0, "F")),
+        )
+        assert texts(result, NoteKind.GUESSED) == [
+            "Verse 1, line 2: carried 1 line(s) of the chords file that hold no words"
+        ]
+
+    def test_a_section_holding_only_a_key_is_carried_before_the_next_section(self) -> None:
+        """When a chords section holds only a key, merge_words should carry it across.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        keyed = Section(SectionKind.VERSE, "Intro", (), "A")
+        chords = sections(keyed, verse("Verse 1", lyric("Lorem", (0, "C"))))
+        words = sections(verse("Verse 1", lyric("Lorem")))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert result.song.body[0] == keyed
+        assert texts(result, NoteKind.GUESSED) == [
+            "chords file section 1: carried whole, placed before section 1 here by section order"
+        ]
+
+    def test_a_lyric_line_with_no_words_and_no_chords_is_left_out_and_noted(self) -> None:
+        """When the chords file has a lyric line of dots only, merge_words should note its place.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(lyric("Lorem", (0, "C")), lyric("..."), key="C")
+        words = song(lyric("Lorem"), lyric("..."))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert section(result.song).lines == (lyric("Lorem", (0, "C")), lyric("..."))
+        assert texts(result, NoteKind.LEFT_OUT) == [
+            "Verse 1, line 2: a line of the chords file with no words or chords was left out"
+        ]
+
+    def test_a_bar_then_a_chord_after_a_middle_fragment_keep_their_order(self) -> None:
+        """When a middle fragment ends in a bar then a chord, merge_words should put the bar first.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(
+            Line(LineKind.LYRIC, "Lorem  |    ", (ChordMark(0, "C"), ChordMark(10, "G"))),
+            lyric("ipsum"),
+            key="C",
+        )
+        words = song(lyric("Lorem ipsum"))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert [(mark.index, mark.text) for mark in section(result.song).lines[0].chords] == [
+            (0, "C"),
+            (6, "|"),
+            (6, "G"),
+        ]
+        assert texts(result, NoteKind.GUESSED) == [
+            "Verse 1, line 1: a bar at the end of a fragment was kept as an annotation on the "
+            "next fragment's first letter"
+        ]
+
+    def test_a_chord_then_a_bar_after_a_middle_fragment_keep_their_order(self) -> None:
+        """When a middle fragment ends in a chord then a bar, merge_words should keep that order.
+
+        Function under test: :func:`songsheets.importers.words.merge_words`
+        """
+        # Arrange
+        chords = song(
+            Line(LineKind.LYRIC, "Lorem  |", (ChordMark(0, "C"), ChordMark(6, "G"))),
+            lyric("ipsum"),
+            key="C",
+        )
+        words = song(lyric("Lorem ipsum"))
+
+        # Act
+        result = merge_words(chords, words)
+
+        # Assert
+        assert [(mark.index, mark.text) for mark in section(result.song).lines[0].chords] == [
+            (0, "C"),
+            (6, "G"),
+            (6, "|"),
+        ]
+
 
 class TestLinesDividedBy:
     """Tests of :func:`songsheets.importers.words.lines_divided_by`."""

@@ -78,8 +78,10 @@ class _Fragment:
     """Lines with no words after the section's last fragment."""
 
 
-def _fragments(chords: Song) -> tuple[list[_Fragment], _Waiting]:
+def _fragments(chords: Song, notes: NoteList) -> tuple[list[_Fragment], _Waiting]:
     """Return the chords file's fragments and what stands after the last of them.
+
+    A lyric line with no letters, chords, lead-in or bars is left out and noted by its place.
 
     Raises:
         SongImportError: a lyric line holds chords or bars but no words; the message names the
@@ -111,6 +113,11 @@ def _fragments(chords: Song) -> tuple[list[_Fragment], _Waiting]:
             elif line.chords or line.lead_in is not None or "|" in line.lyric:
                 where = place_of(item.label, number, section=sections)
                 raise SongImportError(f"{where}: the chords file has chords or bars with no words")
+            else:
+                where = place_of(item.label, number, section=sections)
+                notes.left_out(
+                    f"{where}: a line of the chords file with no words or chords was left out"
+                )
         if mine:
             mine[-1].after = loose
             fragments.extend(mine)
@@ -125,6 +132,11 @@ def _marks_of(fragment: Line) -> list[ChordMark]:
     if fragment.lead_in is not None and fragment.lead_in.annotation:
         marks.insert(0, fragment.lead_in)
     return marks
+
+
+def _bar(index: int) -> ChordMark:
+    """Return the annotation ``|`` that stands for a bar ending a fragment."""
+    return ChordMark(index, "|", annotation=True)
 
 
 def _placed(target: str, group: list[_Fragment], notes: NoteList, place: str) -> Line:
@@ -156,7 +168,13 @@ def _placed(target: str, group: list[_Fragment], notes: NoteList, place: str) ->
                 notes.guessed(
                     f"{place}: a lead-in in the middle of a line was placed on its first letter"
                 )
+        bar_at = fragment.lyric.find("|", words_end)
+        has_bar = not last and bar_at >= 0
+        bar_pending = has_bar
         for mark in _marks_of(fragment):
+            if bar_pending and mark.index > bar_at:
+                marks.append(_bar(letters[base + len(fragment_letters)]))
+                bar_pending = False
             after = [k for k, index in enumerate(fragment_letters) if index >= mark.index]
             if after and mark.index < words_end:
                 at = letters[base + after[0]]
@@ -164,15 +182,19 @@ def _placed(target: str, group: list[_Fragment], notes: NoteList, place: str) ->
                 if gap and not fragment.lyric[mark.index].isalnum():
                     start, end = fragment_letters[gap[-1]], fragment_letters[after[0]]
                     kept = letters[base + gap[-1]]
-                    if fragment.lyric[start:end] == target[kept : kept + end - start]:
+                    if (
+                        fragment.lyric[start:end].casefold()
+                        == target[kept : kept + end - start].casefold()
+                    ):
                         at = kept + mark.index - start
             elif not last:
                 at = letters[base + len(fragment_letters)]
             else:
                 at = max(len(target) + mark.index - words_end, letters[-1] + 1)
             marks.append(ChordMark(at, mark.text, mark.annotation))
-        if not last and "|" in fragment.lyric[words_end:]:
-            marks.append(ChordMark(letters[base + len(fragment_letters)], "|", annotation=True))
+        if bar_pending:
+            marks.append(_bar(letters[base + len(fragment_letters)]))
+        if has_bar:
             notes.guessed(
                 f"{place}: a bar at the end of a fragment was kept as an annotation on the "
                 "next fragment's first letter"
@@ -280,7 +302,7 @@ def merge_words(chords: Song, words: Song) -> Imported:
 
     """
     notes = NoteList()
-    fragments, rest = _fragments(chords)
+    fragments, rest = _fragments(chords, notes)
     queue = list(reversed(fragments))
     body: list[Section | Line] = []
     number = 0

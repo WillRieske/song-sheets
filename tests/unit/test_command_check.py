@@ -30,6 +30,11 @@ def no_renderer(path: Path) -> int:
     raise render.RenderError("LibreOffice was not found")
 
 
+def disk_failure(path: Path) -> int:
+    """Fail as a count does when the temporary folder cannot be made."""
+    raise OSError("disk full")
+
+
 def sample(tmp_path: Path, name: str = "Lorem Ipsum - G.docx") -> Path:
     """Copy the keyed Lorem sample into ``tmp_path`` under ``name`` and return its path."""
     path = tmp_path / name
@@ -51,7 +56,14 @@ class TestCountPages:
         path = sample(tmp_path)
         folders: list[Path] = []
 
-        def fake_convert(source: Path, out_dir: Path, extension: str) -> Path:
+        def fake_convert(
+            source: Path,
+            out_dir: Path,
+            extension: str,
+            *,
+            profile: object = None,
+            timeout_s: float = 150.0,
+        ) -> Path:
             folders.append(out_dir)
             pdf = out_dir / f"{source.stem}.{extension}"
             pdf.write_bytes(b"%PDF-1.7")
@@ -191,6 +203,38 @@ class TestRun:
         assert captured.err.startswith("sheets check: ")
         assert str(path) in captured.err
         assert "LibreOffice was not found" in captured.err
+
+    @pytest.mark.parametrize(
+        ("counter", "message"),
+        [(pages(0), "not usable"), (disk_failure, "temporary folder")],
+        ids=["no pages", "disk failure"],
+    )
+    def test_unusable_page_count(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        counter: Callable[[Path], int],
+        message: str,
+    ) -> None:
+        """When the page count is under 1 or the disk fails, it should name the file, return 2.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = sample(tmp_path)
+        monkeypatch.setattr(check_command, "count_pages", counter)
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out == ""
+        assert captured.err.startswith("sheets check: ")
+        assert str(path) in captured.err
+        assert message in captured.err
 
     def test_no_file_argument(self, capsys: pytest.CaptureFixture[str]) -> None:
         """When no file is named, it should stop with argparse's usage error, status 2.

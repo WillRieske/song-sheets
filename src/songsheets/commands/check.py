@@ -64,6 +64,10 @@ def _run(args: argparse.Namespace) -> int:
         return _cannot_check(str(error))
     except render.RenderError as error:
         return _cannot_check(f"{path}: the page count needs a rendered file: {error}")
+    except ValueError as error:
+        return _cannot_check(f"{path}: the page count is not usable: {error}")
+    except OSError as error:
+        return _cannot_check(f"{path}: could not read the file or make a temporary folder: {error}")
     for text in report.lines(path.name):
         print(text)
     return 1 if report.findings else 0

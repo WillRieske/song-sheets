@@ -17,8 +17,9 @@ as ``WINWORD.EXE /Automation -Embedding``, a Word the user opens has a window an
 Several are all left running, since another program may be automating Word at the same
 moment, and their ids go into the `RenderTimeoutError`. The script itself writes
 an id only for the single new windowless ``/Automation`` Word, and an empty file when it
-cannot name one (COM may have attached to a Word already running, which it never quits
-and nothing here stops). Word automation hung three
+cannot name exactly one (another program may have started a COM Word at the same moment,
+or the process listing failed); an empty file is searched for strays like a missing one.
+Word automation hung three
 times on 2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving
 Word running too.
 """
@@ -194,13 +195,18 @@ def _stop_word(
     empty otherwise. Never raises an `Exception`: this runs while another error may be
     on its way out, and a failure to look for a stray must not replace it.
     """
-    listed = read_pid_file(pid_file)
-    if listed is not None:
+    try:
+        listed = read_pid_file(pid_file)
+    except OSError as error:
+        _log.warning("word-pid-file-unreadable", extra={"error": repr(error)})
+        listed = None  # unknown, like a missing file
+    if listed:
         # The script was stopped before it could Quit, so a timed-out Word gets no grace.
         grace_s = 0.0 if timed_out else _WORD_QUIT_GRACE_S
         for pid in listed:
             terminate_process(pid, image_name, grace_s=grace_s)
         return ()
+    # No file, a damaged one, or an empty one (the script could name no single Word).
     if before is None:
         return ()  # no list of the Words that ran before: a stray cannot be told
     try:

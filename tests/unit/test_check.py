@@ -225,6 +225,7 @@ class TestKindFromName:
             "Lorem - G dolor.docx",
             "Lorem - G, dolor.docx",
             "Lorem - G capo.docx",
+            "Lorem - capo 2, G.docx",
             "Lorem - # dolor.docx",
             "Lorem - #, G.docx",
             "Lorem - lyrics dolor.docx",
@@ -1743,21 +1744,83 @@ class TestCheckEnds:
             ),
         ]
 
-    def test_title_at_the_wrong_size_is_only_a_size_break(self) -> None:
-        """When a lyrics sheet's title is 16 pt, check_ends should leave the size to check_runs.
+    @pytest.mark.parametrize(
+        ("kind", "size"),
+        [
+            pytest.param(KEYED, 12.0, id="the body size on a chart"),
+            pytest.param(KEYED, 13.0, id="a size no format uses"),
+            pytest.param(LARGE_KEYED, 14.0, id="a large print chart's body size"),
+            pytest.param(LARGE_KEYED, 11.0, id="a large print chart's cue size"),
+            pytest.param(SLIDE, 16.0, id="a chart's title size on a lyrics sheet"),
+        ],
+    )
+    def test_title_at_the_wrong_size_is_one_finding(self, kind: Kind, size: float) -> None:
+        """When a bold title is at the wrong size, the checks should report it once, under 6.6.
+
+        check_runs leaves the title line's formats to check_ends.
 
         Function under test: :func:`songsheets.check.check_ends`
         """
         # Arrange
-        doc = document((TITLE, LYRIC, CCLI))
+        title = line(run("Lorem Ipsum", size, bold=True), break_size=14, break_bold=True)
+        doc = document((title, LYRIC, CCLI))
 
         # Act
-        ends = check_ends(numbered_lines(doc), SLIDE)
-        runs = check_runs(numbered_lines(doc), SLIDE)
+        ends = check_ends(numbered_lines(doc), kind)
+        runs = check_runs(numbered_lines(doc), kind)
 
         # Assert
-        assert ends == []
-        assert rules(runs) == {"6.3"}
+        assert [finding.rule for finding in ends] == ["6.6"]
+        assert ends[0].where == "line 1 (Lorem Ipsum)"
+        assert "title" in ends[0].message
+        assert not any(finding.where.startswith("line 1 ") for finding in runs)
+
+    def test_title_at_its_size(self) -> None:
+        """When a bold title is at the sheet's title size, check_ends should report nothing.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        title = line(run("Lorem Ipsum", 18, bold=True), break_size=14, break_bold=True)
+        doc = document((title, LYRIC, CCLI))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), LARGE_KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_half_bold_title(self) -> None:
+        """When only part of the title is bold, check_ends should report the first line.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        title = line(run("Lorem ", 16, bold=True), run("Ipsum", 16), break_size=14)
+        doc = document((title, LYRIC, CCLI))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("6.6", "line 1 (Lorem Ipsum)", "the first line is not a bold title")
+        ]
+
+    def test_a_space_run_after_the_title_is_not_worded(self) -> None:
+        """When a regular run after a bold title holds only a non-breaking space, 6.6 is silent.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        title = line(run("Lorem Ipsum", 16, bold=True), run(chr(0xA0)), break_size=14)
+        doc = document((title, LYRIC, CCLI))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
 
     def test_empty_document(self) -> None:
         """When a file has no lines, check_ends should report both ends against the file.
@@ -1943,6 +2006,75 @@ class TestCheckChartLines:
             Finding("2.3 label line item 1", "line 5 (Bridge 2:)", "a label with a colon after it")
         ]
 
+    def test_label_with_a_wrong_case_and_a_colon(self) -> None:
+        """When a label has both a wrong letter case and a colon, both breaks are reported.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(line(run("bridge:", bold=True), break_bold=True), LYRIC)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "2.3 label line item 1",
+                "line 5 (bridge:)",
+                "a label whose letter case differs from the house spelling",
+            ),
+            Finding("2.3 label line item 1", "line 5 (bridge:)", "a label with a colon after it"),
+        ]
+
+    @pytest.mark.parametrize("words", ["Pre Chorus", "Chorus x2", "Final Chorus"])
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param((CHORDS, LYRIC), id="before a chord line"),
+            pytest.param((LYRIC,), id="before a lyric line"),
+            pytest.param((), id="alone"),
+        ],
+    )
+    def test_bold_words_that_are_no_label_and_no_chords(
+        self, words: str, body: tuple[Line, ...]
+    ) -> None:
+        """When a bold line holds words and no chord, it should be reported once under 2.3.
+
+        It is neither a chord line (6.7) nor a reason for words before the first label.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(line(run(words, bold=True), break_bold=True), *body)
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "2.3",
+                f"line 5 ({' '.join(words.split()[:2])})",
+                "a bold line that is neither a house label nor chords",
+            )
+        ]
+
+    def test_bold_words_hold_no_chord_line_to_judge_in_check_runs(self) -> None:
+        """When a bold line of words has a regular run, check_runs should not call it a chord line.
+
+        Function under test: :func:`songsheets.check.check_runs`
+        """
+        # Arrange
+        words = line(run("Pre Chorus", bold=True), run("   "), break_bold=True)
+        doc = chart(VERSE, words, LYRIC)
+
+        # Act
+        findings = check_runs(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
     @pytest.mark.parametrize("words", ["Turn G", "Chorus G"])
     def test_label_word_with_a_chord_is_a_chord_line(self, words: str) -> None:
         """When a label word is followed by a chord, it should be judged as a chord line.
@@ -2066,11 +2198,11 @@ class TestCheckChartLines:
     @pytest.mark.parametrize(
         ("kind", "text", "expected"),
         [
-            pytest.param(KEYED, "Lorem, ipsum dolor", ["6.7"], id="words"),
+            pytest.param(KEYED, "Lorem, ipsum dolor", ["2.3"], id="words"),
             pytest.param(KEYED, "G dolor", ["6.7"], id="a chord and a word"),
-            pytest.param(KEYED, "1 4 | 5", ["6.7"], id="numbers on a keyed chart"),
+            pytest.param(KEYED, "1 4 | 5", ["2.3"], id="numbers on a keyed chart"),
             pytest.param(NUMBERS, "1 4 | 5", [], id="numbers on a numbers chart"),
-            pytest.param(NUMBERS, "A E | D", ["6.7"], id="letters on a numbers chart"),
+            pytest.param(NUMBERS, "A E | D", ["2.3"], id="letters on a numbers chart"),
         ],
     )
     def test_single_spaced_bold_line_is_judged(

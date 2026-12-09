@@ -596,6 +596,14 @@ def looks_like_label(text: str) -> bool:
     )
 
 
+def _holds_a_chord(text: str, sheet: Sheet) -> bool:
+    """Whether some token of ``text`` is a chord (not a bar) in the ``sheet`` chart's spelling.
+
+    A bold line with none (``Pre Chorus``, ``Chorus x2``) is not a chord line.
+    """
+    return any(token != "|" and _is_chord(token, sheet) for token in text.split())
+
+
 def is_chord_only(text: str, sheet: Sheet) -> bool:
     """Whether a chord line's text is a chord-only line (rules 2.4 item 3) on a ``sheet`` chart.
 
@@ -702,6 +710,7 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
             and not _is_note(line)
             and not is_label(_plain_text(line))
             and not looks_like_label(_plain_text(line))
+            and _holds_a_chord(_plain_text(line), kind.sheet)
         )
         for run in line.runs:
             fmt = Format.of(run)
@@ -720,6 +729,8 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
                 continue
             if allowed is None or fmt in allowed:
                 continue
+            if numbered.number == 1 and run.text.strip():
+                continue  # the title's format is judged by check_ends (6.6)
             if chord_line and run.text.strip(" ") == "" and run.size in fine_sizes:
                 continue
             if (
@@ -925,18 +936,22 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
 def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     """Check the first line is a bold title and the last line with text the CCLI line (6.6).
 
-    The title is every worded run bold; its size is judged by ``check_runs`` (6.3), so a
-    title at the wrong size is reported once. A combined file is not checked: it starts with
-    the date (rules 3A item 3).
+    The title is every worded run bold and at the sheet's title size. ``check_runs`` leaves
+    the worded runs of the first line to this check, so a wrong title is reported once, even
+    at the size of another format the sheet uses. A combined file is not checked: it starts
+    with the date (rules 3A item 3).
     """
     if kind.is_combined:
         return []
     findings: list[Finding] = []
+    title = Format(kind.profile.title_pt, bold=True)
     first = lines[0] if lines else None
     worded = _worded(first.line.runs) if first is not None else []
     if first is None or not worded or not all(run.bold for run in worded):
         where = _where(first) if first is not None else "file"
         findings.append(Finding("6.6", where, "the first line is not a bold title"))
+    elif first is not None and any(Format.of(run) != title for run in worded):
+        findings.append(Finding("6.6", _where(first), f"the title is not {title.describe()}"))
     last = next((n for n in reversed(lines) if not _is_empty(n.line)), None)
     if last is None or not _is_ccli(last.line):
         where = _where(last) if last is not None else "file"
@@ -948,7 +963,9 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
     """Check a chart's labels (rules 2.3 label line item 1) and chord lines (rules 6 item 7).
 
     A bold line shaped like a label must be one of the rules document's labels, with or
-    without a number. Every other bold line, apart from the header and a note (rules 2.7), is
+    without a number. A bold line with no chord in the chart's spelling (``Pre Chorus``,
+    ``Chorus x2``) is neither a label nor a chord line and is reported under 2.3; it counts as
+    a section's start. Every other bold line, apart from the header and a note (rules 2.7), is
     a chord line; it must be followed by a regular line (a lyric line), unless it is spaced as
     a chord-only line (one space between chords and bars, all in the chart's spelling, rules
     2.4 item 3), which may stand alone or sit under a lyric line. A lyric line before the
@@ -984,6 +1001,16 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
                     "2.3 label line item 1",
                     _where(numbered),
                     "a label that is not one of the rules document's labels",
+                )
+            )
+            continue
+        if not _holds_a_chord(text, kind.sheet):
+            labeled = True
+            findings.append(
+                Finding(
+                    "2.3",
+                    _where(numbered),
+                    "a bold line that is neither a house label nor chords",
                 )
             )
             continue

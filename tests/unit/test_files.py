@@ -821,6 +821,32 @@ class TestMakeBackup:
         # Assert
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_a_folder_made_by_another_run_is_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When another run makes _backups first, a failed copy should leave that folder.
+
+        Function under test: :func:`songsheets.files.make_backup`
+        """
+        # Arrange
+        original = tmp_path / "Lorem Ipsum - G.docx"
+        original.write_bytes(b"lorem ipsum")
+        real_mkdir = Path.mkdir
+
+        def lose_the_race(self: Path, *args: object, **kwargs: object) -> None:
+            real_mkdir(self)
+            raise FileExistsError(self)
+
+        monkeypatch.setattr(Path, "mkdir", lose_the_race)
+        monkeypatch.setattr(files, "_flush_to_disk", _fail_on_call(1))
+
+        # Act
+        with pytest.raises(BackupError):
+            make_backup(original, now=_NOW)
+
+        # Assert
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
     def test_an_interrupted_backup_leaves_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

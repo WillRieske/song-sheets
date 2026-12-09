@@ -374,9 +374,13 @@ def _store_backup(original: Path, data: bytes, now: datetime) -> _Backup:
 
     """
     folder = original.parent / BACKUPS_FOLDER
-    made_folder = not folder.exists()
+    made_folder = False
     try:
-        folder.mkdir(exist_ok=True)
+        try:
+            folder.mkdir()
+            made_folder = True
+        except FileExistsError:
+            pass
         temp = _write_temp(folder, data)
     except OSError as error:
         _remove_folder_if_made(folder, made_folder)

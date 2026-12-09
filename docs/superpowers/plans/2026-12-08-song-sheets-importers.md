@@ -618,7 +618,7 @@ git commit -m "feat(importers): add the importers package, its result types and 
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`fa4dae2`):** matches plan.
+> **As built (`fa4dae2`):** diverged — `checked_song` no longer prints the underlying `ChordProError` text: it names the failing header field, or the section and line, and the kind of character, never a word; `ImportOptions.ccli_license` is `field(repr=False)`; new `withhold_license` drops and notes a title, composer or copyright holding the church's license number; reason: deep review part A Important 1 (`25bb328`), Important 3 and Important 2 backstop (`2cc969a`).
 
 ### Task 2: Keys in a chart's file name, and the relative major of a minor key
 
@@ -943,7 +943,7 @@ git commit -m "feat(importers): read keys, capo and note from a chart's file nam
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`743ba6f`):** diverged — `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling.
+> **As built (`743ba6f`):** diverged — `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. Later, `same_key` compares keys by major key, so `F#` and `Gb`, or `Bm` and `D`, are no clash; the tail reads `G, A` (a space after the comma), `capo3`, several parenthesized notes joined with a semicolon and an en or em dash before the keys; reason: deep review part A Minor 1 (`be9421c`) and Minor 5 (`af76149`).
 
 ### Task 3: Section labels: kind, house spelling and cue
 
@@ -1200,7 +1200,7 @@ git commit -m "feat(importers): read section labels in the house spelling"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`a052000`):** matches plan.
+> **As built (`a052000`):** diverged — `_squashed` is the one key normalization for the spellings table, with a test for an unknown label's changed flag; reason: deep review part A Minor 7 and Minor 8 (`29978a9`).
 
 ### Task 4: The CCLI line
 
@@ -1431,7 +1431,7 @@ git commit -m "feat(importers): read the CCLI line's number, copyright and autho
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`760a593`):** diverged — `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding).
+> **As built (`760a593`):** diverged — `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). Later, `read_ccli_line` instead returns `None` when the leftover copyright or authors text holds a license label in any spelling (`licen[cs]e`, `lic.`, `CCLI`) or `#` and a digit, six more near shapes are tested, `CcliLine` and `ImportOptions` reprs are tested, and the dead authors check is gone; reason: deep review part A Important 2 (`2cc969a`), Important 3 and Minor 7 (`29978a9`).
 
 ### Task 5: The road map line: road map, tempo and `Key:`
 
@@ -1628,7 +1628,7 @@ git commit -m "feat(importers): read a chart's road map line"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`3cb402c`):** matches plan.
+> **As built (`3cb402c`):** diverged — the key is read case-sensitively (`key: g` is not read and the file name's key is used), the road map may be written with spaced hyphens or en and em dashes and may follow the tempo or `Key:`, and the parts removed are cut by span; reason: deep review part A Important 4 (`f848922`) and Minor 2 (`82910cc`).
 
 ### Task 6: Cleaning a lyric line
 
@@ -1831,7 +1831,7 @@ git commit -m "feat(importers): clean lyric lines for a song source"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`adc48ec`):** matches plan.
+> **As built (`adc48ec`):** diverged — `clean_lyric` turns tabs and no-break spaces into spaces and drops zero-width spaces; reason: deep review part A Minor 3 (`37ba0a5`).
 
 ### Task 7: Measured lines from a Word file or a text file
 
@@ -3430,7 +3430,7 @@ git commit -m "feat(importers): tell label, chord, lyric, note and CCLI lines ap
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`d70fa0f`):** matches plan.
+> **As built (`d70fa0f`):** diverged — a bold line is a chord line only when every non-italic word is a chord-line word (`_all_chord_words`); reason: deep review part A Minor 6 (`be9421c`).
 
 ### Task 10: Reading a chart into a song source
 
@@ -4553,7 +4553,7 @@ git commit -m "feat(importers): read a chart into a song source"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`fef72dc`):** diverged — `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2).
+> **As built (`fef72dc`):** diverged — `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). Later, the key clash note uses `same_key`; a major key the house list spells another way (`G#`) is respelled (`Ab`) with a CHANGED note; `read_chart` runs `withhold_license`; reason: deep review part A Minor 1 (`be9421c`), Minor 5 (`af76149`) and Important 2 (`2cc969a`).
 
 ### Task 11: Reading a lyrics sheet
 
@@ -5127,7 +5127,7 @@ git commit -m "feat(importers): read a slide or congregation lyrics sheet"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`68699e2`):** diverged — a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding).
+> **As built (`68699e2`):** diverged — a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). Later, `read_lyrics_sheet` runs `withhold_license`; reason: deep review part A Important 2 (`2cc969a`).
 
 ### Task 12: Chords from one file, words from another; lines a lyrics sheet divides
 
@@ -6025,7 +6025,7 @@ git commit -m "feat(importers): import a Word or text file by its type and conte
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`6a3f30b`):** matches plan.
+> **As built (`6a3f30b`):** diverged — `import_file` raises `SongImportError` starting with the file name for a missing file, a folder or an unreadable file, never the folder or OS text (Important 6, `071d067`); `import_word` adds a GUESSED note counting the tabs the file held, because `docx_io` gives no per-line tab data (Important 5 stopgap, `0a2dffb`); a text file that is not UTF-8 is noted as read as Windows-1252, with a note per line holding an undefined byte, and UTF-16 is read by its byte order mark (Minor 4, `639bfdb`); reason: deep review part A Important 5, Important 6 and Minor 4.
 
 ## After the last task
 
@@ -6104,11 +6104,17 @@ test except the three of `tests/fitness/test_no_home_paths.py`, which need a git
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 2 | `743ba6f` | `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. |
-| 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). |
-| 10 | `fef72dc` | `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). |
-| 11 | `68699e2` | a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). |
+| 1 | `fa4dae2` | `checked_song` no longer prints the underlying `ChordProError` text: it names the failing header field, or the section and line, and the kind of character, never a word; `ImportOptions.ccli_license` is `field(repr=False)`; new `withhold_license` drops and notes a title, composer or copyright holding the church's license number; reason: deep review part A Important 1 (`25bb328`), Important 3 and Important 2 backstop (`2cc969a`). |
+| 2 | `743ba6f` | `_CAPO` reads the key before `capo` only as a whole, capitalized key (`(?<!\w)(?-i:...)`), with tests for `G (add capo 3)` and `G (a capo 2)`; reason: plan code misread a note as a key; coordinator ruling. Later, `same_key` compares keys by major key, so `F#` and `Gb`, or `Bm` and `D`, are no clash; the tail reads `G, A` (a space after the comma), `capo3`, several parenthesized notes joined with a semicolon and an en or em dash before the keys; reason: deep review part A Minor 1 (`be9421c`) and Minor 5 (`af76149`). |
+| 3 | `a052000` | `_squashed` is the one key normalization for the spellings table, with a test for an unknown label's changed flag; reason: deep review part A Minor 7 and Minor 8 (`29978a9`). |
+| 4 | `760a593` | `read_ccli_line` also returns `None` when "CCLI License" text is left after the license step, and `CcliLine.license` is `field(repr=False)`, with three near-shape tests; reason: the plan code let a license number in a near shape land in the copyright, against its own "any other shape gives None" and spec 7.1a (task review finding). Later, `read_ccli_line` instead returns `None` when the leftover copyright or authors text holds a license label in any spelling (`licen[cs]e`, `lic.`, `CCLI`) or `#` and a digit, six more near shapes are tested, `CcliLine` and `ImportOptions` reprs are tested, and the dead authors check is gone; reason: deep review part A Important 2 (`2cc969a`), Important 3 and Minor 7 (`29978a9`). |
+| 5 | `3cb402c` | the key is read case-sensitively (`key: g` is not read and the file name's key is used), the road map may be written with spaced hyphens or en and em dashes and may follow the tempo or `Key:`, and the parts removed are cut by span; reason: deep review part A Important 4 (`f848922`) and Minor 2 (`82910cc`). |
+| 6 | `adc48ec` | `clean_lyric` turns tabs and no-break spaces into spaces and drops zero-width spaces; reason: deep review part A Minor 3 (`37ba0a5`). |
+| 9 | `d70fa0f` | a bold line is a chord line only when every non-italic word is a chord-line word (`_all_chord_words`); reason: deep review part A Minor 6 (`be9421c`). |
+| 10 | `fef72dc` | `_MODULATE` ends the key with `(?![\w#])` and reads it case-sensitively (`(?-i:...)`), with tests for sharp keys and a lowercase "modulate to a ..." cue; reason: the plan code read "modulate to F#" as F and aborted the import on "modulate to a higher key" (task review finding, same class as the coordinator ruling on Task 2). Later, the key clash note uses `same_key`; a major key the house list spells another way (`G#`) is respelled (`Ab`) with a CHANGED note; `read_chart` runs `withhold_license`; reason: deep review part A Minor 1 (`be9421c`), Minor 5 (`af76149`) and Important 2 (`2cc969a`). |
+| 11 | `68699e2` | a second bold block with other words now adds a `GUESSED` note naming the line and `Chorus N`, and its test asserts it; reason: the plan prose says "`Chorus 2`, noted" but its code made no note (task review finding). Later, `read_lyrics_sheet` runs `withhold_license`; reason: deep review part A Important 2 (`2cc969a`). |
 | 12 | `d5ade39` | `merge_words` raises `SongImportError` (naming the place) for a letterless fragment that carries chords, bars or a lead-in, always keeps the last fragment's tail, clamps a chord on trailing punctuation to after the word, and keeps a lead-in's annotation flag, with four tests; reason: the plan code silently dropped or misplaced chords and bars (task review finding). |
+| 13 | `6a3f30b` | `import_file` raises `SongImportError` starting with the file name for a missing file, a folder or an unreadable file, never the folder or OS text (Important 6, `071d067`); `import_word` adds a GUESSED note counting the tabs the file held, because `docx_io` gives no per-line tab data (Important 5 stopgap, `0a2dffb`); a text file that is not UTF-8 is noted as read as Windows-1252, with a note per line holding an undefined byte, and UTF-16 is read by its byte order mark (Minor 4, `639bfdb`); reason: deep review part A Important 5, Important 6 and Minor 4. |
 
 ## Resume State
 

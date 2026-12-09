@@ -78,9 +78,30 @@ def _shown(value: str) -> str:
     return " ".join(words) if len(words) <= 2 else " ".join(words[:2]) + " ..."
 
 
+_LONGEST_REFERENCE = 60
+
+
+def _reference_shown(written: str) -> str:
+    """Return a reading's reference in full, white space collapsed to single spaces.
+
+    A reference is how the user recognizes the line, so it is not clipped to two words; one
+    over 60 characters is no plausible reference, so it is cut there and ends with ``...``.
+    """
+    reference = " ".join(written.split())
+    if len(reference) > _LONGEST_REFERENCE:
+        return reference[:_LONGEST_REFERENCE] + "..."
+    return reference
+
+
 def _reading_name(reference: str, translation: str) -> str:
-    """Return ``the reading`` and the reference as shown, then the translation code."""
-    return f"the reading {_shown(reference)} {translation}"
+    """Return ``the reading``, the whole reference as written, then the translation code."""
+    return f"the reading {_reference_shown(reference)} {translation}"
+
+
+def _option_name(name: str) -> str:
+    """Return an option's name; one glued to its value (``txt:Lorem``) ends at the colon."""
+    head, colon, _ = name.partition(":")
+    return head + colon
 
 
 @dataclass
@@ -188,7 +209,9 @@ def _options(
             name, _, value = part.partition(" ")
             value = value.strip()
         if name not in allowed:
-            reader.fail(number, f"{kind} lines take {', '.join(allowed)}; not {name!r}")
+            reader.fail(
+                number, f"{kind} lines take {', '.join(allowed)}; not {_option_name(name)!r}"
+            )
             ok = False
         elif name in options:
             reader.fail(number, f"{name} is given twice")
@@ -319,7 +342,7 @@ def _reading(reader: _Reader, number: int, written: str, options: dict[str, str]
     if not reference:
         reader.fail(
             number,
-            f"the reading {_shown(written)!r} needs a reference and then a translation "
+            f"the reading {_reference_shown(written)!r} needs a reference and then a translation "
             "(Psalm 1:1-2 ESV)",
         )
         return None
@@ -327,8 +350,8 @@ def _reading(reader: _Reader, number: int, written: str, options: dict[str, str]
     if translation not in _TRANSLATIONS:
         reader.fail(
             number,
-            f"the reading {_shown(written)!r} must end with a translation code, such as ESV or CSB "
-            "(Psalm 1:1-2 ESV)",
+            f"the reading {_reference_shown(written)!r} must end with a translation code, "
+            "such as ESV or CSB (Psalm 1:1-2 ESV)",
         )
         return None
     name = _reading_name(reference, translation)

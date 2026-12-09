@@ -314,6 +314,12 @@ class TestParseDescription:
                 id="an option songs do not take",
             ),
             pytest.param(
+                ["item Prayer | txt:Lorem ipsum dolor"],
+                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading; "
+                "not 'txt:'",
+                id="an option glued to its value",
+            ),
+            pytest.param(
                 ["song Ipsum | key G | arrangement"],
                 "line 3: arrangement has no value",
                 id="an option with no value",
@@ -452,6 +458,64 @@ class TestParseDescription:
         # Assert
         assert problems == (expected,)
 
+    @pytest.mark.parametrize(
+        ("line", "tail"),
+        [
+            pytest.param("", "has neither paragraphs nor text:", id="neither"),
+            pytest.param(
+                " | paragraphs 2 @3f9a | text: Lorem ipsum dolor sit",
+                "has both paragraphs and text:; give one",
+                id="both",
+            ),
+        ],
+    )
+    def test_reading_fault_shows_the_whole_reference(self, line: str, tail: str) -> None:
+        """When a reading is faulty, parse_description should print its reference in full.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"reading 1  John 4:7-8   ESV{line}", "readings-from: Lorem.docx")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (f"line 3: the reading 1 John 4:7-8 ESV {tail}",)
+
+    def test_reading_fault_with_a_long_text_shows_none_of_it(self) -> None:
+        """When a faulty reading has a long text: option, parse_description should not echo it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("reading Psalm 1:1-2 ESV | text: Lorem ipsum dolor sit | note: amet")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note:'",
+        )
+
+    def test_reading_fault_clips_an_overlong_reference(self) -> None:
+        """When a reference is over 60 characters, parse_description should clip it to 60.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        reference = "Lorem " * 12 + "1:1"
+        text = with_lines(f"reading {reference} ESV")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            f"line 3: the reading {reference[:60]}... ESV has neither paragraphs nor text:",
+        )
+
     def test_reading_with_no_translation(self) -> None:
         """When a reading has one word, parse_description should ask for a translation.
 
@@ -498,7 +562,8 @@ class TestParseDescription:
     @pytest.mark.parametrize(
         "written, shown",
         [
-            pytest.param("Psalm 1:1-2 Lorem", "'Psalm 1:1-2 ...'", id="an unknown last word"),
+            pytest.param("Psalm 1:1-2 Lorem", "'Psalm 1:1-2 Lorem'", id="an unknown last word"),
+            pytest.param("1  John 4:7-8   EXV", "'1 John 4:7-8 EXV'", id="a long mistyped code"),
             pytest.param("Psalm 1:1-2", "'Psalm 1:1-2'", id="no translation at all"),
         ],
     )
@@ -787,8 +852,6 @@ class TestParseDescription:
                 with_lines("item Ipsum | lyrics-heading ALPHA BETA GAMMA DELTA"),
                 id="lyrics-heading",
             ),
-            pytest.param(with_lines("reading ALPHA BETA GAMMA DELTA"), id="no translation"),
-            pytest.param(with_lines("reading ALPHA BETA GAMMA ESV"), id="no paragraphs or text"),
             pytest.param(
                 with_lines("reading Psalm 1 ESV | paragraphs ALPHA BETA GAMMA DELTA"),
                 id="paragraphs",

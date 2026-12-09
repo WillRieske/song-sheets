@@ -4304,7 +4304,7 @@ git commit -m "feat(render): render a .docx to PDF, page count, positions and im
 
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -4317,7 +4317,15 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -
 Expected: every command passes. The render tests run in one xdist worker (the `render`
 group) and take a few minutes in all.
 
-- [ ] **Check that nothing was left behind**
+> **As run (`2508f1a`):** the first two runs were red (LibreOffice aborted with exit
+> 0xC0000409 in several workers at once; one pid-file read hit `PermissionError`): the
+> `render` group did not hold, because xdist 3.8 adds the `@group` suffix through
+> `item._nodeid`, which pytest 9.2 no longer reads. Fixed in `e0cb38a` (a trylast
+> `pytest_collection_modifyitems` in `tests/conftest.py` adds the suffix where missing) and
+> `2508f1a` (`wait_for_pid` also waits out `PermissionError`); the third run passed:
+> `2019 passed`; ruff, mypy and lint-imports clean.
+
+- [x] **Check that nothing was left behind**
 
 ```bash
 powershell -NoProfile -Command "Get-Process soffice*,gswin64c,WINWORD -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime"
@@ -4365,11 +4373,8 @@ process that was running before the run started is the user's; leave it.
 
 ## Resume State
 
-- **Last task completed:** none; no task has been started.
-- **Last commit SHA:** none from this plan.
-- **Checkboxes:** all unticked.
-- **Next task:** Task 1 (the package, its errors, and finding the programs).
-- **Caveats:** sibling wave-1 plans may have changed the import-linter `layers` line, the
-  expected module set and the `TestAllowedInternal` rows in
-  `tests/fitness/test_pure_imports.py` first; merge, do not overwrite (see "The wave-1
-  import layers" and "Parallel plans and shared files").
+- Last completed task: Task 7: `render()`, one call for PDF, page count, positions and images
+- Commit SHA: 2508f1a
+- Checkboxes: 51/51 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: all 7 tasks and both After-the-last-task steps done; final gate 2019 passed (after fixing xdist group scheduling in e0cb38a and the pid-file wait in 2508f1a). No scripts/plan_end_gate.py in this repo: the plan's After-the-last-task gate served as the plan-boundary backstop. Spec Status left unchanged: sibling wave-1 plans are not complete on this branch. Shared files (pyproject.toml layers, tests/fitness/test_pure_imports.py, README.md, tests/conftest.py) meet sibling edits at merge: follow The wave-1 import layers recipe. Next: /review-will on this branch.

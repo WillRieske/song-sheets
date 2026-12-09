@@ -8,6 +8,7 @@ the callers' jobs (``sheets import`` and ``sheets catalog``).
 
 from __future__ import annotations
 
+import codecs
 from dataclasses import replace
 from pathlib import Path
 
@@ -108,6 +109,37 @@ def import_text(text: str, file_name: str, options: ImportOptions | None = None)
     )
 
 
+_UTF_16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+_REPLACEMENT = chr(0xFFFD)
+
+
+def _decoded(data: bytes) -> tuple[str, tuple[Note, ...]]:
+    """Return a text file's text and the notes on how it was decoded.
+
+    UTF-8 (with or without a byte order mark) and UTF-16 (by its byte order mark) are read as
+    they are. Anything else is read as Windows-1252, which is a guess and is noted; a byte that
+    has no character there is replaced and the line is noted, never the text.
+    """
+    if data.startswith(_UTF_16_BOMS):
+        try:
+            return data.decode("utf-16"), ()
+        except UnicodeDecodeError:
+            pass
+    try:
+        return data.decode("utf-8-sig"), ()
+    except UnicodeDecodeError:
+        pass
+    text = data.decode("cp1252", errors="replace")
+    notes = [Note(NoteKind.GUESSED, "the file is not UTF-8; it was read as Windows-1252")]
+    rows = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    notes += [
+        Note(NoteKind.LEFT_OUT, f"line {number}: a character could not be read and was replaced")
+        for number, row in enumerate(rows, start=1)
+        if _REPLACEMENT in row
+    ]
+    return text, tuple(notes)
+
+
 def _docx_reason(path: Path, error: DocxError) -> str:
     """Return why a Word file was refused, without the folder or any OS text."""
     if isinstance(error.__cause__, OSError):
@@ -130,12 +162,9 @@ def import_file(path: Path, options: ImportOptions | None = None) -> Imported:
         if suffix == ".docx":
             return import_word(read_docx(path), path.name, options)
         if suffix == ".txt":
-            data = path.read_bytes()
-            try:
-                text = data.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                text = data.decode("cp1252", errors="replace")
-            return import_text(text, path.name, options)
+            text, notes = _decoded(path.read_bytes())
+            result = import_text(text, path.name, options)
+            return replace(result, notes=(*notes, *result.notes))
     except SongImportError as error:
         raise SongImportError(f"{path.name}: {error}") from error
     except DocxError as error:

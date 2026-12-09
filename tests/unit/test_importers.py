@@ -298,6 +298,65 @@ class TestImportFileTypes:
         assert result.kind is SourceKind.TEXT_CHART
         assert result.song.body[0].lines[0].lyric == "Lorem" + chr(0x2019) + "s ipsum"  # type: ignore[union-attr]
 
+    def test_a_windows_1252_text_file_is_noted_as_a_guess(self, tmp_path: Path) -> None:
+        """When a text file is read as Windows-1252, import_file should note the guess.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem - C.txt"
+        path.write_bytes(b"Lorem\r\n\r\nVerse 1\r\nC\r\nLorem\x92s ipsum\r\n")
+
+        # Act
+        result = import_file(path)
+
+        # Assert
+        assert [(found.kind, found.text) for found in result.notes] == [
+            (NoteKind.GUESSED, "the file is not UTF-8; it was read as Windows-1252"),
+            (NoteKind.LEFT_OUT, "CCLI line not read: the file has none"),
+        ]
+
+    def test_a_byte_windows_1252_leaves_undefined_is_noted_by_line(self, tmp_path: Path) -> None:
+        """When a byte has no Windows-1252 character, import_file should note its line.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem - C.txt"
+        path.write_bytes(b"Lorem\r\n\r\nVerse 1\r\nC\r\nLorem\x81 ipsum\r\n")
+
+        # Act
+        result = import_file(path)
+
+        # Assert
+        assert [(found.kind, found.text) for found in result.notes] == [
+            (NoteKind.GUESSED, "the file is not UTF-8; it was read as Windows-1252"),
+            (NoteKind.LEFT_OUT, "line 5: a character could not be read and was replaced"),
+            (NoteKind.LEFT_OUT, "CCLI line not read: the file has none"),
+        ]
+
+    @pytest.mark.parametrize("encoding", ["utf-16", "utf-16-be"])
+    def test_a_utf_16_text_file_is_read_by_its_byte_order_mark(
+        self, tmp_path: Path, encoding: str
+    ) -> None:
+        """When a text file starts with a UTF-16 byte order mark, import_file should read it.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        path = tmp_path / "Lorem - C.txt"
+        text = "Lorem\r\n\r\nVerse 1\r\nC\r\nLorem ipsum\r\n"
+        bom = b"" if encoding == "utf-16" else b"\xfe\xff"
+        path.write_bytes(bom + text.encode(encoding))
+
+        # Act
+        result = import_file(path)
+
+        # Assert
+        assert result.kind is SourceKind.TEXT_CHART
+        assert [found for found in result.notes if "UTF-8" in found.text] == []
+        assert result.song.body[0].lines[0].lyric == "Lorem ipsum"  # type: ignore[union-attr]
+
     def test_a_chart_with_pictures_and_comments_counts_them(self, tmp_path: Path) -> None:
         """When a chart holds pictures, comments and marks, import_file should count them.
 

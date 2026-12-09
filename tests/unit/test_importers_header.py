@@ -42,6 +42,21 @@ class TestReadHeaderLine:
                 id="unreadable tempo",
             ),
             pytest.param(
+                "V1-C  key: g",
+                HeaderLine("V1-C", None, None, has_key_field=True, unread=("text",)),
+                id="a lowercase key is not read",
+            ),
+            pytest.param(
+                "V1-C  KEY: BB",
+                HeaderLine("V1-C", None, None, has_key_field=True, unread=("text",)),
+                id="a doubled letter is not a key",
+            ),
+            pytest.param(
+                "V1-C  KEY: Bm",
+                HeaderLine("V1-C", None, "Bm", has_key_field=True, unread=()),
+                id="the Key: label in capitals",
+            ),
+            pytest.param(
                 "V1-C  lorem ipsum",
                 HeaderLine("V1-C", None, None, has_key_field=False, unread=("text",)),
                 id="unreadable text",

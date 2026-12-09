@@ -252,6 +252,28 @@ class TestReadChartReferenceKey:
         assert (result.song.key, result.key_origin) == ("A", "A, from the Key: line")
         assert notes_of(result) == [(NoteKind.GUESSED, "the Key: line says A and the file name G")]
 
+    def test_a_lowercase_key_line_falls_back_to_the_file_name(self) -> None:
+        """When the ``Key:`` line holds a lowercase letter, the import should use the name's key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1", key="g"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "G"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - G.docx")
+
+        # Assert
+        assert (result.song.key, result.key_origin) == ("G", "G, from the file name")
+
     def test_a_numbers_chart_ignores_a_filled_in_key(self) -> None:
         """When a numbers chart says ``Key: G``, the key given by the caller should be used.
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 _TOKEN = r"(?:[A-Z]+\d*|[A-Z][a-z]{1,2}\d*)"
 _ROADMAP = re.compile(rf"^\s*(?P<roadmap>{_TOKEN}(?:-{_TOKEN})+|[A-Z]{{1,4}}\d?)(?=\s|$)")
 _TEMPO = re.compile(r"(?P<tempo>\d+(?:\s*-\s*\d+)?)\s*bpm\b", re.IGNORECASE)
-_KEY = re.compile(r"\bKey:\s*(?P<key>[A-G][#b]?m?(?![\w#]))?", re.IGNORECASE)
+_KEY = re.compile(r"\bKey:\s*(?P<key>(?-i:[A-G][#b]?m?)(?![\w#]))?", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

@@ -332,7 +332,7 @@ def check_footer(document: Document, kind: Kind) -> list[Finding]:
 def check_left_behind(document: Document) -> list[Finding]:
     """Report everything ``docx_io`` counted that the house format never uses, one per key."""
     return [
-        Finding(_LEFT_BEHIND_RULES.get(key, "1.2 item 3"), "file", f"the file holds {count} {key}")
+        Finding(_LEFT_BEHIND_RULES.get(key, "1.2 item 3"), "file", f"{key}: {count} in the file")
         for key, count in sorted(document.left_behind.items())
         if count
     ]

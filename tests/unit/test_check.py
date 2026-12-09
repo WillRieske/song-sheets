@@ -648,9 +648,9 @@ class TestCheckLeftBehind:
 
         # Assert
         assert findings == [
-            Finding("1.3 item 2", "file", "the file holds 1 colored text"),
-            Finding("1.2 item 3", "file", "the file holds 3 styles"),
-            Finding("6.4", "file", "the file holds 2 tabs"),
+            Finding("1.3 item 2", "file", "colored text: 1 in the file"),
+            Finding("1.2 item 3", "file", "styles: 3 in the file"),
+            Finding("6.4", "file", "tabs: 2 in the file"),
         ]
 
     @pytest.mark.parametrize(

@@ -107,7 +107,28 @@ class TestRender:
         """
         # Arrange
         monkeypatch.setattr(render_package, "page_count", lambda pdf, **_: 2)
+        out_dir = _out(tmp_path)
 
         # Act & Assert
         with pytest.raises(RenderFailedError, match="2 pages"):
-            render(KEYED_SAMPLE, _out(tmp_path), profile=profile)
+            render(KEYED_SAMPLE, out_dir, profile=profile)
+
+        assert list(out_dir.iterdir()) == []
+
+    def test_rendering_twice_into_one_folder_replaces_nothing(
+        self, tmp_path: Path, profile: LibreOfficeProfile
+    ) -> None:
+        """When the PDF already exists, render should raise and leave it untouched.
+
+        Function under test: :func:`songsheets.render.render`
+        """
+        # Arrange
+        out_dir = _out(tmp_path)
+        first = render(KEYED_SAMPLE, out_dir, profile=profile)
+        before = first.pdf.read_bytes()
+
+        # Act & Assert
+        with pytest.raises(FileExistsError):
+            render(KEYED_SAMPLE, out_dir, profile=profile)
+
+        assert first.pdf.read_bytes() == before

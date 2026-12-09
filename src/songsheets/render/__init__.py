@@ -82,18 +82,24 @@ def render(
     ``out_dir`` gets ``<stem>.pdf`` and, when ``image_dpi`` is given, ``<stem>-<n>.png``;
     no existing file is replaced. ``profile`` is used by LibreOffice, ``word_host`` by
     Word. Raises `RenderFailedError` when the page count and the pages of text disagree.
+    When a step after the conversion fails, the PDF this call wrote is removed (and
+    `page_images` removes its own images), so a retry does not hit `FileExistsError`.
     """
     if engine is Engine.LIBREOFFICE:
         pdf = convert(docx, out_dir, "pdf", profile=profile)
     else:
         pdf = word_to_pdf(docx, out_dir, host=word_host)
-    count = page_count(pdf)
-    pages = characters(pdf)
-    if len(pages) != count:
-        raise RenderFailedError(
-            GHOSTSCRIPT.name,
-            None,
-            f"{pdf.name} has {count} pages but text was read from {len(pages)}",
-        )
-    images = () if image_dpi is None else page_images(pdf, out_dir, dpi=image_dpi)
+    try:
+        count = page_count(pdf)
+        pages = characters(pdf)
+        if len(pages) != count:
+            raise RenderFailedError(
+                GHOSTSCRIPT.name,
+                None,
+                f"{pdf.name} has {count} pages but text was read from {len(pages)}",
+            )
+        images = () if image_dpi is None else page_images(pdf, out_dir, dpi=image_dpi)
+    except BaseException:
+        pdf.unlink(missing_ok=True)
+        raise
     return Rendering(pdf, count, pages, images)

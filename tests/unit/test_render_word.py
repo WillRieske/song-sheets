@@ -16,6 +16,10 @@ from songsheets.render.word import (
 
 COM_WORD = r'"C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE" /Automation -Embedding'
 USER_WORD = r'"C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE" /n "Lorem.docx"'
+LINK_WORD = (
+    r'"C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE" '
+    '"https://lorem.example/sites/Automation/Ipsum.docx"'
+)
 
 
 class TestParseProcessList:
@@ -81,12 +85,44 @@ class TestStrayPids:
         # Assert
         assert strays == [30, 40]
 
-    def test_a_process_with_no_command_line_is_not_a_stray(self) -> None:
-        """When a new hidden process has no command line, stray_pids should leave it alone.
+    @pytest.mark.parametrize(
+        "info",
+        [
+            ProcessInfo("", ""),
+            ProcessInfo("Document1 - Word", COM_WORD),
+            ProcessInfo("", LINK_WORD),
+            ProcessInfo("", COM_WORD.replace("/Automation", "/AutomationX")),
+        ],
+        ids=[
+            "no command line",
+            "a window title",
+            "Automation inside a link path",
+            "a longer switch",
+        ],
+    )
+    def test_these_new_processes_are_not_strays(self, info: ProcessInfo) -> None:
+        """When a new process has a title or no whole /Automation switch, it is not a stray.
 
         Function under test: :func:`songsheets.render.word.stray_pids`
         """
-        assert stray_pids({}, {30: ProcessInfo("", "")}) == []
+        assert stray_pids({}, {30: info}) == []
+
+    @pytest.mark.parametrize(
+        "command_line",
+        [
+            COM_WORD,
+            "WINWORD.EXE /automation",
+            "WINWORD.EXE\t/AUTOMATION\t-Embedding",
+            "/Automation -Embedding",
+        ],
+        ids=["usual", "at the end", "between tabs", "at the start"],
+    )
+    def test_the_switch_is_found_as_a_whole_argument(self, command_line: str) -> None:
+        """When /Automation stands alone, in any case and place, stray_pids should find it.
+
+        Function under test: :func:`songsheets.render.word.stray_pids`
+        """
+        assert stray_pids({}, {30: ProcessInfo("", command_line)}) == [30]
 
 
 class TestPickStray:

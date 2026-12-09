@@ -35,7 +35,7 @@ try {
         ForEach-Object { $commandLines[[int]$_.ProcessId] = [string]$_.CommandLine }
     $candidates = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object {
         ($before -notcontains $_.Id) -and (-not $_.MainWindowTitle) -and
-        ($commandLines[$_.Id] -match '/automation')
+        ($commandLines[$_.Id] -match '(?i)(^|\s)/automation(\s|$)')
     } | ForEach-Object Id)
     if ($candidates.Count -eq 1) { $ours = $candidates }
     # Written before anything is opened, so the caller can stop that Word if anything below

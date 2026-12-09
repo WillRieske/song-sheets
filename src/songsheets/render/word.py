@@ -64,8 +64,10 @@ _WORD_HINT = "Word is optional (decision D4): render with LibreOffice, the defau
 _WORD_QUIT_GRACE_S = 10.0
 _LIST_TIMEOUT_S = 60.0
 _IMAGE = re.compile(r"[A-Za-z0-9_]+\.exe", re.IGNORECASE)
-_AUTOMATION = "/automation"
-"""The switch COM puts on the command line of a Word it starts, compared in lower case."""
+_AUTOMATION = re.compile(r"(?i)(^|\s)/automation(\s|$)")
+"""The switch COM puts on the command line of a Word it starts, as a whole argument in any
+case, so a path such as ``/sites/Automation/`` does not match. ``word_export.ps1`` uses the
+same pattern."""
 
 
 @dataclass(frozen=True)
@@ -138,13 +140,13 @@ def parse_process_list(text: str) -> dict[int, ProcessInfo]:
 def stray_pids(before: Mapping[int, ProcessInfo], after: Mapping[int, ProcessInfo]) -> list[int]:
     """Return the ids in ``after`` that may be a Word this run's COM call started, sorted.
 
-    Each was not in ``before``, has no window title, and has ``/Automation`` (any case) in
-    its command line.
+    Each was not in ``before``, has no window title, and has ``/Automation`` (any case) as a
+    whole argument in its command line.
     """
     return sorted(
         pid
         for pid, info in after.items()
-        if pid not in before and not info.title and _AUTOMATION in info.command_line.lower()
+        if pid not in before and not info.title and _AUTOMATION.search(info.command_line)
     )
 
 

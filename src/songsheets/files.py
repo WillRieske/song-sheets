@@ -230,7 +230,11 @@ def _pause(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def _rename_patiently(move: Callable[[Path], object], destination: Path) -> None:
+def _rename_patiently(
+    move: Callable[[Path], object],
+    destination: Path,
+    before_try: Callable[[], None] | None = None,
+) -> None:
     """Call ``move(destination)``, trying again while Windows reports a file in use.
 
     ``move`` is a temporary file's bound ``rename`` or ``replace``. A sharing violation or
@@ -238,17 +242,24 @@ def _rename_patiently(move: Callable[[Path], object], destination: Path) -> None
     a moment, so up to :data:`RENAME_TRIES` tries are made, :data:`RENAME_WAIT` seconds
     apart. Any other error, ``FileExistsError`` included, ends it at once.
 
+    ``before_try``, when given, is called immediately before every try, the first included;
+    whatever it raises ends the call, with no further try.
+
     Raises:
         OSError: the last try failed, or the rename failed for another reason.
 
     """
     for _ in range(RENAME_TRIES - 1):
+        if before_try is not None:
+            before_try()
         try:
             move(destination)
         except PermissionError:
             _pause(RENAME_WAIT)
         else:
             return
+    if before_try is not None:
+        before_try()
     move(destination)
 
 
@@ -427,6 +438,33 @@ def make_backup(original: Path, *, now: datetime | None = None) -> Path:
     return _store_backup(original, data, datetime.now() if now is None else now).path
 
 
+class _TargetChangedError(Exception):
+    """The file being replaced was changed or deleted by another program after it was read."""
+
+
+def _stat_signature(info: os.stat_result) -> tuple[int, int]:
+    """Return a file's size and modified time in nanoseconds, the pair that shows a change."""
+    return (info.st_size, info.st_mtime_ns)
+
+
+def _unchanged_check(target: Path, signature: tuple[int, int]) -> Callable[[], None]:
+    """Return a check that raises :class:`_TargetChangedError` unless ``target`` is as read.
+
+    The check stats ``target`` again and compares its size and modified time with
+    ``signature``; a file that has vanished counts as changed.
+    """
+
+    def check() -> None:
+        try:
+            now = _stat_signature(target.stat())
+        except FileNotFoundError as error:
+            raise _TargetChangedError from error
+        if now != signature:
+            raise _TargetChangedError
+
+    return check
+
+
 def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None:
     """Replace ``target`` with ``data`` after a dated backup, in the order of spec section 7.2.
 
@@ -437,6 +475,12 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
+
+    The size and modified time of ``target`` are noted as it is read, and checked again
+    immediately before every try at step 4. If another program has changed or deleted it
+    since, nothing is written: the temporary file is removed, ``target`` is left as that
+    program wrote it, and the backup just made is kept, as a true copy of what ``target``
+    was when it was read.
 
     If step 4 fails or the run is interrupted before ``target`` is replaced, the backup just
     made is removed, so a stopped run leaves nothing behind and ``target`` is unchanged. ``now``
@@ -451,13 +495,16 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             :func:`write_new`).
         BackupError: the backup could not be made; nothing is written.
         WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
-            in an editor); it is unchanged and no backup is left.
+            in an editor); it is unchanged and no backup is left. Or ``target`` changed while
+            it was being replaced; it is as the other program left it and the backup is kept.
 
     """
     ensure_unlocked([target])
     try:
+        # Stat before reading: a change during the read then shows up as a mismatch later.
+        info = target.stat()
         existing = target.read_bytes()
-        read_only = bool(target.stat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+        read_only = bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
     except FileNotFoundError as error:
         raise FileSafetyError(
             f"{target.name} does not exist, so there is nothing to replace"
@@ -486,7 +533,13 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         _discard_backup(backup)
         raise
     try:
-        _rename_patiently(temp.replace, target)
+        _rename_patiently(temp.replace, target, _unchanged_check(target, _stat_signature(info)))
+    except _TargetChangedError as error:
+        _remove_quietly(temp)
+        raise WriteError(
+            f"{target.name} changed while it was being replaced; nothing was written. A "
+            f"backup of the earlier version is in {BACKUPS_FOLDER}. Run the command again."
+        ) from error
     except OSError as error:
         _remove_quietly(temp)
         _discard_backup(backup)

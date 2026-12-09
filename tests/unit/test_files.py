@@ -1395,6 +1395,133 @@ class TestReplaceWithBackup:
         assert target.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_a_target_changed_during_the_wait_is_left_as_the_other_program_wrote_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When another program rewrites the file during the wait, nothing should be written.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_replace = Path.replace
+        tries: list[Path] = []
+
+        def other_program_writes(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            destination.write_bytes(b"consectetur adipiscing")
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", other_program_writes)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced") as caught:
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        monkeypatch.setattr(Path, "replace", real_replace)
+        assert str(caught.value) == (
+            "Lorem Ipsum - G.docx changed while it was being replaced; nothing was written. "
+            "A backup of the earlier version is in _backups. Run the command again."
+        )
+        assert len(tries) == 1
+        assert len(pauses) == 1
+        assert target.read_bytes() == b"consectetur adipiscing"
+        backup = tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+        assert _names(backup.parent) == [backup.name]
+
+    def test_a_target_changed_before_the_first_try_is_not_replaced(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file changes before the first replace, replace should never be called.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_write_temp = files._write_temp
+        tries: list[Path] = []
+
+        def write_temp_then_other_program_writes(folder: Path, data: bytes) -> Path:
+            temp = real_write_temp(folder, data)
+            target.write_bytes(b"consectetur adipiscing")
+            return temp
+
+        def count(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            return self
+
+        monkeypatch.setattr(files, "_write_temp", write_temp_then_other_program_writes)
+        monkeypatch.setattr(Path, "replace", count)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert tries == []
+        assert target.read_bytes() == b"consectetur adipiscing"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
+    def test_a_target_deleted_during_the_wait_is_not_recreated(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When another program deletes the file during the wait, nothing should be written.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        def other_program_deletes(self: Path, destination: Path) -> Path:
+            destination.unlink()
+            return _refuse(self, destination)
+
+        monkeypatch.setattr(Path, "replace", other_program_deletes)
+
+        # Act
+        with pytest.raises(WriteError, match="changed while it was being replaced"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert not target.exists()
+        backup = tmp_path / "_backups" / "Lorem Ipsum - G 2026-12-05.docx"
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["_backups"]
+
+    def test_an_unchanged_target_is_replaced_after_one_refused_try(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+    ) -> None:
+        """When the first try is refused and the file is untouched, the retry should replace it.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        real_replace = Path.replace
+        tries: list[Path] = []
+
+        def busy_once(self: Path, destination: Path) -> Path:
+            tries.append(destination)
+            if len(tries) == 1:
+                return _refuse(self, destination)
+            return real_replace(self, destination)
+
+        monkeypatch.setattr(Path, "replace", busy_once)
+
+        # Act
+        backup = replace_with_backup(target, b"dolor sit amet", now=_NOW)
+
+        # Assert
+        assert len(tries) == 2
+        assert pauses == [files.RENAME_WAIT]
+        assert target.read_bytes() == b"dolor sit amet"
+        assert backup is not None
+        assert backup.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx", "_backups"]
+
     def test_a_file_that_cannot_be_read(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

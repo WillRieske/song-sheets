@@ -794,7 +794,7 @@ git add src/songsheets/compose/__init__.py src/songsheets/compose/model.py src/s
 git commit -m "feat(compose): add the compose package, its results and text helpers"
 ```
 
-> **As built (`2e3a6b2`):** matches plan.
+> **As built (`2e3a6b2`):** diverged — `text.py` gains `present` (a blank directive value counts as missing) and `check_text` (refuses a character a Word file cannot hold, naming the place and the code point, never the words); the shared `lorem_license` fixture moves from `tests/compose_helpers.py` to `tests/unit/conftest.py`; reason: deep review part A Minor 1, 11, 12 and part B Important 4, fixed in `c017f93` and `4500d1d`.
 
 ---
 
@@ -1397,7 +1397,7 @@ git add src/songsheets/compose/sections.py tests/compose_helpers.py tests/unit/t
 git commit -m "feat(compose): name, skip, key and group a song's sections"
 ```
 
-> **As built (`1fe5c46`):** matches plan.
+> **As built (`1fe5c46`):** diverged — `section_names` refuses a counted name two sections would share; `skipped_sections` says "the song has no sections" and refuses a name given twice; `dropped_notes` names a section with no words alone; `words_key` turns punctuation into a space; `check_repeated_labels` compares labels with `casefold`; reason: deep review part A Minor 3, 6, 7 and 8, fixed in `b174a76`.
 
 ---
 
@@ -1415,8 +1415,16 @@ How a token is resolved:
 | `V`, `C`, `P`, `B`, `E`, `O` | `Verse`; `Chorus`, else `Refrain`; `Pre-Chorus`, else `Prechorus`; `Bridge`; `Ending`; `Outro` |
 | `I` | `Intro`, else `Instrumental`; with neither, no slide, reported |
 | `E`, `O` with no section | no slide, reported |
-| `R` | the next `Reading` section in the order written; `RR`, or no reading left, stops |
+| `R` | the next `Reading` section in the order written, leaving out any an `R<n>` has named; `RR`, or no reading left, stops |
+| `R2` (the user's answer of 2026-12-08, deep review part A, Minor 4) | the section labeled `Reading 2`; none, or `R2R2`, stops |
+| `C*` (the user's answer of 2026-12-08) | the section labeled `Chorus*`; a trailing `*` on any table letter adds it to the label |
 | any other (`PC`, `T`, `Int`) | the one section whose label has it as initials or starts with it, reported; none: a folder chart that has it is named; two: stops |
+
+A table letter or a guessed token names the first section that `--skip` leaves in; only when
+every section it could name is skipped does it name a skipped one, which then drops with its
+group (deep review part A, Important 1). The slide sheet adds the note `<label> is not in the
+road map, so it has no slide` for each kept section with words that no token names, by label
+and never by words (the user's answer of 2026-12-08).
 
 **Files:**
 
@@ -2397,7 +2405,7 @@ git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
 git commit -m "feat(compose): resolve road map tokens and order the lyrics sheets"
 ```
 
-> **As built (`59aef3c`):** matches plan.
+> **As built (`59aef3c`):** diverged — `Resolver` takes the skipped sections and names the first kept section a token could name (a skipped one only when every copy is skipped); `R<n>` names `Reading <n>` and leaves it out of what plain `R` takes, and `C*` names `Chorus*` (the user's decisions of 2026-12-08); a note is given once; `_written_order` gives each kept group's first kept section and both orders print that copy; the slide sheet notes each kept section with words that no token names (`<label> is not in the road map, so it has no slide`, the user's decision); with a road map, no words says "no section the road map names has words to print"; a reading written before every named section stays first on the congregation sheet; reason: deep review part A Important 1 and 2, Minor 4, 5, 9 and 10, fixed in `73d3b20` and `0a395e2`.
 
 ---
 
@@ -2887,7 +2895,7 @@ git add src/songsheets/compose/header.py tests/unit/test_compose_header.py
 git commit -m "feat(compose): build the header, road map line and CCLI line"
 ```
 
-> **As built (`6ce09f9`):** matches plan.
+> **As built (`6ce09f9`):** diverged — a blank `{title}`, `{composer}`, `{meta: ccli}`, `{copyright}`, `{x_roadmap}` or `{tempo}` counts as missing; a tempo holding `bpm` in any capitals gets no second `bpm`; `_COPYRIGHT_SIGN` has a docstring; each header text is checked for characters a Word file cannot hold; reason: deep review part A Minor 1, 2 and 13 and part B Important 4, fixed in `c017f93` and `0fd71c7`.
 
 ---
 
@@ -3717,7 +3725,7 @@ git add src/songsheets/compose/chordline.py tests/unit/test_compose_chordline.py
 git commit -m "feat(compose): spell, measure and place a chart's chord lines"
 ```
 
-> **As built (`837cf8e`):** matches plan.
+> **As built (`837cf8e`):** diverged — the width of the finished lyric line (cues included) and of the finished chord line (two spaces before a cue) is compared with the column, in every path; the off-syllable report reaches the notes without the quoted words; the error-wrapping block is one `_named` helper; text a Word file cannot hold is refused with its place and code point; reason: deep review part B Important 2, 3 and 4 and Minor 3 and 5, fixed in `4500d1d`.
 
 ---
 
@@ -4578,7 +4586,7 @@ git add src/songsheets/compose/chart.py tests/unit/test_compose_chart.py
 git commit -m "feat(compose): build numbers and keyed charts, key changes included"
 ```
 
-> **As built (`abdd0f6`):** matches plan.
+> **As built (`abdd0f6`):** diverged — the key-change cue and column two follow the key of the last section printed, so a skipped section in another key makes neither; blank `{x_roadmap}` and `{tempo}` are noted as missing; loose items outside the sections are numbered (`item 2 outside the sections`) and every cue, reading and note is checked for characters a Word file cannot hold; reason: deep review part B Important 1 and 4 and Minor 3 and part A Minor 1, fixed in `dd1e3f7`, `c017f93` and `0fd71c7`.
 
 ---
 
@@ -4926,7 +4934,7 @@ git add src/songsheets/compose/lyrics.py tests/unit/test_compose_lyrics.py
 git commit -m "feat(compose): build the slide and congregation lyrics sheets"
 ```
 
-> **As built (`d898ae0`):** matches plan.
+> **As built (`d898ae0`):** diverged — both lyrics sheets refuse a kept section whose words hold a character a Word file cannot hold, naming the section and line; a missing repeat marker size is a `ComposeError`, not a `ValueError`; the slide sheet carries the road map's "not in the road map" notes; reason: deep review part B Important 4 and Minor 6 and the user's decision of 2026-12-08, fixed in `0fd71c7` and `0a395e2`.
 
 ---
 
@@ -4941,7 +4949,7 @@ The source fixture was worked out from the keyed fixture copy, each chord at the
 nearest its measured position, each chord after the words at its distance in whole spaces
 (rule 8). Every lyric word is on `tests/fixtures/lorem_words.txt`; cues, labels and the
 copyright are structure, which `tests/fitness/test_fixtures_lorem_only.py` allows. The road
-map `V1-C-V2-C-V3-CC` is the one both chart fixtures carry since commit 136aa1e (open
+map in the source is the one both chart fixtures carry since commit 136aa1e (open
 question 2), and the numbers fixture's chords agree with the keyed fixture's since the same
 commit (open question 3).
 
@@ -5043,9 +5051,9 @@ The lyrics sheets are compared run for run. The charts are compared by measured 
 positions, from ``metrics`` widths: within 2.5 pt of the sample, and no chord reported off its
 syllable by more than 0.8 pt. The rendered comparison in LibreOffice comes with ``render``.
 
-Both chart copies carry the road map ``V1-C-V2-C-V3-CC`` and agree chord for chord, so
-each chart matches its copy in every line but the chord lines, and those are compared by
-chord names and positions. The chart copies were made before decision 12, so their cue
+The two chart copies share one road map and name the same chords.
+A built chart matches its copy in every line except the chord lines; those are compared
+by chord names and positions. The chart copies were made before decision 12, so their cue
 ordinal endings are put on the line first (:func:`ordinals_on_the_line`).
 """
 
@@ -5334,7 +5342,7 @@ git add src/songsheets/compose/__init__.py tests/fixtures/lorem_sample_source.ch
 git commit -m "test(compose): rebuild the four Lorem samples from one song source"
 ```
 
-> **As built (`8a22288`):** diverged — the numbers chart's `test_chords_are_within_the_sample_allowance` no longer asserts every chord within `SAMPLE_ALLOWANCE` (2500, unchanged): the numbers fixture's hand-placed chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, so those lines are pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE` (the set of lines over the allowance must equal it) and bounded by `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`; chord names still match on every line, no fixture edited; reason: the comparison was never run when the plan was written, the built chords pass `test_no_chord_is_off_its_syllable` and agree with the keyed sample, so the numbers sample is the outlier (controller ruling under the plan's "expect to adjust ... report any line that differs"; whether to re-place the numbers fixture's chords is the user's call).
+> **As built (`8a22288`):** diverged — the numbers chart's `test_chords_are_within_the_sample_allowance` no longer asserts every chord within `SAMPLE_ALLOWANCE` (2500, unchanged): the numbers fixture's hand-placed chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, so those lines are pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE` (the set of lines over the allowance must equal it) and bounded by `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`; chord names still match on every line, no fixture edited; reason: the comparison was never run when the plan was written, the built chords pass `test_no_chord_is_off_its_syllable` and agree with the keyed sample, so the numbers sample is the outlier (controller ruling under the plan's "expect to adjust ... report any line that differs"; whether to re-place the numbers fixture's chords is the user's call). Also: the test file's `lorem_license` import left and one docstring line was reworded so the song-word check passes (deep review part A Minor 12, `c017f93`).
 
 ---
 
@@ -5406,7 +5414,14 @@ are listed so nothing here has to change for them:
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 8 | `8a22288` | the numbers chart's `test_chords_are_within_the_sample_allowance` no longer asserts every chord within `SAMPLE_ALLOWANCE` (2500, unchanged): the numbers fixture's hand-placed chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, so those lines are pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE` (the set of lines over the allowance must equal it) and bounded by `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`; chord names still match on every line, no fixture edited; reason: the comparison was never run when the plan was written, the built chords pass `test_no_chord_is_off_its_syllable` and agree with the keyed sample, so the numbers sample is the outlier (controller ruling under the plan's "expect to adjust ... report any line that differs"; whether to re-place the numbers fixture's chords is the user's call). |
+| 1 | `2e3a6b2` | `text.py` gains `present` (a blank directive value counts as missing) and `check_text` (refuses a character a Word file cannot hold, naming the place and the code point, never the words); the shared `lorem_license` fixture moves from `tests/compose_helpers.py` to `tests/unit/conftest.py`; reason: deep review part A Minor 1, 11, 12 and part B Important 4, fixed in `c017f93` and `4500d1d`. |
+| 2 | `1fe5c46` | `section_names` refuses a counted name two sections would share; `skipped_sections` says "the song has no sections" and refuses a name given twice; `dropped_notes` names a section with no words alone; `words_key` turns punctuation into a space; `check_repeated_labels` compares labels with `casefold`; reason: deep review part A Minor 3, 6, 7 and 8, fixed in `b174a76`. |
+| 3 | `59aef3c` | `Resolver` takes the skipped sections and names the first kept section a token could name (a skipped one only when every copy is skipped); `R<n>` names `Reading <n>` and leaves it out of what plain `R` takes, and `C*` names `Chorus*` (the user's decisions of 2026-12-08); a note is given once; `_written_order` gives each kept group's first kept section and both orders print that copy; the slide sheet notes each kept section with words that no token names (`<label> is not in the road map, so it has no slide`, the user's decision); with a road map, no words says "no section the road map names has words to print"; a reading written before every named section stays first on the congregation sheet; reason: deep review part A Important 1 and 2, Minor 4, 5, 9 and 10, fixed in `73d3b20` and `0a395e2`. |
+| 4 | `6ce09f9` | a blank `{title}`, `{composer}`, `{meta: ccli}`, `{copyright}`, `{x_roadmap}` or `{tempo}` counts as missing; a tempo holding `bpm` in any capitals gets no second `bpm`; `_COPYRIGHT_SIGN` has a docstring; each header text is checked for characters a Word file cannot hold; reason: deep review part A Minor 1, 2 and 13 and part B Important 4, fixed in `c017f93` and `0fd71c7`. |
+| 5 | `837cf8e` | the width of the finished lyric line (cues included) and of the finished chord line (two spaces before a cue) is compared with the column, in every path; the off-syllable report reaches the notes without the quoted words; the error-wrapping block is one `_named` helper; text a Word file cannot hold is refused with its place and code point; reason: deep review part B Important 2, 3 and 4 and Minor 3 and 5, fixed in `4500d1d`. |
+| 6 | `abdd0f6` | the key-change cue and column two follow the key of the last section printed, so a skipped section in another key makes neither; blank `{x_roadmap}` and `{tempo}` are noted as missing; loose items outside the sections are numbered (`item 2 outside the sections`) and every cue, reading and note is checked for characters a Word file cannot hold; reason: deep review part B Important 1 and 4 and Minor 3 and part A Minor 1, fixed in `dd1e3f7`, `c017f93` and `0fd71c7`. |
+| 7 | `d898ae0` | both lyrics sheets refuse a kept section whose words hold a character a Word file cannot hold, naming the section and line; a missing repeat marker size is a `ComposeError`, not a `ValueError`; the slide sheet carries the road map's "not in the road map" notes; reason: deep review part B Important 4 and Minor 6 and the user's decision of 2026-12-08, fixed in `0fd71c7` and `0a395e2`. |
+| 8 | `8a22288` | the numbers chart's `test_chords_are_within_the_sample_allowance` no longer asserts every chord within `SAMPLE_ALLOWANCE` (2500, unchanged): the numbers fixture's hand-placed chords sit up to 4.4 pt from the built ones on chord lines 25, 27, 29, 33, 63 and 65, so those lines are pinned in `NUMBERS_FIXTURE_OFF_SYLLABLE` (the set of lines over the allowance must equal it) and bounded by `NUMBERS_FIXTURE_LARGEST_MOVE = 4448`; chord names still match on every line, no fixture edited; reason: the comparison was never run when the plan was written, the built chords pass `test_no_chord_is_off_its_syllable` and agree with the keyed sample, so the numbers sample is the outlier (controller ruling under the plan's "expect to adjust ... report any line that differs"; whether to re-place the numbers fixture's chords is the user's call). Also: the test file's `lorem_license` import left and one docstring line was reworded so the song-word check passes (deep review part A Minor 12, `c017f93`). |
 
 ## Resume State
 

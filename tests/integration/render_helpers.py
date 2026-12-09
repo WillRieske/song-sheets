@@ -62,9 +62,10 @@ def stop_if_running(pid_file: Path) -> None:
     """Clean up: end the stand-in whose id is in ``pid_file``, if there is one and it runs.
 
     The process is stopped only if it runs ``python.exe``, so a process id that Windows has
-    reused for another program is never touched.
+    reused for another program is never touched. A file that cannot be opened yet (a stand-in
+    still moving it into place) counts as no file.
     """
-    with contextlib.suppress(FileNotFoundError, ValueError):
+    with contextlib.suppress(FileNotFoundError, PermissionError, ValueError):
         terminate_process(int(pid_file.read_text(encoding="ascii")), "python.exe")
 
 

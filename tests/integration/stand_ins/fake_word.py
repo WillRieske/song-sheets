@@ -5,13 +5,15 @@ what it does:
 
 - ``export``: copy the file named by SONGSHEETS_TEST_FAKE_WORD_PDF to -Pdf, exit 0
 - ``nothing``: exit 0 without writing a PDF
-- ``missing``: exit 3, as the script does when Word is not installed
+- ``missing``: write ``none`` to -PidFile and exit 3, as the script does when Word is not
+  installed
 - ``hang``: sleep for ten minutes
 - ``fail``: exit 1 after writing the pid file, as the script does when a step throws
 - ``hang-early``: sleep for ten minutes without writing the pid file (Word hung in New-Object)
 
-In every mode but ``missing`` it first writes SONGSHEETS_TEST_FAKE_WORD_PID (the id of a
-process the test started, standing in for WINWORD.EXE) to -PidFile, or nothing when unset.
+In ``export``, ``nothing``, ``hang`` and ``fail`` it first writes SONGSHEETS_TEST_FAKE_WORD_PID
+to -PidFile as it is (the id of a process the test started, standing in for WINWORD.EXE,
+optionally with a start time or after ``keep``), or nothing when unset.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ def main() -> int:
     args = parser.parse_args()
     mode = os.environ["SONGSHEETS_TEST_FAKE_WORD"]
     if mode == "missing":
+        args.PidFile.write_text("none", encoding="ascii")
         sys.stderr.write("Word could not be started: stand-in\n")
         return 3
     if mode == "hang-early":

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import enum
 import logging
 import os
 import shutil
@@ -34,10 +35,12 @@ if sys.platform != "win32":
 __all__ = [
     "Finished",
     "Job",
+    "StopResult",
     "copy_to_new_file",
     "output_tail",
     "pid_alive",
     "run_limited",
+    "stop_process",
     "terminate_process",
     "work_folder",
 ]
@@ -122,6 +125,14 @@ _kernel32.QueryFullProcessImageNameW.argtypes = (
     wintypes.LPWSTR,
     ctypes.POINTER(wintypes.DWORD),
 )
+_kernel32.GetProcessTimes.restype = wintypes.BOOL
+_kernel32.GetProcessTimes.argtypes = (
+    wintypes.HANDLE,
+    ctypes.POINTER(wintypes.FILETIME),
+    ctypes.POINTER(wintypes.FILETIME),
+    ctypes.POINTER(wintypes.FILETIME),
+    ctypes.POINTER(wintypes.FILETIME),
+)
 _kernel32.CloseHandle.restype = wintypes.BOOL
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
 
@@ -202,6 +213,12 @@ def run_limited(
     `RenderFailedError` when it cannot be started or put in the job, or exits with anything
     but 0 (the error holds the exit code and the last lines it printed). When it ends, any
     process it left running is stopped too.
+
+    The time limit covers the program's output pipes as well as the program: one that exits
+    0 while a process it started keeps the pipes open is waited for until ``timeout_s`` and
+    then reported as timed out. Real ``soffice.com`` and ``gswin64c.exe`` do not do this
+    (checked 2026-12-08); a program that does needs its helper to close the pipes, or this
+    function needs a bounded drain after the program exits.
     """
     if timeout_s <= 0:
         raise ValueError(f"timeout_s must be more than 0, not {timeout_s}")
@@ -295,15 +312,21 @@ def _remove_folder(folder: Path, *, quiet: bool) -> None:
 
 
 @contextlib.contextmanager
-def work_folder() -> Iterator[Path]:
-    """Yield a new empty folder in the temporary folder, and remove it and its files after."""
+def work_folder(*, quiet_removal: bool = False) -> Iterator[Path]:
+    """Yield a new empty folder in the temporary folder, and remove it and its files after.
+
+    A folder Windows will not let go of for five seconds raises `OSError` when the block
+    ends normally. With ``quiet_removal`` it is logged (``work-folder-left``) instead, for a
+    caller whose block ends by handing back a finished result that an error would hide.
+    When the block raises, the folder is removed quietly either way.
+    """
     folder = Path(tempfile.mkdtemp(prefix=_WORK_PREFIX))
     try:
         yield folder
     except BaseException:
         _remove_folder(folder, quiet=True)
         raise
-    _remove_folder(folder, quiet=False)
+    _remove_folder(folder, quiet=quiet_removal)
 
 
 def copy_to_new_file(source: Path, dest: Path) -> None:
@@ -341,29 +364,75 @@ def _image_name(handle: int) -> str:
     return Path(buffer.value).name
 
 
-def terminate_process(pid: int, image_name: str, *, grace_s: float = 0.0) -> bool:
-    """Stop process ``pid`` if it still runs and its program file is named ``image_name``.
+def _created(handle: int) -> int | None:
+    """Return when a process handle's process started (a UTC FILETIME), or None if unknown."""
+    times = [wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
+    if not _kernel32.GetProcessTimes(handle, *(ctypes.byref(filetime) for filetime in times)):
+        return None
+    return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
 
-    Waits up to ``grace_s`` seconds for it to end by itself first. The name is compared
-    without regard to case, so a process id that Windows has given to another program is
-    never stopped. Returns True only when this call stopped the process.
+
+class StopResult(enum.Enum):
+    """What `stop_process` did. Each value is the reason a log event gives."""
+
+    STOPPED = "stopped"
+    NOT_RUNNING = "not running, or cannot be opened"
+    OTHER_PROGRAM = "its id now runs another program"
+    OTHER_PROCESS = "its id now belongs to a process with another start time"
+    START_UNKNOWN = "its start time cannot be read"
+    ENDED = "it ended by itself"
+    FAILED = "Windows refused to stop it"
+
+
+def stop_process(
+    pid: int, image_name: str, *, grace_s: float = 0.0, created: int | None = None
+) -> StopResult:
+    """Stop process ``pid`` if it still runs and is the process meant, and say what happened.
+
+    The process is the one meant when its program file is named ``image_name`` (compared
+    without regard to case) and, when ``created`` is given, it started at that time (a UTC
+    FILETIME, as PowerShell's ``StartTime.ToFileTimeUtc()`` gives it). Both are checked on
+    the handle that would stop it, so a process id Windows has given to another program or
+    another process is never stopped; a start time that cannot be read refuses too. Then it
+    waits up to ``grace_s`` seconds for the process to end by itself.
     """
     access = _PROCESS_TERMINATE | _PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE
     handle = _kernel32.OpenProcess(access, False, pid)
     if not handle:
-        return False
+        return StopResult.NOT_RUNNING
     try:
+        # An ended process no longer gives its program file name, so this is asked first.
+        if _kernel32.WaitForSingleObject(handle, 0) == _WAIT_OBJECT_0:
+            return StopResult.ENDED
         if _image_name(handle).lower() != image_name.lower():
-            return False
+            return StopResult.OTHER_PROGRAM
+        if created is not None:
+            started = _created(handle)
+            if started is None:
+                return StopResult.START_UNKNOWN
+            if started != created:
+                return StopResult.OTHER_PROCESS
         if _kernel32.WaitForSingleObject(handle, int(max(grace_s, 0.0) * 1000)) == _WAIT_OBJECT_0:
-            return False
+            return StopResult.ENDED
         if not _kernel32.TerminateProcess(handle, 1):
             _log.warning(
                 "process-terminate-failed",
                 extra={"pid": pid, "image_name": image_name, "error": ctypes.get_last_error()},
             )
-            return False
+            return StopResult.FAILED
         _kernel32.WaitForSingleObject(handle, int(_KILL_WAIT_S * 1000))
-        return True
+        return StopResult.STOPPED
     finally:
         _kernel32.CloseHandle(handle)
+
+
+def terminate_process(
+    pid: int, image_name: str, *, grace_s: float = 0.0, created: int | None = None
+) -> bool:
+    """Stop process ``pid`` as `stop_process` does; return True only when this call stopped it.
+
+    Waits up to ``grace_s`` seconds for it to end by itself first. A process whose program
+    file is not named ``image_name``, or, when ``created`` is given, that did not start at
+    that time, is never stopped.
+    """
+    return stop_process(pid, image_name, grace_s=grace_s, created=created) is StopResult.STOPPED

@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from songsheets.render import word
-from songsheets.render.errors import ProgramMissingError, RenderFailedError, RenderTimeoutError
+from songsheets.render.errors import (
+    ProgramMissingError,
+    RenderFailedError,
+    RenderTimeoutError,
+    WordLeftRunningWarning,
+)
 from songsheets.render.process import pid_alive, run_limited
 from songsheets.render.programs import POWERSHELL, find_program
 from songsheets.render.word import WordHost, word_to_pdf
@@ -99,6 +104,8 @@ class TestWordToPdf:
         # Arrange
         monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "hang")
         monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD_PID", str(fake_word_process))
+        # A grace longer than the whole test may take: it must not be waited after a limit.
+        monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 120.0)
         out_dir = _out(tmp_path)
         started = time.monotonic()
 
@@ -135,6 +142,32 @@ class TestWordToPdf:
 
         # Assert
         assert wait_for_gone(fake_word_process)
+
+    def test_a_kept_word_is_left_running_and_reported(
+        self,
+        tmp_path: Path,
+        host: WordHost,
+        fake_word_process: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When the script kept Word (it holds another document), word_to_pdf should not stop it.
+
+        Function under test: :func:`songsheets.render.word.word_to_pdf`
+        """
+        # Arrange
+        made = tmp_path / "made.pdf"
+        made.write_bytes(FAKE_PDF)
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "export")
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD_PDF", str(made))
+        monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD_PID", f"keep {fake_word_process}")
+
+        # Act
+        with pytest.warns(WordLeftRunningWarning, match=str(fake_word_process)):
+            pdf = word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host)
+
+        # Assert
+        assert pdf.read_bytes() == FAKE_PDF
+        assert pid_alive(fake_word_process)
 
     def test_missing_word_is_reported(
         self, tmp_path: Path, host: WordHost, monkeypatch: pytest.MonkeyPatch
@@ -228,27 +261,30 @@ class TestWordToPdf:
         assert caught.value.left_running == ()
         assert wait_for_gone(fake_word_process)
 
-    def test_a_single_stray_is_stopped_when_the_pid_file_is_empty(
+    def test_a_single_stray_is_left_running_when_the_script_finished_with_an_empty_pid_file(
         self,
         tmp_path: Path,
         host: WordHost,
         fake_word_process: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """When the script names no Word (empty pid file), word_to_pdf should stop the one stray.
+        """When the script finished naming no Word, word_to_pdf should not stop the one stray.
 
         Function under test: :func:`songsheets.render.word.word_to_pdf`
         """
         # Arrange: no SONGSHEETS_TEST_FAKE_WORD_PID, so the stand-in writes an empty file.
+        # The script ended by itself, so it has quit its own Word: the stray may be another
+        # program's.
         monkeypatch.setenv("SONGSHEETS_TEST_FAKE_WORD", "fail")
         monkeypatch.setattr(word, "stray_pids", lambda before, after: [fake_word_process])
+        monkeypatch.setattr(word, "_WORD_QUIT_GRACE_S", 0.5)
 
         # Act
         with pytest.raises(RenderFailedError):
             word_to_pdf(KEYED_SAMPLE, _out(tmp_path), host=host)
 
         # Assert
-        assert wait_for_gone(fake_word_process)
+        assert pid_alive(fake_word_process)
 
     def test_several_strays_are_all_left_and_named(
         self,
@@ -362,4 +398,4 @@ class TestWordScript:
         with pytest.raises(RenderFailedError) as caught:
             run_limited(POWERSHELL.name, args, timeout_s=60)
         assert caught.value.exit_code == word.WORD_MISSING_EXIT
-        assert not (tmp_path / "word.pid").exists()
+        assert (tmp_path / "word.pid").read_text(encoding="ascii").strip() == "none"

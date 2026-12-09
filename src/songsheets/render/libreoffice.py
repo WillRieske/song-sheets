@@ -61,8 +61,8 @@ def convert(
     Without ``profile`` the call builds and removes a profile of its own; a ``profile``
     whose `libreoffice_profile` block has ended raises `ValueError`. Time spent waiting for
     a shared profile's lock does not count toward ``timeout_s``. If removing the work folder
-    fails after the result was copied, the target stays behind and a retry raises
-    `FileExistsError`.
+    fails after the result was copied, the failure is logged (``work-folder-left``) and the
+    target is returned.
     """
     suffix = source.suffix.lower()
     if suffix not in _SOURCES:
@@ -79,11 +79,14 @@ def convert(
     if profile is not None and not profile.folder.parent.is_dir():
         raise ValueError(f"the LibreOffice profile at {profile.folder} was already removed")
     soffice = find_program(LIBREOFFICE)
-    with work_folder() as work, contextlib.ExitStack() as turn:
+    with work_folder(quiet_removal=True) as work, contextlib.ExitStack() as turn:
         if profile is None:
             profile = LibreOfficeProfile(work / "profile")
         else:
             turn.enter_context(profile.lock)
+            # The block that made the profile may have ended while this call waited.
+            if not profile.folder.parent.is_dir():
+                raise ValueError(f"the LibreOffice profile at {profile.folder} was already removed")
         copy = work / f"input{suffix}"
         shutil.copyfile(source, copy)
         out = work / "out"

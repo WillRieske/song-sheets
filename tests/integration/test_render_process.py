@@ -15,15 +15,19 @@ from typing import BinaryIO
 
 import pytest
 
+from songsheets.render import process
 from songsheets.render.errors import RenderFailedError, RenderTimeoutError
 from songsheets.render.process import (
+    StopResult,
     copy_to_new_file,
     output_tail,
     pid_alive,
     run_limited,
+    stop_process,
     terminate_process,
     work_folder,
 )
+from songsheets.render.programs import POWERSHELL, find_program
 from tests.integration.render_helpers import (
     SLEEPER,
     contained,
@@ -280,6 +284,67 @@ class TestWorkFolder:
         assert not folder.exists()
 
 
+class TestWorkFolderRemovalFailure:
+    """Tests of work_folder when the folder cannot be removed."""
+
+    @staticmethod
+    def _refuse_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make every folder removal fail at once, with no waiting."""
+
+        def refuse(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError("locked")
+
+        monkeypatch.setattr(process, "_REMOVE_RETRY_S", 0.0)
+        monkeypatch.setattr(shutil, "rmtree", refuse)
+
+    def test_a_removal_that_fails_raises_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the folder cannot be removed, work_folder should raise by default.
+
+        Function under test: :func:`songsheets.render.process.work_folder`
+        """
+        # Arrange
+        real_rmtree = shutil.rmtree
+        self._refuse_removal(monkeypatch)
+        folder: Path | None = None
+
+        # Act
+        try:
+            with pytest.raises(PermissionError, match="locked"), work_folder() as folder:
+                pass
+        finally:
+            monkeypatch.undo()
+            if folder is not None:
+                real_rmtree(folder)
+
+    def test_a_removal_that_fails_is_logged_when_the_result_is_out(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """When quiet_removal is set and removal fails, work_folder should log and go on.
+
+        Function under test: :func:`songsheets.render.process.work_folder`
+        """
+        # Arrange
+        real_rmtree = shutil.rmtree
+        self._refuse_removal(monkeypatch)
+        folder: Path | None = None
+
+        # Act
+        try:
+            with (
+                caplog.at_level(logging.WARNING, logger="songsheets.render"),
+                work_folder(quiet_removal=True) as folder,
+            ):
+                pass
+
+            # Assert
+            assert [record.message for record in caplog.records] == ["work-folder-left"]
+            assert getattr(caplog.records[0], "folder", None) == str(folder)
+        finally:
+            monkeypatch.undo()
+            if folder is not None:
+                real_rmtree(folder)
+
+
 class TestOutputTail:
     """Tests of output_tail."""
 
@@ -492,3 +557,125 @@ class TestTerminateProcess:
 
         # Assert
         assert not stopped
+
+    def test_the_start_time_powershell_reports_matches(self, tmp_path: Path) -> None:
+        """When given the start time word_export.ps1 writes, terminate_process should stop it.
+
+        Function under test: :func:`songsheets.render.process.terminate_process`
+        """
+        # Arrange
+        pid_file = tmp_path / "sleeper.pid"
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
+            pid = wait_for_pid(pid_file)
+            created = _start_time(pid)
+
+            # Act
+            stopped = terminate_process(pid, "python.exe", created=created)
+
+            # Assert
+            assert stopped
+            assert wait_for_gone(pid)
+
+    def test_another_start_time_is_refused(self, tmp_path: Path) -> None:
+        """When the start time differs (a reused id), terminate_process should not stop it.
+
+        Function under test: :func:`songsheets.render.process.terminate_process`
+        """
+        # Arrange
+        pid_file = tmp_path / "sleeper.pid"
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
+            pid = wait_for_pid(pid_file)
+            created = _start_time(pid)
+
+            # Act
+            stopped = terminate_process(pid, "python.exe", created=created + 1)
+
+            # Assert
+            assert not stopped
+            assert pid_alive(pid)
+
+
+class TestStopProcess:
+    """Tests of stop_process."""
+
+    def test_a_stopped_process_is_reported_as_stopped(self, tmp_path: Path) -> None:
+        """When the process is stopped, stop_process should return STOPPED.
+
+        Function under test: :func:`songsheets.render.process.stop_process`
+        """
+        # Arrange
+        pid_file = tmp_path / "sleeper.pid"
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
+            pid = wait_for_pid(pid_file)
+
+            # Act
+            result = stop_process(pid, "python.exe")
+
+            # Assert
+            assert result is StopResult.STOPPED
+            assert wait_for_gone(pid)
+
+    def test_another_start_time_is_reported(self, tmp_path: Path) -> None:
+        """When the start time differs, stop_process should return OTHER_PROCESS.
+
+        Function under test: :func:`songsheets.render.process.stop_process`
+        """
+        # Arrange
+        pid_file = tmp_path / "sleeper.pid"
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
+            pid = wait_for_pid(pid_file)
+
+            # Act
+            result = stop_process(pid, "python.exe", created=_start_time(pid) - 1)
+
+            # Assert
+            assert result is StopResult.OTHER_PROCESS
+            assert pid_alive(pid)
+
+    def test_another_program_is_reported(self, tmp_path: Path) -> None:
+        """When the image name differs, stop_process should return OTHER_PROGRAM.
+
+        Function under test: :func:`songsheets.render.process.stop_process`
+        """
+        # Arrange
+        pid_file = tmp_path / "sleeper.pid"
+        with contained(_sleeper("--seconds", "600", "--pid-file", str(pid_file))):
+            pid = wait_for_pid(pid_file)
+
+            # Act
+            result = stop_process(pid, "WINWORD.EXE")
+
+            # Assert
+            assert result is StopResult.OTHER_PROGRAM
+            assert pid_alive(pid)
+
+    def test_a_process_that_ended_is_reported(self) -> None:
+        """When the process has already exited, stop_process should return ENDED.
+
+        Function under test: :func:`songsheets.render.process.stop_process`
+        """
+        # Arrange: the Popen object keeps its handle open, so the id cannot be reused yet.
+        process = subprocess.Popen([sys.executable, "-c", "pass"])
+        process.wait(timeout=60)
+
+        # Act
+        result = stop_process(process.pid, "python.exe")
+
+        # Assert
+        assert result is StopResult.ENDED
+
+
+def _start_time(pid: int) -> int:
+    """Return the start time of ``pid`` as ``word_export.ps1`` writes it (a UTC FILETIME)."""
+    finished = run_limited(
+        POWERSHELL.name,
+        [
+            str(find_program(POWERSHELL)),
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            f"(Get-Process -Id {pid}).StartTime.ToFileTimeUtc()",
+        ],
+        timeout_s=60,
+    )
+    return int(finished.stdout.strip())

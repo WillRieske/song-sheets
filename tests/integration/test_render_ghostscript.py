@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from songsheets.docx_io import to_bytes
+from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run, to_bytes
 from songsheets.render import ghostscript
 from songsheets.render.errors import ProgramMissingError, RenderFailedError
 from songsheets.render.ghostscript import characters, page_count, page_images
@@ -23,6 +23,7 @@ pytestmark = pytest.mark.xdist_group(name="render")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 LETTER_WIDTH = 612_000  # millipoints
 LETTER_HEIGHT = 792_000
+DOUBLE_FLAT = chr(0x1D12B)
 
 
 @pytest.fixture(scope="module")
@@ -44,6 +45,19 @@ def chart_pdf(tmp_path_factory: pytest.TempPathFactory, profile: LibreOfficeProf
     folder = tmp_path_factory.mktemp("chart")
     docx = folder / "chart.docx"
     docx.write_bytes(to_bytes(lorem_chart(120)))
+    out = folder / "out"
+    out.mkdir()
+    return convert(docx, out, "pdf", profile=profile)
+
+
+@pytest.fixture(scope="module")
+def double_flat_pdf(tmp_path_factory: pytest.TempPathFactory, profile: LibreOfficeProfile) -> Path:
+    """A one-line PDF whose chord is a double flat, a character outside the Basic Plane."""
+    folder = tmp_path_factory.mktemp("double-flat")
+    line = Line(runs=(Run("B" + DOUBLE_FLAT, 12, font="Segoe UI Symbol"),), break_size=12)
+    document = Document(paragraphs=(Paragraph(lines=(line,)),), page=PageSetup(), default_size=12)
+    docx = folder / "double-flat.docx"
+    docx.write_bytes(to_bytes(document))
     out = folder / "out"
     out.mkdir()
     return convert(docx, out, "pdf", profile=profile)
@@ -84,13 +98,18 @@ class TestPageCount:
         """
         assert page_count(chart_pdf) == 3
 
-    def test_parentheses_in_the_path_are_escaped(self, tmp_path: Path, sample_pdf: Path) -> None:
-        """When the folder name holds parentheses, page_count should still read the file.
+    @pytest.mark.parametrize(
+        "name", ["lorem (ipsum", "lorem ) (ipsum", "lorem;ipsum", "lorem%dipsum"]
+    )
+    def test_odd_characters_in_the_pdfs_folder_name_are_read(
+        self, tmp_path: Path, sample_pdf: Path, name: str
+    ) -> None:
+        """When the PDF's folder name holds ( ) ; or %d, page_count should still read the file.
 
         Function under test: :func:`songsheets.render.ghostscript.page_count`
         """
-        # Arrange
-        folder = tmp_path / "lorem (ipsum) dolor"
+        # Arrange: Ghostscript splits --permit-file-read at ";", so the file is copied first.
+        folder = tmp_path / name
         folder.mkdir()
         pdf = folder / "x.pdf"
         shutil.copyfile(sample_pdf, pdf)
@@ -100,6 +119,26 @@ class TestPageCount:
 
         # Assert
         assert count == 1
+
+    @pytest.mark.parametrize("name", ["lorem (ipsum", "lorem ) (ipsum", "lorem;ipsum"])
+    def test_odd_characters_in_the_temporary_folder_are_read(
+        self, tmp_path: Path, sample_pdf: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        """When the temporary folder's name holds ( ) or ;, page_count should still work.
+
+        Function under test: :func:`songsheets.render.ghostscript.page_count`
+        """
+        # Arrange
+        temp = tmp_path / name
+        temp.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+        # Act
+        count = page_count(sample_pdf)
+
+        # Assert
+        assert count == 1
+        assert list(temp.iterdir()) == []
 
     def test_a_non_ascii_folder_name_is_read(self, tmp_path: Path, sample_pdf: Path) -> None:
         """When the folder name holds non-ASCII letters, page_count should still read the file.
@@ -328,6 +367,19 @@ class TestCharacters:
         assert flats[0].font == "SegoeUISymbol"
         assert "C&D <x> \"q\" 'a'" in text
         assert "Lorem ipsum dolor sit amet" in text
+
+    def test_a_character_outside_the_basic_plane_comes_through_whole(
+        self, double_flat_pdf: Path
+    ) -> None:
+        """When a chord is a double flat, characters should give U+1D12B, not two U+FFFD.
+
+        Function under test: :func:`songsheets.render.ghostscript.characters`
+        """
+        # Arrange & Act
+        text = "".join(char.text for char in characters(double_flat_pdf)[0].chars)
+
+        # Assert
+        assert text == "B" + DOUBLE_FLAT
 
     def test_every_character_is_on_the_page(self, chart_pdf: Path) -> None:
         """When the chart is read, characters should place every character on the page.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from .errors import RenderFailedError
@@ -15,6 +16,7 @@ __all__ = [
     "MIN_IMAGE_DPI",
     "POSITION_DPI",
     "characters",
+    "check_image_dpi",
     "page_count",
     "page_images",
 ]
@@ -35,9 +37,12 @@ def _require_pdf(pdf: Path) -> None:
         raise FileNotFoundError(f"{pdf} does not exist")
 
 
-def _postscript_string(text: str) -> str:
-    """Return ``text`` escaped to sit inside a PostScript string in parentheses."""
-    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+def check_image_dpi(dpi: int) -> None:
+    """Raise `TypeError` unless ``dpi`` is an int (not a bool), `ValueError` unless 10 to 600."""
+    if isinstance(dpi, bool) or not isinstance(dpi, int):
+        raise TypeError(f"dpi must be an int, not {type(dpi).__name__}")
+    if not MIN_IMAGE_DPI <= dpi <= MAX_IMAGE_DPI:
+        raise ValueError(f"dpi must be {MIN_IMAGE_DPI} to {MAX_IMAGE_DPI}, not {dpi}")
 
 
 def _output_name(folder: Path, name: str) -> str:
@@ -50,27 +55,36 @@ def _output_name(folder: Path, name: str) -> str:
 
 
 def page_count(pdf: Path, *, timeout_s: float = GHOSTSCRIPT_TIMEOUT_S) -> int:
-    """Return the number of pages in ``pdf``, from its page tree."""
+    """Return the number of pages in ``pdf``, from its page tree.
+
+    Ghostscript reads a copy named ``in.pdf`` in a work folder it runs in, and is permitted
+    to read only that name: it splits ``--permit-file-read`` at every ``;``, so the PDF's own
+    path (which may hold one) cannot be passed. Raises `RenderFailedError` when the answer
+    is not a number or is 0 (Ghostscript exits 0 for a file that is not a PDF).
+    """
     _require_pdf(pdf)
     gs = find_program(GHOSTSCRIPT)
-    path = pdf.resolve().as_posix()
-    with work_folder() as work:
+    with work_folder(quiet_removal=True) as work:
+        shutil.copyfile(pdf, work / "in.pdf")
         finished = run_limited(
             GHOSTSCRIPT.name,
             [
                 str(gs),
                 "-q",
                 "-dNODISPLAY",
-                f"--permit-file-read={path}",
+                "--permit-file-read=in.pdf",
                 "-c",
-                f"({_postscript_string(path)}) (r) file runpdfbegin pdfpagecount = quit",
+                "(in.pdf) (r) file runpdfbegin pdfpagecount = quit",
             ],
             timeout_s=timeout_s,
+            cwd=work,
             temp_dir=work,
         )
     text = finished.stdout.strip()
     if not text.isdigit():
         raise RenderFailedError(GHOSTSCRIPT.name, 0, f"gave {text!r} as the page count")
+    if int(text) == 0:
+        raise RenderFailedError(GHOSTSCRIPT.name, 0, f"found no pages in {pdf.name}")
     return int(text)
 
 
@@ -84,10 +98,7 @@ def page_images(
     wrote are removed.
     """
     _require_pdf(pdf)
-    if isinstance(dpi, bool) or not isinstance(dpi, int):
-        raise TypeError(f"dpi must be an int, not {type(dpi).__name__}")
-    if not MIN_IMAGE_DPI <= dpi <= MAX_IMAGE_DPI:
-        raise ValueError(f"dpi must be {MIN_IMAGE_DPI} to {MAX_IMAGE_DPI}, not {dpi}")
+    check_image_dpi(dpi)
     if not out_dir.is_dir():
         raise NotADirectoryError(f"{out_dir} is not a folder")
     count = page_count(pdf, timeout_s=timeout_s)
@@ -98,7 +109,7 @@ def page_images(
             f"{', '.join(taken)} already exist in {out_dir}; render never replaces a file"
         )
     gs = find_program(GHOSTSCRIPT)
-    with work_folder() as work:
+    with work_folder(quiet_removal=True) as work:
         run_limited(
             GHOSTSCRIPT.name,
             [
@@ -136,7 +147,7 @@ def characters(pdf: Path, *, timeout_s: float = GHOSTSCRIPT_TIMEOUT_S) -> tuple[
     """Return every page of ``pdf`` with the position of each character on it."""
     _require_pdf(pdf)
     gs = find_program(GHOSTSCRIPT)
-    with work_folder() as work:
+    with work_folder(quiet_removal=True) as work:
         run_limited(
             GHOSTSCRIPT.name,
             [

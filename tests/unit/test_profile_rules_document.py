@@ -16,7 +16,7 @@ from songsheets.profile import (
     SLIDE_LYRICS,
     SheetProfile,
 )
-from tests.rules_document import section
+from tests.rules_document import section, table_rows
 
 pytestmark = pytest.mark.local
 
@@ -31,22 +31,18 @@ def _flat(number: str) -> str:
 def _cell(number: str, row_name: str, column: int, name_column: int) -> str:
     """Return one cell of the table row in a section whose name cell is ``row_name``.
 
-    The section's table lines are searched in order after the first two (the header row and
-    the ``|---|`` separator). Bold and code marks are removed from every cell. The name must
+    The section's table rows are searched in order (``table_rows`` drops the header row and
+    the ``|---|`` separator and removes bold and code marks from every cell). The name must
     match the whole cell. A name ending in ``*`` is a deliberate prefix and must match exactly
     one row. When a whole-cell name matches several rows (the spacer rows of a table), they
     must all give the same cell. Fails the test when nothing matches or the rows disagree.
     """
     prefix = row_name.endswith("*")
     wanted = row_name.removesuffix("*")
-    table_lines = [line for line in section(number) if line.startswith("|")]
     found: list[str] = []
-    for line in table_lines[2:]:
-        cells = [
-            cell.strip().replace("`", "").replace("**", "") for cell in line.strip("|\n").split("|")
-        ]
+    for cells in table_rows(number):
         if len(cells) <= max(column, name_column):
-            pytest.fail(f"section {number} row {line!r} has too few cells for {row_name!r}")
+            pytest.fail(f"section {number} row {cells!r} has too few cells for {row_name!r}")
         name = cells[name_column]
         if name.startswith(wanted) if prefix else name == wanted:
             found.append(cells[column])
@@ -291,17 +287,25 @@ class TestPageValues:
         )
         gap = _search(r"two columns with a ([\d.]+) in gap", item)
         top, left, right, bottom = (round(float(v) * 1440) for v in margins.groups())
+        paper = _numbers(_cell("1.1", "Paper", 1, 0), r"\((\d+) x (\d+)\)")
         sheet = PACKET_LYRICS
 
         # Act
         found = (
+            (sheet.page_width, sheet.page_height),
             (sheet.margin_top, sheet.margin_left, sheet.margin_right, sheet.margin_bottom),
             sheet.column_gap,
             sheet.columns,
         )
 
         # Assert
-        assert found == ((top, left, right, bottom), round(float(gap.group(1)) * 1440), 2)
+        assert "US Letter" in item
+        assert found == (
+            tuple(paper),
+            (top, left, right, bottom),
+            round(float(gap.group(1)) * 1440),
+            2,
+        )
 
 
 class TestPlacementConstants:

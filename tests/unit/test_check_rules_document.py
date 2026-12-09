@@ -14,7 +14,7 @@ import pytest
 
 from songsheets.check import Format, Kind, Sheet, allowed_formats, check_document, kind_from_name
 from songsheets.docx_io import read_docx
-from tests.rules_document import RULES_DOC_ENV, rules_text, section
+from tests.rules_document import RULES_DOC_ENV, rules_text, table_rows
 
 pytestmark = pytest.mark.local
 
@@ -29,24 +29,26 @@ SAMPLES = (
 )
 
 
-def _table_formats(*, large_print_only: bool = False) -> set[Format]:
+def _table_formats(
+    *, large_print_only: bool = False, element_has: str | None = None
+) -> set[Format]:
     """Return the format of every row of rules document section 4 that a run can have.
 
     The spacer row is a line break, not a run, and the two footer rows are the combined
     file's footer, which ``check_footer`` judges; all three are left out. Rows whose element
     says "large print only" are returned alone with ``large_print_only``, and left out
-    otherwise.
+    otherwise. With ``element_has``, only rows whose element holds that text are returned.
     """
-    rows = [line for line in section("4") if line.startswith("|")][2:]
     found: set[Format] = set()
-    for row in rows:
-        cells = [cell.strip().replace("`", "") for cell in row.strip().strip("|").split("|")]
-        if len(cells) < 5:
+    for row in table_rows("4"):
+        if len(row) < 5:
             pytest.fail(f"section 4 row {row!r} has fewer than five cells")
-        element, bold, italic, size, other = cells[:5]
+        element, bold, italic, size, other = row[:5]
         if element == "Spacer line break" or "footer" in element:
             continue
         if (LARGE_PRINT_ONLY in element.lower()) != large_print_only:
+            continue
+        if element_has is not None and element_has not in element:
             continue
         found.add(
             Format(
@@ -76,6 +78,44 @@ class TestAllowedFormatsAgainstTheRules:
 
         # Assert
         assert ours == listed
+
+    @pytest.mark.parametrize(
+        "kind",
+        [Kind(Sheet.KEYED_CHART), Kind(Sheet.SLIDE_LYRICS), Kind(Sheet.CONGREGATION_LYRICS)],
+        ids=["chart", "slide lyrics", "congregation lyrics"],
+    )
+    def test_each_kind_stays_inside_the_table(self, kind: Kind) -> None:
+        """When one kind's formats are read, allowed_formats should give only rows of section 4.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Arrange
+        listed = _table_formats()
+
+        # Act
+        ours = allowed_formats(kind)
+
+        # Assert
+        assert ours <= listed
+
+    def test_slide_only_rows(self) -> None:
+        """When section 4's slide lyrics rows are read, only a slide lyrics sheet should allow them.
+
+        A congregation sheet has no repeat marker and no blank-slide note.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Arrange
+        slide_rows = _table_formats(element_has="slide lyrics sheet")
+        slide = allowed_formats(Kind(Sheet.SLIDE_LYRICS))
+        congregation = allowed_formats(Kind(Sheet.CONGREGATION_LYRICS))
+
+        # Act
+        only = slide_rows - congregation
+
+        # Assert
+        assert slide_rows <= slide
+        assert only
 
     def test_the_large_print_only_row(self) -> None:
         """When section 4's large print only row is read, a large print chart should allow it.

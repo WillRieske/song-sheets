@@ -4888,7 +4888,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto -
 Expected: every command passes. The `local` tests need `SONGSHEETS_RULES_DOC` set to the
 rules document's path; unset, they fail by design.
 
-- [ ] **Update the spec and the README Status**
+- [x] **Update the spec and the README Status**
 
 These are shared files; keep each change to its own lines. In the spec, mark build-order
 step 8's rules part done in the plans table (section 11, the rule checker row's State). In
@@ -4905,11 +4905,6 @@ git commit -m "docs: mark the rule checker built"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
-
-> **Done in part (2026-12-09):** the README Status row is updated; the spec edit is
-> outstanding, because the no-song-words commit hook currently rejects any commit that touches
-> the spec (one of its lines collides with a file in the user's folders; the user is deciding).
-> Tick this step once the spec's plans table marks step 8's rules part done.
 
 ## Open questions for the user
 
@@ -4981,8 +4976,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## Resume State
 
-- Last completed task: Task 8: Page count, the report and `check_file`
-- Commit SHA: 2fc83b5
-- Checkboxes: 64/65 ticked
-- Next task: none (plan complete except the spec step; see caveats)
-- Known-failing tests / caveats: one step outstanding: the spec half of "Update the spec and the README Status" (mark build step 8's rules part done in the spec's section 11 plans table). The no-song-words hook rejects any commit touching the spec while the user decides on its line 1965; the README half is done. Tick that step and set the spec's Status once the spec edit lands. Final gate: 2421 passed (no testmon, -n auto, local included). Parked for the user (behavior, not changed): a song-name tail starting with a bare A-G word is read as a key; `(large print)` is ignored on lyrics sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts as a chord-only line. `gate-progress.log` is appended by every wave-1 branch: keep both sides on merge.
+- Last completed task: Task 9: The `sheets check` command (depends on the `render` plan)
+- Commit SHA: be1a8df
+- Checkboxes: 65/65 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none blocking. Final gate: 2421 passed (no testmon, -n auto, local included). Parked for the user (behavior, not changed): a song-name tail starting with a bare A-G word is read as a key; `(large print)` is ignored on lyrics sheets; `looks_like_label` tests only the first token; a single chord over a lyric counts as a chord-only line. `gate-progress.log` is appended by every wave-1 branch: keep both sides on merge.

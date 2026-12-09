@@ -70,7 +70,7 @@ def _header_end(lines: Sequence[SourceLine], roles: Sequence[Role], start: int) 
         role = roles[end]
         if role in (Role.BLANK, Role.CHORDS, Role.CCLI):
             return end
-        if role is Role.LABEL and read_label(split_cue(lines[end].text)[0]).known:
+        if role is Role.LABEL and looks_like_label(lines[end].text):
             return end
         end += 1
     return end

@@ -864,6 +864,54 @@ class TestReadChart:
         assert result.song.roadmap == "V1-C"
         assert result.song.key == "G"
 
+    def test_a_header_line_that_starts_with_a_section_word_does_not_end_the_header(self) -> None:
+        """When a bold header line starts with a section word, read_chart should read on.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem Ipsum"),
+            authors("Dolor Sit"),
+            label("Bridge Lorem"),
+            roadmap("V1-C", tempo="64", key="G"),
+            spacer(),
+            label("Verse 1"),
+            lyric("Lorem ipsum"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.roadmap == "V1-C"
+        assert result.song.key == "G"
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1"]
+        assert (NoteKind.LEFT_OUT, "line 3: a header line that was not placed") in notes_of(result)
+
+    def test_a_label_line_ends_the_header(self) -> None:
+        """When a real label line follows the title, read_chart should start the body there.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem Ipsum"),
+            label("Verse 1"),
+            lyric("Lorem ipsum"),
+            spacer(),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.title == "Lorem Ipsum"
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1"]
+
     def test_a_file_that_starts_with_a_chord_line_has_no_title(self) -> None:
         """When the first line is a chord line, read_chart should not take it as the title.
 

@@ -7,8 +7,7 @@ syllable by more than 0.8 pt. The rendered comparison in LibreOffice comes with 
 The two chart copies share one road map and name the same chords.
 A built chart matches its copy in every line except the chord lines; those are compared
 by chord names and positions. The numbers sample does not agree on the lines of
-``NUMBERS_FIXTURE_OFF_SYLLABLE`` (hand-placed chords off their syllables) and
-``NUMBERS_CHORD_AFTER_THE_WORDS`` (rule 8 distance); each set has its own bound. The chart
+``NUMBERS_CHORD_AFTER_THE_WORDS`` (rule 8 distance), which have their own bound. The chart
 copies were made before decision 12, so their cue ordinal endings are put on the line first
 (:func:`ordinals_on_the_line`).
 """
@@ -34,20 +33,6 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SOURCE = FIXTURES / "lorem_sample_source.cho"
 SAMPLE_ALLOWANCE = 2500
 """How far a rebuilt chord may sit from a hand-made sample's chord (spec section 5, rule 7)."""
-
-NUMBERS_FIXTURE_OFF_SYLLABLE = frozenset({25, 27, 33, 63})
-"""The numbers sample's chord lines whose hand-placed chords sit off their syllables.
-
-On these lines a chord of the numbers sample starts 2.6 to 4.0 pt from the syllable it belongs
-to, while the rebuilt chord is within 0.7 pt of the syllable
-(``test_no_chord_is_off_its_syllable``); the keyed sample agrees with the rebuilt chart. So
-the rebuilt chord is up to 4.448 pt (4,448 mp) from the numbers sample's. The sample is not
-changed.
-"""
-
-NUMBERS_FIXTURE_LARGEST_MOVE = 4448
-"""The farthest, in millipoints, a rebuilt chord may start from the sample's on the lines of
-``NUMBERS_FIXTURE_OFF_SYLLABLE``: 4.448 pt."""
 
 NUMBERS_CHORD_AFTER_THE_WORDS = frozenset({29, 65})
 """The numbers sample's chord lines whose last chord sits after the last word.
@@ -250,9 +235,9 @@ class TestNumbersChart:
     def test_chords_are_within_the_sample_allowance(self) -> None:
         """When built in numbers, chords should be within 2.5 pt of the sample but on known lines.
 
-        The lines of ``NUMBERS_FIXTURE_OFF_SYLLABLE`` and ``NUMBERS_CHORD_AFTER_THE_WORDS`` are
-        the only lines over the allowance, so a new difference or a corrected sample both fail
-        here. Each set is bounded by its own largest move.
+        The lines of ``NUMBERS_CHORD_AFTER_THE_WORDS`` are the only lines over the allowance,
+        so a new difference or a corrected sample both fail here. That set is bounded by its
+        own largest move.
 
         Function under test: :func:`songsheets.compose.chart.numbers_chart`
         """
@@ -268,9 +253,8 @@ class TestNumbersChart:
             (number, theirs) for number, _, theirs, _ in compared
         ]
         over = {number for number, _, _, move in compared if move > SAMPLE_ALLOWANCE}
-        assert over == NUMBERS_FIXTURE_OFF_SYLLABLE | NUMBERS_CHORD_AFTER_THE_WORDS
+        assert over == NUMBERS_CHORD_AFTER_THE_WORDS
         moves = {number: move for number, _, _, move in compared}
-        assert max(moves[n] for n in NUMBERS_FIXTURE_OFF_SYLLABLE) <= NUMBERS_FIXTURE_LARGEST_MOVE
         assert (
             max(moves[n] for n in NUMBERS_CHORD_AFTER_THE_WORDS)
             <= NUMBERS_CHORD_AFTER_THE_WORDS_LARGEST_MOVE

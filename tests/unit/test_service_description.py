@@ -1,0 +1,1069 @@
+"""Unit tests for songsheets.service.description (design section 4.4, test table 12.4).
+
+Every description here is Lorem Ipsum. Reading references and hashes are made up, and no
+reading text is Scripture.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from songsheets.service.description import parse_description, read_description
+from songsheets.service.model import (
+    Paragraphs,
+    Reading,
+    ServiceError,
+    ServiceSection,
+    SongEntry,
+)
+
+FIVE_SONGS = """\
+date: 2026-01-04
+readings-from: 2026-01-03 Lorem.docx
+
+item CTW | reading Psalm 1:1-2 ESV | paragraphs 2 @3f9a
+song Lorem Ipsum | key D
+reading Psalm 1:3 CSB | paragraphs 5-6 @0C71
+song Dolor Sit Amet | key D,E
+song Consectetur (Adipiscing Elit) | key E | arrangement blues
+song Sed Do Eiusmod | key G,A | note: capo 2
+item Prayer
+song Tempor Incididunt | key C | chart: alt. 2 | skip Bridge,Chorus#2 | hymnal 140
+item Sermon | note: Lorem Ipsum, Romans 8
+item Responsive Reading | reading Psalm 2 ESV | text: Lorem ipsum dolor. | lyrics-heading
+
+lyrics-file: skip last 2 songs
+"""
+"""A Lorem service of five songs that uses every kind of line and option."""
+
+
+def with_lines(*lines: str) -> str:
+    """Return a one-song description, dated, with ``lines`` after its song line."""
+    return "\n".join(["date: 2026-01-04", "song Lorem | key G", *lines]) + "\n"
+
+
+def problems_of(text: str) -> tuple[str, ...]:
+    """Return the problems parse_description raises for ``text``."""
+    with pytest.raises(ServiceError) as caught:
+        parse_description(text)
+    return caught.value.problems
+
+
+class TestParseDescription:
+    """Tests of :func:`songsheets.service.description.parse_description`."""
+
+    def test_header_lines(self) -> None:
+        """When the Lorem service is read, parse_description should keep its header lines.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        service = parse_description(FIVE_SONGS)
+
+        # Assert
+        assert service.date == date(2026, 1, 4)
+        assert service.readings_from == "2026-01-03 Lorem.docx"
+        assert (service.lyrics_file, service.skip_last) == (True, 2)
+
+    def test_items_in_order(self) -> None:
+        """When the Lorem service is read, parse_description should keep the written order.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        service = parse_description(FIVE_SONGS)
+
+        # Assert
+        assert [(type(item).__name__, item.line) for item in service.items] == [
+            ("ServiceSection", 4),
+            ("SongEntry", 5),
+            ("ServiceSection", 6),
+            ("SongEntry", 7),
+            ("SongEntry", 8),
+            ("SongEntry", 9),
+            ("ServiceSection", 10),
+            ("SongEntry", 11),
+            ("ServiceSection", 12),
+            ("ServiceSection", 13),
+        ]
+        assert [entry.number for entry in service.songs] == [1, 2, 3, 4, 5]
+
+    def test_songs(self) -> None:
+        """When song lines carry options, parse_description should keep each one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        songs = parse_description(FIVE_SONGS).songs
+
+        # Assert
+        assert songs[0] == SongEntry(line=5, number=1, name="Lorem Ipsum", keys=("D",))
+        assert songs[1].keys == ("D", "E")
+        assert songs[2].name == "Consectetur (Adipiscing Elit)"
+        assert songs[2].arrangement == "blues"
+        assert (songs[3].note, songs[3].capo, songs[3].chart_keys) == ("capo 2", None, ("G", "A"))
+        assert songs[4] == SongEntry(
+            line=11,
+            number=5,
+            name="Tempor Incididunt",
+            keys=("C",),
+            chart="alt. 2",
+            skip=("Bridge", "Chorus#2"),
+            hymnal="140",
+        )
+
+    def test_sections_and_readings(self) -> None:
+        """When item and reading lines carry readings, parse_description should keep them.
+
+        A bare reading line is a section headed Reading; a hash is kept in lower case.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        sections = [
+            item for item in parse_description(FIVE_SONGS).items if isinstance(item, ServiceSection)
+        ]
+
+        # Assert
+        assert sections == [
+            ServiceSection(
+                line=4,
+                heading="CTW",
+                reading=Reading("Psalm 1:1-2", "ESV", paragraphs=Paragraphs(2, 2, "3f9a")),
+            ),
+            ServiceSection(
+                line=6,
+                heading="Reading",
+                reading=Reading("Psalm 1:3", "CSB", paragraphs=Paragraphs(5, 6, "0c71")),
+            ),
+            ServiceSection(line=10, heading="Prayer"),
+            ServiceSection(line=12, heading="Sermon", note="Lorem Ipsum, Romans 8"),
+            ServiceSection(
+                line=13,
+                heading="Responsive Reading",
+                reading=Reading("Psalm 2", "ESV", text="Lorem ipsum dolor."),
+                lyrics_heading=True,
+            ),
+        ]
+
+    def test_name_with_apostrophe_and_parentheses(self) -> None:
+        """When a name holds an apostrophe and parentheses, parse_description should keep it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\nsong Lorem's Ipsum (Dolor) | key D\n"
+
+        # Act
+        (entry,) = parse_description(text).songs
+
+        # Assert
+        assert (entry.name, entry.keys) == ("Lorem's Ipsum (Dolor)", ("D",))
+
+    def test_capo_note_warns(self) -> None:
+        """When a note mentions a capo, parse_description should warn and leave the key alone.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        service = parse_description(FIVE_SONGS)
+
+        # Assert
+        assert service.warnings == (
+            "line 9: Sed Do Eiusmod: the note 'capo 2' is printed as written and leaves the "
+            "key alone; the option `capo 2` is what changes the chart",
+        )
+
+    def test_plain_note_and_capo_option_do_not_warn(self) -> None:
+        """When a note does not mention a capo, parse_description should not warn.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum | key Bb | capo 3 | note: lorem ipsum")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.warnings == ()
+        assert (service.songs[1].chart_keys, service.songs[1].capo_cue) == (
+            ("G",),
+            "capo 3 (Bb)",
+        )
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param("none", (False, 0), id="none"),
+            pytest.param("skip last 1 song", (True, 1), id="one song"),
+        ],
+    )
+    def test_lyrics_file(self, value: str, expected: tuple[bool, int]) -> None:
+        """When lyrics-file: is given, parse_description should read none or skip last N.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"lyrics-file: {value}")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert (service.lyrics_file, service.skip_last) == expected
+
+    def test_blank_lines_and_spaces_are_ignored(self) -> None:
+        """When there are blank lines and extra spaces, parse_description should ignore them.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "\n  date: 2026-01-04  \n\n   song Lorem   |   key G  \n\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.songs == (SongEntry(line=4, number=1, name="Lorem", keys=("G",)),)
+
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            pytest.param(
+                ["date: 2026-01-05"],
+                "line 3: a second date: line; the first is line 1",
+                id="two date lines",
+            ),
+            pytest.param(
+                ["lyrics-file: skip last 9 songs"],
+                "line 3: lyrics-file: skip last N songs takes N from 1 to 1, the number of "
+                "songs; not 9",
+                id="skip more songs than there are",
+            ),
+            pytest.param(
+                ["lyrics-file: skip last 0 songs"],
+                "line 3: lyrics-file: skip last N songs takes N from 1 to 1, the number of "
+                "songs; not 0",
+                id="skip none",
+            ),
+            pytest.param(
+                ["lyrics-file: some"],
+                "line 3: lyrics-file: takes none or skip last N songs, not 'some'",
+                id="lyrics-file: something else",
+            ),
+            pytest.param(
+                ["hymn Lorem | key G"],
+                "line 3: 'hymn' is not a kind of line; a line starts with date:, "
+                "readings-from:, song, item, reading or lyrics-file:",
+                id="unknown kind",
+            ),
+            pytest.param(
+                ["song Ipsum"],
+                "line 3: song has no key option (key D, or key D,E for a key change)",
+                id="song with no key",
+            ),
+            pytest.param(
+                ["song Ipsum | key H"],
+                "line 3: key: 'H' is not a major key; use one of C, Db, D, Eb, E, F, F#, Gb, "
+                "G, Ab, A, Bb, B",
+                id="not a key",
+            ),
+            pytest.param(
+                ["song Ipsum | key Bm"],
+                "line 3: key: 'Bm' is a minor key; write its relative major D instead",
+                id="minor key",
+            ),
+            pytest.param(
+                ["song Ipsum | key G,A,B"],
+                "line 3: key takes one key or two, not 'G,A,B'",
+                id="three keys",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | capo 0"],
+                "line 3: capo takes a fret from 1 to 11, not '0'",
+                id="capo 0",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | capo two"],
+                "line 3: capo takes a fret from 1 to 11, not 'two'",
+                id="capo in words",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | hymnal one"],
+                "line 3: hymnal takes a number, not 'one'",
+                id="hymnal in words",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | skip Bridge,"],
+                "line 3: skip 'Bridge,' has an empty section name",
+                id="skip with an empty name",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | key A"],
+                "line 3: key is given twice",
+                id="an option twice",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | tempo 120"],
+                "line 3: song lines take key, arrangement, capo, note:, chart:, skip, hymnal; "
+                "not 'tempo'",
+                id="an option songs do not take",
+            ),
+            pytest.param(
+                ["item Prayer | txt:Lorem ipsum dolor"],
+                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading; "
+                "not 'txt:'",
+                id="an option glued to its value",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | arrangement"],
+                "line 3: arrangement has no value",
+                id="an option with no value",
+            ),
+            pytest.param(
+                ["song  | key G"],
+                "line 3: song has no song name",
+                id="song with no name",
+            ),
+            pytest.param(
+                ["item Prayer | lyrics-heading yes"],
+                "line 3: lyrics-heading takes no value, not 'yes'",
+                id="lyrics-heading with a value",
+            ),
+            pytest.param(
+                ["item Prayer | paragraphs 2 @3f9a"],
+                "line 3: paragraphs needs a reading on the same line",
+                id="paragraphs with no reading",
+            ),
+            pytest.param(
+                ["item Prayer | key G"],
+                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading; "
+                "not 'key'",
+                id="an option items do not take",
+            ),
+            pytest.param(
+                ["reading Psalm 1 ESV | note: lorem"],
+                "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note:'",
+                id="a note on a bare reading",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | capo " + "\u0663"],
+                "line 3: capo takes a fret from 1 to 11, not '\u0663'",
+                id="capo in Arabic-Indic digits",
+            ),
+            pytest.param(
+                ["song Ipsum | key G | hymnal 1" + "\u0663"],
+                "line 3: hymnal takes a number, not '1\u0663'",
+                id="hymnal in Arabic-Indic digits",
+            ),
+            pytest.param(
+                ["song Ipsum |"],
+                "line 3: an empty option after |",
+                id="a trailing separator",
+            ),
+            pytest.param(
+                ["song Ipsum | | key G"],
+                "line 3: an empty option after |",
+                id="an empty option between separators",
+            ),
+            pytest.param(
+                ["item Prayer |"],
+                "line 3: an empty option after |",
+                id="a trailing separator on an item",
+            ),
+        ],
+    )
+    def test_faulty_line(self, lines: list[str], expected: str) -> None:
+        """When a line is faulty, parse_description should raise, naming the line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(*lines)
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (expected,)
+
+    @pytest.mark.parametrize(
+        ("option", "expected"),
+        [
+            pytest.param(
+                "",
+                "line 3: the reading Psalm 1:1 ESV has neither paragraphs nor text:",
+                id="neither",
+            ),
+            pytest.param(
+                " | paragraphs 2 @3f9a | text: Lorem ipsum.",
+                "line 3: the reading Psalm 1:1 ESV has both paragraphs and text:; give one",
+                id="both",
+            ),
+            pytest.param(
+                " | paragraphs 2-3",
+                "line 3: the reading Psalm 1:1 ESV: paragraphs 2-3 has no hash; copy it from "
+                "`sheets paragraphs`",
+                id="no hash",
+            ),
+            pytest.param(
+                " | paragraphs 3-2 @3f9a",
+                "line 3: the reading Psalm 1:1 ESV: paragraphs 3-2 run backwards",
+                id="backwards",
+            ),
+            pytest.param(
+                " | paragraphs 0 @3f9a",
+                "line 3: the reading Psalm 1:1 ESV: paragraphs are numbered from 1, not '0 @3f9a'",
+                id="paragraph 0",
+            ),
+            pytest.param(
+                " | paragraphs 2 @3f9",
+                "line 3: the reading Psalm 1:1 ESV: the hash @3f9 is not four hexadecimal digits",
+                id="short hash",
+            ),
+            pytest.param(
+                " | paragraphs 2 @3f9g",
+                "line 3: the reading Psalm 1:1 ESV: the hash @3f9g is not four hexadecimal digits",
+                id="not hexadecimal",
+            ),
+            pytest.param(
+                " | paragraphs two @3f9a",
+                "line 3: the reading Psalm 1:1 ESV: paragraphs takes 4 or 4-6 and a hash, not "
+                "'two @3f9a'",
+                id="paragraphs in words",
+            ),
+            pytest.param(
+                " | paragraphs " + chr(0x664) + " @3f9a",
+                "line 3: the reading Psalm 1:1 ESV: paragraphs takes 4 or 4-6 and a hash, not "
+                "'" + chr(0x664) + " @3f9a'",
+                id="a digit of another script",
+            ),
+        ],
+    )
+    def test_faulty_reading(self, option: str, expected: str) -> None:
+        """When a reading is faulty, parse_description should raise, naming the reading.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"reading Psalm 1:1 ESV{option}", "readings-from: Lorem.docx")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (expected,)
+
+    @pytest.mark.parametrize(
+        ("line", "tail"),
+        [
+            pytest.param("", "has neither paragraphs nor text:", id="neither"),
+            pytest.param(
+                " | paragraphs 2 @3f9a | text: Lorem ipsum dolor sit",
+                "has both paragraphs and text:; give one",
+                id="both",
+            ),
+        ],
+    )
+    def test_reading_fault_shows_the_whole_reference(self, line: str, tail: str) -> None:
+        """When a reading is faulty, parse_description should print its reference in full.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"reading 1  John 4:7-8   ESV{line}", "readings-from: Lorem.docx")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (f"line 3: the reading 1 John 4:7-8 ESV {tail}",)
+
+    def test_reading_fault_with_a_long_text_shows_none_of_it(self) -> None:
+        """When a faulty reading has a long text: option, parse_description should not echo it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("reading Psalm 1:1-2 ESV | text: Lorem ipsum dolor sit | note: amet")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note:'",
+        )
+
+    def test_reading_fault_clips_an_overlong_reference(self) -> None:
+        """When a reference is over 60 characters, parse_description should clip it to 60.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        reference = "Lorem " * 12 + "1:1"
+        text = with_lines(f"reading {reference} ESV")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            f"line 3: the reading {reference[:60]}... ESV has neither paragraphs nor text:",
+        )
+
+    def test_reading_with_no_translation(self) -> None:
+        """When a reading has one word, parse_description should ask for a translation.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Benediction | reading Psalm | text: Lorem.")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 3: the reading 'Psalm' needs a reference and then a translation "
+            "(Psalm 1:1-2 ESV)",
+        )
+
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [
+            pytest.param("esv", "ESV", id="lower case"),
+            pytest.param("Nasb1995", "NASB1995", id="mixed case with digits"),
+            pytest.param("CSB", "CSB", id="the rules document's example"),
+        ],
+    )
+    def test_reading_with_a_translation_code(self, written: str, expected: str) -> None:
+        """When a reading ends with a known code, parse_description should keep it in capitals.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"reading Psalm 1:1-2 {written} | text: Lorem.")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.items[1] == ServiceSection(
+            line=3,
+            heading="Reading",
+            reading=Reading("Psalm 1:1-2", expected, text="Lorem."),
+        )
+
+    @pytest.mark.parametrize(
+        "written, shown",
+        [
+            pytest.param("Psalm 1:1-2 Lorem", "'Psalm 1:1-2 Lorem'", id="an unknown last word"),
+            pytest.param("1  John 4:7-8   EXV", "'1 John 4:7-8 EXV'", id="a long mistyped code"),
+            pytest.param("Psalm 1:1-2", "'Psalm 1:1-2'", id="no translation at all"),
+        ],
+    )
+    def test_reading_with_no_translation_code(self, written: str, shown: str) -> None:
+        """When a reading does not end with a known code, parse_description should ask for one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"item Benediction | reading {written} | text: Lorem.")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            f"line 3: the reading {shown} must end with a translation code, such as ESV "
+            "or CSB (Psalm 1:1-2 ESV)",
+        )
+
+    def test_paragraphs_with_no_readings_from(self) -> None:
+        """When paragraphs are used with no notes file, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("reading Psalm 1:1 ESV | paragraphs 4 @3f9a")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 3: the reading Psalm 1:1 ESV uses paragraphs, but there is no readings-from: "
+            "line",
+        )
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(
+                "song Lorem | key G\n",
+                "the description has no date: line (date: 2026-01-04)",
+                id="no date",
+            ),
+            pytest.param(
+                "date: 2026-02-30\nsong Lorem | key G\n",
+                "line 1: date: takes a date written 2026-01-04, not '2026-02-30'",
+                id="no such day",
+            ),
+            pytest.param(
+                "date: 1-4-26\nsong Lorem | key G\n",
+                "line 1: date: takes a date written 2026-01-04, not '1-4-26'",
+                id="the file-name form",
+            ),
+            pytest.param(
+                "date: 2026-01-04\nitem Prayer\n",
+                "the description lists no songs",
+                id="no songs",
+            ),
+            pytest.param(
+                "date:\nsong Lorem | key G\n",
+                "line 1: date: has no value",
+                id="empty date",
+            ),
+            pytest.param(
+                "date: 2026-01-04\nlyrics-file:\nsong Lorem | key G\n",
+                "line 2: lyrics-file: has no value",
+                id="empty lyrics-file",
+            ),
+            pytest.param(
+                "date: 2026-01-0" + "\u0663" + "\nsong Lorem | key G\n",
+                "line 1: date: takes a date written 2026-01-04, not '2026-01-0\u0663'",
+                id="a date in Arabic-Indic digits",
+            ),
+            pytest.param(
+                "date: 2026-01-04\nlyrics-file: skip last "
+                + "\u0663"
+                + " songs\nsong Lorem | key G\n",
+                "line 2: lyrics-file: takes none or skip last N songs, not 'skip last ...'",
+                id="skip last in Arabic-Indic digits",
+            ),
+        ],
+    )
+    def test_faulty_whole(self, text: str, expected: str) -> None:
+        """When the whole description is faulty, parse_description should say what is wrong.
+
+        Each fault is reported once: an empty date: line is not also a missing one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (expected,)
+
+    @pytest.mark.parametrize(
+        "separator",
+        [
+            pytest.param("\r\n", id="CRLF"),
+            pytest.param("\n", id="LF"),
+            pytest.param("\r", id="CR"),
+        ],
+    )
+    def test_line_numbers_follow_the_editor(self, separator: str) -> None:
+        """When a line holds a form feed, parse_description should fault it and keep counting.
+
+        The text is tried with each kind of line end.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = separator.join(["date: 2026-01-04", "item Lorem\x0cIpsum", "song Ipsum"])
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 2: holds a control character",
+            "line 3: song has no key option (key D, or key D,E for a key change)",
+        )
+
+    def test_lone_carriage_return_ends_a_line(self) -> None:
+        """When a line ends with a lone carriage return, parse_description should start a new one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\rsong Lorem | key D | note: Ipsum\ritem Prayer\r"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert [type(item) for item in service.items] == [SongEntry, ServiceSection]
+        assert service.songs[0].note == "Ipsum"
+
+    def test_mixed_line_ends(self) -> None:
+        """When line ends are mixed, parse_description should count each one as one line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\r\nsong Lorem | key D\ritem Prayer\nsong Ipsum\r\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 4: song has no key option (key D, or key D,E for a key change)",)
+
+    def test_carriage_return_in_a_note_does_not_hide_the_next_line(self) -> None:
+        """When a note holds a carriage return, parse_description should keep the next line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | note: Ipsum\ritem Closing")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        sections = [item for item in service.items if isinstance(item, ServiceSection)]
+        assert [section.heading for section in sections] == ["Prayer", "Closing"]
+        assert sections[0].note == "Ipsum"
+
+    @pytest.mark.parametrize(
+        "character",
+        [
+            pytest.param("\x0b", id="vertical tab"),
+            pytest.param("\x0c", id="form feed"),
+            pytest.param("\x00", id="null"),
+            pytest.param("\x7f", id="delete"),
+            pytest.param("\x85", id="next line"),
+        ],
+    )
+    def test_control_character_is_a_fault(self, character: str) -> None:
+        """When a line holds a control character, parse_description should fault it, naming no text.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | note: Ipsum" + character + "dolor")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: holds a control character",)
+
+    def test_control_character_alone_on_a_line_is_a_fault(self) -> None:
+        """When a line is only a control character, parse_description should not skip it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("\x0b")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: holds a control character",)
+
+    def test_tab_is_not_a_control_fault(self) -> None:
+        """When a line holds a tab, parse_description should read it as before.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | note: Lorem\tIpsum")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        section = service.items[1]
+        assert isinstance(section, ServiceSection)
+        assert section.note == "Lorem\tIpsum"
+
+    def test_line_separator_is_not_a_line_end(self) -> None:
+        """When a line holds U+2028, parse_description should not split it or fault it.
+
+        U+2028 is a separator (category Zl), not a control character.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Lorem\u2028Ipsum")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        section = service.items[1]
+        assert isinstance(section, ServiceSection)
+        assert section.heading == "Lorem\u2028Ipsum"
+
+    def test_leading_byte_order_mark_is_dropped(self) -> None:
+        """When the text starts with a byte order mark, parse_description should ignore it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "\ufeff" + with_lines()
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.date == date(2026, 1, 4)
+
+    def test_every_fault_is_reported(self) -> None:
+        """When several lines are faulty, parse_description should report each one.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum", "reading Psalm 1 ESV", "song Dolor | key X")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert [problem.split(":")[0] for problem in problems] == ["line 3", "line 4", "line 5"]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(
+                with_lines("song Ipsum | key G | text: ALPHA BETA GAMMA DELTA"), id="text"
+            ),
+            pytest.param(with_lines("song Ipsum | key G | txt: ALPHA BETA GAMMA DELTA"), id="txt"),
+            pytest.param(
+                with_lines("song Ipsum | key G | bogus ALPHA BETA GAMMA DELTA"), id="bogus"
+            ),
+            pytest.param(with_lines("song Ipsum | key ALPHA BETA GAMMA DELTA"), id="key"),
+            pytest.param(with_lines("song Ipsum | key D,E,F ALPHA BETA GAMMA"), id="three keys"),
+            pytest.param(with_lines("song Ipsum | key G | capo ALPHA BETA GAMMA"), id="capo"),
+            pytest.param(with_lines("song Ipsum | key G | hymnal ALPHA BETA GAMMA"), id="hymnal"),
+            pytest.param(with_lines("song Ipsum | key G | skip a,,b ALPHA BETA GAMMA"), id="skip"),
+            pytest.param(
+                with_lines("item Ipsum | lyrics-heading ALPHA BETA GAMMA DELTA"),
+                id="lyrics-heading",
+            ),
+            pytest.param(
+                with_lines("reading Psalm 1 ESV | paragraphs ALPHA BETA GAMMA DELTA"),
+                id="paragraphs",
+            ),
+            pytest.param("date: ALPHA BETA GAMMA DELTA\nsong Lorem | key G\n", id="date"),
+            pytest.param(
+                "date: 2026-01-04\nlyrics-file: ALPHA BETA GAMMA DELTA\nsong Lorem | key G\n",
+                id="lyrics-file",
+            ),
+        ],
+    )
+    def test_faults_show_at_most_two_words_of_a_value(self, text: str) -> None:
+        """When a line is faulty, parse_description should not print more than two words of it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems
+        assert "GAMMA" not in "\n".join(problems)
+
+    def test_lyrics_heading_fault_shows_no_text(self) -> None:
+        """When lyrics-heading is given a value, parse_description should show two words at most.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Ipsum | lyrics-heading ALPHA BETA GAMMA")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: lyrics-heading takes no value, not 'ALPHA BETA ...'",)
+
+    def test_date_fault_shows_two_words_at_most(self) -> None:
+        """When the date is not a date, parse_description should show two words of it at most.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: ALPHA BETA GAMMA\nsong Lorem | key G\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 1: date: takes a date written 2026-01-04, not 'ALPHA BETA ...'",)
+
+    def test_misplaced_option_shows_only_its_name(self) -> None:
+        """When a line has an option it does not take, parse_description should name it only.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum | key G | text: ALPHA BETA")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            "line 3: song lines take key, arrangement, capo, note:, chart:, skip, hymnal; "
+            "not 'text:'",
+        )
+
+    def test_capo_note_warning_shows_two_words_at_most(self) -> None:
+        """When a note mentions a capo, parse_description should quote two words of it at most.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum | key G | note: capo ALPHA BETA GAMMA")
+
+        # Act
+        warnings = parse_description(text).warnings
+
+        # Assert
+        assert len(warnings) == 1
+        assert "GAMMA" not in warnings[0]
+
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            pytest.param(
+                "song | key D", "line 3: song has no song name", id="song with only options"
+            ),
+            pytest.param(
+                "item | note: Ipsum", "line 3: item has no heading", id="item with only options"
+            ),
+            pytest.param("song |", "line 3: song has no song name", id="song with a bare bar"),
+        ],
+    )
+    def test_line_starting_with_a_separator_has_no_name(self, line: str, expected: str) -> None:
+        """When a line's value is missing but options follow, parse_description should say so.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(line)
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (expected,)
+
+    def test_faults_are_listed_in_line_order(self) -> None:
+        """When faults come from different checks, parse_description should list them by line.
+
+        A fault with no line number comes last.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "\n".join(
+            [
+                "date: 2026-01-04",
+                "item Lorem | reading Psalm 1 ESV | paragraphs 2 @3f9a",
+                "song Ipsum | key X",
+                "lyrics-file: none",
+            ]
+        )
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert [problem.split(":")[0] for problem in problems] == ["line 2", "line 3"]
+
+    def test_fault_with_no_line_comes_last(self) -> None:
+        """When a fault names no line, parse_description should list it after the others.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "item Lorem | reading Psalm 1 ESV | paragraphs 2 @3f9a\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert [problem.split(":")[0] for problem in problems] == [
+            "line 1",
+            "the description has no date",
+            "the description lists no songs",
+        ]
+
+    def test_double_space_before_the_translation_is_dropped(self) -> None:
+        """When a reading has two spaces before its code, parse_description should drop both.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("reading Psalm 1:1-2  ESV | text: Lorem.")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        section = service.items[1]
+        assert isinstance(section, ServiceSection)
+        assert section.reading == Reading("Psalm 1:1-2", "ESV", text="Lorem.")
+
+
+class TestReadDescription:
+    """Tests of :func:`songsheets.service.description.read_description`."""
+
+    def test_reads_a_file_with_a_byte_order_mark(self, tmp_path: Path) -> None:
+        """When the file starts with a byte order mark, read_description should read past it.
+
+        Function under test: :func:`songsheets.service.description.read_description`
+        """
+        # Arrange
+        path = tmp_path / "service.txt"
+        path.write_bytes(b"\xef\xbb\xbf" + FIVE_SONGS.encode())
+
+        # Act
+        service = read_description(path)
+
+        # Assert
+        assert len(service.songs) == 5
+
+    def test_names_the_file_in_each_problem(self, tmp_path: Path) -> None:
+        """When the file has faults, read_description should start each problem with its name.
+
+        Function under test: :func:`songsheets.service.description.read_description`
+        """
+        # Arrange
+        path = tmp_path / "service.txt"
+        path.write_text("date: 2026-01-04\nsong Lorem\n", encoding="utf-8")
+
+        # Act
+        with pytest.raises(ServiceError) as caught:
+            read_description(path)
+
+        # Assert
+        assert caught.value.problems == (
+            "service.txt: line 2: song has no key option (key D, or key D,E for a key change)",
+        )
+
+    def test_not_utf8(self, tmp_path: Path) -> None:
+        """When the file is not UTF-8, read_description should say so, naming the file.
+
+        Function under test: :func:`songsheets.service.description.read_description`
+        """
+        # Arrange
+        path = tmp_path / "service.txt"
+        path.write_bytes(b"date: 2026-01-04\nsong L\xf6rem | key G\n")
+
+        # Act & Assert
+        with pytest.raises(ServiceError, match=r"^service\.txt: not UTF-8 text$"):
+            read_description(path)

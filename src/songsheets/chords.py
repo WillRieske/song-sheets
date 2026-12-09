@@ -208,6 +208,16 @@ def check_key(key: str) -> str:
     raise ChordError(f"{key!r} is not a major key; use one of {', '.join(KEYS)}")
 
 
+def key_pitch(key: str) -> int:
+    """Return the half steps above C of ``key``, one of :data:`KEYS`: ``C`` is 0, ``Bb`` is 10.
+
+    Raises:
+        ChordError: ``key`` is not one of :data:`KEYS` (see :func:`check_key`).
+
+    """
+    return _pitch(check_key(key))
+
+
 def _relative_major(tonic: str) -> str:
     """Name the major key a minor third above the minor ``tonic``, as one of :data:`KEYS`."""
     letter = LETTERS[(LETTERS.index(tonic[0]) + 2) % 7]

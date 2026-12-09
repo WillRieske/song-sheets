@@ -83,7 +83,7 @@ type = "layers"
 layers = [
     "songsheets.cli",
     "songsheets.commands",
-    "songsheets.check | songsheets.notes",
+    "songsheets.check | songsheets.notes | songsheets.service",
     "songsheets.chordpro | songsheets.placement | songsheets.docx_io | songsheets.files | songsheets.render",
     "songsheets.chords",
     "songsheets.metrics",

@@ -116,6 +116,7 @@ What sibling and later plans take from this one, so they can be written against 
   `judge_shortcut(path, target)` (Task 4): missing means write `shortcut_bytes(target)`
   through `files.write_new`; the same means leave it; different stops the run and names
   where it points, unless `--overwrite`, which goes through `files.replace_with_backup`.
+  `judge_shortcut` raises `OSError` for a folder or an unreadable file where a shortcut should go: the command catches it for each shortcut, lists that shortcut with the files that block the run, and stops before writing.
 - **`paragraphs` (`songsheets.notes`)** checks a reading. The interface this plan expects,
   as the `paragraphs` plan defines it: `read_notes(path).paragraphs` for the numbered
   paragraphs (it reads a `.docx`, `.txt` or `.md` notes file, reads a tab as a space, and
@@ -337,7 +338,7 @@ edit of this plan.
     lyrics_file: bool = True; skip_last: int = 0; warnings: tuple[str, ...] = ()`, with
     properties `songs -> tuple[SongEntry, ...]` and `lyrics_songs -> tuple[SongEntry, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_service_model.py`:
 
@@ -530,7 +531,7 @@ class TestServiceLyricsSongs:
         assert numbers == expected
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py -q --no-testmon
@@ -538,7 +539,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.service'`.
 
-- [ ] **Step 3: Write the package and the data**
+- [x] **Step 3: Write the package and the data**
 
 Create `src/songsheets/service/__init__.py`:
 
@@ -716,7 +717,7 @@ class Service:
         return songs[: len(songs) - self.skip_last]
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py -q --no-testmon
@@ -728,7 +729,7 @@ uv run mypy
 Expected: `30 passed`; ruff `All checks passed!` and `3 files already formatted`;
 mypy `Success: no issues found`.
 
-- [ ] **Step 5: List `service` in the import-linter layers contract (shared file)**
+- [x] **Step 5: List `service` in the import-linter layers contract (shared file)**
 
 This edit may conflict with sibling plans that add modules; keep every sibling's module when
 merging (see "Shared files"). In `pyproject.toml`, the `layers` list of the first
@@ -762,7 +763,7 @@ import layers" (above "File Structure"):
 If a sibling added `songsheets.files` or `songsheets.render` to the `chordpro` entry, leave
 it there.
 
-- [ ] **Step 6: Add `service` to the import-rule fitness tests (shared file)**
+- [x] **Step 6: Add `service` to the import-rule fitness tests (shared file)**
 
 This edit may conflict with sibling plans too; keep every sibling's module when merging. In
 `tests/fitness/test_pure_imports.py`:
@@ -823,7 +824,7 @@ Expected: `lint-imports` prints `Contracts: 2 kept, 0 broken.`; every fitness te
 with each file of `src/songsheets/service/` now checked (standard library and lower layers
 only, no dynamic imports).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/songsheets/service/__init__.py src/songsheets/service/model.py tests/unit/test_service_model.py pyproject.toml tests/fitness/test_pure_imports.py
@@ -834,6 +835,8 @@ git commit -m "feat(service): add the service description data"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`3780c7a`):** diverged — `model.py` has no pitch table; `chart_keys` reads a key's pitch from the new public `songsheets.chords.key_pitch`, which has its own tests in `tests/unit/test_chords.py`; reason: deep review Minor 6 (`75fc49b`).
 
 ### Task 2: Reading a service description
 
@@ -880,7 +883,7 @@ hold every message exactly):
 | No translation code | `line N: the reading 'Psalm 1:1 Lorem' must end with a translation code, such as ESV or CSB (Psalm 1:1-2 ESV)` |
 | Capo note (a warning) | `line N: <song>: the note 'capo 2' is printed as written and leaves the key alone; the option ... is what changes the chart`, with `capo 2` in backticks in the gap |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_service_description.py`:
 
@@ -1511,7 +1514,7 @@ class TestReadDescription:
             read_description(path)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_description.py -q --no-testmon
@@ -1520,7 +1523,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 Expected: a collection error,
 `ModuleNotFoundError: No module named 'songsheets.service.description'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/description.py`:
 
@@ -1928,7 +1931,7 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
     return True, count
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_description.py -q --no-testmon
@@ -1940,7 +1943,7 @@ uv run mypy
 Expected: `57 passed`; ruff `All checks passed!` and
 `4 files already formatted`; mypy `Success: no issues found`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/description.py tests/unit/test_service_description.py
@@ -1951,6 +1954,8 @@ git commit -m "feat(service): read a service description"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`91cc327`):** diverged — after review, numbers (date, capo, hymnal, skip last) take ASCII digits only, lines split on line feeds only (not `splitlines`), a leading byte order mark is dropped in `parse_description`, and an empty option (`song Lorem |`, `| |`) is the fault `an empty option after |`; 67 tests, not 57; reason: per-task review Minor findings, fixed under the rule to fix Minors too. Later, after the deep review: a fault message shows at most an option's name, or two words of a value (a reading is named by its reference's first two words and its code) (`bca0e6c`); a line ends at CRLF, CR or LF, and a line holding a control character other than tab (Unicode category Cc: form feed, vertical tab, null, delete, U+0085 and the rest; not U+2028) is the fault `holds a control character`, naming no text (`695ab66`); a line with options and no name (`song | key D`) is the fault `has no song name` or `has no heading`, faults are listed in line order with line-less ones last, and a double space before the translation code is dropped from the reference (`7c68aaa`); reason: deep review Important 1, Important 2, Minor 2, 3 and 4. A reading's reference is printed in full in faults (white space collapsed, clipped past 60 characters), and a glued option shows only its name (`txt:`) (`d2ad671`); reason: re-review of the deep review fixes, 2026-12-09.
 
 ### Task 3: Finding song folders, song sources and charts
 
@@ -1990,7 +1995,7 @@ arrangements found; `chart: alt. 2` finds `- C alt. 2.docx`.
   `def write_source(folder: Path, name: str | None = None, arrangement: str | None = None) -> Path`,
   `def make_songs_tree(root: Path) -> Path` (returns `root / "Songs"`).
 
-- [ ] **Step 1: Write the test tree and the failing tests**
+- [x] **Step 1: Write the test tree and the failing tests**
 
 Create `tests/service_tree.py`:
 
@@ -2411,7 +2416,7 @@ class TestFindVariantChart:
             find_variant_chart(folder, "alt. 2")
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon
@@ -2419,7 +2424,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 
 Expected: a collection error, `ModuleNotFoundError: No module named 'songsheets.service.songs'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/songs.py`:
 
@@ -2597,7 +2602,7 @@ def find_variant_chart(folder: Path, variant: str) -> Path:
     return found[0]
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon
@@ -2611,7 +2616,7 @@ Expected: `42 passed`; ruff `All checks passed!` and `6 files already formatted`
 mypy `Success: no issues found`; `Contracts: 2 kept, 0 broken.` (`songs` imports `chordpro`
 and `profile`, both lower layers).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/songs.py tests/service_tree.py tests/unit/test_service_songs.py
@@ -2622,6 +2627,8 @@ git commit -m "feat(service): find song folders, sources and charts by exact nam
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`eecd152`):** matches plan.
 
 ### Task 4: Song folder shortcuts
 
@@ -2665,7 +2672,7 @@ The layout `shortcut_bytes` writes (all numbers little-endian):
     points_at: str | None = None`
   - `def judge_shortcut(path: Path, target: Path) -> ShortcutJudgment`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_service_shortcuts.py`:
 
@@ -2962,7 +2969,7 @@ class TestJudgeShortcut:
         assert judgment == ShortcutJudgment(ShortcutState.DIFFERENT)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q --no-testmon
@@ -2971,7 +2978,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 Expected: a collection error,
 `ModuleNotFoundError: No module named 'songsheets.service.shortcuts'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/shortcuts.py`:
 
@@ -3211,7 +3218,7 @@ def judge_shortcut(path: Path, target: Path) -> ShortcutJudgment:
     return ShortcutJudgment(ShortcutState.DIFFERENT, points_at)
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_shortcuts.py -q --no-testmon
@@ -3226,7 +3233,7 @@ each); ruff `All checks passed!` and `6 files already formatted`; mypy
 `Success: no issues found`; the fitness tests pass (`ctypes`, `struct` and `enum` are
 standard library).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/shortcuts.py tests/unit/test_service_shortcuts.py
@@ -3237,6 +3244,8 @@ git commit -m "feat(service): make and read song folder shortcuts"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`6002a23`):** diverged — after review, `shortcut_bytes` raises `ValueError` for an item list of 64 KiB or more, `read_shortcut_target` falls back to the ANSI path when the wide-path offset is 0, `judge_shortcut` documents that it lets `OSError` propagate (unchanged behavior), and six tests were added (26, not 20); reason: per-task review Minor findings. Later, after the deep review: two reader tests added (the local-path flag cleared reads as no path; a header of the right size with the wrong class id is not a shortcut), the code is unchanged (`39cf7a6`); reason: deep review Minor 5.
 
 ### Task 5: Resolving a service, the combined file names and the planned shortcuts
 
@@ -3281,7 +3290,7 @@ the file"; "Lorem service with `date: 2026-01-04`: `1-4-26 chords.docx` and
     the song folder, or the version subfolder that holds an arrangement's source)
   - `def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_service_resolve.py`:
 
@@ -3518,7 +3527,7 @@ class TestPlannedShortcuts:
         assert planned == (PlannedShortcut(service_folder / "1-Dolor Sit - Shortcut.lnk", version),)
 ```
 
-- [ ] **Step 2: Run the tests and see them fail**
+- [x] **Step 2: Run the tests and see them fail**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q --no-testmon
@@ -3527,7 +3536,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_servic
 Expected: a collection error,
 `ModuleNotFoundError: No module named 'songsheets.service.resolve'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Create `src/songsheets/service/resolve.py`:
 
@@ -3688,7 +3697,7 @@ def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]:
     )
 ```
 
-- [ ] **Step 4: Run the tests and checks and see them pass**
+- [x] **Step 4: Run the tests and checks and see them pass**
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_resolve.py -q --no-testmon
@@ -3702,7 +3711,7 @@ Expected: `10 passed`; ruff `All checks passed!` and
 `7 files already formatted`; mypy `Success: no issues found`;
 `Contracts: 2 kept, 0 broken.`
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/service/resolve.py tests/unit/test_service_resolve.py
@@ -3714,9 +3723,11 @@ git commit -m "feat(service): resolve a service and name its files and shortcuts
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
+> **As built (`199e52f`):** diverged — one test added after review (`lyrics-file: none` resolves no lyrics songs; 11 tests, not 10); the code is the plan's; reason: per-task review Minor finding (coverage gap). Later (`fda8ef2`): the `readings-from:` docstrings and the not-found fault now say a bare name is looked for in the service folder, a relative path is taken from it and an absolute path is used as it is, with tests for all three forms; reason: deep review Minor 1, the user's decision of 2026-12-09: paths stay allowed.
+
 ## After the last task
 
-- [ ] **Run the whole gate once, by hand, without testmon**
+- [x] **Run the whole gate once, by hand, without testmon**
 
 ```bash
 uv run ruff format --check .
@@ -3755,16 +3766,21 @@ that opens an arrangement's version subfolder, with one test in Task 5.)
 | 12.4 "one shortcut per song, numbered in order, each pointing at the song's folder" (an arrangement's version subfolder where its source sits there, the user's ruling of 2026-12-08) | Tasks 4 and 5 |
 | 12.4 rows on printing, layout, column fitting, CCLI footers and `--overwrite` | Not here: `compose`, `fit` and the `sheets service` command |
 
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `3780c7a` | `model.py` has no pitch table; `chart_keys` reads a key's pitch from the new public `songsheets.chords.key_pitch`, which has its own tests in `tests/unit/test_chords.py`; reason: deep review Minor 6 (`75fc49b`). |
+| 2 | `91cc327` | after review, numbers (date, capo, hymnal, skip last) take ASCII digits only, lines split on line feeds only (not `splitlines`), a leading byte order mark is dropped in `parse_description`, and an empty option (`song Lorem \|`, `\| \|`) is the fault `an empty option after \|`; 67 tests, not 57; reason: per-task review Minor findings, fixed under the rule to fix Minors too. Later, after the deep review: a fault message shows at most an option's name, or two words of a value (a reading is named by its reference's first two words and its code) (`bca0e6c`); a line ends at CRLF, CR or LF, and a line holding a control character other than tab (Unicode category Cc: form feed, vertical tab, null, delete, U+0085 and the rest; not U+2028) is the fault `holds a control character`, naming no text (`695ab66`); a line with options and no name (`song \| key D`) is the fault `has no song name` or `has no heading`, faults are listed in line order with line-less ones last, and a double space before the translation code is dropped from the reference (`7c68aaa`); reason: deep review Important 1, Important 2, Minor 2, 3 and 4. A reading's reference is printed in full in faults (white space collapsed, clipped past 60 characters), and a glued option shows only its name (`txt:`) (`d2ad671`); reason: re-review of the deep review fixes, 2026-12-09. |
+| 4 | `6002a23` | after review, `shortcut_bytes` raises `ValueError` for an item list of 64 KiB or more, `read_shortcut_target` falls back to the ANSI path when the wide-path offset is 0, `judge_shortcut` documents that it lets `OSError` propagate (unchanged behavior), and six tests were added (26, not 20); reason: per-task review Minor findings. Later, after the deep review: two reader tests added (the local-path flag cleared reads as no path; a header of the right size with the wrong class id is not a shortcut), the code is unchanged (`39cf7a6`); reason: deep review Minor 5. |
+| 5 | `199e52f` | one test added after review (`lyrics-file: none` resolves no lyrics songs; 11 tests, not 10); the code is the plan's; reason: per-task review Minor finding (coverage gap). Later (`fda8ef2`): the `readings-from:` docstrings and the not-found fault now say a bare name is looked for in the service folder, a relative path is taken from it and an absolute path is used as it is, with tests for all three forms; reason: deep review Minor 1, the user's decision of 2026-12-09: paths stay allowed. |
+
 ## Resume State
 
-- Last completed task: none (plan not started)
-- Commit SHA: none
-- Checkboxes: 0/28 ticked
-- Next task: Task 1: The service data and the package's place in the import rules
-- Known-failing tests / caveats: none. The shared-file steps (Task 1, Steps 5 and 6) may
-  conflict with sibling wave-1 plans; merge by keeping every module, with `service` in the
-  `check | importers | notes | service` entry below `compose` (see "The wave-1 import
-  layers", "Shared files" and Task 1, Steps 5 and 6). The user ruled on the five open
-  design decisions on 2026-12-08 (see "Design decisions this plan makes"); the two changes
-  that followed (translation codes in Task 2, a shortcut opening an arrangement's version
-  subfolder in Task 5) have not been run yet.
+- Last completed task: Task 5: Resolving a service, the combined file names and the planned shortcuts
+- Commit SHA: f61cac3
+- Checkboxes: 28/28 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none. Final gate (the plan's "After the last task"; the repo has no scripts/plan_end_gate.py): ruff, mypy, lint-imports clean; 2052 passed with -m "not local". Tasks 2, 4 and 5 diverged after review (see their as-built notes). The shared files (pyproject.toml layers, tests/fitness/test_pure_imports.py) hold only `service` among the wave-1 modules; on merge keep every module per "The wave-1 import layers". gate-progress.log is appended on every wave-1 branch: keep all lines on merge.

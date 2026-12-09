@@ -237,6 +237,7 @@ class TestLoadRules:
             "render",
             "check",
             "notes",
+            "service",
             "commands",
             "cli",
         }
@@ -388,6 +389,19 @@ class TestAllowedInternal:
                 },
             ),
             (
+                "service",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "files",
+                    "render",
+                },
+            ),
+            (
                 "commands",
                 {
                     "profile",
@@ -400,6 +414,7 @@ class TestAllowedInternal:
                     "render",
                     "check",
                     "notes",
+                    "service",
                 },
             ),
             (
@@ -415,6 +430,7 @@ class TestAllowedInternal:
                     "render",
                     "check",
                     "notes",
+                    "service",
                     "commands",
                 },
             ),

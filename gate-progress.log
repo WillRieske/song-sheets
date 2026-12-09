@@ -43,3 +43,9 @@ ae1fa3e Task 9 (rule-checker): test_command_check + test_check + test_pure_impor
 94a198f task 5 (files plan): test_files 59 passed
 420af84 task 6 (files plan): test_files 91 passed
 0b77e31 files plan complete: full gate 1967 passed (51 local deselected); fitness 154; local 51
+3780c7a service task 1: model 30 passed; fitness 154 passed
+91cc327 service task 2: description 67 passed
+eecd152 service task 3: songs 42 passed
+6002a23 service task 4: shortcuts 26 passed
+199e52f service task 5: resolve 11 passed
+f61cac3 service plan end: full gate 2052 passed (-m 'not local'); ruff, mypy, lint-imports clean

@@ -2209,17 +2209,92 @@ Expected: collection error, `ImportError: cannot import name 'replace_with_backu
 
 Append to `src/songsheets/files.py`:
 
+Also add `import ctypes` and `import logging` to the imports and, after them,
+`_log = logging.getLogger(__name__)`. `_rename_patiently` (Task 3) takes a third argument,
+`before_try: Callable[[], None] | None = None`, called immediately before every try.
+
 ```python
+class _TargetChangedError(Exception):
+    """The file being replaced was changed or deleted by another program after it was read."""
+
+
+def _stat_signature(info: os.stat_result) -> tuple[int, int]:
+    """Return a file's size and modified time in nanoseconds, the pair that shows a change."""
+    return (info.st_size, info.st_mtime_ns)
+
+
+def _unchanged_check(target: Path, signature: tuple[int, int]) -> Callable[[], None]:
+    """Return a check that raises :class:`_TargetChangedError` unless ``target`` is as read.
+
+    The check stats ``target`` again and compares its size and modified time with
+    ``signature``; a file that has vanished counts as changed.
+    """
+
+    def check() -> None:
+        try:
+            now = _stat_signature(target.stat())
+        except FileNotFoundError as error:
+            raise _TargetChangedError from error
+        if now != signature:
+            raise _TargetChangedError
+
+    return check
+
+
+_KEPT_ATTRIBUTES: int = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
+"""The only attributes a replaced file keeps: Hidden and System. Read-only is refused up
+front and no other attribute is copied."""
+
+
+def _set_attributes(path: Path, attributes: int) -> None:
+    """Set ``path``'s Windows file attributes to exactly ``attributes``.
+
+    Raises:
+        OSError: Windows refused; the error code is the call's last error.
+
+    """
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not kernel32.SetFileAttributesW(str(path), attributes):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _keep_attributes(target: Path, old_attributes: int) -> None:
+    """Give the new ``target`` the Hidden and System bits the file it replaced had.
+
+    The new file's other attributes are kept. This is best effort: the file is already
+    written correctly, so a failure only logs a warning and raises nothing.
+    """
+    wanted = old_attributes & _KEPT_ATTRIBUTES
+    if not wanted:
+        return
+    try:
+        _set_attributes(target, target.stat().st_file_attributes | wanted)
+    except OSError as error:
+        _log.warning(
+            "attributes not copied file=%s wanted=%#x error=%s", target.name, wanted, error
+        )
+
+
 def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None:
     """Replace ``target`` with ``data`` after a dated backup, in the order of spec section 7.2.
 
     1. A lock file beside ``target`` stops it.
     2. If ``target`` already holds exactly ``data``, nothing is written, no backup is made,
        and None is returned. (A command that compares Word sheets by rendering them does
-       that before calling this.)
+       that before calling this.) A read-only ``target`` is refused here, before any backup.
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
+
+    If the file it replaced was Hidden or System, the new file is made so too, on the
+    best-effort basis of :func:`_keep_attributes`: a failure to set them is logged as a
+    warning and does not fail the replace. No other attribute is copied.
+
+    The size and modified time of ``target`` are noted as it is read, and checked again
+    immediately before every try at step 4. If another program has changed or deleted it
+    since, nothing is written: the temporary file is removed, ``target`` is left as that
+    program wrote it, and the backup just made is kept, as a true copy of what ``target``
+    was when it was read.
 
     If step 4 fails or the run is interrupted before ``target`` is replaced, the backup just
     made is removed, so a stopped run leaves nothing behind and ``target`` is unchanged. ``now``
@@ -2233,13 +2308,17 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         FileSafetyError: ``target`` does not exist (a missing file is written with
             :func:`write_new`).
         BackupError: the backup could not be made; nothing is written.
-        WriteError: ``target`` could not be read or replaced (it may be open in an editor);
-            it is unchanged and no backup is left.
+        WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
+            in an editor); it is unchanged and no backup is left. Or ``target`` changed while
+            it was being replaced; it is as the other program left it and the backup is kept.
 
     """
     ensure_unlocked([target])
     try:
+        # Stat before reading: a change during the read then shows up as a mismatch later.
+        info = target.stat()
         existing = target.read_bytes()
+        read_only = bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
     except FileNotFoundError as error:
         raise FileSafetyError(
             f"{target.name} does not exist, so there is nothing to replace"
@@ -2250,6 +2329,11 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         ) from error
     if existing == data:
         return None
+    if read_only:
+        raise WriteError(
+            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
+            "file's Properties to replace it"
+        )
     backup = _store_backup(target, existing, datetime.now() if now is None else now)
     try:
         temp = _write_temp(target.parent, data)
@@ -2263,7 +2347,13 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         _discard_backup(backup)
         raise
     try:
-        _rename_patiently(temp.replace, target)
+        _rename_patiently(temp.replace, target, _unchanged_check(target, _stat_signature(info)))
+    except _TargetChangedError as error:
+        _remove_quietly(temp)
+        raise WriteError(
+            f"{target.name} changed while it was being replaced; nothing was written. A "
+            f"backup of the earlier version is in {BACKUPS_FOLDER}. Run the command again."
+        ) from error
     except OSError as error:
         _remove_quietly(temp)
         _discard_backup(backup)
@@ -2278,6 +2368,7 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
             _remove_quietly(temp)
             _discard_backup(backup)
         raise
+    _keep_attributes(target, info.st_file_attributes)
     return backup.path
 ```
 
@@ -2299,7 +2390,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): replace a file only after a lock check and a dated backup"
 ```
 
-> **As built (`94a198f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`); not in the code block above.
+> **As built (`94a198f`):** diverged — cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code.
 
 ---
 
@@ -2666,7 +2757,8 @@ def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
 def _count_new_copies(target: Path) -> int:
     """Count the files beside ``target`` named ``<stem> (new)`` or ``<stem> (new <number>)``.
 
-    The ending must be ``target``'s; letter case is ignored, as Windows ignores it.
+    The ending must be ``target``'s; letter case is ignored, as Windows ignores it. A folder
+    with such a name is not counted.
 
     Raises:
         OSError: the folder cannot be listed.
@@ -2677,7 +2769,9 @@ def _count_new_copies(target: Path) -> int:
         rf"{re.escape(target.suffix)}",
         re.IGNORECASE,
     )
-    return sum(1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name))
+    return sum(
+        1 for entry in target.parent.iterdir() if pattern.fullmatch(entry.name) and entry.is_file()
+    )
 
 
 def _new_copies_warning(target: Path, copies: int) -> str:
@@ -2732,7 +2826,7 @@ git add src/songsheets/files.py tests/unit/test_files.py
 git commit -m "feat(files): check --as names and propose a (new) name"
 ```
 
-> **As built (`420af84`):** matches plan.
+> **As built (`420af84`):** diverged — `_count_new_copies` counts only files, not a folder with such a name (`entry.is_file()`); reason: found while covering the untested cases (fix `71a770f`); that fix left it out of the code block above, now added.
 
 ---
 
@@ -2827,7 +2921,8 @@ the machine, as for the foundation plan; this plan adds no `local` test.
 |---|---|---|
 | 3 | `0e2967d` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). |
 | 4 | `32f021f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: `_store_backup` decides `made_folder` from `mkdir` itself (deep review Minor 3, `7fd4cc0`). |
-| 5 | `94a198f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`); not in the code block above. |
+| 5 | `94a198f` | cleans up on any interruption, not only OSError; reason: deep review Important 1, spec 7.2 and 12.4 (fix `03e3aa5`). Later: a read-only target is refused up front (deep review Minor 2, `905a4a5`). Later: stops and writes nothing when the target changed or vanished while it was being replaced, keeping the backup (`_unchanged_check`, passed to `_rename_patiently` as `before_try`), and copies the old file's Hidden and System attributes onto the new one, best effort with a logged warning (`_keep_attributes`); reason: deep review Important 2 and Minor 2, the user's decisions of 2026-12-09 (fixes `5a0c0bb`, `67b4f5f`). The code block above shows the current code. |
+| 6 | `420af84` | `_count_new_copies` counts only files, not a folder with such a name (`entry.is_file()`); reason: found while covering the untested cases (fix `71a770f`); that fix left it out of the code block above, now added. |
 
 ## Resume State
 

@@ -1372,6 +1372,80 @@ class TestCheckParagraphs:
         # Assert
         assert findings == []
 
+    def test_key_change_cue_without_a_column_break(self) -> None:
+        """When a modulate cue is on a section in the first column, it should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = chart(VERSE, CHORDS, LYRIC, SPACER, MODULATE, CHORDS, LYRIC)
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEY_CHANGE)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "2.4 item 1b",
+                "line 9 (Chorus modulate)",
+                "a key change cue on a section that does not start a new column",
+            )
+        ]
+
+    def test_key_change_cue_late_in_the_second_column(self) -> None:
+        """When a modulate cue is not on the first section after the break, it is reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (SPACER, VERSE, CHORDS, LYRIC, SPACER, MODULATE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEY_CHANGE)
+
+        # Assert
+        assert [(f.rule, f.where) for f in findings] == [
+            ("6.4", "line 8"),
+            ("2.4 item 1b", "line 13 (Chorus modulate)"),
+        ]
+
+    def test_numbers_chart_cue_without_a_column_break(self) -> None:
+        """When a numbers chart's modulate up cue has no column break, it should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        label = line(run("Chorus  ", bold=True), run("modulate up 2", 11, bold=True, italic=True))
+        doc = chart(VERSE, CHORDS, LYRIC, SPACER, label, CHORDS, LYRIC)
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), NUMBERS)
+
+        # Assert
+        assert rules(findings) == {"2.4 item 1b"}
+
+    def test_a_column_break_on_a_one_key_chart_is_not_added(self) -> None:
+        """When a column break has a cue but the name has one key, nothing more is reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
+            (SPACER, MODULATE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
     def test_column_break_with_no_lines_after_it(self) -> None:
         """When a column break ends the file, check_paragraphs should report it at the end.
 

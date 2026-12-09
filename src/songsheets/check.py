@@ -756,10 +756,37 @@ def _modulates(lines: Sequence[NumberedLine]) -> bool:
     plan's decision 6 builds it (the user's answer of 2026-12-08).
     """
     for numbered in lines:
-        line = numbered.line
-        if _is_bold_line(line) and is_label(_plain_text(line)):
-            return _cue_text(line).lower().startswith(_KEY_CHANGE_CUES)
+        if _is_label_line(numbered.line):
+            return _has_key_change_cue(numbered.line)
     return False
+
+
+def _is_label_line(line: Line) -> bool:
+    """Whether a line is a bold label line."""
+    return _is_bold_line(line) and is_label(_plain_text(line))
+
+
+def _has_key_change_cue(line: Line) -> bool:
+    """Whether a line's cue starts ``modulate to``, ``modulate up`` or ``modulate down``."""
+    return _cue_text(line).lower().startswith(_KEY_CHANGE_CUES)
+
+
+def _unbroken_key_changes(document: Document, lines: Sequence[NumberedLine]) -> list[NumberedLine]:
+    """Return the label lines with a key change cue that do not start a new column.
+
+    A section starts a new column when it is the first label after a column break.
+    """
+    starts = {i for i, p in enumerate(document.paragraphs) if p.column_break_before}
+    found: list[NumberedLine] = []
+    seen: set[int] = set()
+    for numbered in lines:
+        if not _is_label_line(numbered.line):
+            continue
+        first = numbered.paragraph not in seen
+        seen.add(numbered.paragraph)
+        if _has_key_change_cue(numbered.line) and not (first and numbered.paragraph in starts):
+            found.append(numbered)
+    return found
 
 
 def check_paragraphs(
@@ -771,7 +798,8 @@ def check_paragraphs(
     starts with one is counted as a column break, not as a paragraph. A chart may have one
     column break when the first label after it carries a key change cue: ``modulate to`` on
     a keyed chart, ``modulate up`` or ``modulate down`` on a numbers chart (rules 2.4 item
-    1b). A combined file is not checked here.
+    1b). A cue of that kind on a section that does not start a new column is a break of the
+    same item. A combined file is not checked here.
     """
     if kind.is_combined:
         return []
@@ -793,6 +821,15 @@ def check_paragraphs(
         else:
             message = "a column break"
         findings.append(Finding("6.4", where, message))
+    if kind.is_chart:
+        findings.extend(
+            Finding(
+                "2.4 item 1b",
+                _where(numbered),
+                "a key change cue on a section that does not start a new column",
+            )
+            for numbered in _unbroken_key_changes(document, lines)
+        )
     return findings
 
 

@@ -1,0 +1,261 @@
+"""Put a chart's chords and cues on the letters of its lyric (spec section 5, rules 8 and 11).
+
+Each chord goes to the letter nearest its position; a chord exactly between two letters goes
+to the earlier one. A chord that starts left of the first letter, over the line's indent, is a
+lead-in. A chord, bar or cue past the end of the words keeps its distance in whole spaces: the
+lyric is followed by that many spaces and then the mark, and each later mark follows the one
+before it by its own distance, at least one space; a bar line there is a ``|`` in the lyric
+(``lorem  [A] [E] | [D]``). The words are cleaned by :func:`clean_lyric`.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from songsheets.chordpro import ChordMark, Line, LineKind
+from songsheets.chords import (
+    ChordError,
+    format_chord,
+    parse_letters,
+    parse_numbers,
+    to_letters,
+)
+from songsheets.importers.lines import SourceLine
+from songsheets.importers.lyric import clean_lyric
+from songsheets.importers.result import NoteList, SongImportError
+
+_BAR = re.compile(r"\|+")
+_REPEAT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
+_CUE_ON_LYRIC = re.compile(r"\s[}^]")
+
+
+def is_chord(word: str) -> bool:
+    """Return whether ``word`` is a chord name, in letters or in numbers."""
+    for parse in (parse_letters, parse_numbers):
+        try:
+            parse(word)
+        except ChordError:
+            continue
+        return True
+    return False
+
+
+def is_chord_line_word(word: str) -> bool:
+    """Return whether ``word`` can stand on a chord line: a chord, a bar or a repeat mark."""
+    return is_chord(word) or _BAR.fullmatch(word) is not None or _REPEAT.fullmatch(word) is not None
+
+
+@dataclass(frozen=True)
+class Spelling:
+    """How a chart writes its chords: in numbers counted from ``key``, or in letters."""
+
+    numbers: bool
+    key: str
+
+    def name(self, word: str, number: int) -> str:
+        """Return the song source's letter name for a chord written as ``word`` on line ``number``.
+
+        Raises:
+            SongImportError: ``word`` is not a chord of the chart's kind; the message names the
+                line and the chord.
+
+        """
+        try:
+            if self.numbers:
+                return format_chord(to_letters(parse_numbers(word), self.key))
+            return format_chord(parse_letters(word))
+        except ChordError as error:
+            raise SongImportError(f"line {number}: {error}") from error
+
+
+@dataclass(frozen=True)
+class Token:
+    """A chord, bar or cue on a line, with where it starts and ends."""
+
+    text: str
+    start: int
+    end: int
+    kind: Literal["chord", "bar", "cue"]
+    positioned: bool = True
+
+
+def _annotation(text: str) -> str:
+    """Return a cue as annotation text: no leading ``^``, brackets as parentheses."""
+    return text.removeprefix("^").strip().replace("[", "(").replace("]", ")")
+
+
+def chord_tokens(line: SourceLine) -> list[Token]:
+    """Return the chords, bars and cues of a chord line in order.
+
+    A stretch of italic text, spaces inside it included, is one cue; so is a repeat mark
+    (``x2``).
+    """
+    text, styles, xs = line.text, line.styles, line.xs
+    tokens: list[Token] = []
+    position = 0
+    while position < len(text):
+        if text[position].isspace():
+            position += 1
+            continue
+        end = position
+        if styles[position].italic:
+            while end < len(text) and (styles[end].italic or text[end].isspace()):
+                end += 1
+            stop = end
+            while text[stop - 1].isspace():
+                stop -= 1
+            tokens.append(Token(text[position:stop], xs[position], xs[stop], "cue"))
+        else:
+            while end < len(text) and not text[end].isspace() and not styles[end].italic:
+                end += 1
+            word = text[position:end]
+            kind: Literal["chord", "bar", "cue"] = "chord"
+            if _BAR.fullmatch(word):
+                kind = "bar"
+            elif _REPEAT.fullmatch(word):
+                kind = "cue"
+            tokens.append(Token(word, xs[position], xs[end], kind))
+        position = end
+    return tokens
+
+
+def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
+    """Return where a lyric line's words end and the cue after them, if any.
+
+    The cue is the italic text at the end of the line, or text after a space that starts with
+    ``}`` (a repeat brace) or ``^`` (a cue that points at one place).
+    """
+    text, styles = line.text, line.styles
+    end = len(text)
+    while end > 0 and (text[end - 1].isspace() or styles[end - 1].italic):
+        end -= 1
+    marker = _CUE_ON_LYRIC.search(text, 0, end)
+    if marker is not None:
+        end = marker.start() + 1
+    cue_start = end
+    while cue_start < len(text) and text[cue_start].isspace():
+        cue_start += 1
+    words_end = len(text[:end].rstrip())
+    if cue_start >= len(text):
+        return words_end, None
+    cue = text[cue_start:].rstrip()
+    token = Token(
+        cue,
+        line.xs[cue_start],
+        line.xs[cue_start + len(cue)],
+        "cue",
+        positioned=cue.startswith("^"),
+    )
+    return words_end, token
+
+
+def _spaces(distance: int, space: int, least: int) -> int:
+    """Return ``distance`` in whole spaces, a half rounded down, and at least ``least``."""
+    return max(least, (2 * distance + space - 1) // (2 * space)) if distance > 0 else least
+
+
+def pair_line(
+    chords: SourceLine | None, lyric: SourceLine, spelling: Spelling, notes: NoteList, where: str
+) -> Line:
+    """Return the song source line for a lyric line and the chord line above it (or none).
+
+    Raises:
+        SongImportError: the lyric line holds no words, or a chord cannot be read.
+
+    """
+    words_end, cue = _words_and_cue(lyric)
+    raw = lyric.text[:words_end]
+    shown = [index for index, char in enumerate(raw) if not char.isspace()]
+    if not shown:
+        raise SongImportError(f"line {lyric.number}: a lyric line with no words")
+    first, last = shown[0], shown[-1] + 1
+    xs = lyric.xs
+    clean = clean_lyric(raw)
+    if clean.joined:
+        notes.changed(f"{where}: joined {clean.joined} word(s) split by spaced hyphens")
+    if clean.end_hyphen:
+        notes.guessed(f"{where}: the line ends in a hyphen; nothing was joined across it")
+    items = chord_tokens(chords) if chords is not None else []
+    if cue is not None:
+        items.append(cue)
+    items.sort(key=lambda token: token.start)
+    over: list[ChordMark] = []
+    lead_in: ChordMark | None = None
+    text = clean.text
+    tail_marks: list[ChordMark] = []
+    in_tail = False
+    previous_end = 0
+    for number, token in enumerate(items):
+        name = (
+            spelling.name(token.text, chords.number if chords is not None else lyric.number)
+            if token.kind == "chord"
+            else _annotation(token.text)
+        )
+        is_lead_in = (
+            number == 0
+            and token.kind == "chord"
+            and first > 0
+            and token.start < xs[first] - lyric.allowance
+        )
+        if is_lead_in:
+            lead_in = ChordMark(0, name)
+            continue
+        if token.positioned:
+            nearest = min(range(first, last + 1), key=lambda i: (abs(xs[i] - token.start), i))
+        else:
+            nearest = last
+        if nearest < last:
+            if token.kind == "bar":
+                notes.guessed(f"{where}: a bar line over the words is kept as an annotation")
+            over.append(ChordMark(clean.index[nearest], name, annotation=token.kind != "chord"))
+        else:
+            if in_tail:
+                gap = _spaces(token.start - previous_end, lyric.space, 1)
+            else:
+                gap = _spaces(token.start - xs[last], lyric.space, 0)
+            in_tail = True
+            text += " " * gap
+            if token.kind == "bar":
+                text += token.text
+            else:
+                tail_marks.append(ChordMark(len(text), name, annotation=token.kind != "chord"))
+        previous_end = token.end
+    return Line(kind=LineKind.LYRIC, lyric=text, chords=(*over, *tail_marks), lead_in=lead_in)
+
+
+def chord_only_line(chords: SourceLine, spelling: Spelling) -> Line:
+    """Return the song source line for a chord line with no lyric under it."""
+    tokens: list[str] = []
+    for token in chord_tokens(chords):
+        if token.kind == "chord":
+            tokens.append(spelling.name(token.text, chords.number))
+        elif token.kind == "bar":
+            tokens.append("|")
+        else:
+            tokens.append("*" + _annotation(token.text))
+    return Line(kind=LineKind.CHORDS_ONLY, tokens=tuple(tokens))
+
+
+def note_text(line: SourceLine, spelling: Spelling) -> str:
+    """Return a one-line note as comment text, with its bold chords in square brackets.
+
+    Italic text is kept as written; each chord in the bold, not italic, text is written
+    ``[G]`` (spec section 4.1, intro notes). Runs of spaces become one.
+    """
+    words: list[str] = []
+    text, styles = line.text, line.styles
+    position = 0
+    while position < len(text):
+        italic = styles[position].italic or text[position].isspace()
+        end = position
+        while end < len(text) and (styles[end].italic or text[end].isspace()) == italic:
+            end += 1
+        for word in text[position:end].split():
+            if not italic and is_chord(word):
+                words.append(f"[{spelling.name(word, line.number)}]")
+            else:
+                words.append(word.replace("[", "(").replace("]", ")"))
+        position = end
+    return " ".join(words)

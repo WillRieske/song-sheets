@@ -8,15 +8,18 @@ import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
+from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run
 from songsheets.render.process import Job, pid_alive, terminate_process
 
 __all__ = [
     "FAKE_WORD",
     "FIXTURES",
+    "FLAT",
     "KEYED_SAMPLE",
     "SLEEPER",
     "STAND_INS",
     "contained",
+    "lorem_chart",
     "stop_if_running",
     "wait_for_gone",
     "wait_for_pid",
@@ -27,6 +30,7 @@ SLEEPER = STAND_INS / "sleeper.py"
 FAKE_WORD = STAND_INS / "fake_word.py"
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 KEYED_SAMPLE = FIXTURES / "lorem-sample-keyed.docx"
+FLAT = chr(0x266D)
 
 
 def wait_for_pid(pid_file: Path, timeout_s: float = 30.0) -> int:
@@ -81,3 +85,29 @@ def contained(args: Sequence[str]) -> Iterator[subprocess.Popen[bytes]]:
         if process.poll() is None:
             process.kill()
         process.wait(timeout=30)
+
+
+def lorem_chart(paragraph_count: int) -> Document:
+    """Return a chart-like document: each paragraph a chord line over a Lorem lyric line.
+
+    The chord line holds a bold A, a superscript 7, a flat sign in Segoe UI Symbol, and the
+    characters txtwrite writes as entities. 120 paragraphs fill three pages in LibreOffice
+    7.5.4 with the house page setup (measured 2026-12-08).
+    """
+    chords = Line(
+        runs=(
+            Run("A", 12, bold=True),
+            Run("7", 12, bold=True, superscript=True),
+            Run("  B", 12, bold=True),
+            Run(FLAT, 12, bold=True, font="Segoe UI Symbol"),
+            Run("  C&D <x> \"q\" 'a'", 12, bold=True),
+        ),
+        break_size=12,
+        break_bold=True,
+    )
+    lyric = Line(runs=(Run("Lorem ipsum dolor sit amet", 12),), break_size=12)
+    return Document(
+        paragraphs=tuple(Paragraph(lines=(chords, lyric)) for _ in range(paragraph_count)),
+        page=PageSetup(),
+        default_size=12,
+    )

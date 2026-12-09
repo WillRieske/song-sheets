@@ -574,6 +574,49 @@ class TestReadChartKeyChange:
         assert result.song.body[0].lines[0] == Line(LineKind.COMMENT, text="modulate to A")  # type: ignore[union-attr]
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
 
+    @pytest.mark.parametrize(
+        ("cue", "key"),
+        [
+            ("modulate to F#", "F#"),
+            ("Modulate to F#;", "F#"),
+            ("modulate to C#m", "E"),
+            ("modulate to Bb", "Bb"),
+        ],
+    )
+    def test_a_sharp_or_flat_key_is_read_whole(self, cue: str, key: str) -> None:
+        """When a ``modulate to`` cue names a sharp or flat key, the whole key should be read.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus", cue), chords("Dolor", {0: "D"}), lyric("Dolor")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body[0].key == key  # type: ignore[union-attr]
+        assert all(line.kind is not LineKind.COMMENT for line in result.song.body[0].lines)  # type: ignore[union-attr]
+
+    @pytest.mark.parametrize("cue", ["modulate to a higher key", "modulate to e flat"])
+    def test_a_lowercase_word_after_modulate_to_is_not_a_key(self, cue: str) -> None:
+        """When the word after ``modulate to`` is lowercase, it should not be read as a key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus", cue), chords("Dolor", {0: "D"}), lyric("Dolor")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert result.song.body[0].key is None  # type: ignore[union-attr]
+
 
 class TestReadChartHeaderAndCcli:
     """Tests of how :func:`songsheets.importers.chart.read_chart` reads the header and CCLI line."""

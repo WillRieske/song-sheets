@@ -32,7 +32,9 @@ from songsheets.importers.result import (
     checked_song,
 )
 
-_MODULATE = re.compile(r"[;,]?\s*modulate\s+to\s+(?P<key>[A-G][#b]?m?)\b\s*[;,]?", re.IGNORECASE)
+_MODULATE = re.compile(
+    r"[;,]?\s*modulate\s+to\s+(?P<key>(?-i:[A-G][#b]?m?))(?![\w#])\s*[;,]?", re.IGNORECASE
+)
 _BY = re.compile(r"\s+by\s+")
 
 

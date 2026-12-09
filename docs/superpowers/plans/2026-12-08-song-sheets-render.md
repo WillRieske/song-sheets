@@ -1815,7 +1815,7 @@ git add src/songsheets/render/process.py tests/integration/__init__.py tests/int
 git commit -m "feat(render): run a program in a job object with a time limit"
 ```
 
-> **As built (`db85cd8`):** diverged — `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. Deep review (`ff3a38b`, `2cf19b3`): `work_folder` takes `quiet_removal` (a folder that will not go is logged as `work-folder-left` instead of raised) and `run_limited`'s docstring says a child that keeps the output pipes open makes the call wait until the time limit; `stop_if_running` also ignores a `PermissionError`, and the xdist group hook in `tests/conftest.py` raises `pytest.UsageError` when the suffix still is missing; reason: deep review part A Minor 5, 6, 9 and 10.
+> **As built (`db85cd8`):** diverged — `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. Deep review (`ff3a38b`, `2cf19b3`): `work_folder` takes `quiet_removal` (a folder that will not go is logged as `work-folder-left` instead of raised) and `run_limited`'s docstring says a child that keeps the output pipes open makes the call wait until the time limit; `stop_if_running` also ignores a `PermissionError`, and the xdist group hook in `tests/conftest.py` raises `pytest.UsageError` when the suffix still is missing; reason: deep review part A Minor 5, 6, 9 and 10. Deep review (`dd8bf13`): new `stop_process(pid, image_name, *, grace_s=0.0, created=None) -> StopResult` says what it did (stopped, not running, ended, another program, another process, start time unknown, refused); `terminate_process` takes the same optional `created` (a UTC FILETIME, as PowerShell's `StartTime.ToFileTimeUtc()` gives it) and returns `stop_process(...) is StopResult.STOPPED`, so callers that pass no `created` behave as before; when `created` is given, `GetProcessTimes` on the opened handle must match or nothing is stopped; an ended process is reported as ended before its name is read (Windows no longer gives the name of an ended process); reason: deep review part A Minor 3, the coordinator's decisions of 2026-12-09.
 
 ---
 
@@ -3636,38 +3636,87 @@ note `[ref]$false` in `Close` and `Quit`, which plain `0` does not satisfy):
 
 ```powershell
 # Exports one .docx to PDF through a hidden Word, read-only. Run by songsheets.render.word,
-# which gives it a time limit and stops the Word it started. Exit 3: Word is not installed.
+# which gives it a time limit and stops the Word it started. Exit 3: Word is not installed
+# (its COM class is not registered). Any other failure to start Word exits 1.
+# -ProgId exists so a test can ask for a class that is not registered, without Word.
+#
+# The pid file holds one of: "<id> <start time>" (or "<id>" when the start time cannot be
+# read), naming the Word this run started; nothing, when no single Word can be named;
+# "none", when New-Object failed and no Word was started; or "keep" followed by what it
+# held before, when Word holds a document this run did not open and was left running.
 param(
     [Parameter(Mandatory = $true)][string]$Docx,
     [Parameter(Mandatory = $true)][string]$Pdf,
-    [Parameter(Mandatory = $true)][string]$PidFile
+    [Parameter(Mandatory = $true)][string]$PidFile,
+    [string]$ProgId = 'Word.Application'
 )
 $ErrorActionPreference = 'Stop'
+$classNotRegistered = -2147221164  # 0x80040154 REGDB_E_CLASSNOTREG
 $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
 try {
-    $word = New-Object -ComObject Word.Application
+    $word = New-Object -ComObject $ProgId
 } catch {
+    $cause = $_.Exception
+    $registered = $true
+    while ($null -ne $cause) {
+        if ($cause.HResult -eq $classNotRegistered) { $registered = $false }
+        $cause = $cause.InnerException
+    }
     [Console]::Error.WriteLine("Word could not be started: $($_.Exception.Message)")
+    # No Word was started, so the caller looks for none. A failure to say so must not
+    # change the exit code.
+    try { Set-Content -LiteralPath $PidFile -Value 'none' -Encoding ascii } catch { }
+    if ($registered) { exit 1 }
     exit 3
 }
-# The Word this run started, written before anything is opened, so the caller can stop it
-# if anything below hangs or fails. Empty when COM attached to a Word already running.
-$ours = @(Get-Process WINWORD -ErrorAction SilentlyContinue |
-    Where-Object { $before -notcontains $_.Id } | ForEach-Object Id)
-Set-Content -LiteralPath $PidFile -Value ($ours -join ',') -Encoding ascii
+# From here on the finally block always runs. $named is the id and start time of the
+# Word this run started, or empty when it cannot be told from the rest. A Word is named
+# only when it is the single new one, has no window, and was started by COM (/Automation
+# as a whole argument): the same rule as stray_pids in word.py, so a Word the user opens
+# meanwhile is never named.
+$named = ''
+$doc = $null
 try {
+    $commandLines = @{}
+    Get-CimInstance Win32_Process -Filter "Name='WINWORD.EXE'" -ErrorAction SilentlyContinue |
+        ForEach-Object { $commandLines[[int]$_.ProcessId] = [string]$_.CommandLine }
+    $candidates = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object {
+        ($before -notcontains $_.Id) -and (-not $_.MainWindowTitle) -and
+        ($commandLines[$_.Id] -match '(?i)(^|\s)/automation(\s|$)')
+    })
+    if ($candidates.Count -eq 1) {
+        $named = [string]$candidates[0].Id
+        # The start time lets the caller refuse a reused id; without it the id alone is used.
+        try { $named += ' ' + $candidates[0].StartTime.ToFileTimeUtc() } catch { }
+    }
+    # Written before anything is opened, so the caller can stop that Word if anything below
+    # hangs or fails. Empty when no single Word can be named: the caller then looks for it.
+    Set-Content -LiteralPath $PidFile -Value $named -Encoding ascii
     $word.Visible = $false
     $word.DisplayAlerts = 0
     # FileName, ConfirmConversions, ReadOnly, AddToRecentFiles
     $doc = $word.Documents.Open($Docx, $false, $true, $false)
-    try { $doc.ExportAsFixedFormat($Pdf, 17) } finally { $doc.Close([ref]$false) }
+    try { $doc.ExportAsFixedFormat($Pdf, 17) } finally { $doc.Close([ref]$false); $doc = $null }
 } finally {
-    # Never quit a Word this run did not start: it may be the user's.
-    if ($ours.Count -gt 0) { $word.Quit([ref]$false) }
+    # $word is the Word New-Object started, always a new one, so quitting it closes only
+    # ours, unless Office handed it a document the user opened meanwhile. So count the
+    # documents that are not ours ($doc is still set if closing it failed).
+    $others = $word.Documents.Count
+    if ($null -ne $doc) { $others -= 1 }
+    if ($others -le 0) {
+        $word.Quit([ref]$false)
+    } else {
+        Set-Content -LiteralPath $PidFile -Value ("keep $named".Trim()) -Encoding ascii
+        [Console]::Error.WriteLine(
+            "Word holds $others document(s) this run did not open, so it was left running.")
+    }
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
 }
 exit 0
 ```
+
+The block above is the script as built after the deep review of 2026-12-09 (see the
+as-built note at the end of this task).
 
 - [x] **Step 5: Write `word.py`**
 
@@ -3678,34 +3727,63 @@ Create `src/songsheets/render/word.py`:
 
 Word is driven through COM by ``word_export.ps1`` in Windows PowerShell. COM starts
 WINWORD.EXE itself, outside the job object `run_limited` uses, so the job cannot stop it.
-The script writes the id of the Word it started to a file before it opens anything, and
-`word_to_pdf` stops that process if it still runs once the script has ended or been
-stopped (after a short grace, since Word may still be quitting). The id cannot be known
-any earlier: a probe on 2026-12-08 found that ``New-Object`` does not attach to a Word
-started beforehand but starts another.
+The Word ``New-Object`` returns is always a new one (a probe on 2026-12-08 found that it
+does not attach to a Word started beforehand but starts another), so the script always
+quits it when it is done, unless that Word holds a document this run did not open (Office
+can hand a document the user opens to a running hidden Word): then it leaves it running
+and writes ``keep`` to its pid file, and nothing here stops it.
 
-If the script was stopped at the time limit before it wrote that file (Word hung inside
-``New-Object``), the stray Word is looked for. A candidate was not running when the run
-began, has no window title, and has ``/Automation`` in its command line: COM starts Word
-as ``WINWORD.EXE /Automation -Embedding``, a Word the user opens has a window and no
-``/Automation``, and one that ran before is left alone. Exactly one candidate is stopped.
-Several are all left running, since another program may be automating Word at the same
-moment, and their ids go into the `RenderTimeoutError`. A script that ended by itself
-without the file never made a Word, so nothing is looked for. Word automation hung three
-times on 2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving
-Word running too.
+Before it opens anything, the script also writes to that file the id and start time of
+the Word it started, when it can name it: the single new, windowless Word with
+``/Automation`` as a whole argument on its command line. `word_to_pdf` stops that process
+if it still runs once the script has ended or been stopped (after a short grace, since
+Word may still be quitting; none after a time limit), and only if its start time still
+matches, so a reused id is never stopped. When ``New-Object`` itself failed, the script
+writes ``none``, and nothing is looked for.
+
+If the script left no id (Word hung inside ``New-Object``, the run was interrupted, or
+it could not name exactly one Word because another program started a COM Word at the
+same moment), the stray Word is looked for with the same rule: a candidate was not
+running when the run began, has no window title, and has ``/Automation`` as a whole
+argument. COM starts Word as ``WINWORD.EXE /Automation -Embedding``, a Word the user
+opens has a window and no such switch, and one that ran before is left alone. Exactly one
+candidate is stopped. Several are all left running, since another program may be
+automating Word at the same moment.
+
+A Word of this run that may still be running is never silent: after a time limit its id
+goes into the `RenderTimeoutError`; after a successful export a `WordLeftRunningWarning`
+is issued (the PDF is good, so it is not an error). Each Word stopped or not stopped is
+logged (``word-stopped``, ``word-not-stopped``). Word automation hung three times on
+2026-11-21 (spec section 6); a probe on 2026-12-08 showed a script error leaving Word
+running too.
 """
 
 from __future__ import annotations
 
+import enum
+import logging
 import re
 import shutil
+import time
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import ProgramMissingError, RenderFailedError, RenderTimeoutError
-from .process import copy_to_new_file, run_limited, terminate_process, work_folder
+from .errors import (
+    ProgramMissingError,
+    RenderFailedError,
+    RenderTimeoutError,
+    WordLeftRunningWarning,
+)
+from .process import (
+    StopResult,
+    copy_to_new_file,
+    pid_alive,
+    run_limited,
+    stop_process,
+    work_folder,
+)
 from .programs import POWERSHELL, find_program
 
 __all__ = [
@@ -3713,6 +3791,8 @@ __all__ = [
     "WORD_MISSING_EXIT",
     "WORD_SCRIPT",
     "WORD_TIMEOUT_S",
+    "PidFile",
+    "PidFileKind",
     "ProcessInfo",
     "WordHost",
     "default_word_host",
@@ -3730,12 +3810,22 @@ WORD_SCRIPT = Path(__file__).with_name("word_export.ps1")
 WORD_MISSING_EXIT = 3
 """The script's exit code when Word cannot be started."""
 
+_log = logging.getLogger("songsheets.render")
 _WORD_HINT = "Word is optional (decision D4): render with LibreOffice, the default."
 _WORD_QUIT_GRACE_S = 10.0
 _LIST_TIMEOUT_S = 60.0
 _IMAGE = re.compile(r"[A-Za-z0-9_]+\.exe", re.IGNORECASE)
-_AUTOMATION = "/automation"
-"""The switch COM puts on the command line of a Word it starts, compared in lower case."""
+_AUTOMATION = re.compile(r"(?i)(^|\s)/automation(\s|$)")
+"""The switch COM puts on the command line of a Word it starts, as a whole argument in any
+case, so a path such as ``/sites/Automation/`` does not match. ``word_export.ps1`` uses the
+same pattern."""
+_POLL_S = 0.2
+_FROM_PID_FILE = "pid file"
+_FROM_STRAY_SEARCH = "stray search"
+_KEPT = "it holds a document this run did not open, so it was left running"
+_UNTOLD = "it could not be told apart from a Word another program started"
+_MAY_STILL_RUN = frozenset({StopResult.FAILED, StopResult.START_UNKNOWN})
+"""What `stop_process` returns when the Word it was asked about may still be running."""
 
 
 @dataclass(frozen=True)
@@ -3777,18 +3867,57 @@ def default_word_host() -> WordHost:
     )
 
 
-def read_pid_file(path: Path) -> tuple[int, ...] | None:
-    """Return the process ids in the script's pid file; None when it is missing or damaged."""
+class PidFileKind(enum.Enum):
+    """What the script's pid file says about the Word it started."""
+
+    NAMED = "named"
+    """The id of the Word it started, and maybe that Word's start time."""
+    UNNAMED = "unnamed"
+    """Empty: no single new, windowless ``/Automation`` Word could be named."""
+    NO_WORD = "none"
+    """``New-Object`` failed, so no Word was started."""
+    KEPT = "keep"
+    """Word holds a document this run did not open, so the script left it running."""
+
+
+@dataclass(frozen=True)
+class PidFile:
+    """What the script wrote to its pid file.
+
+    ``pid`` and ``created`` (the start time as a UTC FILETIME) are given only when known,
+    for `PidFileKind.NAMED` and `PidFileKind.KEPT`.
+    """
+
+    kind: PidFileKind
+    pid: int | None = None
+    created: int | None = None
+
+
+def read_pid_file(path: Path) -> PidFile | None:
+    """Return what the script's pid file says; None when the file is missing or damaged.
+
+    The file holds ``<id>`` or ``<id> <start time>``, nothing, ``none``, or ``keep``
+    followed by what the file held before (an id and start time, or nothing).
+    """
     try:
-        text = path.read_text(encoding="ascii").strip()
+        words = path.read_text(encoding="ascii").split()
     except (FileNotFoundError, UnicodeDecodeError):
         return None
-    if not text:
-        return ()
-    parts = [part.strip() for part in text.split(",")]
-    if not all(part.isdigit() for part in parts):
+    if not words:
+        return PidFile(PidFileKind.UNNAMED)
+    if words == [PidFileKind.NO_WORD.value]:
+        return PidFile(PidFileKind.NO_WORD)
+    kind = PidFileKind.NAMED
+    if words[0] == PidFileKind.KEPT.value:
+        kind = PidFileKind.KEPT
+        words = words[1:]
+    if len(words) > 2 or (kind is PidFileKind.NAMED and not words):
         return None
-    return tuple(int(part) for part in parts)
+    if not all(part.isdigit() for part in words):
+        return None
+    pid = int(words[0]) if words else None
+    created = int(words[1]) if len(words) > 1 else None
+    return PidFile(kind, pid, created)
 
 
 def parse_process_list(text: str) -> dict[int, ProcessInfo]:
@@ -3808,13 +3937,13 @@ def parse_process_list(text: str) -> dict[int, ProcessInfo]:
 def stray_pids(before: Mapping[int, ProcessInfo], after: Mapping[int, ProcessInfo]) -> list[int]:
     """Return the ids in ``after`` that may be a Word this run's COM call started, sorted.
 
-    Each was not in ``before``, has no window title, and has ``/Automation`` (any case) in
-    its command line.
+    Each was not in ``before``, has no window title, and has ``/Automation`` (any case) as a
+    whole argument in its command line.
     """
     return sorted(
         pid
         for pid, info in after.items()
-        if pid not in before and not info.title and _AUTOMATION in info.command_line.lower()
+        if pid not in before and not info.title and _AUTOMATION.search(info.command_line)
     )
 
 
@@ -3852,27 +3981,106 @@ def _running(image_name: str) -> dict[int, ProcessInfo]:
     return parse_process_list(finished.stdout)
 
 
+@dataclass(frozen=True)
+class _LeftRunning:
+    """Words this run may have left running: their ids (empty when not known), and why."""
+
+    pids: tuple[int, ...]
+    reason: str
+
+
+def _stop_one(
+    pid: int, image_name: str, *, grace_s: float, created: int | None, source: str
+) -> str | None:
+    """Stop one Word of this run and log what happened (``word-stopped``/``word-not-stopped``).
+
+    ``source`` says how the id was found. Return why it may still be running, or None when
+    it is not: stopped, ended, or its id now belongs to another process.
+    """
+    result = stop_process(pid, image_name, grace_s=grace_s, created=created)
+    if result is StopResult.STOPPED:
+        _log.info("word-stopped", extra={"pid": pid, "source": source})
+        return None
+    reason = str(result.value)
+    extra = {"pid": pid, "source": source, "reason": reason}
+    if result in _MAY_STILL_RUN:
+        _log.warning("word-not-stopped", extra=extra)
+        return reason
+    _log.info("word-not-stopped", extra=extra)
+    return None
+
+
+def _still_running(pids: Sequence[int], seconds: float) -> tuple[int, ...]:
+    """Return those of ``pids`` still running after waiting up to ``seconds`` for them to end."""
+    deadline = time.monotonic() + seconds
+    while True:
+        alive = tuple(pid for pid in pids if pid_alive(pid))
+        if not alive or time.monotonic() >= deadline:
+            return alive
+        time.sleep(_POLL_S)
+
+
 def _stop_word(
-    pid_file: Path, before: Mapping[int, ProcessInfo], image_name: str, *, timed_out: bool
-) -> tuple[int, ...]:
+    pid_file: Path,
+    before: Mapping[int, ProcessInfo] | None,
+    image_name: str,
+    *,
+    timed_out: bool,
+) -> _LeftRunning | None:
     """Stop the Word this run started, if it still runs (see the module docstring).
 
-    Return the ids of the candidates left running because there was more than one;
-    empty otherwise.
+    Return what may have been left running, or None. Never raises an `Exception`: this
+    runs while another error may be on its way out, and a failure to look for a stray must
+    not replace it.
     """
-    listed = read_pid_file(pid_file)
-    if listed is not None:
-        for pid in listed:
-            terminate_process(pid, image_name, grace_s=_WORD_QUIT_GRACE_S)
-        return ()
-    if not timed_out:
-        return ()  # the script ended by itself before COM made a Word: nothing to stop
-    candidates = stray_pids(before, _running(image_name))
-    stray = pick_stray(candidates)
-    if stray is None:
-        return tuple(candidates)  # none, or several that cannot be told apart
-    terminate_process(stray, image_name)
-    return ()
+    try:
+        written = read_pid_file(pid_file)
+    except OSError as error:
+        _log.warning("word-pid-file-unreadable", extra={"error": repr(error)})
+        written = None  # unknown, like a missing file
+    # The script was stopped before it could Quit, so a timed-out Word gets no grace.
+    grace_s = 0.0 if timed_out else _WORD_QUIT_GRACE_S
+    if written is not None and written.kind is PidFileKind.NO_WORD:
+        return None  # New-Object failed: no Word was started, so none is looked for
+    if written is not None and written.kind is PidFileKind.KEPT:
+        _log.warning(
+            "word-not-stopped",
+            extra={"pid": written.pid, "source": _FROM_PID_FILE, "reason": _KEPT},
+        )
+        return _LeftRunning(() if written.pid is None else (written.pid,), _KEPT)
+    if written is not None and written.pid is not None:
+        reason = _stop_one(
+            written.pid,
+            image_name,
+            grace_s=grace_s,
+            created=written.created,
+            source=_FROM_PID_FILE,
+        )
+        return None if reason is None else _LeftRunning((written.pid,), reason)
+    # No file, a damaged one, or an empty one (the script could name no single Word).
+    if before is None:
+        return None  # no list of the Words that ran before: a stray cannot be told
+    try:
+        candidates = stray_pids(before, _running(image_name))
+        stray = pick_stray(candidates)
+        if stray is not None:
+            reason = _stop_one(
+                stray, image_name, grace_s=grace_s, created=None, source=_FROM_STRAY_SEARCH
+            )
+            return None if reason is None else _LeftRunning((stray,), reason)
+        # Several (or none): ours, if among them, was quit by the script and may be ending.
+        left = _still_running(candidates, grace_s)
+    except Exception as error:
+        _log.warning(
+            "word-stray-search-failed", extra={"image_name": image_name, "error": repr(error)}
+        )
+        return None
+    for pid in left:
+        _log.warning(
+            "word-not-stopped",
+            extra={"pid": pid, "source": _FROM_STRAY_SEARCH, "reason": _UNTOLD},
+        )
+    return _LeftRunning(left, _UNTOLD) if left else None
 
 
 def word_to_pdf(
@@ -3886,9 +4094,16 @@ def word_to_pdf(
 
     Word opens a copy, read-only, in a temporary folder. Raises `FileExistsError` when the
     target exists (before Word runs), `ProgramMissingError` when Word is not installed,
-    `RenderTimeoutError`, or `RenderFailedError`. The Word it started is stopped in every
-    case, except when it hung before its id was known and several new hidden Words could
-    not be told apart: those are left running and named in the `RenderTimeoutError`.
+    `RenderTimeoutError`, or `RenderFailedError`. The script quits the Word it started;
+    on every path (success, failure, time limit, or an exception such as a keyboard
+    interrupt) that Word is then stopped if it still runs and its id and start time are
+    known from the script's pid file. When the script named no Word, the new hidden
+    ``/Automation`` Words are looked for. That search cannot tell this run's Word from one
+    that another program started through COM during the same run, so `pick_stray`
+    requires exactly one candidate; with several, none is stopped. A Word that holds a
+    document this run did not open is never stopped. A Word of this run that may still be
+    running is named in the `RenderTimeoutError` after a time limit, and in a
+    `WordLeftRunningWarning` after a successful export.
     """
     if not docx.is_file():
         raise FileNotFoundError(f"{docx} does not exist")
@@ -3898,7 +4113,13 @@ def word_to_pdf(
     if target.exists():
         raise FileExistsError(f"{target} already exists; render never replaces a file")
     word_host = default_word_host() if host is None else host
-    before = _running(word_host.image_name)
+    try:
+        before: dict[int, ProcessInfo] | None = _running(word_host.image_name)
+    except Exception as error:
+        _log.warning(
+            "word-list-failed", extra={"image_name": word_host.image_name, "error": repr(error)}
+        )
+        before = None  # unknown: no stray search later, but the export still runs
     with work_folder() as work:
         copy = work / f"input{docx.suffix.lower()}"
         shutil.copyfile(docx, copy)
@@ -3908,33 +4129,43 @@ def word_to_pdf(
         try:
             run_limited(
                 WORD,
-                [*word_host.command, "-Docx", str(copy), "-Pdf", str(pdf), "-PidFile", str(pid_file)],
+                [
+                    *word_host.command,
+                    "-Docx",
+                    str(copy),
+                    "-Pdf",
+                    str(pdf),
+                    "-PidFile",
+                    str(pid_file),
+                ],
                 timeout_s=timeout_s,
             )
         except RenderTimeoutError as error:
             timeout = error  # raised below, once Word is stopped and what was left is known
         except RenderFailedError as error:
             if error.exit_code == WORD_MISSING_EXIT:
-                raise ProgramMissingError(WORD, ["the Word.Application COM class"], _WORD_HINT) from error
+                raise ProgramMissingError(
+                    WORD, ["the Word.Application COM class"], _WORD_HINT
+                ) from error
             raise
         finally:
-            left_running = _stop_word(
-                pid_file, before, word_host.image_name, timed_out=timeout is not None
-            )
+            left = _stop_word(pid_file, before, word_host.image_name, timed_out=timeout is not None)
         if timeout is not None:
-            if left_running:
+            if left is not None and left.pids:
                 raise RenderTimeoutError(
-                    timeout.program, timeout.seconds, left_running=left_running
+                    timeout.program, timeout.seconds, left_running=left.pids
                 ) from timeout
             raise timeout
         if not pdf.is_file() or not pdf.read_bytes().startswith(b"%PDF-"):
             raise RenderFailedError(WORD, 0, f"wrote no PDF for {docx.name}")
         copy_to_new_file(pdf, target)
+    if left is not None:
+        warnings.warn(WordLeftRunningWarning(left.pids, left.reason), stacklevel=2)
     return target
 ```
 
-Two lines above run past 100 characters as written here (the `run_limited` argument list
-and the `ProgramMissingError` raise); let `ruff format` wrap them.
+The block above is the code as built after the deep review of 2026-12-09 (see the as-built
+note at the end of this task); `ruff format` leaves it as it is.
 
 Add to `src/songsheets/render/__init__.py`:
 
@@ -3985,7 +4216,7 @@ git add src/songsheets/render/word.py src/songsheets/render/word_export.ps1 src/
 git commit -m "feat(render): export with Word as an optional second opinion, with a time limit"
 ```
 
-> **As built (`2fbabfa`):** diverged — `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks.
+> **As built (`2fbabfa`):** diverged — `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks. Deep review (`ca43343`, `54b0815`; the Step 4 and Step 5 code blocks above are now the code as built): `word_export.ps1` always quits the Word `New-Object` created (the "exactly one new Word" gate on `Quit` is gone), unless that Word still holds a document this run did not open, counted in its `finally` after closing ours (one less if closing ours failed); then it leaves Word running and writes `keep` plus what the pid file held; it writes `none` when `New-Object` failed, and `<id> <start time>` (`StartTime.ToFileTimeUtc()`) when it names a Word, still only the single new windowless one, with `/Automation` now matched as a whole argument (`(?i)(^|\s)/automation(\s|$)`), as in `stray_pids`; `read_pid_file` returns a `PidFile` (`PidFileKind` NAMED, UNNAMED, NO_WORD, KEPT; the comma-separated list of ids is gone and reads as damaged); `word.py` stops nothing and searches nothing for `keep` and `none`, stops a named Word through `stop_process` with its start time, gives a single stray the grace when the script was not stopped, and waits the grace for several strays before reporting those still running; each Word is logged as `word-stopped` (pid, source `pid file` or `stray search`) or `word-not-stopped` (pid, source, reason; warning level when it may still run, info when it ended or its id moved on), replacing `word-strays-left`; after a successful export a Word that may still run (kept, several strays, or one Windows refused to stop) raises no error but issues a `WordLeftRunningWarning` (new in `errors.py`, exported by `render`), since the PDF is good and the module had no other way to tell its caller; after a time limit its ids still go into the `RenderTimeoutError`; the stand-in writes `none` in `missing` mode; the hang test sets a 120 s grace and must return in under 60 s; new unit tests (`tests/unit/test_render_word.py`) drive `word_to_pdf` with `run_limited`, the listing and `stop_process` stubbed; reason: deep review part A Important 1 and 3, Minor 1, 2, 3, 4, 7 and 8, the coordinator's decisions of 2026-12-09.
 
 ---
 
@@ -4368,11 +4599,11 @@ process that was running before the run started is the user's; leave it.
 | Task | SHA | Divergence |
 |---|---|---|
 | 1 | `c4cfef6` | deep review (`1abda9a`): `find_program` no longer uses `shutil.which`, which on Windows searches the current folder first; it walks the absolute folders of `PATH` itself (relative and empty entries are ignored, one pair of quotes is stripped from an entry), `Program` has a new `install_first` field, and `POWERSHELL` sets it and looks in `%SystemRoot%\System32\WindowsPowerShell |
-| 2 | `db85cd8` | `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. Deep review (`ff3a38b`, `2cf19b3`): `work_folder` takes `quiet_removal` (a folder that will not go is logged as `work-folder-left` instead of raised) and `run_limited`'s docstring says a child that keeps the output pipes open makes the call wait until the time limit; `stop_if_running` also ignores a `PermissionError`, and the xdist group hook in `tests/conftest.py` raises `pytest.UsageError` when the suffix still is missing; reason: deep review part A Minor 5, 6, 9 and 10. |
+| 2 | `db85cd8` | `render_helpers.stop_if_running` stops the stand-in through `terminate_process(pid, "python.exe")` instead of `pid_alive` + `os.kill`; `run_limited` drains output with a bounded wait on the failed-job and timeout paths (`_drain`); `work_folder` clears read-only files; `terminate_process` clamps a negative grace and logs `process-terminate-failed`; `contained` closes its job when `Popen` fails; extra tests for these and for `output_tail`, `copy_to_new_file` and `cwd`; reason: task review (the plan text could stop a reused process id, against the rule never to stop a program the plan did not start), controller ruling. Deep review (`ff3a38b`, `2cf19b3`): `work_folder` takes `quiet_removal` (a folder that will not go is logged as `work-folder-left` instead of raised) and `run_limited`'s docstring says a child that keeps the output pipes open makes the call wait until the time limit; `stop_if_running` also ignores a `PermissionError`, and the xdist group hook in `tests/conftest.py` raises `pytest.UsageError` when the suffix still is missing; reason: deep review part A Minor 5, 6, 9 and 10. Deep review (`dd8bf13`): new `stop_process(pid, image_name, *, grace_s=0.0, created=None) -> StopResult` says what it did (stopped, not running, ended, another program, another process, start time unknown, refused); `terminate_process` takes the same optional `created` (a UTC FILETIME, as PowerShell's `StartTime.ToFileTimeUtc()` gives it) and returns `stop_process(...) is StopResult.STOPPED`, so callers that pass no `created` behave as before; when `created` is given, `GetProcessTimes` on the opened handle must match or nothing is stopped; an ended process is reported as ended before its name is read (Windows no longer gives the name of an ended process); reason: deep review part A Minor 3, the coordinator's decisions of 2026-12-09. |
 | 3 | `cd9372b` | `parse_txtwrite` is stricter than the plan text: the size pattern is `\d+(?:\.\d+)?`, and a `<span>` inside an open span, a `</span>` with no open span and a `</page>` inside an open span each raise `RenderFailedError` naming the line; extra tests for these and for the leading-only subset-prefix strip; `__all__` in `render/__init__.py` follows ruff RUF022 order (constants first) instead of plain alphabetical; reason: task review minors (controller ruling) and ruff. Deep review (`3b65cb6`): the `c` attribute is decoded as XML by `_decode` instead of `html.unescape` (the five named entities and numeric references; an unknown entity, a stray `&`, a code point of 0 or past U+10FFFF raise), and the two UTF-16 halves of a character outside the Basic Plane, which Ghostscript writes on two consecutive `<char>` lines, are joined into one `Char` (an unpaired half raises); the two y values of a `<char>` must be equal; new tests also pin the font reset at `</span>` and fractional sizes; reason: deep review part B Important 1, Minor 1 and 2. |
 | 4 | `146b287` | `convert` raises `ValueError` when given a profile whose `libreoffice_profile()` block has ended (its folder is gone), before running anything; the docstrings of `LibreOfficeProfile` and `convert` say that waiting for a shared profile lock does not count toward `timeout_s` and that a failed work-folder removal after the copy leaves the target behind; extra tests: the silent no-output failure, a closed profile, a shared profile after a timeout, per-check messages for refused extensions; the module docstring first line lost its backticks (line length); reason: task review minors (controller ruling) and ruff. Deep review (`a5c81cf`): `convert` checks again, after taking a shared profile's lock, that the profile's folder still exists (`ValueError`, no program run), and uses `work_folder(quiet_removal=True)`, so a work folder that will not go is logged and the PDF is returned instead of raising; new unit tests (`tests/unit/test_render_libreoffice.py`) with a stubbed `run_limited` pin both and that conversions on one profile take turns; reason: deep review part B Minor 5 and 7, part A Minor 6. |
 | 5 | `c085579` | `page_count` runs Ghostscript inside its own `work_folder()` with `temp_dir=` (the plan code had none, against the Global Constraint); `page_images` removes the images it already copied when a later copy fails, then re-raises, and raises `TypeError` for a non-int or bool `dpi`; `page_images` and `characters` pass the input as `str(pdf.resolve())`; extra tests for these and for a non-ASCII folder name (Ghostscript reads it); a test regex escapes its dot (`chart-2\.png`, ruff RUF043); reason: task review (the Global Constraint governs over the task code), controller ruling, and ruff. Deep review (`e4b6f9b`): `page_count` copies the PDF into its work folder as `in.pdf`, runs Ghostscript there (`cwd`) and permits only that relative name, so a `;` in the PDF's folder (or the temporary folder) no longer breaks it and `_postscript_string` is gone; a count of 0 is a `RenderFailedError`; `check_image_dpi` is split out of `page_images`; every work folder here uses `quiet_removal=True`; new stubbed unit tests (`tests/unit/test_render_ghostscript.py`) cover the temp folder, the exact image count and the 0-page case; reason: deep review part B Minor 2, 3, 4, 6 and 8, part A Minor 6. |
-| 6 | `2fbabfa` | `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks. |
+| 6 | `2fbabfa` | `word_export.ps1` names only the single new, windowless `/Automation` Word in the pid file (an empty file when it cannot name exactly one), opens its try/finally right after `New-Object` and writes the pid file inside it, calls `Quit` only on the Word it started, exits `WORD_MISSING_EXIT` only for REGDB_E_CLASSNOTREG (other `New-Object` failures exit 1, so `RenderFailedError`), and takes an optional `-ProgId` (default `Word.Application`, for a test); `word.py` runs the exactly-one stray search whenever the pid file is missing, empty or unreadable (not only after a time limit), never lets a cleanup or listing error replace the original error (logged instead), uses grace 0 after a time limit, and goes on exporting when the first process listing fails; stand-in modes `fail` and `hang-early` and tests for these paths; reason: task review (the plan code could name and stop a Word the user opened during the run, or leave a COM Word running), controller ruling under the user rules never to stop a program the plan did not start and that nothing leaks. Deep review (`ca43343`, `54b0815`; the Step 4 and Step 5 code blocks above are now the code as built): `word_export.ps1` always quits the Word `New-Object` created (the "exactly one new Word" gate on `Quit` is gone), unless that Word still holds a document this run did not open, counted in its `finally` after closing ours (one less if closing ours failed); then it leaves Word running and writes `keep` plus what the pid file held; it writes `none` when `New-Object` failed, and `<id> <start time>` (`StartTime.ToFileTimeUtc()`) when it names a Word, still only the single new windowless one, with `/Automation` now matched as a whole argument (`(?i)(^\|\s)/automation(\s\|$)`), as in `stray_pids`; `read_pid_file` returns a `PidFile` (`PidFileKind` NAMED, UNNAMED, NO_WORD, KEPT; the comma-separated list of ids is gone and reads as damaged); `word.py` stops nothing and searches nothing for `keep` and `none`, stops a named Word through `stop_process` with its start time, gives a single stray the grace when the script was not stopped, and waits the grace for several strays before reporting those still running; each Word is logged as `word-stopped` (pid, source `pid file` or `stray search`) or `word-not-stopped` (pid, source, reason; warning level when it may still run, info when it ended or its id moved on), replacing `word-strays-left`; after a successful export a Word that may still run (kept, several strays, or one Windows refused to stop) raises no error but issues a `WordLeftRunningWarning` (new in `errors.py`, exported by `render`), since the PDF is good and the module had no other way to tell its caller; after a time limit its ids still go into the `RenderTimeoutError`; the stand-in writes `none` in `missing` mode; the hang test sets a 120 s grace and must return in under 60 s; new unit tests (`tests/unit/test_render_word.py`) drive `word_to_pdf` with `run_limited`, the listing and `stop_process` stubbed; reason: deep review part A Important 1 and 3, Minor 1, 2, 3, 4, 7 and 8, the coordinator's decisions of 2026-12-09. |
 | 7 | `cc4cadd` | `render()` removes the PDF it wrote when a later step (`page_count`, `characters`, the agreement guard or `page_images`) fails, then re-raises (docstring says so); extra test: rendering twice into one folder raises `FileExistsError` and leaves the first result untouched; the mismatch test also checks that `out_dir` is left empty; the code was written by an implementer cut off by a usage limit and committed unchanged by a second one after checking it against the brief (the guard test was shown failing by a temporary mutation); reason: task review minor (controller ruling, consistent with `page_images` rolling back its own images). Deep review (`5f4c606`, `3b65cb6`): `render()` checks `image_dpi` (with `check_image_dpi`) before converting, and a PDF it cannot remove after a later failure is logged as `pdf-left` while the original error is raised; two tests got explicit Act and Assert sections; reason: deep review part B Minor 9, 10 and 12. |
 
 ## Resume State

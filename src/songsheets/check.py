@@ -424,9 +424,19 @@ def _is_empty(line: Line) -> bool:
     return not _text_of(line).strip()
 
 
+_DASH_BREAK = re.compile(r"[\s" + chr(0x2014) + chr(0x2013) + "]+")
+"""White space, an em dash or an en dash: each ends a word that a finding quotes."""
+
+
 def _first_words(line: Line, count: int = 2) -> str:
-    """Return the first ``count`` words of a line, the most any output quotes (rule 7.1)."""
-    return " ".join(_text_of(line).split()[:count])
+    """Return the first ``count`` words of a line, the most any output quotes (rule 7.1).
+
+    A word ends at white space or at an em or en dash, so ``Lorem<dash>ipsum`` is two words;
+    a hyphen does not end one. A line of only dashes is split at white space instead.
+    """
+    text = _text_of(line)
+    words = [word for word in _DASH_BREAK.split(text) if word] or text.split()
+    return " ".join(words[:count])
 
 
 def _where(line: NumberedLine) -> str:

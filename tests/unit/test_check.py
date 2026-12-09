@@ -51,6 +51,8 @@ CONGREGATION = Kind(Sheet.CONGREGATION_LYRICS)
 COMBINED = Kind(Sheet.COMBINED_CHORDS)
 COMBINED_LYRICS = Kind(Sheet.COMBINED_LYRICS)
 FLAT = chr(0x266D)
+EM_DASH = chr(0x2014)
+EN_DASH = chr(0x2013)
 
 
 def run(
@@ -2258,21 +2260,51 @@ class TestCheckDocument:
     def test_quotes_at_most_two_words(self) -> None:
         """When many breaks are reported, no output should hold three words of a line in a row.
 
+        A dash joins words the way a space does: ``Lorem<em dash>ipsum dolor sit`` has four.
+
         Function under test: :func:`songsheets.check.check_document` (spec rule 7.1)
         """
         # Arrange
         doc = fixture("keyed")
-        lines = tuple(_resized(item, 12.0, 11.0) for item in doc.paragraphs[0].lines)
+        dashed = line(run(f"Lorem{EM_DASH}ipsum{EN_DASH}dolor sit amet", 11, bold=True))
+        lines = (dashed, *(_resized(item, 12.0, 11.0) for item in doc.paragraphs[0].lines))
         broken = _with_lines(doc, lines)
-        texts = ["".join(r.text for r in item.runs).split() for item in lines]
+        texts = [
+            re.split(rf"[\s{EM_DASH}{EN_DASH}]+", "".join(r.text for r in i.runs)) for i in lines
+        ]
         triples = {" ".join(words[i : i + 3]) for words in texts for i in range(len(words) - 2)}
 
         # Act
         printed = "\n".join(str(finding) for finding in check_document(broken, KEYED))
 
         # Assert
-        assert printed
+        assert "line 1 (Lorem ipsum)" in printed
         assert [triple for triple in triples if triple in printed] == []
+
+    @pytest.mark.parametrize(
+        ("text", "quoted"),
+        [
+            (f"Lorem{EM_DASH}ipsum dolor sit", "Lorem ipsum"),
+            (f"Lorem{EN_DASH}ipsum dolor sit", "Lorem ipsum"),
+            (f"Lorem {EM_DASH} ipsum dolor", "Lorem ipsum"),
+            ("Lorem-ipsum dolor sit", "Lorem-ipsum dolor"),
+            (f"{EM_DASH}{EM_DASH} Lorem ipsum dolor", "Lorem ipsum"),
+            (f"{EM_DASH}{EN_DASH}", f"{EM_DASH}{EN_DASH}"),
+        ],
+    )
+    def test_dashes_end_a_quoted_word(self, text: str, quoted: str) -> None:
+        """When a line has an em or en dash, a finding should quote the words either side of it.
+
+        Function under test: :func:`songsheets.check.check_chart_lines`
+        """
+        # Arrange
+        doc = chart(VERSE, line(run(text, bold=True)))
+
+        # Act
+        findings = check_chart_lines(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.where for finding in findings] == [f"line 6 ({quoted})"]
 
 
 class TestCheckPageCount:

@@ -3,7 +3,8 @@
 Spec section 4.3 and rules document section 6. The kind of sheet is taken from the file name,
 and the first line printed says which kind was assumed. To count its pages the file is
 rendered in LibreOffice into a new work folder (``render``'s), which is removed afterward;
-nothing is written beside the file. ``--against``, ``--all`` and ``--pages`` come in a later plan.
+nothing is written beside the file. A failure to make or use that folder (``OSError``) is
+handled as a render failure. ``--against``, ``--all`` and ``--pages`` come in a later plan.
 
 Exit status, as the repository's other checks: 0 when the sheet passes, 1 when it breaks a
 rule, 2 when it cannot be checked. When only the render fails, the rule findings are printed
@@ -37,6 +38,7 @@ def count_pages(docx: Path) -> int:
 
     Raises:
         render.RenderError: LibreOffice or Ghostscript is missing, timed out or failed.
+        OSError: The work folder could not be made, or the render or count failed on the disk.
 
     """
     pages: int | None = None
@@ -72,13 +74,13 @@ def _run(args: argparse.Namespace) -> int:
     Returns 0 when the sheet passes, 1 when it breaks a rule, and 2 when it cannot be checked.
     """
     path: Path = args.file
-    render_errors: list[render.RenderError] = []
+    render_errors: list[Exception] = []
 
     def counter(docx: Path) -> int | None:
-        """Count the pages; a render failure is kept, so the rule findings still print."""
+        """Count the pages; a render or temporary folder failure is kept, so the findings print."""
         try:
             return count_pages(docx)
-        except render.RenderError as error:
+        except (render.RenderError, OSError) as error:
             render_errors.append(error)
             return None
 
@@ -89,7 +91,7 @@ def _run(args: argparse.Namespace) -> int:
     except ValueError as error:
         return _cannot_check(f"{path}: the check could not run: {error}")
     except OSError as error:
-        return _cannot_check(f"{path}: could not read the file or make a temporary folder: {error}")
+        return _cannot_check(f"{path}: could not read the file: {error}")
     except Exception as error:
         # Anything else is a fault in this program, not a rule break: show where, return 2.
         message = f"{path}: the check failed: {type(error).__name__}: {error}"

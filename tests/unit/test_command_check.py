@@ -158,6 +158,48 @@ class TestCountPagesCleanup:
             check_command.count_pages(sample(tmp_path))
 
 
+class TestCountPagesErrors:
+    """Tests of :func:`songsheets.commands.check.count_pages` when the work itself fails."""
+
+    def test_error_from_convert_is_not_swallowed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the render fails with an OSError, count_pages should let it out.
+
+        Function under test: :func:`songsheets.commands.check.count_pages`
+        """
+
+        # Arrange
+        def fake_convert(source: Path, out_dir: Path, extension: str, **kwargs: object) -> Path:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(render, "convert", fake_convert)
+
+        # Act & Assert
+        with pytest.raises(OSError, match="disk full"):
+            check_command.count_pages(sample(tmp_path))
+
+    def test_error_from_the_work_folder_is_not_swallowed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the work folder cannot be made, count_pages should let the OSError out.
+
+        Function under test: :func:`songsheets.commands.check.count_pages`
+        """
+
+        # Arrange
+        @contextlib.contextmanager
+        def folder() -> Iterator[Path]:
+            raise OSError("no temporary folder")
+            yield tmp_path
+
+        monkeypatch.setattr(check_command, "work_folder", folder)
+
+        # Act & Assert
+        with pytest.raises(OSError, match="no temporary folder"):
+            check_command.count_pages(sample(tmp_path))
+
+
 class TestRun:
     """Tests of ``sheets check``'s result and output, run through :func:`songsheets.cli.main`."""
 
@@ -251,6 +293,11 @@ class TestRun:
         ],
         ids=["clean", "breaks"],
     )
+    @pytest.mark.parametrize(
+        "error",
+        [render.RenderError("LibreOffice was not found"), OSError("LibreOffice was not found")],
+        ids=["render error", "disk failure"],
+    )
     def test_no_renderer(
         self,
         tmp_path: Path,
@@ -258,16 +305,15 @@ class TestRun:
         capsys: pytest.CaptureFixture[str],
         name: str,
         last_line: str,
+        error: Exception,
     ) -> None:
-        """When LibreOffice cannot be run, it should print the findings, then the error, return 2.
+        """When the page count fails, it should print the findings, then the error, return 2.
 
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
         path = sample(tmp_path, name)
-        monkeypatch.setattr(
-            check_command, "count_pages", raising(render.RenderError("LibreOffice was not found"))
-        )
+        monkeypatch.setattr(check_command, "count_pages", raising(error))
 
         # Act
         code = cli.main(["check", str(path)])
@@ -284,29 +330,16 @@ class TestRun:
         assert "LibreOffice was not found" in captured.err
         assert len(captured.err.splitlines()) == 1
 
-    @pytest.mark.parametrize(
-        ("counter", "message"),
-        [
-            (pages(0), "the check could not run"),
-            (raising(OSError("disk full")), "temporary folder"),
-        ],
-        ids=["no pages", "disk failure"],
-    )
     def test_unusable_page_count(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-        counter: Callable[[Path], int],
-        message: str,
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """When the page count is under 1 or the disk fails, it should name the file, return 2.
+        """When the page count is under 1, it should name the file and return 2.
 
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
         path = sample(tmp_path)
-        monkeypatch.setattr(check_command, "count_pages", counter)
+        monkeypatch.setattr(check_command, "count_pages", pages(0))
 
         # Act
         code = cli.main(["check", str(path)])
@@ -317,7 +350,7 @@ class TestRun:
         assert captured.out == ""
         assert captured.err.startswith("sheets check: ")
         assert str(path) in captured.err
-        assert message in captured.err
+        assert "the check could not run" in captured.err
 
     @pytest.mark.parametrize(
         "error", [RuntimeError("boom"), TypeError("boom")], ids=["RuntimeError", "TypeError"]

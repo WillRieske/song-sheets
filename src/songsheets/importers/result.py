@@ -9,7 +9,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field
 
-from songsheets.chordpro import ChordProError, Song, read, write
+from songsheets.chordpro import ChordProError, Line, Section, Song, read, write
 
 
 class SongImportError(ValueError):
@@ -100,17 +100,82 @@ class NoteList:
         return tuple(self._notes)
 
 
+_HEADER_FIELDS = (
+    "title",
+    "composer",
+    "copyright",
+    "ccli",
+    "key",
+    "tempo",
+    "time",
+    "roadmap",
+    "arrangement",
+)
+
+
+def _kind_of_trouble(texts: list[str]) -> str:
+    """Return the kind of character ``texts`` hold that ChordPro cannot, never the text itself."""
+    joined = "".join(texts)
+    if "[" in joined or "]" in joined:
+        return "a square bracket"
+    if "{" in joined or "}" in joined:
+        return "a curly brace"
+    if "\n" in joined or "\r" in joined:
+        return "a line break"
+    return "text ChordPro cannot hold"
+
+
+def _line_texts(line: Line) -> list[str]:
+    """Return every piece of text a line holds."""
+    marks = [mark.text for mark in line.chords]
+    if line.lead_in is not None:
+        marks.append(line.lead_in.text)
+    return [line.lyric, line.text, *line.tokens, *marks]
+
+
+def _refused(song: Song) -> str:
+    """Return where ``write`` refuses ``song`` and the kind of character, never its text."""
+    for name in _HEADER_FIELDS:
+        value = getattr(song, name)
+        if value is not None and not _writes(Song(**{name: value})):
+            return f"the {name} line holds {_kind_of_trouble([value])}"
+    for number, item in enumerate(song.body, start=1):
+        if isinstance(item, Line):
+            if not _writes(Song(body=(item,))):
+                return f"body item {number} holds {_kind_of_trouble(_line_texts(item))}"
+            continue
+        bare = Section(item.kind, item.label, (), item.key)
+        if not _writes(Song(key=song.key, body=(bare,))):
+            return f"section {number} has a label or key with {_kind_of_trouble([item.label])}"
+        for line_number, line in enumerate(item.lines, start=1):
+            one = Section(item.kind, item.label, (line,), item.key)
+            if not _writes(Song(key=song.key, body=(one,))):
+                trouble = _kind_of_trouble(_line_texts(line))
+                return f"{item.label}, line {line_number} holds {trouble}"
+    return "an unknown directive or the song as a whole is not valid ChordPro"
+
+
+def _writes(song: Song) -> bool:
+    """Return whether ``chordpro.write`` accepts ``song``."""
+    try:
+        write(song)
+    except ChordProError:
+        return False
+    return True
+
+
 def checked_song(song: Song) -> Song:
     """Return ``song`` once it writes as ChordPro and reads back the same.
 
     Raises:
-        SongImportError: ``chordpro.write`` refuses the song, or it reads back changed.
+        SongImportError: ``chordpro.write`` refuses the song, or it reads back changed. The
+            message names the place and the kind of character, never the song's words.
 
     """
     try:
         again = read(write(song))
-    except ChordProError as error:
-        raise SongImportError(f"the song source could not be written: {error}") from error
+    except ChordProError:
+        raise SongImportError(f"the song source could not be written: {_refused(song)}") from None
     if again != song:
         raise SongImportError("the song source would not read back as written")
     return song

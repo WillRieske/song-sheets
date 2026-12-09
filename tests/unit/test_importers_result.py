@@ -2,7 +2,7 @@
 
 import pytest
 
-from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
+from songsheets.chordpro import Extra, Line, LineKind, Section, SectionKind, Song
 from songsheets.importers.result import Note, NoteKind, NoteList, SongImportError, checked_song
 
 
@@ -79,4 +79,102 @@ class TestCheckedSong:
 
         # Act & Assert
         with pytest.raises(SongImportError, match="could not be written"):
+            checked_song(song)
+
+    def test_the_error_for_a_bracket_in_a_lyric_names_the_place_and_not_the_words(self) -> None:
+        """When a lyric holds a bracket, the error should name the section, line and kind only.
+
+        Function under test: :func:`songsheets.importers.result.checked_song`
+        """
+        # Arrange
+        song = Song(
+            title="Lorem",
+            body=(
+                Section(
+                    SectionKind.VERSE,
+                    "Verse 1",
+                    (Line(LineKind.LYRIC, "Dolor"), Line(LineKind.LYRIC, "Ipsum [sit] amet")),
+                ),
+            ),
+        )
+
+        # Act
+        with pytest.raises(SongImportError) as caught:
+            checked_song(song)
+
+        # Assert
+        message = str(caught.value)
+        assert "Verse 1, line 2" in message
+        assert "square bracket" in message
+        assert not {"Ipsum", "sit", "amet", "Dolor", "Lorem"} & set(message.split())
+
+    @pytest.mark.parametrize(
+        ("song", "place"),
+        [
+            (Song(title="Lorem}ipsum"), "title"),
+            (Song(title="Lorem", composer="Dolor Sit}"), "composer"),
+            (Song(title="Lorem", copyright="Dolor {sit}"), "copyright"),
+        ],
+    )
+    def test_the_error_for_a_brace_in_a_header_value_names_the_field_only(
+        self, song: Song, place: str
+    ) -> None:
+        """When a header value holds a brace, the error should name the field, not its value.
+
+        Function under test: :func:`songsheets.importers.result.checked_song`
+        """
+        # Arrange
+        words = {"Lorem}ipsum", "Dolor", "Sit}", "{sit}", "Lorem", "ipsum", "sit"}
+
+        # Act
+        with pytest.raises(SongImportError) as caught:
+            checked_song(song)
+
+        # Assert
+        message = str(caught.value)
+        assert f"the {place} line" in message
+        assert "curly brace" in message
+        assert not words & set(message.split())
+
+    def test_the_error_for_a_bracket_in_a_cue_names_the_section_and_line(self) -> None:
+        """When a comment line holds a brace, the error should name its section and line.
+
+        Function under test: :func:`songsheets.importers.result.checked_song`
+        """
+        # Arrange
+        song = Song(
+            body=(
+                Section(
+                    SectionKind.CHORUS,
+                    "Chorus",
+                    (Line(LineKind.COMMENT, text="Lorem } ipsum"),),
+                ),
+            ),
+        )
+
+        # Act
+        with pytest.raises(SongImportError) as caught:
+            checked_song(song)
+
+        # Assert
+        message = str(caught.value)
+        assert "Chorus, line 1" in message
+        assert "curly brace" in message
+        assert "Lorem" not in message
+        assert "ipsum" not in message
+
+    def test_a_song_that_writes_but_reads_back_changed_is_an_import_error(self) -> None:
+        """When a song writes but would read back changed, checked_song should refuse it.
+
+        Function under test: :func:`songsheets.importers.result.checked_song`
+        """
+        # Arrange
+        song = Song(
+            title="Lorem",
+            body=(Section(SectionKind.VERSE, "Verse 1", (Line(LineKind.LYRIC, "Lorem"),)),),
+            extras=(Extra("{x_note: Lorem}", 5),),
+        )
+
+        # Act & Assert
+        with pytest.raises(SongImportError, match="would not read back"):
             checked_song(song)

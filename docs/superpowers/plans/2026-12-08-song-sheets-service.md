@@ -116,6 +116,7 @@ What sibling and later plans take from this one, so they can be written against 
   `judge_shortcut(path, target)` (Task 4): missing means write `shortcut_bytes(target)`
   through `files.write_new`; the same means leave it; different stops the run and names
   where it points, unless `--overwrite`, which goes through `files.replace_with_backup`.
+  `judge_shortcut` raises `OSError` for a folder or an unreadable file where a shortcut should go: the command catches it for each shortcut, lists that shortcut with the files that block the run, and stops before writing.
 - **`paragraphs` (`songsheets.notes`)** checks a reading. The interface this plan expects,
   as the `paragraphs` plan defines it: `read_notes(path).paragraphs` for the numbered
   paragraphs (it reads a `.docx`, `.txt` or `.md` notes file, reads a tab as a space, and

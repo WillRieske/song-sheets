@@ -13,7 +13,9 @@ import re
 from dataclasses import dataclass, field
 
 COPYRIGHT_SIGN = chr(0xA9)
-_LICENSE = re.compile(r"\s*CCLI\s+License\s*(?::\s*#?|#|No\.?)\s*(?P<number>\d+)\s*$", re.I)
+_LICENSE = re.compile(
+    r"\s*CCLI\s+License\s*(?::\s*#?|#|No\.?)\s*(?P<number>\d+)\s*$", re.IGNORECASE
+)
 _SONG = re.compile(r"^CCLI\s+Song\s*(?:#|No\.?)\s*(?P<number>\d+)", re.IGNORECASE)
 _SIGN = re.compile(rf"{COPYRIGHT_SIGN}|\(c\)", re.IGNORECASE)
 # What a copyright or authors text must not hold: a license label in any spelling or a number sign
@@ -32,8 +34,8 @@ class CcliLine:
     license: str | None = field(repr=False)
 
 
-def _authors_and_rest(rest: str) -> tuple[str | None, str] | None:
-    """Split the authors off ``rest``; return (authors, what is left), or None if unreadable."""
+def _authors_and_rest(rest: str) -> tuple[str | None, str]:
+    """Split the authors off ``rest``; return (authors, what is left)."""
     if rest.startswith(":"):
         sign = _SIGN.search(rest)
         cut = sign.start() if sign is not None else len(rest)
@@ -44,8 +46,6 @@ def _authors_and_rest(rest: str) -> tuple[str | None, str] | None:
     before, after = rest[: written.start()].strip(), rest[written.end() :]
     sign = _SIGN.search(after)
     cut = sign.start() if sign is not None else len(after)
-    if before and _SIGN.match(before) is None:
-        return None
     return after[:cut].strip(" ,;") or None, f"{before} {after[cut:]}".strip()
 
 
@@ -60,10 +60,7 @@ def read_ccli_line(text: str) -> CcliLine | None:
     ccli = song["number"] if song is not None else None
     if song is not None:
         rest = rest[song.end() :]
-    split = _authors_and_rest(rest.strip())
-    if split is None:
-        return None
-    composer, rest = split
+    composer, rest = _authors_and_rest(rest.strip())
     rest = rest.strip()
     copyright_text = None
     if rest:

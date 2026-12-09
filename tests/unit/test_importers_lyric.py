@@ -49,6 +49,17 @@ class TestCleanLyric:
         # Assert
         assert clean.text == f"lorem{CURLY_APOSTROPHE}s ipsum"
 
+    def test_index_never_passes_the_end_of_the_clean_text(self) -> None:
+        """When trailing spaces are trimmed, no index should point past the clean text.
+
+        Function under test: :func:`songsheets.importers.lyric.clean_lyric`
+        """
+        # Arrange & Act
+        clean = clean_lyric("lorem   ")
+
+        # Assert
+        assert clean.index == (0, 1, 2, 3, 4, 5, 5, 5, 5)
+
     def test_an_end_hyphen_is_reported(self) -> None:
         """When a lyric ends in a hyphen, clean_lyric should say so and join nothing.
 

@@ -23,7 +23,7 @@ class TestRelativeMajor:
         # Assert
         assert found == expected
 
-    @pytest.mark.parametrize("key", ["G", "Hm", "m", "Bmaj"])
+    @pytest.mark.parametrize("key", ["G", "Hm", "m", "Bmaj", "Bb", "Ab"])
     def test_rejects_a_key_that_is_not_minor(self, key: str) -> None:
         """When given a key that is not a minor key, relative_major should raise.
 

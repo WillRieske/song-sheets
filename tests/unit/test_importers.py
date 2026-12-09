@@ -49,8 +49,8 @@ def labels(result: Imported) -> list[str]:
     return [item.label for item in result.song.body if isinstance(item, Section)]
 
 
-class TestImportFileSamples:
-    """Tests of :func:`songsheets.importers.import_file` on the four Lorem samples."""
+class TestImportFile:
+    """Tests of :func:`songsheets.importers.import_file`."""
 
     def test_the_numbers_sample(self, tmp_path: Path) -> None:
         """When the numbers sample is imported with reference key G, it should hold G letters.
@@ -154,23 +154,27 @@ class TestImportFileSamples:
         assert [len(item.lines) for item in result.song.body] == [8, 4, 8, 8]  # type: ignore[union-attr]
 
     @pytest.mark.parametrize(
-        ("fixture", "options"),
+        ("fixture", "name", "options"),
         [
-            ("lorem-sample-numbers.docx", ImportOptions(numbers_key="G")),
-            ("lorem-sample-keyed.docx", ImportOptions()),
-            ("lorem-sample-lyrics.docx", ImportOptions()),
-            ("lorem-sample-congregation.docx", ImportOptions()),
+            ("lorem-sample-numbers.docx", f"{SONG} - #.docx", ImportOptions(numbers_key="G")),
+            ("lorem-sample-keyed.docx", f"{SONG} - G.docx", ImportOptions()),
+            ("lorem-sample-lyrics.docx", f"{SONG} - lyrics.docx", ImportOptions()),
+            (
+                "lorem-sample-congregation.docx",
+                f"{SONG} - lyrics (congregation sheet).docx",
+                ImportOptions(),
+            ),
         ],
     )
     def test_notes_never_hold_three_words_of_a_line(
-        self, tmp_path: Path, fixture: str, options: ImportOptions
+        self, tmp_path: Path, fixture: str, name: str, options: ImportOptions
     ) -> None:
         """When a sample is imported, no note should hold three words in a row of its lines.
 
         Rule under test: spec section 7.1, print structure, never the words.
         """
         # Arrange
-        path = sample(tmp_path, fixture, f"{SONG} - G.docx")
+        path = sample(tmp_path, fixture, name)
         lines = [line.text.split() for line in word_lines(read_docx(path))]
         runs = {" ".join(words[i : i + 3]) for words in lines for i in range(len(words) - 2)}
 
@@ -179,10 +183,6 @@ class TestImportFileSamples:
 
         # Assert
         assert not [str(found) for found in result.notes if any(run in str(found) for run in runs)]
-
-
-class TestImportFileTypes:
-    """Tests of how :func:`songsheets.importers.import_file` treats file types."""
 
     def test_an_old_doc_is_refused(self, tmp_path: Path) -> None:
         """When given a ``.DOC`` file, import_file should say to convert a copy first.
@@ -377,7 +377,10 @@ class TestImportFileTypes:
         ]
         body = "".join(f"<w:p>{inner}</w:p>" for inner in paragraphs)
         path = tmp_path / "Lorem - G.docx"
-        write_docx(path, parts={"word/document.xml": _document(body)})
+        namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        head = f'<?xml version="1.0"?><w:document xmlns:w="{namespace}">'
+        document_xml = f"{head}<w:body>{body}</w:body></w:document>"
+        write_docx(path, parts={"word/document.xml": document_xml})
 
         # Act
         result = import_file(path)
@@ -396,13 +399,6 @@ class TestImportFileTypes:
             "pictures": 1,
             "comments": 1,
         }
-
-
-def _document(body: str) -> str:
-    """Return a ``word/document.xml`` holding ``body``."""
-    namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-    head = f'<?xml version="1.0"?><w:document xmlns:w="{namespace}">'
-    return f"{head}<w:body>{body}</w:body></w:document>"
 
 
 class TestImportWord:

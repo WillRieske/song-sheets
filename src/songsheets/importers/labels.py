@@ -15,10 +15,14 @@ from dataclasses import dataclass
 from songsheets.chordpro import SectionKind
 from songsheets.profile import LABELS
 
+
 # The rules document's spellings, keyed by the first word with case and hyphens ignored.
-_SPELLINGS: dict[str, str] = {
-    re.sub(r"[^a-z]", "", label.casefold()): label.rstrip(" 0123456789") for label in LABELS
-}
+def _squashed(word: str) -> str:
+    """Return a word's lowercase letters only: the key of the spellings table."""
+    return re.sub(r"[^a-z]", "", word.casefold())
+
+
+_SPELLINGS: dict[str, str] = {_squashed(label): label.rstrip(" 0123456789") for label in LABELS}
 _SPELLINGS["end"] = "Ending"
 _KINDS = {
     "Chorus": SectionKind.CHORUS,
@@ -48,7 +52,7 @@ class Label:
 
 def _spelling(word: str) -> str | None:
     """Return the house spelling of a label's first word, or ``None`` for an unknown word."""
-    return _SPELLINGS.get(re.sub(r"[^a-z]", "", word.casefold()))
+    return _SPELLINGS.get(_squashed(word))
 
 
 def read_label(written: str) -> Label:

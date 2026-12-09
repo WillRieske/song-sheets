@@ -28,6 +28,7 @@ class TestReadLabel:
             ("End:", Label("Ending", SectionKind.VERSE, known=True, changed=True)),
             ("Reading", Label("Reading", SectionKind.READING, known=True, changed=False)),
             ("Turn", Label("Turn", SectionKind.VERSE, known=False, changed=False)),
+            ("Turn:", Label("Turn", SectionKind.VERSE, known=False, changed=True)),
         ],
     )
     def test_gives_kind_and_house_spelling(self, written: str, expected: Label) -> None:

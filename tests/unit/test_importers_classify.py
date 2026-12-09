@@ -79,6 +79,20 @@ class TestClassify:
         # Assert
         assert found == [Role.LABEL, Role.CHORDS]
 
+    def test_a_line_of_bars_alone_is_not_a_chord_line(self) -> None:
+        """When a loose line holds bar lines and no chord, it should not be a chord line.
+
+        Function under test: :func:`songsheets.importers.classify.classify`
+        """
+        # Arrange
+        (line,) = text_lines("| | |")
+
+        # Act
+        found = classify(line, house=False)
+
+        # Assert
+        assert found is Role.LYRIC
+
     def test_loose_lines_are_read_by_their_content(self) -> None:
         """When a text file's lines are classified, each should get its role by content.
 
@@ -119,10 +133,74 @@ class TestIsHouseChart:
 
         # Act & Assert
         assert not is_house_chart(lines)
+
+    def test_a_lyrics_sheet_is_not_a_house_chart(self) -> None:
+        """When a file holds only words, it should not be a house chart.
+
+        Function under test: :func:`songsheets.importers.classify.is_house_chart`
+        """
+        # Arrange
+        lines = word_lines(chart(title("Lorem"), authors("Ipsum"), spacer(), lyric("Dolor")))
+
+        # Act & Assert
+        assert not is_house_chart(lines)
+
+    def test_the_first_line_is_not_looked_at(self) -> None:
+        """When only the first line looks like a bold chord line, the file is not a house chart.
+
+        Function under test: :func:`songsheets.importers.classify.is_house_chart`
+        """
+        # Arrange
+        lines = word_lines(chart(chord_line("Am"), lyric("Lorem ipsum")))
+
+        # Act & Assert
+        assert not is_house_chart(lines)
+
+    def test_a_bold_line_under_a_chord_line_is_not_a_lyric(self) -> None:
+        """When the line under a bold chord line is bold too, the file is not a house chart.
+
+        Function under test: :func:`songsheets.importers.classify.is_house_chart`
+        """
+        # Arrange
+        lines = word_lines(chart(title("Lorem"), chord_line("G C"), label("Verse 1")))
+
+        # Act & Assert
+        assert not is_house_chart(lines)
+
+    def test_a_chord_that_runs_into_italic_text_is_still_a_chord(self) -> None:
+        """When a bold chord is followed at once by italic text, it should still be a chord.
+
+        Function under test: :func:`songsheets.importers.classify.is_house_chart`
+        """
+        # Arrange
+        above = DocxLine(
+            runs=(Run("G", 12, bold=True), Run("lorem", 11, bold=True, italic=True)),
+            break_size=12,
+            break_bold=True,
+        )
+        lines = word_lines(chart(title("Lorem"), above, lyric("Lorem ipsum")))
+
+        # Act & Assert
+        assert is_house_chart(lines)
+
+
+class TestHasChordLines:
+    """Tests of :func:`songsheets.importers.classify.has_chord_lines`."""
+
+    def test_a_line_of_chords_is_a_chord_line(self) -> None:
+        """When a regular line holds chords, has_chord_lines should find it by content.
+
+        Function under test: :func:`songsheets.importers.classify.has_chord_lines`
+        """
+        # Arrange
+        plain = DocxLine(runs=(Run("G     C", 12),), break_size=12)
+        lines = word_lines(chart(title("Lorem"), plain, lyric("Lorem ipsum")))
+
+        # Act & Assert
         assert has_chord_lines(lines, house=False)
 
     def test_a_lyrics_sheet_has_no_chord_lines(self) -> None:
-        """When a file holds only words, it should have no chord lines either way.
+        """When a file holds only words, it should have no chord lines.
 
         Function under test: :func:`songsheets.importers.classify.has_chord_lines`
         """
@@ -130,7 +208,6 @@ class TestIsHouseChart:
         lines = word_lines(chart(title("Lorem"), authors("Ipsum"), spacer(), lyric("Dolor")))
 
         # Act & Assert
-        assert not is_house_chart(lines)
         assert not has_chord_lines(lines, house=False)
 
     @pytest.mark.parametrize("house", [True, False])

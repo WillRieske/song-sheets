@@ -79,6 +79,7 @@ class TestReadChartName:
     @pytest.mark.parametrize(
         "file_name",
         [
+            " - G.docx",
             "Lorem Ipsum.docx",
             "Lorem - lyrics.docx",
             "Lorem - PPT lyrics.docx",

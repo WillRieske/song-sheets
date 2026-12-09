@@ -162,9 +162,12 @@ def first_words(text: str, count: int = 2) -> str:
 
     A word ends at white space, and also at an em dash or an en dash, so ``Lorem—ipsum dolor``
     gives ``Lorem ipsum`` (some Bible translations join words that way). A plain hyphen does
-    not end a word.
+    not end a word. A paragraph of nothing but dashes has no such words, so its first
+    white-space-separated words are used instead and the label shows the dashes.
     """
     words = [word for word in _WORD_BREAK.split(text) if word]
+    if not words:
+        words = text.split()
     return " ".join(words[:count])
 
 

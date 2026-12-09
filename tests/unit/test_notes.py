@@ -281,6 +281,9 @@ class TestFirstWords:
             pytest.param("Lorem ipsum—dolor sit", "Lorem ipsum", id="dash after the second"),
             pytest.param("Lorem — ipsum dolor sit", "Lorem ipsum", id="dash with spaces around"),
             pytest.param("Lorem-ipsum dolor", "Lorem-ipsum dolor", id="plain hyphen is kept"),
+            pytest.param("———", "———", id="dashes only"),
+            pytest.param("—Lorem ipsum dolor", "Lorem ipsum", id="starts with a dash"),
+            pytest.param("Lorem——ipsum dolor", "Lorem ipsum", id="two dashes in a row"),
         ],
     )
     def test_first_two_words(self, text: str, expected: str) -> None:

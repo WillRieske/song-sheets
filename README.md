@@ -135,3 +135,7 @@ new songs (goal 6, section 4.5, decision D14). `sheets catalog` will:
 
 It runs late on purpose. First a dry run is reviewed with you (build step 4). The real run
 comes last (step 10), after the importer has been used on real services for a few weeks.
+
+## License
+
+GNU General Public License, version 3. The full text is in [LICENSE](LICENSE).

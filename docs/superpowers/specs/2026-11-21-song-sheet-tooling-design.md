@@ -1,6 +1,6 @@
 # Song sheet tooling: design spec
 
-**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09); section 11's table lists each piece. Plans for the remaining build steps are not yet written
+**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09); section 11's table lists each piece, built or not, and says which to plan next. Plans for the remaining build steps are not yet written
 
 <!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md -->
 
@@ -1636,6 +1636,19 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `service` (reading a service description, shortcuts) | 5 | `2026-12-08-song-sheets-service.md` | Built |
 | `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Built |
 | Rule checker (`sheets check` without `--against`) | 8 | `2026-12-08-song-sheets-rule-checker.md` | Built |
+| `sheets build` (with its report when a file already exists), `sheets check --against` and `--pages`, `sheets meta` | 2 | none yet | Not planned |
+| `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
+| `sheets catalog --dry-run` | 4 | none yet | Not planned |
+| The combined chords file and `sheets service` | 5 | none yet | Not planned |
+| `fit` (column fitting) | 6 | none yet | Not planned |
+| Large print | 7 | none yet | Not planned |
+| The three skills | 9 | none yet | Not planned |
+| The real `sheets catalog` run | 10 | none yet | Not planned |
+
+**Next.** The pieces marked "Not planned" are what is left, in build-step order. The first to
+plan is the step 2 row (`sheets build` and its companions), then `sheets import`: those two
+are all the `song-chart` skill of section 4.6 needs, so that skill can be written as soon as
+they are built, ahead of the other two skills.
 
 Done means, for the whole toolkit (details in section 12.4):
 

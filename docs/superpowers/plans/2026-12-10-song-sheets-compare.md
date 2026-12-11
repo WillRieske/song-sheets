@@ -4705,7 +4705,7 @@ Each has the answer this plan builds. A different answer is a small change, name
 ## Resume State
 
 - Last completed task: Task 6: The comparison on real renders
-- Commit SHA: 77dc3c9
+- Commit SHA: d996578
 - Checkboxes: 33/33 ticked
 - Next task: none (plan complete)
-- Known-failing tests / caveats: none. Whole gate green at 77dc3c9: ruff format and check, lint-imports (3 kept), mypy clean; pytest not-local 3933 passed, fitness 190 passed, local 62 passed. The hand try matched the expected output (a copy: the same, exit 0; one chord moved: that chord only, exit 1). Task 3's watch-it-fail step was skipped (as-built note). Deferred minor review findings are in the SDD ledger for the branch review. scripts/plan_end_gate.py does not exist in this repo, so the plan's After-the-last-task gate served as the plan-boundary backstop.
+- Known-failing tests / caveats: none. Branch review (two reviewers, no Critical or Important findings) and its fixes are in (b2cdb61, as-built notes d996578); a scoped re-review found every fix addressed. Whole gate green at d996578: ruff format and check, lint-imports (3 kept), mypy clean; pytest 4000 passed (local tests included). The hand try matched the expected output (a copy: the same, exit 0; one chord moved: that chord only, exit 1). Task 3's watch-it-fail step was skipped (as-built note). scripts/plan_end_gate.py does not exist in this repo, so the plan's After-the-last-task gate served as the plan-boundary backstop. Open: the plan's seven open questions, and two spec wording edits held for the user (section 4.3's exit statuses with --against; section 12.4's samples row).

@@ -1,6 +1,6 @@
 [project]
 name = "song-sheets"
-version = "0.1.0"
+version = "0.3.0"
 description = "Turns a worship leader's Word chord charts into ChordPro song files and builds Word sheets back"
 requires-python = ">=3.12"
 # No runtime dependencies: every module in this plan uses the standard library only.

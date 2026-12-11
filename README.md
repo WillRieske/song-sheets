@@ -67,7 +67,7 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 | Path | What it is |
 |---|---|
 | `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D28) and the build order |
-| `docs/superpowers/plans/2026-12-06-song-sheets-foundation.md` | The plan for build step 1 |
+| `docs/superpowers/plans/` | One plan per piece of the build order; finished plans are in `Implemented/` |
 | `src/songsheets/` | The library |
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
 | `scripts/check_no_song_words.py` | The pre-commit check that keeps song words out of the repository |

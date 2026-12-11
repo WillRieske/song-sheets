@@ -445,6 +445,15 @@ def _where(line: NumberedLine) -> str:
     return f"line {line.number}" + (f" ({words})" if words else "")
 
 
+def line_place(line: NumberedLine) -> str:
+    """Name a line as a finding names it: ``line 12 (Lorem ipsum)``, or ``line 12`` when empty.
+
+    Other modules use this, so every message names a line the same way and quotes no more
+    than its first two words (spec section 7.1).
+    """
+    return _where(line)
+
+
 def _starts_a_section(line: Line) -> bool:
     """Whether a line is bold and is a label or holds only chords and bars: the body's start."""
     if not _is_bold_line(line):

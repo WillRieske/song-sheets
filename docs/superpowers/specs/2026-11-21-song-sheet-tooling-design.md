@@ -417,7 +417,7 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, write an arrangement for each version subfolder and each variant chart whose chords differ, and write a report. |
 | `sheets service <service.txt> [--overwrite]` | Build the combined chords file, the large print file, the combined lyrics file and the shortcuts. It never imports: a song with no source stops it, and the `service-files` skill imports that song first. |
 | `sheets paragraphs <notes file>` | List the paragraphs of a service's notes file for the `service-files` skill to copy from: each paragraph's number, its first two words and its hash, and nothing more of its text (rule 7.1). With a range, `sheets paragraphs <notes file> 4-6`, it prints the one hash for those paragraphs together, in the form a service description takes, `paragraphs 4-6 @3f9a` (section 4.4). It reads the file and writes nothing. |
-| `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Report rule breaks and the page count; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look, into a new temporary folder whose path it prints, never into a song or service folder. The rule set depends on the kind of sheet, which is taken from the file name (section 6); the output says which kind was assumed. Exit status: 0 the sheet passes, 1 rule breaks were found, 2 the file could not be checked (decided 2026-12-08). |
+| `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Report rule breaks and the page count; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look, into a new temporary folder whose path it prints, never into a song or service folder. The rule set depends on the kind of sheet, which is taken from the file name (section 6); the output says which kind was assumed. Exit status: 0 the sheet passes and, with `--against`, is the same as the other file; 1 rule breaks were found or, with `--against`, the two files differ, so a script can test "is it the same" from the status alone; 2 the file could not be checked or compared (decided 2026-12-08; the `--against` part decided 2026-12-11). |
 | `sheets meta <song> [--arrangement blues] --ccli ... --copyright ... --composer ...` | Set copyright details in the song source, after copying the source into `_backups` (section 7.2). Without `--arrangement` it changes the song's own source and every arrangement file in the folder that holds the directives named, so an arrangement does not keep an old copyright line; with it, only that arrangement. It changes only the directives named and does not touch built Word files: build again to get sheets with the new line. A source the change would leave the same is not written and not backed up. In a folder with no source it says "no song source; import one first". |
 
 There is no `reformat` command: reformatting an old chart is `import` (if the folder has no
@@ -1513,6 +1513,12 @@ the record. "By Claude" marks smaller points the user left to the recommendation
   `SONGSHEETS_CCLI_LICENSE`, read by `profile.ccli_license()` (changed 2026-12-08). It
   names the church, so it is never written into the repository; wherever this spec says
   the license number is in `profile`, it comes from there.
+- The Songs folder's path is a local setting too, the user environment variable
+  `SONGSHEETS_SONGS` (decided 2026-12-11). `build <song>`, `meta <song>`, `service` and
+  `catalog` look a song up by its folder's name under it. The path names the user, so it is
+  never written into the repository. No code reads it yet: the first of the `sheets meta`
+  and `sheets build` plans to be built adds the function that does, and a clear message
+  when it is not set.
 - Windows only as designed: font widths are read from `C:\Windows\Fonts\arial*.ttf`, and
   shortcuts are `.lnk` files.
 - External programs, reported clearly when missing. LibreOffice (rendering, and converting
@@ -1893,7 +1899,7 @@ mistakes made on 2026-12-05.
 | `meta` for one song with two built charts | the song source's `{copyright}`, `{meta: ccli}` and `{composer}` change; both charts' bytes are unchanged |
 | `check --against` on a chart and a copy with one chord moved 3 pt | reports that chord and no other |
 | `import` of a chart | the input file's bytes are unchanged afterwards |
-| Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) |
+| Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) Known exception, measured 2026-12-10: in the numbers sample, two chords that come after their line's last word are 3.14 pt and 2.75 pt from the rebuild (line 31, chord `4`; line 67, chord `1/3`). The test names those two and holds every other chord to 2.5 pt. The `sheets build` plan decides whether a chord after the last word should be placed differently (section 14). |
 | Lorem Ipsum lyrics samples rebuilt, slide sheet and congregation sheet | same lines and formatting as the current samples, run for run |
 | One real song imported from its numbers chart and built in two keys | every uncrowded chord within 0.8 pt of its syllable in both builds, and within 2.5 pt of its position in the numbers chart (a hand-made chart, as in the samples row above); every chord more than 0.8 pt from the numbers chart is listed, crowded ones included |
 | 2026-11-22 service, regular size | 3 pages; each song starts in the column it does in the hand-edited `11-22-26 chords.docx`: songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3 then song 4; page 3 left song 5, right song 6 |
@@ -2118,7 +2124,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-10. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-11. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
@@ -2134,18 +2140,27 @@ comparison (`songsheets.compare`). Two commands run today:
    and built at any time.
 2. Write the `sheets build` plan, against the "For sibling plans" section of the comparison
    plan. It also takes over the acceptance test that plan leaves out: every chord of a built
-   chart within 0.8 pt of its own syllable, on the rendered page (section 12.4).
+   chart within 0.8 pt of its own syllable, on the rendered page (section 12.4). Two more
+   things are its to settle (decided 2026-12-11):
+   - The comparison must also see a change of format alone (a size, bold, the page setup).
+     Today it compares chords and words only, so a rebuilt file that differs from the old
+     one only in format is called "the same", and a `build` that leaves "the same" files
+     alone would never bring a format change in the rules to an existing file.
+   - Whether a chord after a line's last word should be placed differently. Two such chords
+     in the numbers sample are 3.14 pt and 2.75 pt from the rebuild (the samples row of
+     section 12.4).
 3. Plan the congregation sheet change below, before or together with `sheets build`.
 4. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
+
+Write and build the `sheets meta` and `sheets build` plans one at a time, not side by side:
+both add the function that reads `SONGSHEETS_SONGS` (section 10), and sessions working in
+one checkout would overwrite each other.
 
 **Found on 2026-12-10 and not yet settled.** Each needs an answer or a plan before the
 piece that depends on it:
 
-- **No command knows where the Songs folder is.** `build <song>`, `meta <song>`, `service`
-  and `catalog` all look a song up by its folder's name, and this spec names no setting for
-  the folder's path. The other local settings are user environment variables (section 10),
-  so one more, for example `SONGSHEETS_SONGS`, fits. The first of the `meta` and `build`
-  plans to be written settles it and adds it to section 10.
+- **Settled 2026-12-11: where the Songs folder is.** It is the user environment variable
+  `SONGSHEETS_SONGS` (section 10). No code reads it yet.
 - **The congregation lyrics sheet's chorus is no longer bold.** The rules document changed
   on 2026-12-10 (3.2 rule 2, and 3A item 11 for the combined lyrics file): only the slide
   lyrics sheet bolds a chorus, and sheets made before that date still have a bold one. The

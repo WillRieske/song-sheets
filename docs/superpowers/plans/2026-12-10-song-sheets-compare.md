@@ -4663,6 +4663,12 @@ git commit -m "docs: mark the chart comparison and check --against built"
 
 Each has the answer this plan builds. A different answer is a small change, named with it.
 
+> **Answered 2026-12-11.** Questions 1, 5 and 6 stand as built. Question 2: the comparison
+> must see a change of format alone, and the `sheets build` plan adds that. Question 7: the
+> spec's samples row now names the two chords as a known exception, and the `sheets build`
+> plan decides whether a chord after the last word is placed differently. The spec records
+> each (sections 4.3, 12.4 and 14). Questions 3 and 4 are still open.
+
 1. **Should `check --against` return 1 when the files differ?** The spec's exit statuses
    are about rule breaks only. This plan returns 1 when the sheet breaks a rule *or*
    differs from the other file, so a skill or script can test "is it the same" from the

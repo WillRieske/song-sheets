@@ -10,10 +10,21 @@ from dataclasses import replace
 
 import pytest
 
-from songsheets.compare import CompareError, Mark, Row, RowKind, chart_rows, text_rows
+from songsheets.compare import (
+    CompareError,
+    Comparison,
+    Mark,
+    Moved,
+    Noted,
+    Row,
+    RowKind,
+    chart_rows,
+    compare_rows,
+    text_rows,
+)
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Run
 from songsheets.metrics import Face, text_width
-from songsheets.profile import TWIPS_TO_MILLIPOINTS
+from songsheets.profile import ALLOWANCE, TWIPS_TO_MILLIPOINTS
 from songsheets.render.positions import Page
 from tests.chart_helpers import (
     authors,
@@ -32,6 +43,12 @@ WORDS = "Lorem ipsum dolor sit amet"
 
 PLACE = "line 7 (Lorem ipsum)"
 """Where ``lorem``'s first lyric line is: after four header lines, a label and a chord line."""
+
+SMALL_MOVE = Moved(PLACE, "G", 560)
+"""A move of 0.56 pt, inside the allowance."""
+
+LARGE_MOVE = Moved(PLACE, "C", -3340)
+"""A move of 3.34 pt to the left, past the allowance."""
 
 
 def lorem(*body: Line) -> Document:
@@ -58,6 +75,13 @@ def rows_of(
     """Return a chart's rows, drawn by the helper instead of a renderer."""
     pages = drawn(document, second_column_from=second_column_from, pitch=pitch)
     return chart_rows(document, pages, "Lorem - G.docx")
+
+
+def words_row(
+    place: str, key: str, chords: tuple[tuple[str, int], ...], letters: tuple[int, ...]
+) -> Row:
+    """Return a hand-made lyric row: ``chords`` are (name, left) pairs, in millipoints."""
+    return Row(RowKind.WORDS, place, key, tuple(Mark(name, left) for name, left in chords), letters)
 
 
 class TestTextRows:
@@ -568,3 +592,669 @@ class TestChartRows:
         # Act & Assert
         with pytest.raises(CompareError, match="page footer cannot be compared yet"):
             chart_rows(document, drawn(document), "Lorem - G.docx")
+
+
+class TestCompareRows:
+    """Tests of :func:`songsheets.compare.compare_rows`."""
+
+    def test_the_same_rows_are_the_same(self) -> None:
+        """When a chart is compared with itself, compare_rows should find nothing.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        rows = rows_of(verse())
+
+        # Act
+        result = compare_rows(rows, rows)
+
+        # Assert
+        assert result == Comparison()
+        assert result.same
+
+    @pytest.mark.parametrize(
+        ("reference", "sheet", "expected"),
+        [
+            ([], [], Comparison()),
+            ([Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")], [], None),
+            ([], [Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")], None),
+        ],
+        ids=["both empty", "sheet empty", "reference empty"],
+    )
+    def test_an_empty_list_on_either_side(
+        self, reference: list[Row], sheet: list[Row], expected: Comparison | None
+    ) -> None:
+        """When one list of rows is empty, every row of the other should be added or removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        noted = (Noted("line 3 (Lorem)"),)
+        wanted = expected or (
+            Comparison(lines_removed=noted) if reference else Comparison(lines_added=noted)
+        )
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == wanted
+
+    def test_a_block_of_two_against_two_rows_is_two_changed_lines(self) -> None:
+        """When two rows are replaced by two others, both should be changed lines.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, "line 1 (Lorem)", "Lorem"), Row(RowKind.TEXT, "line 2", "A")]
+        sheet = [Row(RowKind.TEXT, "line 1 (Ipsum)", "Ipsum"), Row(RowKind.TEXT, "line 2", "B")]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 1 (Ipsum)"), Noted("line 2")))
+
+    @pytest.mark.parametrize(
+        ("old_count", "new_count", "expected"),
+        [
+            (2, 1, Comparison(lines_changed=(Noted("line 1"),), lines_removed=(Noted("line 2"),))),
+            (1, 2, Comparison(lines_changed=(Noted("line 1"),), lines_added=(Noted("line 2"),))),
+        ],
+        ids=["two against one", "one against two"],
+    )
+    def test_an_unequal_block_is_changed_lines_and_one_added_or_removed(
+        self, old_count: int, new_count: int, expected: Comparison
+    ) -> None:
+        """When two rows are replaced by one or one by two, the extra row should be noted.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, f"line {n + 1}", f"old {n}") for n in range(old_count)]
+        sheet = [Row(RowKind.TEXT, f"line {n + 1}", f"new {n}") for n in range(new_count)]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == expected
+
+    def test_a_row_whose_kind_changes_is_a_changed_line(self) -> None:
+        """When a text row becomes a lyric row with the same words, the line should be changed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, "line 4 (Lorem)", "Lorem")]
+        sheet = [words_row("line 4 (Lorem)", "Lorem", (("G", 0),), (0, 1000, 2000, 3000, 4000))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 4 (Lorem)"),))
+
+    def test_a_changed_text_row_is_a_changed_line(self) -> None:
+        """When the words of a text row change, the line should be a changed line.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, "line 2 (Lorem)", "Lorem")]
+        sheet = [Row(RowKind.TEXT, "line 2 (Ipsum)", "Ipsum")]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 2 (Ipsum)"),))
+
+    def test_a_lyric_that_loses_its_chord_line_is_a_changed_line(self) -> None:
+        """When a lyric loses the chord line over it, the lyric's line should be changed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse())
+        sheet = rows_of(lorem(label("Verse 1"), lyric(WORDS)))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 6 (Lorem ipsum)"),))
+
+    def test_chord_only_rows_with_different_chord_counts(self) -> None:
+        """When a chord-only line has one chord fewer, that chord should be removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.CHORDS, "line 6 (G C)", "", (Mark("G", 0), Mark("C", 5000)))]
+        sheet = [Row(RowKind.CHORDS, "line 6 (G)", "", (Mark("G", 0),))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(removed=(Noted("line 6 (G C)", "C"),))
+
+    def test_two_chords_of_one_name_are_paired_in_order(self) -> None:
+        """When ``G G C`` becomes ``G C``, the first G should be the one reported removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "Lor", (("G", 0), ("G", 3000), ("C", 6000)), (0, 3000, 6000))]
+        sheet = [words_row(PLACE, "Lor", (("G", 3000), ("C", 6000)), (0, 3000, 6000))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(removed=(Noted(PLACE, "G"),))
+
+    def test_a_move_inside_the_allowance_is_listed_in_moved_and_is_the_same(self) -> None:
+        """When a chord moved 0.56 pt, compare_rows should record it and call the sheets same.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "ab", (("G", 0),), (0, 1000))]
+        sheet = [words_row(PLACE, "ab", (("G", 560),), (0, 1000))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "G", 560),)
+        assert result.same
+
+    def test_a_chord_between_two_letters_is_measured_from_the_earlier_one(self) -> None:
+        """When a chord is as near the next letter as the last, the earlier letter should be used.
+
+        The sheet's second letter moves too, so measuring from it would give -200 instead.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "ab", (("G", 3000),), (0, 6000))]
+        sheet = [words_row(PLACE, "ab", (("G", 3300),), (100, 6500))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "G", 200),)
+
+    def test_a_chord_that_moves_with_a_spread_has_not_moved(self) -> None:
+        """When a letter and the chord on it both move 400, the chord should show no move.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "abc", (("G", 200),), (0, 100, 200))]
+        sheet = [words_row(PLACE, "abc", (("G", 600),), (0, 100, 600))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison()
+
+    def test_rows_with_unequal_letter_counts_are_measured_from_the_column_edge(self) -> None:
+        """When two rows with one key differ in letter count, chords use the column edge.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "ab", (("G", 0),), (0, 1000))]
+        sheet = [words_row(PLACE, "ab", (("G", 500),), (0,))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "G", 500),)
+
+    def test_two_lyric_rows_with_empty_keys_are_paired(self) -> None:
+        """When two lyric rows both have an empty key, their chords should be compared.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row("line 6 (-)", "", (("G", 0),), ())]
+        sheet = [words_row("line 7 (-)", "", (("G", 700),), ())]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved("line 7 (-)", "G", 700),)
+
+    def test_one_moved_chord_is_the_only_one_reported(self) -> None:
+        """When one chord sits a space further right, only that chord should be reported.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse("G      C     D"))
+        sheet = rows_of(verse("G       C    D"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(moved=(Moved(PLACE, "C", SPACE),))
+        assert not result.same
+
+    def test_a_chord_moved_left_is_negative(self) -> None:
+        """When a chord sits a space further left, its move should be negative.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse("G       C    D"))
+        sheet = rows_of(verse("G      C     D"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "C", -SPACE),)
+
+    def test_a_spread_lyric_moves_no_chord(self) -> None:
+        """When the words and a chord are both pushed right by a spread, nothing should move.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        bold = Line(
+            runs=(Run("G", 12.0, bold=True), Run("   ", 12.0), Run("      C", 12.0, bold=True)),
+            break_size=12.0,
+            break_bold=True,
+        )
+        reference = rows_of(lorem(label("Verse 1"), chord_line("G      C"), lyric("Lo rem ipsum")))
+        sheet = rows_of(lorem(label("Verse 1"), bold, lyric("Lo    rem ipsum")))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison()
+
+    def test_a_chord_and_its_lyric_in_different_columns_show_no_move(self) -> None:
+        """When a chord line ends column one and its lyric starts column two, nothing moved.
+
+        This is the one end-to-end check of the column rule; the rows are read by
+        ``chart_rows`` from drawn pages and then compared.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        document = verse()
+        reference = rows_of(document)
+        sheet = rows_of(document, second_column_from=6)
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison()
+
+    def test_an_added_chord_is_added_not_moved(self) -> None:
+        """When the sheet has one more chord, it should be reported as added and nothing moved.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse("G      C"))
+        sheet = rows_of(verse("G      C     D"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(added=(Noted(PLACE, "D"),))
+
+    def test_a_removed_chord_is_removed_not_moved(self) -> None:
+        """When the sheet has one chord fewer, it should be reported as removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse("G      C     D"))
+        sheet = rows_of(verse("G      C"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(removed=(Noted(PLACE, "D"),))
+
+    def test_a_renamed_chord_is_removed_and_added(self) -> None:
+        """When a chord has another name in the sheet, one should be removed and one added.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse("G      C"))
+        sheet = rows_of(verse("G      Am"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(added=(Noted(PLACE, "Am"),), removed=(Noted(PLACE, "C"),))
+
+    def test_a_changed_word_is_a_changed_line_with_no_chord_moved(self) -> None:
+        """When one word of a lyric differs, the line should be changed and no chord moved.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse())
+        sheet = rows_of(verse(words="Lorem amet dolor sit amet"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 7 (Lorem amet)"),))
+
+    def test_a_line_only_the_sheet_has_is_added(self) -> None:
+        """When the sheet has one more line, it should be reported as an added line.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        body = (label("Verse 1"), chord_line("G"), lyric(WORDS))
+        reference = rows_of(lorem(*body))
+        sheet = rows_of(lorem(*body, lyric("Sed do eiusmod")))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_added=(Noted("line 8 (Sed do)"),))
+
+    def test_a_line_only_the_reference_has_is_removed(self) -> None:
+        """When the sheet lacks a line, it should be reported as removed, by its old place.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        body = (label("Verse 1"), chord_line("G"), lyric(WORDS))
+        reference = rows_of(lorem(*body, lyric("Sed do eiusmod")))
+        sheet = rows_of(lorem(*body))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_removed=(Noted("line 8 (Sed do)"),))
+
+    def test_a_chord_only_line_is_measured_from_the_column_edge(self) -> None:
+        """When a chord on a chord-only line sits a space further right, it should be reported.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        after = (label("Verse 1"), lyric(WORDS))
+        reference = rows_of(lorem(label("Intro"), chord_line("G C"), *after))
+        sheet = rows_of(lorem(label("Intro"), chord_line("G  C"), *after))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(moved=(Moved("line 6 (G C)", "C", SPACE),))
+
+
+class TestComparisonOver:
+    """Tests of :meth:`songsheets.compare.Comparison.over`."""
+
+    def test_a_move_of_the_allowance_is_not_over(self) -> None:
+        """When a chord moved exactly 0.8 pt, over should leave it out.
+
+        Function under test: :meth:`songsheets.compare.Comparison.over`
+        """
+        # Arrange
+        result = Comparison(moved=(SMALL_MOVE, Moved(PLACE, "D", ALLOWANCE)))
+
+        # Act & Assert
+        assert result.over() == ()
+
+    def test_a_move_one_millipoint_past_the_allowance_is_over(self) -> None:
+        """When a chord moved a millipoint past 0.8 pt, over should list it.
+
+        Function under test: :meth:`songsheets.compare.Comparison.over`
+        """
+        # Arrange
+        past = Moved(PLACE, "D", ALLOWANCE + 1)
+
+        # Act & Assert
+        assert Comparison(moved=(SMALL_MOVE, past)).over() == (past,)
+
+    def test_another_allowance_can_be_given(self) -> None:
+        """When over is given 2500, it should list only the chords that moved more than that.
+
+        Function under test: :meth:`songsheets.compare.Comparison.over`
+        """
+        # Arrange
+        result = Comparison(moved=(Moved(PLACE, "D", 2500), LARGE_MOVE))
+
+        # Act & Assert
+        assert result.over(2500) == (LARGE_MOVE,)
+
+
+class TestComparisonLargest:
+    """Tests of :meth:`songsheets.compare.Comparison.largest`."""
+
+    def test_the_largest_move_ignores_direction(self) -> None:
+        """When a chord moved left, largest should give the distance without its sign.
+
+        Function under test: :meth:`songsheets.compare.Comparison.largest`
+        """
+        # Arrange
+        result = Comparison(moved=(SMALL_MOVE, LARGE_MOVE))
+
+        # Act & Assert
+        assert result.largest == 3340
+
+    def test_nothing_moved_is_zero(self) -> None:
+        """When no chord moved, largest should be 0.
+
+        Function under test: :meth:`songsheets.compare.Comparison.largest`
+        """
+        # Act & Assert
+        assert Comparison().largest == 0
+
+
+class TestComparisonSame:
+    """Tests of :meth:`songsheets.compare.Comparison.same`."""
+
+    def test_a_move_inside_the_allowance_is_still_the_same(self) -> None:
+        """When every move is 0.8 pt or less, the sheets should count as the same.
+
+        Function under test: :meth:`songsheets.compare.Comparison.same`
+        """
+        # Arrange
+        result = Comparison(moved=(SMALL_MOVE, Moved(PLACE, "D", ALLOWANCE)))
+
+        # Act & Assert
+        assert result.same
+        assert result.summary() == "the same"
+
+    def test_a_move_past_the_allowance_is_not_the_same(self) -> None:
+        """When a chord moved a millipoint past 0.8 pt, the sheets should differ.
+
+        Function under test: :meth:`songsheets.compare.Comparison.same`
+        """
+        # Act & Assert
+        assert not Comparison(moved=(Moved(PLACE, "D", ALLOWANCE + 1),)).same
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            Comparison(added=(Noted(PLACE, "G"),)),
+            Comparison(removed=(Noted(PLACE, "G"),)),
+            Comparison(lines_changed=(Noted(PLACE),)),
+            Comparison(lines_added=(Noted(PLACE),)),
+            Comparison(lines_removed=(Noted(PLACE),)),
+        ],
+        ids=["added", "removed", "lines_changed", "lines_added", "lines_removed"],
+    )
+    def test_anything_else_that_differs_is_not_the_same(self, result: Comparison) -> None:
+        """When a chord or a line is added, removed or changed, the sheets should differ.
+
+        Function under test: :meth:`songsheets.compare.Comparison.same`
+        """
+        # Act & Assert
+        assert not result.same
+
+
+class TestComparisonSummary:
+    """Tests of :meth:`songsheets.compare.Comparison.summary`."""
+
+    def test_the_summary_counts_each_kind_of_difference(self) -> None:
+        """When several things differ, summary should count each, with plurals.
+
+        Function under test: :meth:`songsheets.compare.Comparison.summary`
+        """
+        # Arrange
+        result = Comparison(
+            moved=(LARGE_MOVE, replace(LARGE_MOVE, name="D"), SMALL_MOVE),
+            added=(Noted(PLACE, "Am"),),
+            removed=(Noted(PLACE, "Em"),),
+            lines_changed=(Noted("line 9 (Sed do)"),),
+            lines_added=(Noted("line 11 (Ut labore)"), Noted("line 12 (Et dolore)")),
+            lines_removed=(Noted("line 14 (Magna aliqua)"),),
+        )
+
+        # Act
+        summary = result.summary()
+
+        # Assert
+        assert summary == (
+            "2 chords moved, 1 chord added, 1 chord removed, 1 line changed, "
+            "2 lines added, 1 line removed"
+        )
+
+    def test_nothing_different_is_the_same(self) -> None:
+        """When nothing differs, summary should say so.
+
+        Function under test: :meth:`songsheets.compare.Comparison.summary`
+        """
+        # Act & Assert
+        assert Comparison().summary() == "the same"
+
+
+class TestComparisonLines:
+    """Tests of :meth:`songsheets.compare.Comparison.lines`."""
+
+    def test_the_printed_lines_leave_out_the_smaller_moves(self) -> None:
+        """When a move is inside the allowance, lines should count it and not list it.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        result = Comparison(
+            moved=(SMALL_MOVE, LARGE_MOVE),
+            added=(Noted(PLACE, "Am"),),
+            lines_changed=(Noted("line 9 (Sed do)"),),
+        )
+
+        # Act
+        printed = result.lines()
+
+        # Assert
+        assert printed == [
+            f"  {PLACE}: C moved 3.34 pt left",
+            "  largest move: 3.34 pt",
+            "  1 smaller move (0.80 pt or less) not listed; --all lists them",
+            f"  {PLACE}: Am added",
+            "  line 9 (Sed do): the line changed; any chords on it were not compared",
+            "1 chord moved, 1 chord added, 1 line changed",
+        ]
+
+    def test_show_all_lists_the_smaller_moves_too(self) -> None:
+        """When show_all is set, lines should list every move and no count of smaller ones.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        result = Comparison(moved=(SMALL_MOVE, LARGE_MOVE))
+
+        # Act
+        printed = result.lines(show_all=True)
+
+        # Assert
+        assert printed == [
+            f"  {PLACE}: G moved 0.56 pt right",
+            f"  {PLACE}: C moved 3.34 pt left",
+            "  largest move: 3.34 pt",
+            "1 chord moved",
+        ]
+
+    def test_a_move_a_millipoint_past_the_allowance_never_prints_as_the_allowance(self) -> None:
+        """When a chord moved 801 millipoints, lines should print 0.81 pt, not 0.80 pt.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        result = Comparison(moved=(Moved(PLACE, "G", ALLOWANCE + 1),))
+
+        # Act
+        printed = result.lines()
+
+        # Assert
+        assert printed == [
+            f"  {PLACE}: G moved 0.81 pt right",
+            "  largest move: 0.81 pt",
+            "1 chord moved",
+        ]
+
+    def test_chords_and_lines_only_one_sheet_has_are_listed_in_order(self) -> None:
+        """When everything differs, lines should list removed chords before added ones.
+
+        The order is: moves, the largest move, the count of smaller moves, removed chords,
+        added chords, changed lines, added lines, removed lines, then the summary.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        result = Comparison(
+            moved=(SMALL_MOVE, LARGE_MOVE),
+            added=(Noted("line 8 (Sed do)", "Am"),),
+            removed=(Noted("line 7 (Lorem ipsum)", "Em"),),
+            lines_changed=(Noted("line 9 (Ut labore)"),),
+            lines_added=(Noted("line 10 (Et dolore)"),),
+            lines_removed=(Noted("line 11 (Magna aliqua)"),),
+        )
+
+        # Act
+        printed = result.lines()
+
+        # Assert
+        assert printed == [
+            f"  {PLACE}: C moved 3.34 pt left",
+            "  largest move: 3.34 pt",
+            "  1 smaller move (0.80 pt or less) not listed; --all lists them",
+            "  line 7 (Lorem ipsum): Em removed",
+            "  line 8 (Sed do): Am added",
+            "  line 9 (Ut labore): the line changed; any chords on it were not compared",
+            "  line 10 (Et dolore): line added",
+            "  line 11 (Magna aliqua): line removed",
+            "1 chord moved, 1 chord added, 1 chord removed, 1 line changed, "
+            "1 line added, 1 line removed",
+        ]
+
+    def test_nothing_different_prints_one_line(self) -> None:
+        """When nothing differs, lines should be the summary alone.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Act & Assert
+        assert Comparison().lines() == ["the same"]

@@ -17,7 +17,9 @@ of ``songsheets.check`` (its ``_text_of``, ``_is_bold_line`` and ``_is_regular_l
 
 from __future__ import annotations
 
+import difflib
 import enum
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -302,3 +304,198 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
         else:
             rows.append(Row(RowKind.TEXT, line_place(numbered), " ".join(text.split())))
     return tuple(rows)
+
+
+@dataclass(frozen=True)
+class Moved:
+    """A chord that is in both sheets but not in the same place.
+
+    ``millipoints`` is how far right of its place in the reference sheet it starts (negative:
+    left), measured from the same letter of the lyric in both.
+    """
+
+    place: str
+    name: str
+    millipoints: int
+
+
+@dataclass(frozen=True)
+class Noted:
+    """A chord or a line that only one of the two sheets has, or a line that changed."""
+
+    place: str
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """How a sheet differs from a reference sheet.
+
+    ``moved`` holds every chord that is not exactly where the reference has it, however
+    little. ``added`` and ``lines_added`` are in the sheet only, ``removed`` and
+    ``lines_removed`` in the reference only; ``lines_changed`` are lines that differ, whose
+    chords are then not compared. Every place is the sheet's line number except in
+    ``removed`` and ``lines_removed``, which are the reference's.
+    """
+
+    moved: tuple[Moved, ...] = ()
+    added: tuple[Noted, ...] = ()
+    removed: tuple[Noted, ...] = ()
+    lines_changed: tuple[Noted, ...] = ()
+    lines_added: tuple[Noted, ...] = ()
+    lines_removed: tuple[Noted, ...] = ()
+
+    def over(self, allowance: int = profile.ALLOWANCE) -> tuple[Moved, ...]:
+        """Return the chords that moved more than ``allowance`` millipoints (0.8 pt)."""
+        return tuple(move for move in self.moved if abs(move.millipoints) > allowance)
+
+    @property
+    def largest(self) -> int:
+        """The largest move in millipoints, without its direction; 0 when nothing moved."""
+        return max((abs(move.millipoints) for move in self.moved), default=0)
+
+    @property
+    def same(self) -> bool:
+        """Whether nothing differs: no chord moved past the allowance, and nothing else at all."""
+        return not (
+            self.over()
+            or self.added
+            or self.removed
+            or self.lines_changed
+            or self.lines_added
+            or self.lines_removed
+        )
+
+    def summary(self) -> str:
+        """Say what differs in one line: ``3 chords moved, 1 line changed``, or ``the same``.
+
+        Only the moves past the allowance are counted; the smaller ones are not.
+        """
+        counts = (
+            (len(self.over()), "chord", "moved"),
+            (len(self.added), "chord", "added"),
+            (len(self.removed), "chord", "removed"),
+            (len(self.lines_changed), "line", "changed"),
+            (len(self.lines_added), "line", "added"),
+            (len(self.lines_removed), "line", "removed"),
+        )
+        parts = [f"{n} {what}{'s' if n > 1 else ''} {verb}" for n, what, verb in counts if n]
+        return ", ".join(parts) or "the same"
+
+    def lines(self, *, show_all: bool = False) -> list[str]:
+        """Return the comparison as printed lines.
+
+        Each chord that moved more than the allowance, then the largest move, then the count
+        of smaller moves, then the chords only one sheet has (removed ones before added ones),
+        then the lines that changed or only one sheet has, then the summary. ``show_all``
+        lists the smaller moves too, which the summary does not count.
+        """
+        over = self.over()
+        listed = self.moved if show_all else over
+        printed = [
+            f"  {move.place}: {move.name} moved {_points(abs(move.millipoints))} "
+            f"{'right' if move.millipoints > 0 else 'left'}"
+            for move in listed
+        ]
+        if self.moved:
+            printed.append(f"  largest move: {_points(self.largest)}")
+        smaller = len(self.moved) - len(over)
+        if smaller and not show_all:
+            printed.append(
+                f"  {smaller} smaller move{'s' if smaller > 1 else ''} "
+                f"({_points(profile.ALLOWANCE)} or less) not listed; --all lists them"
+            )
+        printed.extend(f"  {note.place}: {note.name} removed" for note in self.removed)
+        printed.extend(f"  {note.place}: {note.name} added" for note in self.added)
+        printed.extend(
+            f"  {note.place}: the line changed; any chords on it were not compared"
+            for note in self.lines_changed
+        )
+        printed.extend(f"  {note.place}: line added" for note in self.lines_added)
+        printed.extend(f"  {note.place}: line removed" for note in self.lines_removed)
+        printed.append(self.summary())
+        return printed
+
+
+def _points(millipoints: int) -> str:
+    """Write a distance in points to two places, rounded up: 801 millipoints is ``0.81 pt``.
+
+    Rounding up means a move past the allowance never prints as the allowance itself.
+    """
+    return f"{math.ceil(millipoints / 10) / 100:.2f} pt"
+
+
+def _anchor(left: int, letters: Sequence[int]) -> int:
+    """Return the index of the letter that starts nearest ``left``; a tie goes to the earlier."""
+    return min(range(len(letters)), key=lambda index: (abs(letters[index] - left), index))
+
+
+def _compare_marks(
+    reference: Row, sheet: Row, moved: list[Moved], added: list[Noted], removed: list[Noted]
+) -> None:
+    """Compare the chords of two rows that are the same row, adding what differs to the lists.
+
+    Chords are paired by name, in order, so two chords of the same name side by side are
+    paired in order: a removed first ``G`` of ``G G C`` reads as the second one removed. A
+    paired chord's place is measured from the letter nearest it in the reference, and from
+    that same letter in the sheet. It is measured from the column's left edge instead on a row
+    with no letters (a chord-only line) and when the two rows do not have the same number of
+    letters.
+    """
+    matcher = difflib.SequenceMatcher(
+        None, [m.name for m in reference.marks], [m.name for m in sheet.marks], autojunk=False
+    )
+    from_letter = bool(reference.letters) and len(reference.letters) == len(sheet.letters)
+    for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
+        if tag != "equal":
+            removed.extend(Noted(reference.place, m.name) for m in reference.marks[old_from:old_to])
+            added.extend(Noted(sheet.place, m.name) for m in sheet.marks[new_from:new_to])
+            continue
+        for old, new in zip(
+            reference.marks[old_from:old_to], sheet.marks[new_from:new_to], strict=True
+        ):
+            before, after = old.left, new.left
+            if from_letter:
+                letter = _anchor(old.left, reference.letters)
+                before -= reference.letters[letter]
+                after -= sheet.letters[letter]
+            if after != before:
+                moved.append(Moved(sheet.place, new.name, after - before))
+
+
+def compare_rows(reference: Sequence[Row], sheet: Sequence[Row]) -> Comparison:
+    """Return how the rows of ``sheet`` differ from the rows of ``reference``.
+
+    Rows are paired by kind and key, in order. Two rows with the same key have their chords
+    compared. Where a run of rows differs, the rows are paired in order as changed lines and
+    any left over are added or removed lines.
+    """
+    moved: list[Moved] = []
+    added: list[Noted] = []
+    removed: list[Noted] = []
+    changed: list[Noted] = []
+    lines_added: list[Noted] = []
+    lines_removed: list[Noted] = []
+    matcher = difflib.SequenceMatcher(
+        None,
+        [(row.kind, row.key) for row in reference],
+        [(row.kind, row.key) for row in sheet],
+        autojunk=False,
+    )
+    for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
+        if tag == "equal":
+            for old, new in zip(reference[old_from:old_to], sheet[new_from:new_to], strict=True):
+                _compare_marks(old, new, moved, added, removed)
+            continue
+        paired = min(old_to - old_from, new_to - new_from)
+        changed.extend(Noted(row.place) for row in sheet[new_from : new_from + paired])
+        lines_added.extend(Noted(row.place) for row in sheet[new_from + paired : new_to])
+        lines_removed.extend(Noted(row.place) for row in reference[old_from + paired : old_to])
+    return Comparison(
+        moved=tuple(moved),
+        added=tuple(added),
+        removed=tuple(removed),
+        lines_changed=tuple(changed),
+        lines_added=tuple(lines_added),
+        lines_removed=tuple(lines_removed),
+    )

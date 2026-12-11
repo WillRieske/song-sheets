@@ -40,8 +40,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "choco install libreoffice-fresh failed ($LASTEXITCODE)" }
           choco install ghostscript --version 10.7.1 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw "choco install ghostscript failed ($LASTEXITCODE)" }
-          # LibreOffice does not put itself on PATH.
+          # Neither program is on PATH for the later steps: LibreOffice does not add itself,
+          # and Ghostscript's installer changes only the machine PATH in the registry, which
+          # a running job never reads again.
           "C:\Program Files\LibreOffice\program" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $gs = Get-ChildItem "C:\Program Files\gs\gs*\bin\gswin64c.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $gs) { throw "gswin64c.exe was not found under C:\Program Files\gs after the install" }
+          $gs.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: The external programs are present (a missing one is a failure, not a skip)
         shell: powershell
         run: |

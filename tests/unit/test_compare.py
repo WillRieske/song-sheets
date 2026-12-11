@@ -406,6 +406,30 @@ class TestChartRows:
         words = [row for row in rows if row.kind is RowKind.WORDS]
         assert [mark.name for mark in words[0].marks] == ["G", "C", "cresc."]
 
+    def test_a_word_that_is_only_partly_italic_is_numbered(self) -> None:
+        """When only the start of a word is italic, chart_rows should number it, not print it.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        partly_italic = Line(
+            runs=(
+                Run("G ", 12.0, bold=True),
+                Run("Con", 12.0, bold=True, italic=True),
+                Run("sectetur", 12.0, bold=True),
+            ),
+            break_size=12.0,
+            break_bold=True,
+        )
+        document = lorem(label("Verse 1"), partly_italic, lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.name for mark in words[0].marks] == ["G", "word 2"]
+
     def test_a_chord_with_a_superscript_and_a_flat_sign_is_one_mark(self) -> None:
         """When a chord has a flat sign and a superscript, it should be one mark at its start.
 

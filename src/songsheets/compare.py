@@ -224,8 +224,9 @@ def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
 
     A word that is not a chord, a bar, a repeat count or part of an italic run (a cue) is
     not named by its text, which may be a song word: its mark is ``word <n>``, ``n`` being its
-    place among the line's words, counting from 1. A repeat count is a chord's companion and
-    never a song word, so it keeps its text.
+    place among the line's words, counting from 1. A word counts as italic only when every
+    character of it is. A repeat count is a chord's companion and never a song word, so it
+    keeps its text.
     """
     text = _text_of(line)
     italic = [run.italic for run in line.runs for _ in run.text]
@@ -233,7 +234,8 @@ def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
     drawn = 0
     for number, found in enumerate(re.finditer(r"\S+", text), start=1):
         word = found.group()
-        printable = italic[found.start()] or _is_chord(word) or _REPEAT_COUNT.fullmatch(word)
+        cue = all(italic[found.start() : found.end()])
+        printable = cue or _is_chord(word) or _REPEAT_COUNT.fullmatch(word)
         marks.append(Mark(word if printable else f"word {number}", lefts[drawn]))
         drawn += len(word)
     return tuple(marks)

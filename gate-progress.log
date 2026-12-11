@@ -73,3 +73,9 @@ abdd0f6 compose task 6: test_compose_chart 34 passed
 d898ae0 compose task 7: test_compose_lyrics 7 passed
 8a22288 compose task 8: test_compose_samples 7 passed (+fitness lorem-only: 39)
 306e095 compose plan complete: full gate 2115 passed
+2026-12-10 23:31 compare plan Task 1: 69df7c4 559 passed (test_compare, test_check, fitness)
+2026-12-10 23:36 compare plan Task 2: 8426115 229 passed (test_compare 39, fitness 190)
+2026-12-10 23:40 compare plan Task 3: 03e0bd7 276 passed (test_compare 86, fitness 190)
+2026-12-10 23:44 compare plan Task 4: 0e95621 289 passed (test_compare 99, fitness 190)
+2026-12-10 23:50 compare plan Task 5: a16f223 248 passed (test_command_check_against 26, test_command_check 20, test_cli 12, fitness 190)
+2026-12-10 23:55 compare plan Task 6: 7f9f3de 5 passed (integration test_compare_rendered, 22 s)

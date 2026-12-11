@@ -17,6 +17,7 @@ from songsheets.check import (
     Finding,
     Format,
     Kind,
+    NumberedLine,
     Report,
     Sheet,
     allowed_formats,
@@ -36,6 +37,7 @@ from songsheets.check import (
     is_label,
     kind_from_name,
     label_breaks,
+    line_place,
     looks_like_label,
     numbered_lines,
 )
@@ -2756,3 +2758,35 @@ class TestCheckFile:
         with pytest.raises(CheckError, match="not known from the name") as caught:
             check_file(path)
         assert str(caught.value).startswith(str(path))
+
+
+class TestLinePlace:
+    """Tests of :func:`songsheets.check.line_place`."""
+
+    def test_a_line_is_named_by_its_number_and_first_two_words(self) -> None:
+        """When a line holds words, line_place should give its number and its first two words.
+
+        Function under test: :func:`songsheets.check.line_place`
+        """
+        # Arrange
+        line = Line(runs=(Run("Lorem ipsum dolor sit", 12.0),), break_size=12.0)
+
+        # Act
+        place = line_place(NumberedLine(12, 0, line))
+
+        # Assert
+        assert place == "line 12 (Lorem ipsum)"
+
+    def test_an_empty_line_is_named_by_its_number_alone(self) -> None:
+        """When a line is empty, line_place should give its number and nothing else.
+
+        Function under test: :func:`songsheets.check.line_place`
+        """
+        # Arrange
+        line = Line(runs=(), break_size=7.0)
+
+        # Act
+        place = line_place(NumberedLine(4, 0, line))
+
+        # Assert
+        assert place == "line 4"

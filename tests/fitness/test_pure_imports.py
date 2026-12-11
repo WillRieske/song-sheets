@@ -240,6 +240,7 @@ class TestLoadRules:
             "notes",
             "service",
             "compose",
+            "compare",
             "commands",
             "cli",
         }
@@ -434,6 +435,23 @@ class TestAllowedInternal:
                 },
             ),
             (
+                "compare",
+                {
+                    "profile",
+                    "metrics",
+                    "chords",
+                    "chordpro",
+                    "placement",
+                    "docx_io",
+                    "files",
+                    "render",
+                    "check",
+                    "importers",
+                    "notes",
+                    "service",
+                },
+            ),
+            (
                 "commands",
                 {
                     "profile",
@@ -449,6 +467,7 @@ class TestAllowedInternal:
                     "notes",
                     "service",
                     "compose",
+                    "compare",
                 },
             ),
             (
@@ -467,6 +486,7 @@ class TestAllowedInternal:
                     "notes",
                     "service",
                     "compose",
+                    "compare",
                     "commands",
                 },
             ),

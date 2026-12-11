@@ -68,12 +68,13 @@ def rendered_rows(
     return chart_rows(document, drawn_pages(document, folder, name, profile), name)
 
 
-def split_pairs(document: Document, pages: tuple[Page, ...]) -> int:
-    """Count the lines drawn higher on the page than the line before them.
+def column_starts(document: Document, pages: tuple[Page, ...]) -> list[int]:
+    """Return the index of each line drawn higher on the page than the line before it.
 
-    That happens once for each line that starts a new column: the line before it ended the
-    last one. The characters are walked in the file's order, white space left out, so this is
-    for a document with no empty line (an empty line has no character to find).
+    Such a line starts a new column: the line before it ended the last one. Indexes count
+    from 0 over the lines of ``document``. The characters are walked in the file's order,
+    white space left out, so this is for a document with no empty line (an empty line has no
+    character to find).
     """
     drawn_chars = [char for page in pages for char in page.chars if not char.text.isspace()]
     tops: list[int] = []
@@ -82,7 +83,21 @@ def split_pairs(document: Document, pages: tuple[Page, ...]) -> int:
         count = sum(1 for run in numbered.line.runs for c in run.text if not c.isspace())
         tops.append(drawn_chars[at].baseline)
         at += count
-    return sum(1 for before, after in itertools.pairwise(tops) if after < before)
+    return [
+        index
+        for index, (before, after) in enumerate(itertools.pairwise(tops), start=1)
+        if after < before
+    ]
+
+
+def column_ends_on_a_chord_line(starts: list[int], lead: int) -> bool:
+    """Say whether the one column break of ``lorem_pairs(lead)`` follows a chord line.
+
+    After the ``lead`` lyric lines the lines alternate chord line, lyric line, so a column
+    that starts on a lyric line (an odd distance past ``lead``) began right after its chord.
+    """
+    (start,) = starts
+    return start >= lead and (start - lead) % 2 == 1
 
 
 def lorem_pairs(lead: int) -> Document:
@@ -214,9 +229,14 @@ class TestCompareRowsRendered:
         )
 
         # Assert
-        assert split_pairs(plain, plain_pages) == 1
-        assert split_pairs(shifted, shifted_pages) == 1
-        assert result == Comparison(lines_added=result.lines_added, moved=result.moved)
+        plain_starts = column_starts(plain, plain_pages)
+        shifted_starts = column_starts(shifted, shifted_pages)
+        assert (len(plain_starts), len(shifted_starts)) == (1, 1)
+        assert [
+            column_ends_on_a_chord_line(plain_starts, 0),
+            column_ends_on_a_chord_line(shifted_starts, 1),
+        ].count(True) == 1
+        assert replace(result, lines_added=(), moved=()) == Comparison()
         # Positions are in steps of 0.01 pt, so a move of a step between two columns is not
         # a real move.
         assert result.over() == ()

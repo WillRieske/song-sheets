@@ -92,6 +92,16 @@ def old_folder(tmp_path: Path) -> Path:
     return folder
 
 
+def moved_pair(tmp_path: Path, *, fine: bool = False) -> tuple[Path, Path]:
+    """Return a sample sheet and a copy of it in ``old_folder`` whose last chord is moved.
+
+    The copy's chord is a bold space (3.34 pt) further right, or with ``fine`` a 2 pt bold
+    space (0.56 pt) further right.
+    """
+    path = copy_sample(tmp_path, NAME)
+    return path, last_chord_moved(path, old_folder(tmp_path) / NAME, fine=fine)
+
+
 class TestRunAgainst:
     """Tests of ``sheets check <file> --against <other>``."""
 
@@ -108,6 +118,25 @@ class TestRunAgainst:
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other)])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        assert code == 0
+        assert out[-2:] == [f"{NAME} against {NAME}:", "the same"]
+        assert draws.files == [(path, None)]
+
+    def test_the_same_path_is_the_same_and_drawn_once(
+        self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When --against names the file itself, it should say the same and draw the file once.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(path)])
 
         # Assert
         out = capsys.readouterr().out.splitlines()
@@ -144,8 +173,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        path, other = moved_pair(tmp_path)
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other)])
@@ -170,8 +198,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        path, other = moved_pair(tmp_path)
 
         # Act
         cli.main(["check", str(path), "--against", str(other)])
@@ -188,8 +215,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME, fine=True)
+        path, other = moved_pair(tmp_path, fine=True)
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other)])
@@ -211,8 +237,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME, fine=True)
+        path, other = moved_pair(tmp_path, fine=True)
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other), "--all"])
@@ -339,8 +364,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        path, other = moved_pair(tmp_path)
         failure = render.RenderError("LibreOffice was not found")
         monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure))
 
@@ -366,8 +390,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        path, other = moved_pair(tmp_path)
         failure = render.RenderError("LibreOffice timed out")
         monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure, fail_on=other))
 
@@ -379,7 +402,8 @@ class TestRunAgainst:
         assert code == 2
         assert captured.out.splitlines()[-1] == "no rule breaks"
         assert (
-            f"{other}: the comparison needs a rendered file: LibreOffice timed out" in captured.err
+            f"{other}: the comparison needs the other file drawn: LibreOffice timed out"
+            in captured.err
         )
         assert draws.files == [(path, None), (other, None)]
 
@@ -395,8 +419,7 @@ class TestRunAgainst:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        path, other = moved_pair(tmp_path)
         failure = RuntimeError("boom")
         monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure, fail_on=other))
 
@@ -463,8 +486,7 @@ class TestRunPages:
         Function under test: :func:`songsheets.commands.check._run`
         """
         # Arrange
-        path = copy_sample(tmp_path, NAME)
-        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        path, other = moved_pair(tmp_path)
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other), "--pages"])

@@ -241,7 +241,7 @@ def _compared(
     except compare.CompareError as error:
         _cannot_check(str(error))
     except (render.RenderError, OSError) as error:
-        _cannot_check(f"{other}: the comparison needs a rendered file: {error}")
+        _cannot_check(f"{other}: the comparison needs the other file drawn: {error}")
     except Exception as error:
         # Anything else is a fault in this program, not a difference: show where, return None.
         _cannot_check(f"{other}: the comparison failed: {type(error).__name__}: {error}")

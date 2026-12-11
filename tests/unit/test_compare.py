@@ -120,19 +120,21 @@ class TestTextRows:
         )
 
     @pytest.mark.parametrize(
-        ("text", "row"),
+        ("text", "extra_rows"),
         [
-            ("   ", None),
-            (chr(0xA0), None),
-            ("Lorem\tipsum", Row(RowKind.TEXT, "line 2 (Lorem ipsum)", "Lorem ipsum")),
+            ("   ", ()),
+            (chr(0xA0), ()),
+            ("Lorem\tipsum", (Row(RowKind.TEXT, "line 2 (Lorem ipsum)", "Lorem ipsum"),)),
             (
                 f"Lorem{chr(0xA0)}ipsum",
-                Row(RowKind.TEXT, "line 2 (Lorem ipsum)", "Lorem ipsum"),
+                (Row(RowKind.TEXT, "line 2 (Lorem ipsum)", "Lorem ipsum"),),
             ),
         ],
         ids=["spaces", "non-breaking space", "tab", "non-breaking space between words"],
     )
-    def test_white_space_other_than_a_space_is_handled(self, text: str, row: Row | None) -> None:
+    def test_white_space_other_than_a_space_is_handled(
+        self, text: str, extra_rows: tuple[Row, ...]
+    ) -> None:
         """When a line holds only spaces, or a tab or non-breaking space, text_rows reads it.
 
         A line of only white space is left out; a tab or a non-breaking space between two
@@ -148,7 +150,7 @@ class TestTextRows:
         rows = text_rows(document)
 
         # Assert
-        assert rows == (Row(RowKind.TEXT, "line 1 (Lorem)", "Lorem"), *([row] if row else []))
+        assert rows == (Row(RowKind.TEXT, "line 1 (Lorem)", "Lorem"), *extra_rows)
 
     def test_a_line_after_a_column_break_keeps_the_line_number_of_the_whole_file(self) -> None:
         """When a column break comes before a line, its place should carry the file's number.
@@ -350,6 +352,60 @@ class TestChartRows:
         chord_rows = [row for row in rows if row.kind is RowKind.CHORDS]
         assert [mark.name for mark in chord_rows[0].marks] == ["G", "C", "cresc."]
 
+    def test_a_bold_phrase_over_a_lyric_is_marked_by_position_not_by_word(self) -> None:
+        """When a bold line that is not chords sits over a lyric, its marks should be numbered.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line("Consectetur adipiscing"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.name for mark in words[0].marks] == ["word 1", "word 2"]
+
+    def test_only_the_word_that_is_not_a_chord_is_numbered(self) -> None:
+        """When one word of a chord line is not a chord, chart_rows should number only that word.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line("G   Consectetur   C x2"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.name for mark in words[0].marks] == ["G", "word 2", "C", "x2"]
+
+    def test_an_italic_cue_over_a_lyric_keeps_its_text(self) -> None:
+        """When a chord line over a lyric ends in an italic cue, the cue's mark keeps its text.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        chords_and_cue = Line(
+            runs=(
+                Run("G C", 12.0, bold=True),
+                Run("  ", 12.0, bold=True),
+                Run("cresc.", 11.0, bold=True, italic=True),
+            ),
+            break_size=12.0,
+            break_bold=True,
+        )
+        document = lorem(label("Verse 1"), chords_and_cue, lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.name for mark in words[0].marks] == ["G", "C", "cresc."]
+
     def test_a_chord_with_a_superscript_and_a_flat_sign_is_one_mark(self) -> None:
         """When a chord has a flat sign and a superscript, it should be one mark at its start.
 
@@ -493,16 +549,16 @@ class TestChartRows:
         assert first == second
 
     @pytest.mark.parametrize(
-        ("page", "pitch"),
+        ("page", "pitch", "second_column_from"),
         [
-            (PageSetup(columns=3), 196_800),
-            (PageSetup(columns=1), COLUMN_PITCH),
-            (PageSetup(margin_left=720, margin_right=720), 273_600),
+            (PageSetup(columns=3), 196_800, 6),
+            (PageSetup(columns=1), COLUMN_PITCH, None),
+            (PageSetup(margin_left=720, margin_right=720), 273_600, 6),
         ],
         ids=["three columns", "one column", "wide margins"],
     )
     def test_places_are_measured_from_the_columns_of_the_page(
-        self, page: PageSetup, pitch: int
+        self, page: PageSetup, pitch: int, second_column_from: int | None
     ) -> None:
         """When the page has other columns or margins, the rows should be those of the house page.
 
@@ -512,10 +568,9 @@ class TestChartRows:
         """
         # Arrange
         document = replace(verse(), page=page)
-        second = None if page.columns == 1 else 6
 
         # Act
-        rows = rows_of(document, second_column_from=second, pitch=pitch)
+        rows = rows_of(document, second_column_from=second_column_from, pitch=pitch)
 
         # Assert
         assert rows == rows_of(verse())
@@ -541,18 +596,14 @@ class TestChartRows:
         words = [row for row in rows if row.kind is RowKind.WORDS]
         assert (len(words[0].letters), words[0].letters[-3:]) == (22, (0, 1000, 2000))
 
-    @pytest.mark.parametrize("case", ["altered text", "fewer characters"])
-    def test_text_drawn_differently_is_refused_without_quoting_it(self, case: str) -> None:
-        """When the drawn page is not the file's, chart_rows should name the line, not quote it.
+    def test_text_drawn_differently_is_refused_without_quoting_it(self) -> None:
+        """When the drawn text is not the file's, chart_rows should name the line, not quote it.
 
         Function under test: :func:`songsheets.compare.chart_rows`
         """
         # Arrange
         document = verse()
-        if case == "altered text":
-            pages = drawn(verse(words="Lorem ipsum dolor sit elit"))
-        else:
-            pages = (Page(1, drawn(document)[0].chars[:-5]),)
+        pages = drawn(verse(words="Lorem ipsum dolor sit elit"))
 
         # Act
         with pytest.raises(CompareError) as error:
@@ -561,7 +612,29 @@ class TestChartRows:
         # Assert
         message = str(error.value)
         assert re.fullmatch(
-            r"Sheet\.docx: line [79] was not drawn as the file has it, so chord positions "
+            r"Sheet\.docx: line 7 was not drawn as the file has it, so chord positions "
+            r"cannot be read",
+            message,
+        )
+        assert not set(WORDS.split()) & set(re.findall(r"\w+", message))
+
+    def test_fewer_characters_drawn_are_refused_without_quoting_them(self) -> None:
+        """When fewer characters were drawn than the file holds, chart_rows should name the line.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = verse()
+        pages = (Page(1, drawn(document)[0].chars[:-5]),)
+
+        # Act
+        with pytest.raises(CompareError) as error:
+            chart_rows(document, pages, "Sheet.docx")
+
+        # Assert
+        message = str(error.value)
+        assert re.fullmatch(
+            r"Sheet\.docx: line 9 was not drawn as the file has it, so chord positions "
             r"cannot be read",
             message,
         )
@@ -631,29 +704,31 @@ class TestCompareRows:
         ("reference", "sheet", "expected"),
         [
             ([], [], Comparison()),
-            ([Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")], [], None),
-            ([], [Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")], None),
+            (
+                [Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")],
+                [],
+                Comparison(lines_removed=(Noted("line 3 (Lorem)"),)),
+            ),
+            (
+                [],
+                [Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")],
+                Comparison(lines_added=(Noted("line 3 (Lorem)"),)),
+            ),
         ],
         ids=["both empty", "sheet empty", "reference empty"],
     )
     def test_an_empty_list_on_either_side(
-        self, reference: list[Row], sheet: list[Row], expected: Comparison | None
+        self, reference: list[Row], sheet: list[Row], expected: Comparison
     ) -> None:
         """When one list of rows is empty, every row of the other should be added or removed.
 
         Function under test: :func:`songsheets.compare.compare_rows`
         """
-        # Arrange
-        noted = (Noted("line 3 (Lorem)"),)
-        wanted = expected or (
-            Comparison(lines_removed=noted) if reference else Comparison(lines_added=noted)
-        )
-
-        # Act
+        # Arrange & Act
         result = compare_rows(reference, sheet)
 
         # Assert
-        assert result == wanted
+        assert result == expected
 
     def test_a_block_of_two_against_two_rows_is_two_changed_lines(self) -> None:
         """When two rows are replaced by two others, both should be changed lines.
@@ -1265,6 +1340,27 @@ class TestComparisonLines:
             "1 chord moved, 1 chord added, 1 chord removed, 1 line changed, "
             "1 line added, 1 line removed",
         ]
+
+    def test_a_changed_bold_phrase_over_a_lyric_prints_none_of_its_words(self) -> None:
+        """When a bold phrase over a lyric changes, lines should print no word of the phrase.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        reference = rows_of(verse("Consectetur adipiscing"))
+        sheet = rows_of(verse("Consectetur adipiscing elit"))
+
+        # Act
+        printed = compare_rows(reference, sheet).lines()
+
+        # Assert
+        assert printed == [
+            "  line 7 (Lorem ipsum): word 3 added",
+            "1 chord added",
+        ]
+        assert not {"Consectetur", "adipiscing", "elit"} & set(
+            re.findall(r"\w+", " ".join(printed))
+        )
 
     def test_nothing_different_prints_one_line(self) -> None:
         """When nothing differs, lines should be the summary alone.

@@ -10,16 +10,16 @@ chords and is compared by its lines alone, with no rendering.
 Nothing here renders or writes a file; ``compare_files`` reads the two files it is given. No
 message quotes more than the first two words of a line (spec section 7.1).
 
-``_text_of``, ``_plain_runs_bold`` and ``_is_chord`` deliberately repeat small private helpers
-of ``songsheets.check`` (its ``_text_of``, ``_is_bold_line`` and ``_is_regular_line``, and
-``_is_chord``), because ``check`` keeps them private; they must judge a line the same way.
+``_text_of``, ``_plain_runs_bold``, ``_is_chord``, ``_REPEAT_COUNT`` and ``_chords_only``
+deliberately repeat small private helpers of ``songsheets.check`` (its ``_text_of``,
+``_is_bold_line`` and ``_is_regular_line``, ``_is_chord``, and the repeat-count rule of
+``is_chord_only``), because ``check`` keeps them private; they must judge a line the same way.
 """
 
 from __future__ import annotations
 
 import difflib
 import enum
-import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -219,12 +219,22 @@ def _chords_only(words: Sequence[str]) -> bool:
     return any(word != "|" for word in words) and all(_is_chord(word) for word in words)
 
 
-def _marks(text: str, lefts: Sequence[int]) -> tuple[Mark, ...]:
-    """Return each word of a chord line with where its first character was drawn."""
+def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
+    """Return each word of a chord line with where its first character was drawn.
+
+    A word that is not a chord, a bar, a repeat count or part of an italic run (a cue) is
+    not named by its text, which may be a song word: its mark is ``word <n>``, ``n`` being its
+    place among the line's words, counting from 1. A repeat count is a chord's companion and
+    never a song word, so it keeps its text.
+    """
+    text = _text_of(line)
+    italic = [run.italic for run in line.runs for _ in run.text]
     marks: list[Mark] = []
     drawn = 0
-    for word in text.split():
-        marks.append(Mark(word, lefts[drawn]))
+    for number, found in enumerate(re.finditer(r"\S+", text), start=1):
+        word = found.group()
+        printable = italic[found.start()] or _is_chord(word) or _REPEAT_COUNT.fullmatch(word)
+        marks.append(Mark(word if printable else f"word {number}", lefts[drawn]))
         drawn += len(word)
     return tuple(marks)
 
@@ -263,6 +273,10 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
     and bars with no lyric under it is a chord-only row. Every other line that holds text is
     a text row; empty lines are left out.
 
+    The marks of a chord line are named by their words, except that a word which is not a
+    chord, a bar, a repeat count or italic is named ``word <n>`` (see ``_marks``), so a bold
+    phrase over a lyric never prints song words.
+
     A chord line at the bottom of one column and its lyric at the top of the next are one
     row: lines are paired by their order in the file, and each position is measured from its
     own column. A line LibreOffice wraps is not handled: the characters after the wrap are
@@ -298,10 +312,12 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
         index += 2 if joined is not None else 1
         if joined is not None:
             key, letters = _letters(joined.line, lefts[current + 1])
-            marks = _marks(text, lefts[current])
+            marks = _marks(numbered.line, lefts[current])
             rows.append(Row(RowKind.WORDS, line_place(joined), key, marks, letters))
         elif chord_line and _chords_only(plain.split()):
-            rows.append(Row(RowKind.CHORDS, line_place(numbered), "", _marks(text, lefts[current])))
+            rows.append(
+                Row(RowKind.CHORDS, line_place(numbered), "", _marks(numbered.line, lefts[current]))
+            )
         else:
             rows.append(Row(RowKind.TEXT, line_place(numbered), " ".join(text.split())))
     return tuple(rows)
@@ -423,7 +439,8 @@ def _points(millipoints: int) -> str:
 
     Rounding up means a move past the allowance never prints as the allowance itself.
     """
-    return f"{math.ceil(millipoints / 10) / 100:.2f} pt"
+    hundredths = -(-millipoints // 10)
+    return f"{hundredths // 100}.{hundredths % 100:02d} pt"
 
 
 def _anchor(left: int, letters: Sequence[int]) -> int:

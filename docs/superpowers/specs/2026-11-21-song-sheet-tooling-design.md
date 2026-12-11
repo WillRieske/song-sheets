@@ -1,8 +1,8 @@
 # Song sheet tooling: design spec
 
-**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09); section 11's table lists each piece, built or not, and says which to plan next. Plans for the remaining build steps are not yet written
+**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The plan for the chart comparison and `sheets check --against` is written (2026-12-10) and not yet built. Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
 
-<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md -->
+<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md -->
 
 ## Summary
 
@@ -31,7 +31,8 @@ test that these song sources are valid ChordPro (section 10.1). The toolkit itse
 use it (decided 2026-12-05, decision D22): it cannot write Word files, and every sheet that
 is printed is a Word file built by this toolkit's own code.
 
-Nothing here is built yet. Section 9 records every decision, with the options considered
+Section 11's table says what is built so far, and section 14 what comes next. Section 9
+records every decision, with the options considered
 and what each one leads to; all were approved on 2026-12-05, and the questions a second
 review raised were settled on 2026-12-06 (end of section 9). Section 10.1 records
 what the ChordPro program actually does with our files (probes run 2026-12-05).
@@ -1636,7 +1637,10 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `service` (reading a service description, shortcuts) | 5 | `2026-12-08-song-sheets-service.md` | Built |
 | `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Built |
 | Rule checker (`sheets check` without `--against`) | 8 | `2026-12-08-song-sheets-rule-checker.md` | Built |
-| `sheets build` (with its report when a file already exists), `sheets check --against` and `--pages`, `sheets meta` | 2 | none yet | Not planned |
+| The chart comparison (`songsheets.compare`) and `sheets check --against`, `--all` and `--pages` | 2 | `2026-12-10-song-sheets-compare.md` | Planned |
+| `sheets meta` | 2 | none yet | Not planned |
+| `sheets build`, with its report when a file already exists (it calls the chart comparison) | 2 | none yet | Not planned |
+| The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | none yet | Not planned |
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
 | `sheets catalog --dry-run` | 4 | none yet | Not planned |
 | The combined chords file and `sheets service` | 5 | none yet | Not planned |
@@ -1645,10 +1649,12 @@ checker). Plans are in `docs/superpowers/plans/`.
 | The three skills | 9 | none yet | Not planned |
 | The real `sheets catalog` run | 10 | none yet | Not planned |
 
-**Next.** The pieces marked "Not planned" are what is left, in build-step order. The first to
-plan is the step 2 row (`sheets build` and its companions), then `sheets import`: those two
-are all the `song-chart` skill of section 4.6 needs, so that skill can be written as soon as
-they are built, ahead of the other two skills.
+**Next.** The pieces marked "Not planned" are what is left, in build-step order. Build step
+2 was planned as three pieces on 2026-12-10, since `sheets build` calls the chart
+comparison and `sheets meta` needs neither. After step 2 comes `sheets import`: `build` and
+`import` are all the `song-chart` skill of section 4.6 needs, so that skill can be written
+as soon as they are built, ahead of the other two skills. Section 14 keeps the current
+state and the next thing to do.
 
 Done means, for the whole toolkit (details in section 12.4):
 
@@ -2109,3 +2115,54 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 3A item 11 (combined lyrics file) | Nothing on layout | 11a: a song printed in full starts at the top of a column; 11b: when no page can be saved, a blank line before each reading heading and hymn title spreads the page; 11c: no slide-only notes | user rule, 2026-12-09 (done) |
 | 2.5 item 3, and 4 | Ordinal endings in a cue are superscript bold italic | On the line in a regular chart (12 pt); superscript bold italic in a large print chart (14 pt), with a section 4 row for it | 2026-12-08; made 2026-12-08 |
 | 2.3 opening paragraph | A section is a label line followed by chord and lyric lines | Every lyric line belongs to a section, so a chart's first lyric line comes after a label; an older chart that starts with words is imported with them in a `Verse` section, flagged | 2026-12-08; made 2026-12-08 |
+
+## 14. Resume state and next steps
+
+Last updated 2026-12-10. Update this section whenever a plan is written or built, so a new
+session can start from here without reading the plans.
+
+**Built and merged** (section 11's table, state "Built"): the repository setup and core
+library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
+`service`, `paragraphs` with the `sheets` entry point, and the rule checker. Two commands
+run today: `sheets check <file.docx>` and `sheets paragraphs <notes file>`.
+
+**Planned, not built:** the chart comparison and `sheets check --against`, `--all` and
+`--pages` (`docs/superpowers/plans/2026-12-10-song-sheets-compare.md`, six tasks). Every
+code block in that plan was run before the plan was written, and its "What was measured"
+section records the results.
+
+**What to do next**, in this order:
+
+1. Review the comparison plan (`/review-plan`), answer its six open questions, and build it.
+2. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
+   and built at the same time as step 1.
+3. Write the `sheets build` plan, against the "For sibling plans" section of the comparison
+   plan. It also takes over the acceptance test that plan leaves out: every chord of a built
+   chart within 0.8 pt of its own syllable, on the rendered page (section 12.4).
+4. Plan the congregation sheet change below, before or together with `sheets build`.
+5. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
+
+**Found on 2026-12-10 and not yet settled.** Each needs an answer or a plan before the
+piece that depends on it:
+
+- **No command knows where the Songs folder is.** `build <song>`, `meta <song>`, `service`
+  and `catalog` all look a song up by its folder's name, and this spec names no setting for
+  the folder's path. The other local settings are user environment variables (section 10),
+  so one more, for example `SONGSHEETS_SONGS`, fits. The first of the `meta` and `build`
+  plans to be written settles it and adds it to section 10.
+- **The congregation lyrics sheet's chorus is no longer bold.** The rules document changed
+  on 2026-12-10 (3.2 rule 2, and 3A item 11 for the combined lyrics file): only the slide
+  lyrics sheet bolds a chorus, and sheets made before that date still have a bold one. The
+  rules document is final (decision D15), so these now disagree with it and must change:
+  this spec's Key terms, section 4.1 (the Chorus and Congregation lyrics sheet rows),
+  section 4.3 (the `build` row, and "one block per section with a bold chorus and no
+  markers means a congregation sheet"), sections 12.3 and 12.4 (the rows that expect a
+  bold chorus) and the `Refrain` row of section 13; `compose.congregation_lyrics`, which
+  bolds the chorus; the fixture `tests/fixtures/lorem-sample-congregation.docx` and the
+  Template sample it was copied from; and what `check` and the lyrics sheet importer take
+  a congregation sheet to look like. Telling an old congregation sheet from a slide sheet
+  by its content (decision D7) needs a rule that does not rest on a bold chorus alone,
+  since new congregation sheets have none.
+- **Combined files cannot be compared yet.** The comparison plan refuses a file with a
+  page footer. The `sheets service` plan needs "there and the same" for combined files
+  (section 4.3) and adds that.

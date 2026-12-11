@@ -4667,7 +4667,7 @@ Each has the answer this plan builds. A different answer is a small change, name
 > must see a change of format alone, and the `sheets build` plan adds that. Question 7: the
 > spec's samples row now names the two chords as a known exception, and the `sheets build`
 > plan decides whether a chord after the last word is placed differently. The spec records
-> each (sections 4.3, 12.4 and 14). Questions 3 and 4 are still open.
+> each (sections 4.3, 12.4 and 14). Questions 3 and 4 stand as built too (the same day).
 
 1. **Should `check --against` return 1 when the files differ?** The spec's exit statuses
    are about rule breaks only. This plan returns 1 when the sheet breaks a rule *or*

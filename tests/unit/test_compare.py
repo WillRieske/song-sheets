@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from songsheets import docx_io, render
 from songsheets.compare import (
     CompareError,
     Comparison,
@@ -19,10 +21,11 @@ from songsheets.compare import (
     Row,
     RowKind,
     chart_rows,
+    compare_files,
     compare_rows,
     text_rows,
 )
-from songsheets.docx_io import Document, Footer, Line, PageSetup, Run
+from songsheets.docx_io import Document, Footer, Line, PageSetup, Run, read_docx, to_bytes
 from songsheets.metrics import Face, text_width
 from songsheets.profile import ALLOWANCE, TWIPS_TO_MILLIPOINTS
 from songsheets.render.positions import Page
@@ -82,6 +85,18 @@ def words_row(
 ) -> Row:
     """Return a hand-made lyric row: ``chords`` are (name, left) pairs, in millipoints."""
     return Row(RowKind.WORDS, place, key, tuple(Mark(name, left) for name, left in chords), letters)
+
+
+def _write_docx(folder: Path, name: str, document: Document) -> Path:
+    """Write ``document`` as ``folder / name`` and return the path."""
+    path = folder / name
+    path.write_bytes(to_bytes(document))
+    return path
+
+
+def _never_drawn(path: Path) -> tuple[Page, ...]:
+    """Stand in for a renderer that must not be called."""
+    raise AssertionError(f"{path.name} was drawn")
 
 
 class TestTextRows:
@@ -1258,3 +1273,187 @@ class TestComparisonLines:
         """
         # Act & Assert
         assert Comparison().lines() == ["the same"]
+
+
+class TestCompareFiles:
+    """Tests of :func:`songsheets.compare.compare_files`."""
+
+    def test_equal_bytes_are_the_same_and_nothing_is_drawn(self, tmp_path: Path) -> None:
+        """When the two files hold the same bytes, nothing should be drawn or reported.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        reference = _write_docx(tmp_path, "old.docx", verse())
+        sheet = _write_docx(tmp_path, "new.docx", verse())
+
+        # Act
+        result = compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+        # Assert
+        assert result == Comparison()
+
+    def test_a_chart_is_drawn_once_for_each_file(self, tmp_path: Path) -> None:
+        """When two charts differ, each should be drawn once and their chords compared.
+
+        The pages come from the bytes read back, as the renderer would draw them.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        documents = {"old.docx": verse("G      C     D"), "new.docx": verse("G       C    D")}
+        paths = [_write_docx(tmp_path, name, document) for name, document in documents.items()]
+        asked: list[str] = []
+
+        def draw(path: Path) -> tuple[Page, ...]:
+            asked.append(path.name)
+            return drawn(read_docx(path))
+
+        # Act
+        result = compare_files(paths[0], paths[1], chart=True, draw=draw)
+
+        # Assert
+        assert asked == ["old.docx", "new.docx"]
+        assert result == Comparison(moved=(Moved(PLACE, "C", SPACE),))
+
+    def test_a_lyrics_sheet_is_compared_by_its_lines_and_never_drawn(self, tmp_path: Path) -> None:
+        """When the files are lyrics sheets, a changed word should be found without drawing.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        reference = _write_docx(tmp_path, "old.docx", chart(title("Lorem"), lyric(WORDS)))
+        sheet = _write_docx(tmp_path, "new.docx", chart(title("Lorem"), lyric("Lorem amet")))
+
+        # Act
+        result = compare_files(reference, sheet, chart=False, draw=_never_drawn)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 2 (Lorem amet)"),))
+
+    def test_a_render_failure_comes_out_unchanged_after_one_try(self, tmp_path: Path) -> None:
+        """When the renderer fails on the reference, the error should come out and stop there.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        reference = _write_docx(tmp_path, "old.docx", verse())
+        sheet = _write_docx(tmp_path, "new.docx", verse("G       C    D"))
+        asked: list[str] = []
+
+        def draw(path: Path) -> tuple[Page, ...]:
+            asked.append(path.name)
+            raise render.RenderError("no soffice")
+
+        # Act
+        with pytest.raises(render.RenderError, match="no soffice") as error:
+            compare_files(reference, sheet, chart=True, draw=draw)
+
+        # Assert
+        assert type(error.value) is render.RenderError
+        assert asked == ["old.docx"]
+
+    @pytest.mark.parametrize("bad", ["reference", "sheet"])
+    def test_a_file_that_is_not_a_word_file_is_refused_by_its_path(
+        self, tmp_path: Path, bad: str
+    ) -> None:
+        """When a file is not a .docx inside, compare_files should name it by its full path.
+
+        The two files have one name, in folders ``a`` and ``b``.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        paths = {"reference": tmp_path / "a" / "x.docx", "sheet": tmp_path / "b" / "x.docx"}
+        for path in paths.values():
+            path.parent.mkdir()
+        good = "sheet" if bad == "reference" else "reference"
+        paths[good].write_bytes(to_bytes(verse()))
+        paths[bad].write_bytes(b"not a zip")
+
+        # Act & Assert
+        with pytest.raises(CompareError, match=re.escape(str(paths[bad]))):
+            compare_files(paths["reference"], paths["sheet"], chart=True, draw=_never_drawn)
+
+    @pytest.mark.parametrize("missing", ["reference", "sheet"])
+    def test_a_missing_file_is_refused_by_its_path(self, tmp_path: Path, missing: str) -> None:
+        """When a file is not there, compare_files should say it could not be read.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        here = _write_docx(tmp_path, "here.docx", verse())
+        gone = tmp_path / "gone.docx"
+        reference, sheet = (gone, here) if missing == "reference" else (here, gone)
+
+        # Act & Assert
+        with pytest.raises(CompareError, match=re.escape(f"{gone}: could not read the file")):
+            compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+    def test_two_equal_files_that_are_not_word_files_are_refused(self, tmp_path: Path) -> None:
+        """When both files are the same bytes but not a Word file, compare_files should refuse.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        paths = [tmp_path / "old.docx", tmp_path / "new.docx"]
+        for path in paths:
+            path.write_bytes(b"not a zip")
+
+        # Act & Assert
+        with pytest.raises(CompareError, match=r"old\.docx"):
+            compare_files(paths[0], paths[1], chart=True, draw=_never_drawn)
+
+    def test_equal_files_with_a_footer_are_the_same(self, tmp_path: Path) -> None:
+        """When two files with a footer are byte for byte equal, nothing should be refused.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        footer = Footer(center=(Run("CCLI", 6.0),), page_number_size=12)
+        reference = _write_docx(tmp_path, "old.docx", replace(verse(), footer=footer))
+        sheet = _write_docx(tmp_path, "new.docx", replace(verse(), footer=footer))
+
+        # Act
+        result = compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+        # Assert
+        assert result == Comparison()
+
+    @pytest.mark.parametrize("footed", ["reference", "sheet"])
+    def test_a_chart_with_a_footer_is_refused_before_anything_is_drawn(
+        self, tmp_path: Path, footed: str
+    ) -> None:
+        """When one chart has a footer and the other differs, nothing should be drawn.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        footer = Footer(center=(Run("CCLI", 6.0),), page_number_size=12)
+        with_footer = replace(verse(), footer=footer)
+        documents = {"reference": verse("G       C    D"), "sheet": verse()}
+        documents[footed] = with_footer
+        reference = _write_docx(tmp_path, "old.docx", documents["reference"])
+        sheet = _write_docx(tmp_path, "new.docx", documents["sheet"])
+
+        # Act & Assert
+        with pytest.raises(CompareError, match="page footer cannot be compared yet"):
+            compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+    def test_a_file_that_is_too_large_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a file is larger than the most docx_io reads, compare_files should refuse it.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        reference = _write_docx(tmp_path, "old.docx", verse())
+        sheet = _write_docx(tmp_path, "new.docx", verse())
+        monkeypatch.setattr(docx_io, "MAX_FILE_BYTES", 10)
+
+        # Act & Assert
+        with pytest.raises(
+            CompareError, match=re.escape(f"{reference}: the file is larger than 10")
+        ):
+            compare_files(reference, sheet, chart=True, draw=_never_drawn)

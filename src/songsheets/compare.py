@@ -21,12 +21,13 @@ import difflib
 import enum
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
-from songsheets import chords, profile
+from songsheets import chords, docx_io, profile
 from songsheets.check import is_label, line_place, looks_like_label, numbered_lines
-from songsheets.docx_io import Document, Line, PageSetup
+from songsheets.docx_io import Document, DocxError, Line, PageSetup, from_bytes
 from songsheets.render.positions import Page
 
 
@@ -498,4 +499,69 @@ def compare_rows(reference: Sequence[Row], sheet: Sequence[Row]) -> Comparison:
         lines_changed=tuple(changed),
         lines_added=tuple(lines_added),
         lines_removed=tuple(lines_removed),
+    )
+
+
+def _read(path: Path) -> tuple[bytes, Document]:
+    """Read one file and return its bytes and the Word document they hold.
+
+    A tab in the text is read as a space. A file larger than ``docx_io.MAX_FILE_BYTES`` is
+    refused before it is read.
+
+    Raises:
+        CompareError: The file is too large, cannot be read, or is not a Word file; the
+            message names the path.
+
+    """
+    label = str(path)
+    try:
+        if path.stat().st_size > docx_io.MAX_FILE_BYTES:
+            raise CompareError(
+                f"{label}: the file is larger than {docx_io.MAX_FILE_BYTES} bytes, "
+                "so it was not read"
+            )
+        data = path.read_bytes()
+    except OSError as error:
+        raise CompareError(
+            f"{label}: could not read the file: {error.strerror or error}"
+        ) from error
+    try:
+        return data, from_bytes(data, label, tab_text=" ")
+    except DocxError as error:
+        raise CompareError(str(error)) from error
+
+
+def compare_files(
+    reference: Path,
+    sheet: Path,
+    *,
+    chart: bool,
+    draw: Callable[[Path], Sequence[Page]],
+) -> Comparison:
+    """Read two ``.docx`` files and return how ``sheet`` differs from ``reference``.
+
+    Both files are read and parsed first, so a file that is not a Word file is refused even
+    when the two are byte for byte equal. Two files with the same bytes are then the same,
+    and nothing is drawn. Otherwise a ``chart`` is compared as it is drawn: ``draw`` is called
+    once for each file, reference first, and returns its pages of characters (the caller
+    renders, and picks the folder and the LibreOffice profile). A chart with a footer is
+    refused before anything is drawn. A lyrics sheet (``chart`` false) is compared by its
+    lines, and ``draw`` is not called. Whatever ``draw`` raises comes out unchanged.
+
+    Raises:
+        CompareError: A file cannot be read as a Word file, or cannot be compared (see
+            :func:`chart_rows`). The message names the file by its path.
+
+    """
+    old_bytes, old = _read(reference)
+    new_bytes, new = _read(sheet)
+    if old_bytes == new_bytes:
+        return Comparison()
+    if not chart:
+        return compare_rows(text_rows(old), text_rows(new))
+    _refuse_footer(old, str(reference))
+    _refuse_footer(new, str(sheet))
+    return compare_rows(
+        chart_rows(old, draw(reference), str(reference)),
+        chart_rows(new, draw(sheet), str(sheet)),
     )

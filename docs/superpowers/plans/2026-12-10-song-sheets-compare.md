@@ -4,11 +4,12 @@
 >
 > **Written 2026-12-10 against `main` at `4c86caf`.** The plans it builds on were last
 > changed at: `render` `9db3a0c`, rule checker `dafe75b`, `compose` `b50ff28`, `files`
-> `0aee887`, `paragraphs` `e0eb0bf`. Before executing, run `/review-plan` on this file,
-> unless `git log -- docs/superpowers/plans/2026-12-10-song-sheets-compare.md` already shows
-> a review commit. Every code block below was run before the plan was written (see "What
-> was measured"), so a block that no longer passes means `main` has moved: find what changed
-> before changing the block.
+> `0aee887`, `paragraphs` `e0eb0bf`. **Reviewed 2026-12-10** (`/review-plan`, one reviewer
+> per task and a consistency pass; no Critical findings, every Important and Minor finding
+> applied). Every code block below was run after the review fixes went in (see "What was
+> measured"), so a block that no longer passes means `main` has moved: find what changed
+> before changing the block. The seven open questions at the end each have the answer this
+> plan builds; a different answer is a small change, so they do not block the build.
 
 **Spec:** `2026-11-21-song-sheet-tooling-design.md` (section 4.3, the `check` row and "When
 the file already exists"; section 5 rule 7; section 6, the rows "Chord positions vs.
@@ -97,8 +98,16 @@ every chord over the same letter.
   `class Test<FunctionName>:` per function under test, `# Arrange` / `# Act` / `# Assert`,
   value-only variants as one parametrized test.
 - **Commits**: conventional commits, `git add` and `git commit` in separate commands, no
-  attribution lines. After each commit, `git log --oneline -1` must show it. American
-  spelling everywhere.
+  attribution lines. The commit hooks run tests under the machine-wide lock and can take
+  minutes, so run `git commit` in the background when a tool call has a time limit. After
+  each commit, `git log --oneline -1` must show it. American spelling everywhere.
+- **Imports** are put in order by ruff, not by hand: after editing a file's imports run
+  `uv run ruff check --fix <file>` and `uv run ruff format <file>`. Where a task gives a
+  file's import block, it is the whole block for the file as it stands after that task: no
+  name in it is unused and none is missing.
+- **Test helpers and shared values sit at module level**, never as class members. One test
+  class per function under test; a second class for the same function is allowed when it
+  groups one option, as `tests/unit/test_command_check.py` already does.
 - **No release steps**: no task bumps the version or creates a tag.
 
 ## Scope
@@ -130,8 +139,9 @@ Out of this plan:
   chart, so it belongs to the `sheets build` plan. `chart_rows` already gives it what it
   needs: each lyric row's letters and each chord's position on the page.
 - **Combined files** (`<m-d-yy> chords.docx`). They have a page footer, whose characters
-  are drawn on every page and are not in the file's lines. `chart_rows` refuses a file with
-  a footer and the command says a combined file cannot be compared yet. The `sheets service`
+  are drawn on every page and are not in the file's lines. `chart_rows` and `compare_files` refuse a
+  file with a footer (before anything is drawn), and the command has its own message for a
+  file whose name says it is a combined file: it cannot be compared yet. The `sheets service`
   plan, which needs "there and the same" for combined files (spec section 4.3), adds that.
 - **Telling a congregation sheet from a slide sheet by its content** (spec section 4.3,
   decision D7). That is `sheets build --lyrics`'s check, in the `sheets build` plan.
@@ -168,11 +178,11 @@ What later plans take from this one, so they can be written against it now:
 
 | Later piece | Uses |
 |---|---|
-| `sheets build`, when the file it would write already exists | `compare.compare_files(existing, new_build, chart=..., draw=...)`, where `new_build` is the new sheet written into a temporary folder. `Comparison.same` decides "is the same"; `Comparison.summary()` is the text after "the existing file differs from this build: " (`3 chords moved, 1 line changed`); `Comparison.lines()` is the detail. Two files with equal bytes are the same without a render |
+| `sheets build`, when the file it would write already exists | `compare.compare_files(existing, new_build, chart=..., draw=...)`, where `new_build` is the new sheet written into a temporary folder. `Comparison.same` decides "is the same"; `Comparison.summary()` is the text after "the existing file differs from this build: " (`3 chords moved, 1 line changed`); `Comparison.lines()` is the detail. Two files with equal bytes are the same without a render. Error messages name each file by its full path, since the existing file and the new build usually share a name |
 | `sheets service`, "there and the same" | the same call for each Word file; it must first teach `chart_rows` about a combined file's footer (see Scope) |
 | `sheets import` round trip and the catalog report | `compare_files(original_chart, rebuilt_chart, chart=True, draw=...)`; `Comparison.largest` is the largest move in millipoints (the report's limit is 2500); `Comparison.over()` lists every chord more than 0.8 pt away; `Comparison.over(2500)` those past the hand-made allowance |
 | any command that draws a file | `songsheets.commands.check.draw_file(docx, *, profile=None, images_to=None) -> Drawn` (`page_count`, `pages`). `compare_files` takes any `draw: Callable[[Path], Sequence[Page]]`, so a command can pass `lambda path: draw_file(path, profile=shared).pages`. The command's `_Drawings` class (one profile, each file drawn once) is private; a plan that needs it in a second command moves it to a module of its own under `songsheets/commands/` and makes it public |
-| the `sheets build` plan's own-syllable acceptance test | `chart_rows(document, pages, name)`: each `Row` of kind `WORDS` has `letters` (where each letter of the lyric starts, in millipoints from its column's left edge, spaces and spaced hyphens left out) and `marks` (each chord's name and where it starts, on the same scale). Letter `n` of a source lyric line is the `n`-th character of its text that is not a space |
+| the `sheets build` plan's own-syllable acceptance test | `chart_rows(document, pages, name)`: each `Row` of kind `WORDS` has `letters` (where each letter of the lyric starts, in millipoints from its column's left edge, spaces and spaced hyphens left out) and `marks` (each chord's name and where it starts, on the same scale). A letter is a character of the lyric that is not white space, not a spaced hyphen (a hyphen with white space or the line's edge on each side) and not part of a bold or italic run such as a cue after the words (`_letters` in Task 2). A song source holds plain words with single spaces and no spaced hyphens, so letter `n` of a source lyric line is the `n`-th character of its text that is not a space; the built chart's letters are in the same order |
 
 The names and types, exactly:
 
@@ -250,10 +260,17 @@ user".
    the line. A test in Task 6 pins it on real renders.
 3. **A chord line is a bold line, not a label, directly over a regular line.** Bold and
    regular are judged on the runs that are not italic and hold text, as the rule checker
-   does. The two lines make one row. This needs no knowledge of chord spelling, so a chart
-   whose chords `chords` cannot parse still compares. A bold line with no lyric under it is
-   a chord-only row when every word of it is a chord in letters or numbers, a bar or a
-   repeat count; anything else (a title, a label, a note) is a text row.
+   does. "Not a label" leaves out a house label (`check.is_label`) and a line shaped like
+   one that is not on the list, such as `Turn` (`check.looks_like_label`), so a label
+   spelled differently in the two files is a changed line, not chords added and removed.
+   The two lines make one row. This needs no knowledge of chord spelling, so a chart whose
+   chords `chords` cannot parse still compares. A bold line with no lyric under it is a
+   chord-only row when every word of its runs that are not italic is a chord in letters or
+   numbers or a bar, with a repeat count allowed last; a cue after the chords does not
+   change that, and its words are marks like the chords. Anything else (a title, a label, a
+   note) is a text row. The small helpers that judge a line (`_text_of`,
+   `_plain_runs_bold`, `_is_chord`) repeat private helpers of `check` on purpose: `check`
+   keeps them private, and `compare` must judge a line the same way.
 4. **A chord's place is its distance from a letter, not from the page.** For each chord of
    the reference, take the letter of its lyric that starts nearest it (a tie goes to the
    earlier letter, as in spec section 5 rule 8). The move is the chord's distance from that
@@ -274,24 +291,31 @@ user".
    over are added or removed lines.
 8. **The chords of a changed line are not compared.** When a word changes, the letters
    after it shift while a chord line nobody touched stays put, so every later chord would be
-   reported as moved (12.4 wants "1 line changed and no chord moved"). The output says so:
-   `the words changed; its chords were not compared`.
+   reported as moved (12.4 wants "1 line changed and no chord moved"). A changed line is any
+   row that pairs with a row of another kind or key: a lyric with a changed word, a changed
+   title or label, a lyric that gained or lost its chord line. The output says the same for
+   all of them: `the line changed; any chords on it were not compared`.
 9. **Within one row, chords are paired by name, in order** (`SequenceMatcher` again). A
    chord with another name is one removed and one added, never a move (12.4).
 10. **"The same" means:** no chord moved more than the allowance, no chord added or
     removed, and no line changed, added or removed. Moves of 0.8 pt or less are counted and
-    reported, and do not make the files differ. Two files with equal bytes are the same
-    without being read further. Formats (size, bold, page setup) are not compared: the spec
-    names chords and lines only. See open question 2.
+    reported, and do not make the files differ. Both files are read as Word files first, so
+    a file that is not one is refused even when the two are byte for byte equal; after
+    that, two files with equal bytes are the same and nothing is drawn. Formats (size,
+    bold, page setup) are not compared: the spec names chords and lines only. See open
+    question 2.
 11. **Exit status with `--against`:** 0 when the sheet passes the rules and is the same as
     the other file, 1 when it breaks a rule or differs, 2 when it cannot be checked or
     compared. The spec gives 0, 1 and 2 for the rules only (section 4.3); see open
     question 1.
 12. **The rule check still runs with `--against`,** on `<file.docx>` only, and prints first.
     `<other.docx>` is never checked against the rules and may have any name.
-13. **A move is printed to two places** (`3.34 pt`), since one place would print 0.83 pt as
-    `0.8 pt` beside "more than 0.8 pt". Right and left say where the sheet's chord is from
-    the reference's.
+13. **A move is printed to two places, rounded up** (`3.34 pt`). One place would print
+    0.83 pt as `0.8 pt` beside "more than 0.8 pt", and rounding down would print a move of
+    0.801 pt as `0.80 pt`; rounded up it is `0.81 pt`. Right and left say where the sheet's
+    chord is from the reference's. A removed chord prints before an added one, so a renamed
+    chord reads in the order it happened. Every place is a line of the sheet, except for a
+    removed chord or line, which is a line of the reference.
 14. **Each file is rendered once per run.** The page count, the comparison and the page
     images all come from one render, and both files share one LibreOffice profile (about
     3 s for the second file instead of about 10 s). A render that fails is remembered, so a
@@ -300,8 +324,11 @@ user".
 15. **`--pages`** writes PNG images at 100 dots per inch into a folder
     `songsheets-pages-<random>` in the temporary folder, named `<file name without
     .docx>-<page>.png`. With `--against`, the other file's pages go into a folder `against`
-    inside it (the two files often have the same name). The folder is kept: the user looks
-    at it. When nothing was drawn it is removed again.
+    inside it (the two files often have the same name). The other file's pages are written
+    only when that file is drawn, which a lyrics sheet and a byte-for-byte equal file are
+    not. The folder is kept: the user looks at it. Its path is printed whenever it holds a
+    file, whatever the exit status, so a run that fails after the sheet was drawn does not
+    leave images nobody knows about. When it holds no file it is removed again.
 16. **`--all` without `--against`** is refused with status 2.
 
 ## What was measured before this plan was written
@@ -319,21 +346,24 @@ on this machine:
   chords, the largest 3.14 pt (`line 31`, chord `4`) and 2.75 pt (`line 67`, chord `1/3`),
   both chords after a line's last word, which the compose plan's Task 8 already pins as the
   two known exceptions to the 2.5 pt allowance.
-- All the code in this plan was assembled in a scratch copy of the repository and run:
-  `ruff format --check`, `ruff check`, `lint-imports` (3 contracts kept) and `mypy` clean,
-  and 642 tests passed (the new unit and integration tests, the existing `check`, `cli`
-  and `commands.check` tests, and `tests/fitness`).
+- All the code in this plan was assembled in a scratch copy of the repository and run,
+  first as written and again after the review's fixes: `ruff format --check`, `ruff check`,
+  `lint-imports` (3 contracts kept) and `mypy` clean, and 715 tests passed (the new unit
+  and integration tests, the existing `check`, `cli` and `commands.check` tests, and
+  `tests/fitness`). The pinned values held after the fixes, and a new chart with a flat
+  sign, a superscript and a fine space rendered with every chord within 0.8 pt of where
+  the font files put it.
 
 ## File Structure
 
 | File | What it holds | Tasks |
 |---|---|---|
-| `src/songsheets/compare.py` (new) | Rows of a sheet, the comparison of two lists of rows, and `compare_files`. Pure: it renders nothing and writes nothing | 1 to 4 |
+| `src/songsheets/compare.py` (new) | Rows of a sheet, the comparison of two lists of rows, and `compare_files`. It renders nothing and writes nothing; `compare_files` reads the two files it is given | 1 to 4 |
 | `src/songsheets/check.py` | One new public function, `line_place` | 1 |
 | `src/songsheets/commands/check.py` | `--against`, `--all`, `--pages`; `Drawn`, `draw_file`, `_Drawings` | 5 |
 | `pyproject.toml` | **Shared.** `compare` joins `compose`'s import layer | 1 |
 | `tests/fitness/test_pure_imports.py` | **Shared.** `compare` added to the three tables that list every module | 1 |
-| `tests/compare_helpers.py` (new) | `drawn(document)`: a document's characters laid out from the font files, standing in for a renderer in unit tests | 2 |
+| `tests/compare_helpers.py` (new) | `drawn(document)`: a document's characters laid out from the font files, standing in for a renderer in unit tests; the widths `SPACE` and `FINE`; and `last_chord_moved`, which writes a copy of the keyed sample with one chord further right | 2 |
 | `tests/unit/test_compare.py` (new) | Unit tests of `compare` | 1 to 4 |
 | `tests/unit/test_check.py` | Tests of `line_place` | 1 |
 | `tests/unit/test_command_check_against.py` (new) | Unit tests of the new options, renderer replaced. `tests/unit/test_command_check.py` is not edited and must keep passing | 5 |
@@ -348,6 +378,8 @@ only and never calls the renderer.
 
 ### Task 1: The `compare` module's layer, `line_place`, and text rows
 
+**Depends on:** nothing but `main`.
+
 **Files:**
 
 - Modify: `pyproject.toml` (the `layers` list of the first import-linter contract)
@@ -360,16 +392,19 @@ only and never calls the renderer.
 **Interfaces:**
 
 - Consumes: `check.numbered_lines(document) -> list[NumberedLine]`, `check.NumberedLine`
-  (`number`, `paragraph`, `line`), `check._where(line: NumberedLine) -> str`.
+  (`number`, `paragraph`, `line`), `check._where(line: NumberedLine) -> str`;
+  `docx_io.Document`, `docx_io.Line`; from `tests/chart_helpers.py`: `chart(*lines,
+  column_break_at=None)`, `title(text)`, `lyric(text, cue="")`, `spacer()`.
 - Produces: `check.line_place(line: NumberedLine) -> str`; `compare.CompareError`,
   `compare.RowKind`, `compare.Mark`, `compare.Row`, `compare.text_rows(document) ->
-  tuple[Row, ...]` (see "For sibling plans" for the fields).
+  tuple[Row, ...]` (see "For sibling plans" for the fields). `CompareError`, `Mark` and the
+  `WORDS` and `CHORDS` kinds are defined here and first used in Task 2.
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/unit/test_check.py`, add `NumberedLine` and `line_place` to the names imported
-from `songsheets.check` (keep the list in alphabetical order), and add this class at the end
-of the file:
+In `tests/unit/test_check.py`, add two names to the list imported from `songsheets.check`:
+`NumberedLine` between `Kind` and `Report`, and `line_place` between `label_breaks` and
+`looks_like_label`. Add this class at the end of the file:
 
 ```python
 class TestLinePlace:
@@ -404,7 +439,8 @@ class TestLinePlace:
         assert place == "line 4"
 ```
 
-Create `tests/unit/test_compare.py`:
+Create `tests/unit/test_compare.py` (`tests.compare_helpers`, which the docstring names, is
+created in Task 2):
 
 ```python
 """Tests of :mod:`songsheets.compare`: rows read from a sheet, and two sheets compared.
@@ -414,7 +450,10 @@ No test renders: ``tests.compare_helpers.drawn`` stands in for LibreOffice and G
 
 from __future__ import annotations
 
+import pytest
+
 from songsheets.compare import Row, RowKind, text_rows
+from songsheets.docx_io import Line, Run
 from tests.chart_helpers import chart, lyric, spacer, title
 
 
@@ -437,6 +476,55 @@ class TestTextRows:
             Row(RowKind.TEXT, "line 1 (Lorem Ipsum)", "Lorem Ipsum"),
             Row(RowKind.TEXT, "line 3 (Lorem ipsum)", "Lorem ipsum dolor"),
         )
+
+    @pytest.mark.parametrize(
+        ("text", "row"),
+        [
+            ("   ", None),
+            (chr(0xA0), None),
+            ("Lorem\tipsum", Row(RowKind.TEXT, "line 2 (Lorem ipsum)", "Lorem ipsum")),
+            (
+                f"Lorem{chr(0xA0)}ipsum",
+                Row(RowKind.TEXT, "line 2 (Lorem ipsum)", "Lorem ipsum"),
+            ),
+        ],
+        ids=["spaces", "non-breaking space", "tab", "non-breaking space between words"],
+    )
+    def test_white_space_other_than_a_space_is_handled(self, text: str, row: Row | None) -> None:
+        """When a line holds only spaces, or a tab or non-breaking space, text_rows reads it.
+
+        A line of only white space is left out; a tab or a non-breaking space between two
+        words reads as one space.
+
+        Function under test: :func:`songsheets.compare.text_rows`
+        """
+        # Arrange
+        line = Line(runs=(Run(text, 12.0),), break_size=12.0)
+        document = chart(title("Lorem"), line)
+
+        # Act
+        rows = text_rows(document)
+
+        # Assert
+        assert rows == (Row(RowKind.TEXT, "line 1 (Lorem)", "Lorem"), *([row] if row else []))
+
+    def test_a_line_after_a_column_break_keeps_the_line_number_of_the_whole_file(self) -> None:
+        """When a column break comes before a line, its place should carry the file's number.
+
+        Function under test: :func:`songsheets.compare.text_rows`
+        """
+        # Arrange
+        document = chart(title("Lorem"), lyric("ipsum"), lyric("dolor sit"), column_break_at=2)
+
+        # Act
+        rows = text_rows(document)
+
+        # Assert
+        assert [row.place for row in rows] == [
+            "line 1 (Lorem)",
+            "line 2 (ipsum)",
+            "line 3 (dolor sit)",
+        ]
 ```
 
 In `tests/fitness/test_pure_imports.py`, make three edits so the tables list `compare`:
@@ -497,7 +585,8 @@ with
     "songsheets.compose | songsheets.compare",
 ```
 
-In `src/songsheets/check.py`, add this function directly after `_where`:
+In `src/songsheets/check.py`, add this function directly after `_where` (it is a public
+name for `_where`, which stays as it is for `check`'s own eleven uses):
 
 ```python
 def line_place(line: NumberedLine) -> str:
@@ -509,7 +598,8 @@ def line_place(line: NumberedLine) -> str:
     return _where(line)
 ```
 
-Create `src/songsheets/compare.py`:
+Create `src/songsheets/compare.py`. The docstring describes the finished module; the later
+tasks add what it names:
 
 ```python
 """Compare two Word sheets: which chords moved and which lines changed (spec section 6).
@@ -521,8 +611,12 @@ place is how far it starts from a letter of the lyric under it, so a line whose 
 spread differently in the two files still compares chord for chord. A lyrics sheet has no
 chords and is compared by its lines alone, with no rendering.
 
-Nothing here renders, reads or writes a file, and no message quotes more than the first two
-words of a line (spec section 7.1).
+Nothing here renders or writes a file; ``compare_files`` reads the two files it is given. No
+message quotes more than the first two words of a line (spec section 7.1).
+
+``_text_of``, ``_plain_runs_bold`` and ``_is_chord`` deliberately repeat small private helpers
+of ``songsheets.check`` (its ``_text_of``, ``_is_bold_line`` and ``_is_regular_line``, and
+``_is_chord``), because ``check`` keeps them private; they must judge a line the same way.
 """
 
 from __future__ import annotations
@@ -564,7 +658,8 @@ class Row:
     ``place`` names the row as a rule finding names a line (``line 12 (Lorem ipsum)``).
     ``key`` is what makes two rows the same row: a text line's words, a lyric line's letters
     (spaces and spaced hyphens left out), and nothing for a chord-only line. ``letters`` holds
-    where each of those letters starts, in millipoints from its column's left edge.
+    where each of those letters starts, in millipoints from its column's left edge. A WORDS
+    row has one entry in ``letters`` for each character of ``key``.
     """
 
     kind: RowKind
@@ -600,7 +695,7 @@ Run:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compare.py tests/unit/test_check.py tests/fitness -q --no-testmon
 ```
 
-Expected: all pass. Then:
+Expected: all pass (6 tests in `test_compare.py`). Then:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy
@@ -624,6 +719,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ### Task 2: A chart's rows, from its lines and its drawn characters
 
+**Depends on:** Task 1.
+
 **Files:**
 
 - Create: `tests/compare_helpers.py`
@@ -633,13 +730,22 @@ Then check it landed: `git log --oneline -1` shows the message above.
 **Interfaces:**
 
 - Consumes: Task 1's `Row`, `RowKind`, `Mark`, `CompareError`, `_text_of`;
-  `check.is_label(text) -> bool`; `chords.parse_letters`, `chords.parse_numbers`,
-  `chords.ChordError`; `docx_io.PageSetup`; `render.positions.Page` (`number`, `chars`) and
-  `Char` (`text`, `left`, `right`, `baseline`, `font`, `size`);
-  `profile.TWIPS_TO_MILLIPOINTS`; `compose.text.run_width(run) -> int` (test helper only).
+  `check.is_label(text) -> bool`, `check.looks_like_label(text) -> bool`,
+  `check.line_place`, `check.numbered_lines`; `chords.parse_letters`,
+  `chords.parse_numbers`, `chords.ChordError`; `docx_io.Document`, `Line`, `Run`,
+  `PageSetup` (`page_width`, `margin_left`, `margin_right`, `columns`, `column_gap`, in
+  twentieths of a point), `Footer`, `read_docx`, `to_bytes`; `render.positions.Page`
+  (`number`, `chars`) and `Char` (`text`, `left`, `right`, `baseline` in millipoints,
+  `font`, `size`); `profile.TWIPS_TO_MILLIPOINTS`; `compose.text.run_width(run) -> int`
+  and `metrics.text_width(text, size, face)`, `metrics.Face` (test helper only); from
+  `tests/chart_helpers.py`: `title`, `authors`, `roadmap(text, tempo=None, key=None)`,
+  `spacer`, `label(text, cue="")`, `lyric(text, cue="")`, `chord_line(text)`, `ccli()`,
+  `chart(*lines, column_break_at=None)`.
 - Produces: `compare.chart_rows(document: Document, pages: Sequence[Page], name: str) ->
-  tuple[Row, ...]`; `tests.compare_helpers.drawn(document, *, second_column_from=None) ->
-  tuple[Page, ...]`, `COLUMN_PITCH`, `LINE_HEIGHT`.
+  tuple[Row, ...]`; `tests.compare_helpers`: `drawn(document, *, second_column_from=None,
+  pitch=COLUMN_PITCH) -> tuple[Page, ...]`, `COLUMN_PITCH`, `LINE_HEIGHT`, `SPACE`, `FINE`,
+  `CHORD_LINE`, `last_chord_moved(source: Path, target: Path, *, fine=False) -> Path`
+  (first used in Task 5).
 
 - [ ] **Step 1: Write the test helper**
 
@@ -651,13 +757,23 @@ Create `tests/compare_helpers.py`:
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 from songsheets.compose.text import run_width
-from songsheets.docx_io import Document
+from songsheets.docx_io import Document, Run, read_docx, to_bytes
+from songsheets.metrics import Face, text_width
 from songsheets.profile import TWIPS_TO_MILLIPOINTS
 from songsheets.render.positions import Char, Page
 
-__all__ = ["COLUMN_PITCH", "LINE_HEIGHT", "drawn"]
+__all__ = [
+    "CHORD_LINE",
+    "COLUMN_PITCH",
+    "FINE",
+    "LINE_HEIGHT",
+    "SPACE",
+    "drawn",
+    "last_chord_moved",
+]
 
 LINE_HEIGHT = 14_000
 """How far apart the helper draws two lines, in millipoints."""
@@ -666,14 +782,26 @@ COLUMN_PITCH = 295_200
 """From one column's left edge to the next on the house page, in millipoints: a 288 pt
 column and a 7.2 pt gap."""
 
+SPACE = text_width(" ", 12.0, Face.BOLD)
+"""The width of one bold 12 pt space in millipoints: how far one more space moves a chord."""
 
-def drawn(document: Document, *, second_column_from: int | None = None) -> tuple[Page, ...]:
+FINE = text_width(" ", 2.0, Face.BOLD)
+"""The width of one bold 2 pt space in millipoints: the finest step a hand-made chart uses."""
+
+CHORD_LINE = 5
+"""The index of the keyed sample's first chord line, which ends ``G/B   C``."""
+
+
+def drawn(
+    document: Document, *, second_column_from: int | None = None, pitch: int = COLUMN_PITCH
+) -> tuple[Page, ...]:
     """Return one page holding every character of ``document`` where a renderer would draw it.
 
     Each line starts at its column's left edge, and each character is as wide as the font
     files say (``compose``'s widths). Spaces are drawn too, as Ghostscript reports them.
     Lines from index ``second_column_from`` on (counted from 0 over every line, empty ones
-    too) are drawn in the second column, as when the text runs over into it.
+    too) are drawn in the second column, ``pitch`` millipoints to the right of the first, as when
+    the text runs over into it.
     """
     first = document.page.margin_left * TWIPS_TO_MILLIPOINTS
     chars: list[Char] = []
@@ -681,7 +809,7 @@ def drawn(document: Document, *, second_column_from: int | None = None) -> tuple
     for paragraph in document.paragraphs:
         for line in paragraph.lines:
             second = second_column_from is not None and index >= second_column_from
-            x = first + (COLUMN_PITCH if second else 0)
+            x = first + (pitch if second else 0)
             for run in line.runs:
                 for character in run.text:
                     width = run_width(replace(run, text=character))
@@ -691,6 +819,33 @@ def drawn(document: Document, *, second_column_from: int | None = None) -> tuple
                     x += width
             index += 1
     return (Page(1, tuple(chars)),)
+
+
+def last_chord_moved(source: Path, target: Path, *, fine: bool = False) -> Path:
+    """Write ``source`` as ``target`` with the first chord line's last chord moved further right.
+
+    By one bold space (3.34 pt), or with ``fine`` by one 2 pt bold space (0.56 pt). The
+    runs it builds keep the font and every other attribute of the run they replace.
+    """
+    document = read_docx(source)
+    paragraph = document.paragraphs[0]
+    lines = list(paragraph.lines)
+    line = lines[CHORD_LINE]
+    run = line.runs[-1]
+    assert run.text.endswith("G/B   C")
+    runs: tuple[Run, ...]
+    if fine:
+        runs = (
+            replace(run, text=run.text[:-1]),
+            replace(run, text=" ", size=2.0),
+            replace(run, text="C"),
+        )
+    else:
+        runs = (replace(run, text=run.text[:-1] + " C"),)
+    lines[CHORD_LINE] = replace(line, runs=(*line.runs[:-1], *runs))
+    changed = replace(document, paragraphs=(replace(paragraph, lines=tuple(lines)),))
+    target.write_bytes(to_bytes(changed))
+    return target
 ```
 
 - [ ] **Step 2: Write the failing tests**
@@ -701,13 +856,15 @@ In `tests/unit/test_compare.py`, replace everything between the module docstring
 ```python
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import pytest
 
 from songsheets.compare import CompareError, Mark, Row, RowKind, chart_rows, text_rows
-from songsheets.docx_io import Document, Footer, Line, Run
+from songsheets.docx_io import Document, Footer, Line, PageSetup, Run
 from songsheets.metrics import Face, text_width
+from songsheets.profile import TWIPS_TO_MILLIPOINTS
 from songsheets.render.positions import Page
 from tests.chart_helpers import (
     authors,
@@ -720,10 +877,7 @@ from tests.chart_helpers import (
     spacer,
     title,
 )
-from tests.compare_helpers import drawn
-
-SPACE = text_width(" ", 12.0, Face.BOLD)
-"""The width of one bold 12 pt space in millipoints: how far one more space moves a chord."""
+from tests.compare_helpers import COLUMN_PITCH, LINE_HEIGHT, SPACE, drawn
 
 WORDS = "Lorem ipsum dolor sit amet"
 
@@ -749,9 +903,11 @@ def verse(chords_text: str = "G      C     D", words: str = WORDS) -> Document:
     return lorem(label("Verse 1"), chord_line(chords_text), lyric(words))
 
 
-def rows_of(document: Document, *, second_column_from: int | None = None) -> tuple[Row, ...]:
+def rows_of(
+    document: Document, *, second_column_from: int | None = None, pitch: int = COLUMN_PITCH
+) -> tuple[Row, ...]:
     """Return a chart's rows, drawn by the helper instead of a renderer."""
-    pages = drawn(document, second_column_from=second_column_from)
+    pages = drawn(document, second_column_from=second_column_from, pitch=pitch)
     return chart_rows(document, pages, "Lorem - G.docx")
 ```
 
@@ -816,6 +972,20 @@ class TestChartRows:
         # Assert
         assert all(row.kind is RowKind.TEXT for row in rows)
 
+    def test_a_bold_word_shaped_like_a_label_is_not_a_chord_line(self) -> None:
+        """When a bold ``Turn`` sits over a lyric line, it and the lyric should be text rows.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(chord_line("Turn"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        assert all(row.kind is RowKind.TEXT for row in rows)
+
     @pytest.mark.parametrize("text", ["G C | D", "1 4 | 5 x2", "Am7"])
     def test_a_line_of_chords_with_no_lyric_is_a_chords_row(self, text: str) -> None:
         """When a bold line of chords has no lyric under it, it should be a chord-only row.
@@ -832,6 +1002,123 @@ class TestChartRows:
         chord_rows = [row for row in rows if row.kind is RowKind.CHORDS]
         assert [(row.place.split(" ")[1], row.key) for row in chord_rows] == [("6", "")]
         assert [mark.name for mark in chord_rows[0].marks] == text.split()
+
+    @pytest.mark.parametrize("text", ["x2 G", "x2", "| |"])
+    def test_a_repeat_count_is_a_chord_only_as_the_last_word_after_a_chord(self, text: str) -> None:
+        """When a bold line has a repeat count first or alone, or only bars, it is a text row.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Intro"), chord_line(text), label("Verse 1"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        assert RowKind.CHORDS not in {row.kind for row in rows}
+
+    def test_a_chord_line_as_the_last_line_is_a_chords_row(self) -> None:
+        """When the last line of the file is a chord line, it should be a chord-only row.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = chart(label("Intro"), chord_line("G C"))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        assert [(row.kind, row.place) for row in rows] == [
+            (RowKind.TEXT, "line 1 (Intro)"),
+            (RowKind.CHORDS, "line 2 (G C)"),
+        ]
+
+    def test_a_spacer_between_a_chord_line_and_a_lyric_keeps_them_apart(self) -> None:
+        """When a spacer sits between a chord line and a lyric, they should not be joined.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line("G"), spacer(), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        assert [row.kind for row in rows] == [
+            RowKind.TEXT,
+            RowKind.TEXT,
+            RowKind.TEXT,
+            RowKind.TEXT,
+            RowKind.CHORDS,
+            RowKind.TEXT,
+            RowKind.TEXT,
+        ]
+
+    def test_a_chord_line_over_a_chord_line_over_a_lyric(self) -> None:
+        """When two chord lines come in a row over a lyric, the second should join the lyric.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line("G C"), chord_line("D"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        assert [row.kind for row in rows][4:6] == [RowKind.CHORDS, RowKind.WORDS]
+
+    def test_a_chord_only_line_with_an_italic_cue_is_still_a_chords_row(self) -> None:
+        """When an italic cue follows chords on a chord-only line, its marks should include it.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        line = Line(
+            runs=(
+                Run("G C", 12.0, bold=True),
+                Run("  ", 12.0, bold=True),
+                Run("cresc.", 11.0, bold=True, italic=True),
+            ),
+            break_size=12.0,
+            break_bold=True,
+        )
+        document = lorem(label("Intro"), line, label("Verse 1"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        chord_rows = [row for row in rows if row.kind is RowKind.CHORDS]
+        assert [mark.name for mark in chord_rows[0].marks] == ["G", "C", "cresc."]
+
+    def test_a_chord_with_a_superscript_and_a_flat_sign_is_one_mark(self) -> None:
+        """When a chord has a flat sign and a superscript, it should be one mark at its start.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        line = Line(
+            runs=(
+                Run("      ", 12.0, bold=True),
+                Run("B", 12.0, bold=True),
+                Run(chr(0x266D), 12.0, bold=True, font="Segoe UI Symbol"),
+                Run("7", 12.0, bold=True, superscript=True),
+            ),
+            break_size=12.0,
+            break_bold=True,
+        )
+        document = lorem(label("Verse 1"), line, lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert words[0].marks == (Mark(f"B{chr(0x266D)}7", 6 * SPACE),)
 
     @pytest.mark.parametrize(
         "words",
@@ -865,6 +1152,35 @@ class TestChartRows:
         # Assert
         assert [row.key for row in rows if row.kind is RowKind.WORDS] == ["Lorem-ipsumdolor"]
 
+    def test_a_lyric_of_only_a_spaced_hyphen_has_no_letters(self) -> None:
+        """When a lyric is only a spaced hyphen, its row should have an empty key and no letters.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line("G"), lyric("-"))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [(row.key, row.letters, row.marks) for row in words] == [("", (), (Mark("G", 0),))]
+
+    def test_a_non_breaking_space_in_a_lyric_is_not_a_letter(self) -> None:
+        """When a lyric holds a non-breaking space, the space should not be in the key.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = verse(words=f"Lorem{chr(0xA0)}ipsum")
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        assert [row.key for row in rows if row.kind is RowKind.WORDS] == ["Loremipsum"]
+
     def test_a_cue_after_the_words_is_not_letters(self) -> None:
         """When a lyric line ends with a cue, the cue should be left out of its letters.
 
@@ -880,8 +1196,34 @@ class TestChartRows:
         words = [row for row in rows if row.kind is RowKind.WORDS]
         assert (words[0].key, len(words[0].letters)) == ("Loremipsum", 10)
 
-    def test_places_are_measured_from_the_column_the_line_is_in(self) -> None:
+    def test_a_words_row_has_a_letter_for_each_character_of_its_key(self) -> None:
+        """When a lyric has spaces, hyphens and a cue, each key character should have a letter.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(
+            label("Verse 1"), chord_line("G"), lyric(f"Lo - rem{chr(0xA0)}ipsum  dolor", "cresc.")
+        )
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [len(row.letters) == len(row.key) for row in words] == [True]
+
+    @pytest.mark.parametrize(
+        "second_column_from",
+        [0, 6],
+        ids=["all in column two", "chord line in column one, lyric in column two"],
+    )
+    def test_places_are_measured_from_the_column_the_line_is_in(
+        self, second_column_from: int
+    ) -> None:
         """When the lines are drawn in column two, their places should be as in column one.
+
+        Index 6 puts the chord line (index 5) in column one and its lyric in column two.
 
         Function under test: :func:`songsheets.compare.chart_rows`
         """
@@ -890,37 +1232,114 @@ class TestChartRows:
 
         # Act
         first = rows_of(document)
-        second = rows_of(document, second_column_from=0)
+        second = rows_of(document, second_column_from=second_column_from)
 
         # Assert
         assert first == second
 
-    def test_text_drawn_differently_is_refused(self) -> None:
-        """When the drawn characters are another file's, chart_rows should name the line.
+    @pytest.mark.parametrize(
+        ("page", "pitch"),
+        [
+            (PageSetup(columns=3), 196_800),
+            (PageSetup(columns=1), COLUMN_PITCH),
+            (PageSetup(margin_left=720, margin_right=720), 273_600),
+        ],
+        ids=["three columns", "one column", "wide margins"],
+    )
+    def test_places_are_measured_from_the_columns_of_the_page(
+        self, page: PageSetup, pitch: int
+    ) -> None:
+        """When the page has other columns or margins, the rows should be those of the house page.
+
+        The lyric is drawn in the second column where the page has one.
 
         Function under test: :func:`songsheets.compare.chart_rows`
         """
         # Arrange
-        document = verse()
-        other = drawn(verse(words="Lorem ipsum dolor sit elit"))
+        document = replace(verse(), page=page)
+        second = None if page.columns == 1 else 6
 
-        # Act & Assert
-        with pytest.raises(CompareError, match=r"Lorem - G\.docx: line 7 was not drawn"):
-            chart_rows(document, other, "Lorem - G.docx")
+        # Act
+        rows = rows_of(document, second_column_from=second, pitch=pitch)
 
-    def test_characters_left_over_are_refused(self) -> None:
-        """When more characters were drawn than the file holds, chart_rows should refuse.
+        # Assert
+        assert rows == rows_of(verse())
+
+    def test_a_wrapped_line_is_measured_from_the_column_edge_again(self) -> None:
+        """When a lyric's last characters are drawn at the column edge, no error should follow.
 
         Function under test: :func:`songsheets.compare.chart_rows`
         """
         # Arrange
         document = verse()
         page = drawn(document)[0]
-        longer = (Page(1, (*page.chars, replace(page.chars[0], text="1"))),)
+        edge = document.page.margin_left * TWIPS_TO_MILLIPOINTS
+        lyric_at = [i for i, char in enumerate(page.chars) if char.baseline == 7 * LINE_HEIGHT]
+        chars = list(page.chars)
+        for step, index in enumerate(lyric_at[-3:]):
+            chars[index] = replace(chars[index], left=edge + step * 1000)
+
+        # Act
+        rows = chart_rows(document, (Page(1, tuple(chars)),), "Lorem - G.docx")
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert (len(words[0].letters), words[0].letters[-3:]) == (22, (0, 1000, 2000))
+
+    @pytest.mark.parametrize("case", ["altered text", "fewer characters"])
+    def test_text_drawn_differently_is_refused_without_quoting_it(self, case: str) -> None:
+        """When the drawn page is not the file's, chart_rows should name the line, not quote it.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = verse()
+        if case == "altered text":
+            pages = drawn(verse(words="Lorem ipsum dolor sit elit"))
+        else:
+            pages = (Page(1, drawn(document)[0].chars[:-5]),)
+
+        # Act
+        with pytest.raises(CompareError) as error:
+            chart_rows(document, pages, "Sheet.docx")
+
+        # Assert
+        message = str(error.value)
+        assert re.fullmatch(
+            r"Sheet\.docx: line [79] was not drawn as the file has it, so chord positions "
+            r"cannot be read",
+            message,
+        )
+        assert not set(WORDS.split()) & set(re.findall(r"\w+", message))
+
+    @pytest.mark.parametrize(
+        ("extra", "message"),
+        [
+            (
+                1,
+                "1 character was drawn that is not in the file's lines, so chord positions "
+                "cannot be read",
+            ),
+            (
+                2,
+                "2 characters were drawn that are not in the file's lines, so chord positions "
+                "cannot be read",
+            ),
+        ],
+    )
+    def test_characters_left_over_are_refused(self, extra: int, message: str) -> None:
+        """When more characters were drawn than the file holds, chart_rows should count them.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = verse()
+        page = drawn(document)[0]
+        longer = (Page(1, (*page.chars, *([replace(page.chars[0], text="1")] * extra))),)
 
         # Act & Assert
-        with pytest.raises(CompareError, match="1 characters were drawn that are not in"):
-            chart_rows(document, longer, "Lorem - G.docx")
+        with pytest.raises(CompareError, match=re.escape(f"Sheet.docx: {message}")):
+            chart_rows(document, longer, "Sheet.docx")
 
     def test_a_file_with_a_footer_is_refused(self) -> None:
         """When the file has a page footer, chart_rows should say it cannot be compared yet.
@@ -954,11 +1373,12 @@ In `src/songsheets/compare.py`, replace the import block with:
 from __future__ import annotations
 
 import enum
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from songsheets import chords, profile
-from songsheets.check import is_label, line_place, numbered_lines
+from songsheets.check import is_label, line_place, looks_like_label, numbered_lines
 from songsheets.docx_io import Document, Line, PageSetup
 from songsheets.render.positions import Page
 ```
@@ -966,20 +1386,52 @@ from songsheets.render.positions import Page
 and add these after `text_rows`:
 
 ```python
-def _column_left(page: PageSetup, left: int) -> int:
-    """Return the left edge, in millipoints, of the column a character at ``left`` is in.
+@dataclass(frozen=True)
+class _Columns:
+    """Where the columns of a page start, so a drawn position can be made relative to one.
 
-    Columns are equal in width. A character counts as in a column from half a gap before the
-    column's edge, since a letter can start a little left of the edge it is set against.
+    Columns are equal in width. ``first`` is the left edge of the first column and ``pitch``
+    the distance from one column's left edge to the next, both in millipoints. A character
+    counts as in a column from ``half_gap`` before the column's edge, since a letter can start
+    a little left of the edge it is set against.
     """
-    scale = profile.TWIPS_TO_MILLIPOINTS
-    columns = max(page.columns, 1)
-    inside = page.page_width - page.margin_left - page.margin_right
-    width = (inside - (columns - 1) * page.column_gap) // columns
-    pitch = (width + page.column_gap) * scale
-    first = page.margin_left * scale
-    index = (left - first + page.column_gap * scale // 2) // pitch
-    return first + min(max(index, 0), columns - 1) * pitch
+
+    first: int
+    pitch: int
+    count: int
+    half_gap: int
+
+    @classmethod
+    def of(cls, page: PageSetup) -> _Columns:
+        """Work out the columns of ``page``."""
+        scale = profile.TWIPS_TO_MILLIPOINTS
+        count = max(page.columns, 1)
+        inside = page.page_width - page.margin_left - page.margin_right
+        width = (inside - (count - 1) * page.column_gap) // count
+        return cls(
+            first=page.margin_left * scale,
+            pitch=(width + page.column_gap) * scale,
+            count=count,
+            half_gap=page.column_gap * scale // 2,
+        )
+
+    def left_edge(self, left: int) -> int:
+        """Return the left edge, in millipoints, of the column a character at ``left`` is in."""
+        if self.count == 1:
+            return self.first
+        index = (left - self.first + self.half_gap) // self.pitch
+        return self.first + min(max(index, 0), self.count - 1) * self.pitch
+
+
+def _refuse_footer(document: Document, name: str) -> None:
+    """Refuse a file with a page footer, which is a combined file and cannot be compared yet.
+
+    Raises:
+        CompareError: The document has a footer; the message names ``name``.
+
+    """
+    if document.footer is not None:
+        raise CompareError(f"{name}: a file with a page footer cannot be compared yet")
 
 
 def _line_lefts(document: Document, pages: Sequence[Page], name: str) -> list[list[int]]:
@@ -994,6 +1446,7 @@ def _line_lefts(document: Document, pages: Sequence[Page], name: str) -> list[li
             order; the message names the file and the line, never the text.
 
     """
+    columns = _Columns.of(document.page)
     drawn = [char for page in pages for char in page.chars if not char.text.isspace()]
     lefts: list[list[int]] = []
     at = 0
@@ -1007,13 +1460,16 @@ def _line_lefts(document: Document, pages: Sequence[Page], name: str) -> list[li
                     f"{name}: line {numbered.number} was not drawn as the file has it, so "
                     "chord positions cannot be read"
                 )
-            found.append(drawn[at].left - _column_left(document.page, drawn[at].left))
+            found.append(drawn[at].left - columns.left_edge(drawn[at].left))
             at += 1
         lefts.append(found)
     if at != len(drawn):
+        extra = len(drawn) - at
+        what = "1 character was" if extra == 1 else f"{extra} characters were"
+        verb = "is" if extra == 1 else "are"
         raise CompareError(
-            f"{name}: {len(drawn) - at} characters were drawn that are not in the file's "
-            "lines, so chord positions cannot be read"
+            f"{name}: {what} drawn that {verb} not in the file's lines, so chord positions "
+            "cannot be read"
         )
     return lefts
 
@@ -1033,8 +1489,8 @@ def _plain_runs_bold(line: Line) -> bool | None:
 
 
 def _is_chord(token: str) -> bool:
-    """Whether a word is a chord in letters or in numbers, a bar line or a repeat count."""
-    if token == "|" or (token[:1] in "xX" and token[1:].isdigit()):
+    """Whether a word is a chord in letters or in numbers, or a bar line."""
+    if token == "|":
         return True
     for parse in (chords.parse_letters, chords.parse_numbers):
         try:
@@ -1043,6 +1499,20 @@ def _is_chord(token: str) -> bool:
             continue
         return True
     return False
+
+
+_REPEAT_COUNT = re.compile(r"[xX][0-9]+")
+
+
+def _chords_only(words: Sequence[str]) -> bool:
+    """Whether every word is a chord or a bar, with a repeat count allowed only at the end.
+
+    As ``check.is_chord_only`` has it: at least one word must be a chord, not a bar, and a
+    repeat count (``x2``) counts only as the last word, after at least one chord.
+    """
+    if len(words) > 1 and _REPEAT_COUNT.fullmatch(words[-1]):
+        words = words[:-1]
+    return any(word != "|" for word in words) and all(_is_chord(word) for word in words)
 
 
 def _marks(text: str, lefts: Sequence[int]) -> tuple[Mark, ...]:
@@ -1089,34 +1559,45 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
     and bars with no lyric under it is a chord-only row. Every other line that holds text is
     a text row; empty lines are left out.
 
+    A chord line at the bottom of one column and its lyric at the top of the next are one
+    row: lines are paired by their order in the file, and each position is measured from its
+    own column. A line LibreOffice wraps is not handled: the characters after the wrap are
+    measured from the column's edge again.
+
     Raises:
         CompareError: The file has a footer (a combined file, which cannot be compared yet),
             or ``pages`` are not this document's characters.
 
     """
-    if document.footer is not None:
-        raise CompareError(f"{name}: a file with a page footer cannot be compared yet")
+    _refuse_footer(document, name)
     lines = numbered_lines(document)
     lefts = _line_lefts(document, pages, name)
     rows: list[Row] = []
     index = 0
     while index < len(lines):
-        numbered = lines[index]
+        current = index
+        numbered = lines[current]
         text = _text_of(numbered.line)
-        following = lines[index + 1] if index + 1 < len(lines) else None
-        index += 1
         if not text.strip():
-            continue
-        chord_like = _plain_runs_bold(numbered.line) is True and not is_label(
-            "".join(run.text for run in numbered.line.runs if not run.italic)
-        )
-        marks = _marks(text, lefts[index - 1]) if chord_like else ()
-        if chord_like and following is not None and _plain_runs_bold(following.line) is False:
-            key, letters = _letters(following.line, lefts[index])
-            rows.append(Row(RowKind.WORDS, line_place(following), key, marks, letters))
             index += 1
-        elif chord_like and all(_is_chord(word) for word in text.split()):
-            rows.append(Row(RowKind.CHORDS, line_place(numbered), "", marks))
+            continue
+        plain = "".join(run.text for run in numbered.line.runs if not run.italic)
+        chord_line = _plain_runs_bold(numbered.line) is True and not (
+            is_label(plain) or looks_like_label(plain)
+        )
+        below = lines[current + 1] if current + 1 < len(lines) else None
+        joined = (
+            below
+            if chord_line and below is not None and _plain_runs_bold(below.line) is False
+            else None
+        )
+        index += 2 if joined is not None else 1
+        if joined is not None:
+            key, letters = _letters(joined.line, lefts[current + 1])
+            marks = _marks(text, lefts[current])
+            rows.append(Row(RowKind.WORDS, line_place(joined), key, marks, letters))
+        elif chord_line and _chords_only(plain.split()):
+            rows.append(Row(RowKind.CHORDS, line_place(numbered), "", _marks(text, lefts[current])))
         else:
             rows.append(Row(RowKind.TEXT, line_place(numbered), " ".join(text.split())))
     return tuple(rows)
@@ -1130,7 +1611,7 @@ Run:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compare.py tests/fitness -q --no-testmon
 ```
 
-Expected: all pass (15 tests in `test_compare.py`). Then:
+Expected: all pass (this task adds 33 tests to `test_compare.py`). Then:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy
@@ -1154,6 +1635,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ### Task 3: Comparing two lists of rows
 
+**Depends on:** Tasks 1 and 2.
+
 **Files:**
 
 - Modify: `src/songsheets/compare.py`
@@ -1161,19 +1644,70 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 **Interfaces:**
 
-- Consumes: Task 1's `Row`, `RowKind`, `Mark`; Task 2's `chart_rows` and the test helpers
-  `lorem`, `verse`, `rows_of`, `SPACE`, `PLACE`, `WORDS`; `profile.ALLOWANCE`.
+- Consumes: Task 1's `Row`, `RowKind`, `Mark`; Task 2's `chart_rows`, the test file's
+  `lorem`, `verse`, `rows_of`, `PLACE`, `WORDS`, and `tests.compare_helpers.SPACE` and
+  `drawn`; `profile.ALLOWANCE` (800).
 - Produces: `compare.Moved`, `compare.Noted`, `compare.Comparison` (`over`, `largest`,
   `same`, `summary`, `lines`), `compare.compare_rows(reference: Sequence[Row], sheet:
   Sequence[Row]) -> Comparison`.
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/unit/test_compare.py`, add `Comparison`, `Moved`, `Noted` and `compare_rows` to
-the names imported from `songsheets.compare`, add the import
+In `tests/unit/test_compare.py`, replace the import block with:
 
 ```python
-from songsheets.profile import ALLOWANCE
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+
+import pytest
+
+from songsheets.compare import (
+    CompareError,
+    Comparison,
+    Mark,
+    Moved,
+    Noted,
+    Row,
+    RowKind,
+    chart_rows,
+    compare_rows,
+    text_rows,
+)
+from songsheets.docx_io import Document, Footer, Line, PageSetup, Run
+from songsheets.metrics import Face, text_width
+from songsheets.profile import ALLOWANCE, TWIPS_TO_MILLIPOINTS
+from songsheets.render.positions import Page
+from tests.chart_helpers import (
+    authors,
+    ccli,
+    chart,
+    chord_line,
+    label,
+    lyric,
+    roadmap,
+    spacer,
+    title,
+)
+from tests.compare_helpers import COLUMN_PITCH, LINE_HEIGHT, SPACE, drawn
+```
+
+Add these two values after `PLACE`, and this helper after `rows_of`:
+
+```python
+SMALL_MOVE = Moved(PLACE, "G", 560)
+"""A move of 0.56 pt, inside the allowance."""
+
+LARGE_MOVE = Moved(PLACE, "C", -3340)
+"""A move of 3.34 pt to the left, past the allowance."""
+
+
+def words_row(
+    place: str, key: str, chords: tuple[tuple[str, int], ...], letters: tuple[int, ...]
+) -> Row:
+    """Return a hand-made lyric row: ``chords`` are (name, left) pairs, in millipoints."""
+    return Row(RowKind.WORDS, place, key, tuple(Mark(name, left) for name, left in chords), letters)
 ```
 
 and add these classes after `TestChartRows`:
@@ -1196,6 +1730,227 @@ class TestCompareRows:
         # Assert
         assert result == Comparison()
         assert result.same
+
+    @pytest.mark.parametrize(
+        ("reference", "sheet", "expected"),
+        [
+            ([], [], Comparison()),
+            ([Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")], [], None),
+            ([], [Row(RowKind.TEXT, "line 3 (Lorem)", "Lorem")], None),
+        ],
+        ids=["both empty", "sheet empty", "reference empty"],
+    )
+    def test_an_empty_list_on_either_side(
+        self, reference: list[Row], sheet: list[Row], expected: Comparison | None
+    ) -> None:
+        """When one list of rows is empty, every row of the other should be added or removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        noted = (Noted("line 3 (Lorem)"),)
+        wanted = expected or (
+            Comparison(lines_removed=noted) if reference else Comparison(lines_added=noted)
+        )
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == wanted
+
+    def test_a_block_of_two_against_two_rows_is_two_changed_lines(self) -> None:
+        """When two rows are replaced by two others, both should be changed lines.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, "line 1 (Lorem)", "Lorem"), Row(RowKind.TEXT, "line 2", "A")]
+        sheet = [Row(RowKind.TEXT, "line 1 (Ipsum)", "Ipsum"), Row(RowKind.TEXT, "line 2", "B")]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 1 (Ipsum)"), Noted("line 2")))
+
+    @pytest.mark.parametrize(
+        ("old_count", "new_count", "expected"),
+        [
+            (2, 1, Comparison(lines_changed=(Noted("line 1"),), lines_removed=(Noted("line 2"),))),
+            (1, 2, Comparison(lines_changed=(Noted("line 1"),), lines_added=(Noted("line 2"),))),
+        ],
+        ids=["two against one", "one against two"],
+    )
+    def test_an_unequal_block_is_changed_lines_and_one_added_or_removed(
+        self, old_count: int, new_count: int, expected: Comparison
+    ) -> None:
+        """When two rows are replaced by one or one by two, the extra row should be noted.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, f"line {n + 1}", f"old {n}") for n in range(old_count)]
+        sheet = [Row(RowKind.TEXT, f"line {n + 1}", f"new {n}") for n in range(new_count)]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == expected
+
+    def test_a_row_whose_kind_changes_is_a_changed_line(self) -> None:
+        """When a text row becomes a lyric row with the same words, the line should be changed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, "line 4 (Lorem)", "Lorem")]
+        sheet = [words_row("line 4 (Lorem)", "Lorem", (("G", 0),), (0, 1000, 2000, 3000, 4000))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 4 (Lorem)"),))
+
+    def test_a_changed_text_row_is_a_changed_line(self) -> None:
+        """When the words of a text row change, the line should be a changed line.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.TEXT, "line 2 (Lorem)", "Lorem")]
+        sheet = [Row(RowKind.TEXT, "line 2 (Ipsum)", "Ipsum")]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 2 (Ipsum)"),))
+
+    def test_a_lyric_that_loses_its_chord_line_is_a_changed_line(self) -> None:
+        """When a lyric loses the chord line over it, the lyric's line should be changed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(verse())
+        sheet = rows_of(lorem(label("Verse 1"), lyric(WORDS)))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(lines_changed=(Noted("line 6 (Lorem ipsum)"),))
+
+    def test_chord_only_rows_with_different_chord_counts(self) -> None:
+        """When a chord-only line has one chord fewer, that chord should be removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [Row(RowKind.CHORDS, "line 6 (G C)", "", (Mark("G", 0), Mark("C", 5000)))]
+        sheet = [Row(RowKind.CHORDS, "line 6 (G)", "", (Mark("G", 0),))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(removed=(Noted("line 6 (G C)", "C"),))
+
+    def test_two_chords_of_one_name_are_paired_in_order(self) -> None:
+        """When ``G G C`` becomes ``G C``, the first G should be the one reported removed.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "Lor", (("G", 0), ("G", 3000), ("C", 6000)), (0, 3000, 6000))]
+        sheet = [words_row(PLACE, "Lor", (("G", 3000), ("C", 6000)), (0, 3000, 6000))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison(removed=(Noted(PLACE, "G"),))
+
+    def test_a_move_inside_the_allowance_is_listed_in_moved_and_is_the_same(self) -> None:
+        """When a chord moved 0.56 pt, compare_rows should record it and call the sheets same.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "ab", (("G", 0),), (0, 1000))]
+        sheet = [words_row(PLACE, "ab", (("G", 560),), (0, 1000))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "G", 560),)
+        assert result.same
+
+    def test_a_chord_between_two_letters_is_measured_from_the_earlier_one(self) -> None:
+        """When a chord is as near the next letter as the last, the earlier letter should be used.
+
+        The sheet's second letter moves too, so measuring from it would give -200 instead.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "ab", (("G", 3000),), (0, 6000))]
+        sheet = [words_row(PLACE, "ab", (("G", 3300),), (100, 6500))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "G", 200),)
+
+    def test_a_chord_that_moves_with_a_spread_has_not_moved(self) -> None:
+        """When a letter and the chord on it both move 400, the chord should show no move.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "abc", (("G", 200),), (0, 100, 200))]
+        sheet = [words_row(PLACE, "abc", (("G", 600),), (0, 100, 600))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result == Comparison()
+
+    def test_rows_with_unequal_letter_counts_are_measured_from_the_column_edge(self) -> None:
+        """When two rows with one key differ in letter count, chords use the column edge.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row(PLACE, "ab", (("G", 0),), (0, 1000))]
+        sheet = [words_row(PLACE, "ab", (("G", 500),), (0,))]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved(PLACE, "G", 500),)
+
+    def test_two_lyric_rows_with_empty_keys_are_paired(self) -> None:
+        """When two lyric rows both have an empty key, their chords should be compared.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = [words_row("line 6 (-)", "", (("G", 0),), ())]
+        sheet = [words_row("line 7 (-)", "", (("G", 700),), ())]
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.moved == (Moved("line 7 (-)", "G", 700),)
 
     def test_one_moved_chord_is_the_only_one_reported(self) -> None:
         """When one chord sits a space further right, only that chord should be reported.
@@ -1250,6 +2005,9 @@ class TestCompareRows:
 
     def test_a_chord_and_its_lyric_in_different_columns_show_no_move(self) -> None:
         """When a chord line ends column one and its lyric starts column two, nothing moved.
+
+        This is the one end-to-end check of the column rule; the rows are read by
+        ``chart_rows`` from drawn pages and then compared.
 
         Function under test: :func:`songsheets.compare.compare_rows`
         """
@@ -1373,36 +2131,111 @@ class TestCompareRows:
         assert result == Comparison(moved=(Moved("line 6 (G C)", "C", SPACE),))
 
 
-class TestComparison:
-    """Tests of :class:`songsheets.compare.Comparison`."""
+class TestComparisonOver:
+    """Tests of :meth:`songsheets.compare.Comparison.over`."""
 
-    SMALL = Moved(PLACE, "G", 560)
-    LARGE = Moved(PLACE, "C", -3340)
+    def test_a_move_of_the_allowance_is_not_over(self) -> None:
+        """When a chord moved exactly 0.8 pt, over should leave it out.
 
-    def test_a_move_inside_the_allowance_is_still_the_same(self) -> None:
-        """When every move is 0.8 pt or less, the sheets should count as the same.
-
-        Function under test: :attr:`songsheets.compare.Comparison.same`
+        Function under test: :meth:`songsheets.compare.Comparison.over`
         """
         # Arrange
-        result = Comparison(moved=(self.SMALL, Moved(PLACE, "D", ALLOWANCE)))
+        result = Comparison(moved=(SMALL_MOVE, Moved(PLACE, "D", ALLOWANCE)))
 
         # Act & Assert
-        assert result.same
         assert result.over() == ()
-        assert result.summary() == "the same"
+
+    def test_a_move_one_millipoint_past_the_allowance_is_over(self) -> None:
+        """When a chord moved a millipoint past 0.8 pt, over should list it.
+
+        Function under test: :meth:`songsheets.compare.Comparison.over`
+        """
+        # Arrange
+        past = Moved(PLACE, "D", ALLOWANCE + 1)
+
+        # Act & Assert
+        assert Comparison(moved=(SMALL_MOVE, past)).over() == (past,)
+
+    def test_another_allowance_can_be_given(self) -> None:
+        """When over is given 2500, it should list only the chords that moved more than that.
+
+        Function under test: :meth:`songsheets.compare.Comparison.over`
+        """
+        # Arrange
+        result = Comparison(moved=(Moved(PLACE, "D", 2500), LARGE_MOVE))
+
+        # Act & Assert
+        assert result.over(2500) == (LARGE_MOVE,)
+
+
+class TestComparisonLargest:
+    """Tests of :meth:`songsheets.compare.Comparison.largest`."""
 
     def test_the_largest_move_ignores_direction(self) -> None:
         """When a chord moved left, largest should give the distance without its sign.
 
-        Function under test: :attr:`songsheets.compare.Comparison.largest`
+        Function under test: :meth:`songsheets.compare.Comparison.largest`
         """
         # Arrange
-        result = Comparison(moved=(self.SMALL, self.LARGE))
+        result = Comparison(moved=(SMALL_MOVE, LARGE_MOVE))
 
         # Act & Assert
         assert result.largest == 3340
+
+    def test_nothing_moved_is_zero(self) -> None:
+        """When no chord moved, largest should be 0.
+
+        Function under test: :meth:`songsheets.compare.Comparison.largest`
+        """
+        # Act & Assert
         assert Comparison().largest == 0
+
+
+class TestComparisonSame:
+    """Tests of :meth:`songsheets.compare.Comparison.same`."""
+
+    def test_a_move_inside_the_allowance_is_still_the_same(self) -> None:
+        """When every move is 0.8 pt or less, the sheets should count as the same.
+
+        Function under test: :meth:`songsheets.compare.Comparison.same`
+        """
+        # Arrange
+        result = Comparison(moved=(SMALL_MOVE, Moved(PLACE, "D", ALLOWANCE)))
+
+        # Act & Assert
+        assert result.same
+        assert result.summary() == "the same"
+
+    def test_a_move_past_the_allowance_is_not_the_same(self) -> None:
+        """When a chord moved a millipoint past 0.8 pt, the sheets should differ.
+
+        Function under test: :meth:`songsheets.compare.Comparison.same`
+        """
+        # Act & Assert
+        assert not Comparison(moved=(Moved(PLACE, "D", ALLOWANCE + 1),)).same
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            Comparison(added=(Noted(PLACE, "G"),)),
+            Comparison(removed=(Noted(PLACE, "G"),)),
+            Comparison(lines_changed=(Noted(PLACE),)),
+            Comparison(lines_added=(Noted(PLACE),)),
+            Comparison(lines_removed=(Noted(PLACE),)),
+        ],
+        ids=["added", "removed", "lines_changed", "lines_added", "lines_removed"],
+    )
+    def test_anything_else_that_differs_is_not_the_same(self, result: Comparison) -> None:
+        """When a chord or a line is added, removed or changed, the sheets should differ.
+
+        Function under test: :meth:`songsheets.compare.Comparison.same`
+        """
+        # Act & Assert
+        assert not result.same
+
+
+class TestComparisonSummary:
+    """Tests of :meth:`songsheets.compare.Comparison.summary`."""
 
     def test_the_summary_counts_each_kind_of_difference(self) -> None:
         """When several things differ, summary should count each, with plurals.
@@ -1411,7 +2244,7 @@ class TestComparison:
         """
         # Arrange
         result = Comparison(
-            moved=(self.LARGE, replace(self.LARGE, name="D"), self.SMALL),
+            moved=(LARGE_MOVE, replace(LARGE_MOVE, name="D"), SMALL_MOVE),
             added=(Noted(PLACE, "Am"),),
             removed=(Noted(PLACE, "Em"),),
             lines_changed=(Noted("line 9 (Sed do)"),),
@@ -1428,6 +2261,18 @@ class TestComparison:
             "2 lines added, 1 line removed"
         )
 
+    def test_nothing_different_is_the_same(self) -> None:
+        """When nothing differs, summary should say so.
+
+        Function under test: :meth:`songsheets.compare.Comparison.summary`
+        """
+        # Act & Assert
+        assert Comparison().summary() == "the same"
+
+
+class TestComparisonLines:
+    """Tests of :meth:`songsheets.compare.Comparison.lines`."""
+
     def test_the_printed_lines_leave_out_the_smaller_moves(self) -> None:
         """When a move is inside the allowance, lines should count it and not list it.
 
@@ -1435,7 +2280,7 @@ class TestComparison:
         """
         # Arrange
         result = Comparison(
-            moved=(self.SMALL, self.LARGE),
+            moved=(SMALL_MOVE, LARGE_MOVE),
             added=(Noted(PLACE, "Am"),),
             lines_changed=(Noted("line 9 (Sed do)"),),
         )
@@ -1449,7 +2294,7 @@ class TestComparison:
             "  largest move: 3.34 pt",
             "  1 smaller move (0.80 pt or less) not listed; --all lists them",
             f"  {PLACE}: Am added",
-            "  line 9 (Sed do): the words changed; its chords were not compared",
+            "  line 9 (Sed do): the line changed; any chords on it were not compared",
             "1 chord moved, 1 chord added, 1 line changed",
         ]
 
@@ -1459,7 +2304,7 @@ class TestComparison:
         Function under test: :meth:`songsheets.compare.Comparison.lines`
         """
         # Arrange
-        result = Comparison(moved=(self.SMALL, self.LARGE))
+        result = Comparison(moved=(SMALL_MOVE, LARGE_MOVE))
 
         # Act
         printed = result.lines(show_all=True)
@@ -1472,6 +2317,59 @@ class TestComparison:
             "1 chord moved",
         ]
 
+    def test_a_move_a_millipoint_past_the_allowance_never_prints_as_the_allowance(self) -> None:
+        """When a chord moved 801 millipoints, lines should print 0.81 pt, not 0.80 pt.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        result = Comparison(moved=(Moved(PLACE, "G", ALLOWANCE + 1),))
+
+        # Act
+        printed = result.lines()
+
+        # Assert
+        assert printed == [
+            f"  {PLACE}: G moved 0.81 pt right",
+            "  largest move: 0.81 pt",
+            "1 chord moved",
+        ]
+
+    def test_chords_and_lines_only_one_sheet_has_are_listed_in_order(self) -> None:
+        """When everything differs, lines should list removed chords before added ones.
+
+        The order is: moves, the largest move, the count of smaller moves, removed chords,
+        added chords, changed lines, added lines, removed lines, then the summary.
+
+        Function under test: :meth:`songsheets.compare.Comparison.lines`
+        """
+        # Arrange
+        result = Comparison(
+            moved=(SMALL_MOVE, LARGE_MOVE),
+            added=(Noted("line 8 (Sed do)", "Am"),),
+            removed=(Noted("line 7 (Lorem ipsum)", "Em"),),
+            lines_changed=(Noted("line 9 (Ut labore)"),),
+            lines_added=(Noted("line 10 (Et dolore)"),),
+            lines_removed=(Noted("line 11 (Magna aliqua)"),),
+        )
+
+        # Act
+        printed = result.lines()
+
+        # Assert
+        assert printed == [
+            f"  {PLACE}: C moved 3.34 pt left",
+            "  largest move: 3.34 pt",
+            "  1 smaller move (0.80 pt or less) not listed; --all lists them",
+            "  line 7 (Lorem ipsum): Em removed",
+            "  line 8 (Sed do): Am added",
+            "  line 9 (Ut labore): the line changed; any chords on it were not compared",
+            "  line 10 (Et dolore): line added",
+            "  line 11 (Magna aliqua): line removed",
+            "1 chord moved, 1 chord added, 1 chord removed, 1 line changed, "
+            "1 line added, 1 line removed",
+        ]
+
     def test_nothing_different_prints_one_line(self) -> None:
         """When nothing differs, lines should be the summary alone.
 
@@ -1480,8 +2378,6 @@ class TestComparison:
         # Act & Assert
         assert Comparison().lines() == ["the same"]
 ```
-
-Then run `uv run ruff check --fix tests/unit/test_compare.py` to put the imports in order.
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
@@ -1496,8 +2392,25 @@ Expected: an error while collecting, `ImportError: cannot import name 'Compariso
 
 - [ ] **Step 3: Write the comparison**
 
-In `src/songsheets/compare.py`, add `import difflib` as the first import after
-`from __future__ import annotations`, and add these after `chart_rows`:
+In `src/songsheets/compare.py`, replace the import block with:
+
+```python
+from __future__ import annotations
+
+import difflib
+import enum
+import math
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from songsheets import chords, profile
+from songsheets.check import is_label, line_place, looks_like_label, numbered_lines
+from songsheets.docx_io import Document, Line, PageSetup
+from songsheets.render.positions import Page
+```
+
+and add these after `chart_rows`:
 
 ```python
 @dataclass(frozen=True)
@@ -1515,7 +2428,7 @@ class Moved:
 
 @dataclass(frozen=True)
 class Noted:
-    """A chord or a line that only one of the two sheets has, or a line whose words changed."""
+    """A chord or a line that only one of the two sheets has, or a line that changed."""
 
     place: str
     name: str = ""
@@ -1527,8 +2440,9 @@ class Comparison:
 
     ``moved`` holds every chord that is not exactly where the reference has it, however
     little. ``added`` and ``lines_added`` are in the sheet only, ``removed`` and
-    ``lines_removed`` in the reference only (their places are the reference's line numbers);
-    ``lines_changed`` are lines whose words differ, whose chords are then not compared.
+    ``lines_removed`` in the reference only; ``lines_changed`` are lines that differ, whose
+    chords are then not compared. Every place is the sheet's line number except in
+    ``removed`` and ``lines_removed``, which are the reference's.
     """
 
     moved: tuple[Moved, ...] = ()
@@ -1560,7 +2474,10 @@ class Comparison:
         )
 
     def summary(self) -> str:
-        """Say what differs in one line: ``3 chords moved, 1 line changed``, or ``the same``."""
+        """Say what differs in one line: ``3 chords moved, 1 line changed``, or ``the same``.
+
+        Only the moves past the allowance are counted; the smaller ones are not.
+        """
         counts = (
             (len(self.over()), "chord", "moved"),
             (len(self.added), "chord", "added"),
@@ -1573,10 +2490,12 @@ class Comparison:
         return ", ".join(parts) or "the same"
 
     def lines(self, *, show_all: bool = False) -> list[str]:
-        """Return the comparison as printed lines; ``show_all`` lists the smaller moves too.
+        """Return the comparison as printed lines.
 
         Each chord that moved more than the allowance, then the largest move, then the count
-        of smaller moves, then the chords and lines only one sheet has, then the summary.
+        of smaller moves, then the chords only one sheet has (removed ones before added ones),
+        then the lines that changed or only one sheet has, then the summary. ``show_all``
+        lists the smaller moves too, which the summary does not count.
         """
         over = self.over()
         listed = self.moved if show_all else over
@@ -1593,10 +2512,10 @@ class Comparison:
                 f"  {smaller} smaller move{'s' if smaller > 1 else ''} "
                 f"({_points(profile.ALLOWANCE)} or less) not listed; --all lists them"
             )
-        printed.extend(f"  {note.place}: {note.name} added" for note in self.added)
         printed.extend(f"  {note.place}: {note.name} removed" for note in self.removed)
+        printed.extend(f"  {note.place}: {note.name} added" for note in self.added)
         printed.extend(
-            f"  {note.place}: the words changed; its chords were not compared"
+            f"  {note.place}: the line changed; any chords on it were not compared"
             for note in self.lines_changed
         )
         printed.extend(f"  {note.place}: line added" for note in self.lines_added)
@@ -1606,8 +2525,11 @@ class Comparison:
 
 
 def _points(millipoints: int) -> str:
-    """Write a distance in points to two places: ``0.83 pt``."""
-    return f"{millipoints / 1000:.2f} pt"
+    """Write a distance in points to two places, rounded up: 801 millipoints is ``0.81 pt``.
+
+    Rounding up means a move past the allowance never prints as the allowance itself.
+    """
+    return f"{math.ceil(millipoints / 10) / 100:.2f} pt"
 
 
 def _anchor(left: int, letters: Sequence[int]) -> int:
@@ -1620,13 +2542,17 @@ def _compare_marks(
 ) -> None:
     """Compare the chords of two rows that are the same row, adding what differs to the lists.
 
-    Chords are paired by name, in order. A paired chord's place is measured from the letter
-    nearest it in the reference, and from that same letter in the sheet; on a row with no
-    letters (a chord-only line) it is measured from the column's left edge.
+    Chords are paired by name, in order, so two chords of the same name side by side are
+    paired in order: a removed first ``G`` of ``G G C`` reads as the second one removed. A
+    paired chord's place is measured from the letter nearest it in the reference, and from
+    that same letter in the sheet. It is measured from the column's left edge instead on a row
+    with no letters (a chord-only line) and when the two rows do not have the same number of
+    letters.
     """
     matcher = difflib.SequenceMatcher(
         None, [m.name for m in reference.marks], [m.name for m in sheet.marks], autojunk=False
     )
+    from_letter = bool(reference.letters) and len(reference.letters) == len(sheet.letters)
     for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
         if tag != "equal":
             removed.extend(Noted(reference.place, m.name) for m in reference.marks[old_from:old_to])
@@ -1636,7 +2562,7 @@ def _compare_marks(
             reference.marks[old_from:old_to], sheet.marks[new_from:new_to], strict=True
         ):
             before, after = old.left, new.left
-            if reference.letters:
+            if from_letter:
                 letter = _anchor(old.left, reference.letters)
                 before -= reference.letters[letter]
                 after -= sheet.letters[letter]
@@ -1673,12 +2599,12 @@ def compare_rows(reference: Sequence[Row], sheet: Sequence[Row]) -> Comparison:
         lines_added.extend(Noted(row.place) for row in sheet[new_from + paired : new_to])
         lines_removed.extend(Noted(row.place) for row in reference[old_from + paired : old_to])
     return Comparison(
-        tuple(moved),
-        tuple(added),
-        tuple(removed),
-        tuple(changed),
-        tuple(lines_added),
-        tuple(lines_removed),
+        moved=tuple(moved),
+        added=tuple(added),
+        removed=tuple(removed),
+        lines_changed=tuple(changed),
+        lines_added=tuple(lines_added),
+        lines_removed=tuple(lines_removed),
     )
 ```
 
@@ -1690,7 +2616,7 @@ Run:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compare.py tests/fitness -q --no-testmon
 ```
 
-Expected: all pass (33 tests in `test_compare.py`). Then:
+Expected: all pass (this task adds 47 tests to `test_compare.py`). Then:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy
@@ -1714,6 +2640,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ### Task 4: `compare_files`, the one call a command makes
 
+**Depends on:** Tasks 1 to 3.
+
 **Files:**
 
 - Modify: `src/songsheets/compare.py`
@@ -1721,20 +2649,75 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 **Interfaces:**
 
-- Consumes: Tasks 1 to 3; `docx_io.from_bytes(data: bytes, name: str) -> Document`,
-  `docx_io.DocxError`, `docx_io.to_bytes` (tests).
+- Consumes: Task 1's `text_rows` and `CompareError`; Task 2's `chart_rows` and
+  `_refuse_footer`; Task 3's `compare_rows` and `Comparison`; `docx_io.from_bytes(data:
+  bytes, name: str = "document", *, tab_text: str = "") -> Document` (a `DocxError`'s
+  message starts with the `name` given), `docx_io.DocxError`, `docx_io.MAX_FILE_BYTES`;
+  in tests, `docx_io.to_bytes`, `read_docx`, `Footer` and `render.RenderError`.
 - Produces: `compare.compare_files(reference: Path, sheet: Path, *, chart: bool, draw:
-  Callable[[Path], Sequence[Page]]) -> Comparison`. `draw` is called once for each file,
-  reference first, only for a chart, and not at all when the two files' bytes are equal.
+  Callable[[Path], Sequence[Page]]) -> Comparison`. Both files are read and parsed first.
+  `draw` is called once for each file, reference first, only for a chart, and not at all
+  when the two files' bytes are equal or either has a footer. Whatever `draw` raises comes
+  out unchanged. Every message names a file by its full path.
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/unit/test_compare.py`, add `compare_files` to the names imported from
-`songsheets.compare`, add `to_bytes` to the names imported from `songsheets.docx_io`, add
-the import
+In `tests/unit/test_compare.py`, replace the import block with:
 
 ```python
+from __future__ import annotations
+
+import re
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
+
+from songsheets import docx_io, render
+from songsheets.compare import (
+    CompareError,
+    Comparison,
+    Mark,
+    Moved,
+    Noted,
+    Row,
+    RowKind,
+    chart_rows,
+    compare_files,
+    compare_rows,
+    text_rows,
+)
+from songsheets.docx_io import Document, Footer, Line, PageSetup, Run, read_docx, to_bytes
+from songsheets.metrics import Face, text_width
+from songsheets.profile import ALLOWANCE, TWIPS_TO_MILLIPOINTS
+from songsheets.render.positions import Page
+from tests.chart_helpers import (
+    authors,
+    ccli,
+    chart,
+    chord_line,
+    label,
+    lyric,
+    roadmap,
+    spacer,
+    title,
+)
+from tests.compare_helpers import COLUMN_PITCH, LINE_HEIGHT, SPACE, drawn
+```
+
+Add these helpers after `words_row`:
+
+```python
+def _write_docx(folder: Path, name: str, document: Document) -> Path:
+    """Write ``document`` as ``folder / name`` and return the path."""
+    path = folder / name
+    path.write_bytes(to_bytes(document))
+    return path
+
+
+def _never_drawn(path: Path) -> tuple[Page, ...]:
+    """Stand in for a renderer that must not be called."""
+    raise AssertionError(f"{path.name} was drawn")
 ```
 
 and add this class at the end of the file:
@@ -1743,29 +2726,17 @@ and add this class at the end of the file:
 class TestCompareFiles:
     """Tests of :func:`songsheets.compare.compare_files`."""
 
-    @staticmethod
-    def _write(folder: Path, name: str, document: Document) -> Path:
-        """Write ``document`` as ``folder / name`` and return the path."""
-        path = folder / name
-        path.write_bytes(to_bytes(document))
-        return path
-
-    @staticmethod
-    def _never(path: Path) -> tuple[Page, ...]:
-        """Stand in for a renderer that must not be called."""
-        raise AssertionError(f"{path.name} was drawn")
-
     def test_equal_bytes_are_the_same_and_nothing_is_drawn(self, tmp_path: Path) -> None:
         """When the two files hold the same bytes, nothing should be drawn or reported.
 
         Function under test: :func:`songsheets.compare.compare_files`
         """
         # Arrange
-        reference = self._write(tmp_path, "old.docx", verse())
-        sheet = self._write(tmp_path, "new.docx", verse())
+        reference = _write_docx(tmp_path, "old.docx", verse())
+        sheet = _write_docx(tmp_path, "new.docx", verse())
 
         # Act
-        result = compare_files(reference, sheet, chart=True, draw=self._never)
+        result = compare_files(reference, sheet, chart=True, draw=_never_drawn)
 
         # Assert
         assert result == Comparison()
@@ -1773,16 +2744,18 @@ class TestCompareFiles:
     def test_a_chart_is_drawn_once_for_each_file(self, tmp_path: Path) -> None:
         """When two charts differ, each should be drawn once and their chords compared.
 
+        The pages come from the bytes read back, as the renderer would draw them.
+
         Function under test: :func:`songsheets.compare.compare_files`
         """
         # Arrange
         documents = {"old.docx": verse("G      C     D"), "new.docx": verse("G       C    D")}
-        paths = [self._write(tmp_path, name, document) for name, document in documents.items()]
+        paths = [_write_docx(tmp_path, name, document) for name, document in documents.items()]
         asked: list[str] = []
 
         def draw(path: Path) -> tuple[Page, ...]:
             asked.append(path.name)
-            return drawn(documents[path.name])
+            return drawn(read_docx(path))
 
         # Act
         result = compare_files(paths[0], paths[1], chart=True, draw=draw)
@@ -1797,43 +2770,142 @@ class TestCompareFiles:
         Function under test: :func:`songsheets.compare.compare_files`
         """
         # Arrange
-        reference = self._write(tmp_path, "old.docx", chart(title("Lorem"), lyric(WORDS)))
-        sheet = self._write(tmp_path, "new.docx", chart(title("Lorem"), lyric("Lorem amet")))
+        reference = _write_docx(tmp_path, "old.docx", chart(title("Lorem"), lyric(WORDS)))
+        sheet = _write_docx(tmp_path, "new.docx", chart(title("Lorem"), lyric("Lorem amet")))
 
         # Act
-        result = compare_files(reference, sheet, chart=False, draw=self._never)
+        result = compare_files(reference, sheet, chart=False, draw=_never_drawn)
 
         # Assert
         assert result == Comparison(lines_changed=(Noted("line 2 (Lorem amet)"),))
 
-    def test_a_file_that_is_not_a_word_file_is_refused(self, tmp_path: Path) -> None:
-        """When a file is not a .docx inside, compare_files should name it.
+    def test_a_render_failure_comes_out_unchanged_after_one_try(self, tmp_path: Path) -> None:
+        """When the renderer fails on the reference, the error should come out and stop there.
 
         Function under test: :func:`songsheets.compare.compare_files`
         """
         # Arrange
-        reference = tmp_path / "old.docx"
-        reference.write_bytes(b"not a zip")
-        sheet = self._write(tmp_path, "new.docx", verse())
+        reference = _write_docx(tmp_path, "old.docx", verse())
+        sheet = _write_docx(tmp_path, "new.docx", verse("G       C    D"))
+        asked: list[str] = []
+
+        def draw(path: Path) -> tuple[Page, ...]:
+            asked.append(path.name)
+            raise render.RenderError("no soffice")
+
+        # Act
+        with pytest.raises(render.RenderError, match="no soffice") as error:
+            compare_files(reference, sheet, chart=True, draw=draw)
+
+        # Assert
+        assert type(error.value) is render.RenderError
+        assert asked == ["old.docx"]
+
+    @pytest.mark.parametrize("bad", ["reference", "sheet"])
+    def test_a_file_that_is_not_a_word_file_is_refused_by_its_path(
+        self, tmp_path: Path, bad: str
+    ) -> None:
+        """When a file is not a .docx inside, compare_files should name it by its full path.
+
+        The two files have one name, in folders ``a`` and ``b``.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        paths = {"reference": tmp_path / "a" / "x.docx", "sheet": tmp_path / "b" / "x.docx"}
+        for path in paths.values():
+            path.parent.mkdir()
+        good = "sheet" if bad == "reference" else "reference"
+        paths[good].write_bytes(to_bytes(verse()))
+        paths[bad].write_bytes(b"not a zip")
 
         # Act & Assert
-        with pytest.raises(CompareError, match=r"old\.docx"):
-            compare_files(reference, sheet, chart=True, draw=self._never)
+        with pytest.raises(CompareError, match=re.escape(str(paths[bad]))):
+            compare_files(paths["reference"], paths["sheet"], chart=True, draw=_never_drawn)
 
-    def test_a_missing_file_is_refused(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("missing", ["reference", "sheet"])
+    def test_a_missing_file_is_refused_by_its_path(self, tmp_path: Path, missing: str) -> None:
         """When a file is not there, compare_files should say it could not be read.
 
         Function under test: :func:`songsheets.compare.compare_files`
         """
         # Arrange
-        sheet = self._write(tmp_path, "new.docx", verse())
+        here = _write_docx(tmp_path, "here.docx", verse())
+        gone = tmp_path / "gone.docx"
+        reference, sheet = (gone, here) if missing == "reference" else (here, gone)
 
         # Act & Assert
-        with pytest.raises(CompareError, match=r"old\.docx: could not read the file"):
-            compare_files(tmp_path / "old.docx", sheet, chart=True, draw=self._never)
-```
+        with pytest.raises(CompareError, match=re.escape(f"{gone}: could not read the file")):
+            compare_files(reference, sheet, chart=True, draw=_never_drawn)
 
-Then run `uv run ruff check --fix tests/unit/test_compare.py` to put the imports in order.
+    def test_two_equal_files_that_are_not_word_files_are_refused(self, tmp_path: Path) -> None:
+        """When both files are the same bytes but not a Word file, compare_files should refuse.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        paths = [tmp_path / "old.docx", tmp_path / "new.docx"]
+        for path in paths:
+            path.write_bytes(b"not a zip")
+
+        # Act & Assert
+        with pytest.raises(CompareError, match=r"old\.docx"):
+            compare_files(paths[0], paths[1], chart=True, draw=_never_drawn)
+
+    def test_equal_files_with_a_footer_are_the_same(self, tmp_path: Path) -> None:
+        """When two files with a footer are byte for byte equal, nothing should be refused.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        footer = Footer(center=(Run("CCLI", 6.0),), page_number_size=12)
+        reference = _write_docx(tmp_path, "old.docx", replace(verse(), footer=footer))
+        sheet = _write_docx(tmp_path, "new.docx", replace(verse(), footer=footer))
+
+        # Act
+        result = compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+        # Assert
+        assert result == Comparison()
+
+    @pytest.mark.parametrize("footed", ["reference", "sheet"])
+    def test_a_chart_with_a_footer_is_refused_before_anything_is_drawn(
+        self, tmp_path: Path, footed: str
+    ) -> None:
+        """When one chart has a footer and the other differs, nothing should be drawn.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        footer = Footer(center=(Run("CCLI", 6.0),), page_number_size=12)
+        with_footer = replace(verse(), footer=footer)
+        documents = {"reference": verse("G       C    D"), "sheet": verse()}
+        documents[footed] = with_footer
+        reference = _write_docx(tmp_path, "old.docx", documents["reference"])
+        sheet = _write_docx(tmp_path, "new.docx", documents["sheet"])
+
+        # Act & Assert
+        with pytest.raises(CompareError, match="page footer cannot be compared yet"):
+            compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+    def test_a_file_that_is_too_large_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a file is larger than the most docx_io reads, compare_files should refuse it.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        reference = _write_docx(tmp_path, "old.docx", verse())
+        sheet = _write_docx(tmp_path, "new.docx", verse())
+        monkeypatch.setattr(docx_io, "MAX_FILE_BYTES", 10)
+
+        # Act & Assert
+        with pytest.raises(
+            CompareError, match=re.escape(f"{reference}: the file is larger than 10")
+        ):
+            compare_files(reference, sheet, chart=True, draw=_never_drawn)
+```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
@@ -1848,26 +2920,57 @@ Expected: an error while collecting, `ImportError: cannot import name 'compare_f
 
 - [ ] **Step 3: Write `compare_files`**
 
-In `src/songsheets/compare.py`, the import block becomes:
+In `src/songsheets/compare.py`, replace the import block with:
 
 ```python
 from __future__ import annotations
 
 import difflib
 import enum
+import math
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from songsheets import chords, profile
-from songsheets.check import is_label, line_place, numbered_lines
+from songsheets import chords, docx_io, profile
+from songsheets.check import is_label, line_place, looks_like_label, numbered_lines
 from songsheets.docx_io import Document, DocxError, Line, PageSetup, from_bytes
 from songsheets.render.positions import Page
 ```
 
-and add this at the end of the file:
+and add these at the end of the file:
 
 ```python
+def _read(path: Path) -> tuple[bytes, Document]:
+    """Read one file and return its bytes and the Word document they hold.
+
+    A tab in the text is read as a space. A file larger than ``docx_io.MAX_FILE_BYTES`` is
+    refused before it is read.
+
+    Raises:
+        CompareError: The file is too large, cannot be read, or is not a Word file; the
+            message names the path.
+
+    """
+    label = str(path)
+    try:
+        if path.stat().st_size > docx_io.MAX_FILE_BYTES:
+            raise CompareError(
+                f"{label}: the file is larger than {docx_io.MAX_FILE_BYTES} bytes, "
+                "so it was not read"
+            )
+        data = path.read_bytes()
+    except OSError as error:
+        raise CompareError(
+            f"{label}: could not read the file: {error.strerror or error}"
+        ) from error
+    try:
+        return data, from_bytes(data, label, tab_text=" ")
+    except DocxError as error:
+        raise CompareError(str(error)) from error
+
+
 def compare_files(
     reference: Path,
     sheet: Path,
@@ -1877,35 +2980,30 @@ def compare_files(
 ) -> Comparison:
     """Read two ``.docx`` files and return how ``sheet`` differs from ``reference``.
 
-    Two files with the same bytes are the same, and nothing is drawn. Otherwise a ``chart``
-    is compared as it is drawn: ``draw`` is called once for each file and returns its pages
-    of characters (the caller renders, and picks the folder and the LibreOffice profile). A
-    lyrics sheet (``chart`` false) is compared by its lines, and ``draw`` is not called.
-    Whatever ``draw`` raises comes out unchanged.
+    Both files are read and parsed first, so a file that is not a Word file is refused even
+    when the two are byte for byte equal. Two files with the same bytes are then the same,
+    and nothing is drawn. Otherwise a ``chart`` is compared as it is drawn: ``draw`` is called
+    once for each file, reference first, and returns its pages of characters (the caller
+    renders, and picks the folder and the LibreOffice profile). A chart with a footer is
+    refused before anything is drawn. A lyrics sheet (``chart`` false) is compared by its
+    lines, and ``draw`` is not called. Whatever ``draw`` raises comes out unchanged.
 
     Raises:
         CompareError: A file cannot be read as a Word file, or cannot be compared (see
-            :func:`chart_rows`). The message names the file.
+            :func:`chart_rows`). The message names the file by its path.
 
     """
-    documents: list[Document] = []
-    contents: list[bytes] = []
-    for path in (reference, sheet):
-        try:
-            data = path.read_bytes()
-            documents.append(from_bytes(data, path.name))
-        except OSError as error:
-            raise CompareError(f"{path}: could not read the file: {error}") from error
-        except DocxError as error:
-            raise CompareError(str(error)) from error
-        contents.append(data)
-    if contents[0] == contents[1]:
+    old_bytes, old = _read(reference)
+    new_bytes, new = _read(sheet)
+    if old_bytes == new_bytes:
         return Comparison()
     if not chart:
-        return compare_rows(text_rows(documents[0]), text_rows(documents[1]))
+        return compare_rows(text_rows(old), text_rows(new))
+    _refuse_footer(old, str(reference))
+    _refuse_footer(new, str(sheet))
     return compare_rows(
-        chart_rows(documents[0], draw(reference), reference.name),
-        chart_rows(documents[1], draw(sheet), sheet.name),
+        chart_rows(old, draw(reference), str(reference)),
+        chart_rows(new, draw(sheet), str(sheet)),
     )
 ```
 
@@ -1917,7 +3015,7 @@ Run:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compare.py tests/fitness -q --no-testmon
 ```
 
-Expected: all pass (38 tests in `test_compare.py`). Then:
+Expected: all pass (this task adds 13 tests; `test_compare.py` now holds 99). Then:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy
@@ -1941,6 +3039,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ### Task 5: `sheets check --against`, `--all` and `--pages`
 
+**Depends on:** Tasks 1 to 4.
+
 **Files:**
 
 - Modify: `src/songsheets/commands/check.py` (the whole file is replaced)
@@ -1951,11 +3051,14 @@ Then check it landed: `git log --oneline -1` shows the message above.
 **Interfaces:**
 
 - Consumes: `compare.compare_files`, `compare.Comparison` (`same`, `lines(show_all=...)`),
-  `compare.CompareError`; `render.render(docx, out_dir, *, profile=...) -> Rendering`,
-  `render.page_images(pdf, out_dir, *, dpi=...)`, `render.libreoffice_profile()`,
-  `render.RenderError`, `render.Page`; `render.process.work_folder(quiet_removal=True)`;
-  `check.check_file`, `check.Report` (`kind`, `findings`, `lines(name)`), `check.Kind`
-  (`is_chart`, `is_combined`); `tests.compare_helpers.drawn`; `tests.docx_helpers.copy_sample`.
+  `compare.CompareError`; `render.render(docx, out_dir, *, profile=...) -> Rendering`
+  (`pdf`, `page_count`, `pages`, `images`), `render.page_images(pdf, out_dir, *, dpi=...)`
+  (`out_dir` must exist; it writes `<pdf stem>-<page>.png`), `render.libreoffice_profile()`,
+  `render.LibreOfficeProfile`, `render.RenderError`, `render.Page`;
+  `render.process.work_folder(quiet_removal=True)`; `check.check_file`, `check.Report`
+  (`kind`, `findings`, `lines(name)`), `check.Kind` (`is_chart`, `is_combined`);
+  `tests.compare_helpers` (`drawn`, `last_chord_moved`, `SPACE`, `FINE`);
+  `tests.docx_helpers.copy_sample(folder, name, sample="keyed")`.
 - Produces: `commands.check.Drawn(page_count: int, pages: tuple[Page, ...])`,
   `commands.check.draw_file(docx: Path, *, profile: LibreOfficeProfile | None = None,
   images_to: Path | None = None) -> Drawn`, `commands.check.PAGES_PREFIX`, `PAGES_DPI`,
@@ -1964,7 +3067,11 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 The output, in order: the rule report exactly as today; then, with `--against`, a line
 `<file name> against <other file name>:` and `Comparison.lines()`; then, with `--pages`, a
-line `page images: <folder>`.
+line `page images: <folder>` whenever the folder holds a file, whatever the exit status.
+
+The keyed sample's first chord line is line 6 of the file (`CHORD_LINE = 5`) and ends
+`G/B   C`; `last_chord_moved` asserts that before it changes anything, and the lyric under
+it is `line 7 (Lorem ipsum)`, which the expected output below relies on.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1979,41 +3086,52 @@ no test starts LibreOffice or Ghostscript.
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import tempfile
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
 from songsheets import cli, render
 from songsheets.commands import check as check_command
-from songsheets.docx_io import Run, read_docx, to_bytes
-from songsheets.metrics import Face, text_width
-from tests.compare_helpers import drawn
+from songsheets.docx_io import read_docx
+from songsheets.render import LibreOfficeProfile
+from tests.compare_helpers import FINE, SPACE, drawn, last_chord_moved
 from tests.docx_helpers import copy_sample
 
 NAME = "Lorem Ipsum - G.docx"
-CHORD_LINE = 5
-"""The index of the keyed sample's first chord line, which ends ``G/B   C``."""
-
-SPACE = text_width(" ", 12.0, Face.BOLD)
-FINE = text_width(" ", 2.0, Face.BOLD)
-
-Draws = list[tuple[Path, Path | None]]
 
 
-def fake_draw(draws: Draws, error: Exception | None = None) -> Callable[..., check_command.Drawn]:
+@dataclass
+class Draws:
+    """What the stand-in renderer was asked for, and the profiles it was given."""
+
+    calls: list[tuple[Path, Path | None, object]] = field(default_factory=list)
+    profiles: list[object] = field(default_factory=list)
+
+    @property
+    def files(self) -> list[tuple[Path, Path | None]]:
+        """Each file asked for and the folder its images were asked to go in, in order."""
+        return [(docx, images_to) for docx, images_to, _ in self.calls]
+
+
+def fake_draw(
+    draws: Draws, error: Exception | None = None, fail_on: Path | None = None
+) -> Callable[..., check_command.Drawn]:
     """Return a stand-in for ``draw_file`` that notes each call and draws with the helper.
 
-    It writes one page image when asked for images, and raises ``error`` when given one.
+    It writes one page image when asked for images. It raises ``error`` for every file, or,
+    when ``fail_on`` is given, only for that file.
     """
 
     def draw_file(
         docx: Path, *, profile: object = None, images_to: Path | None = None
     ) -> check_command.Drawn:
-        draws.append((docx, images_to))
-        if error is not None:
+        draws.calls.append((docx, images_to, profile))
+        if error is not None and fail_on in (None, docx):
             raise error
         if images_to is not None:
             (images_to / f"{docx.stem}-1.png").write_bytes(b"png")
@@ -2022,38 +3140,20 @@ def fake_draw(draws: Draws, error: Exception | None = None) -> Callable[..., che
     return draw_file
 
 
-def last_chord_moved(source: Path, target: Path, *, fine: bool = False) -> Path:
-    """Write ``source`` as ``target`` with the first chord line's last chord further right.
-
-    One bold space further (3.34 pt), or with ``fine`` one 2 pt bold space (0.56 pt).
-    """
-    document = read_docx(source)
-    paragraph = document.paragraphs[0]
-    lines = list(paragraph.lines)
-    line = lines[CHORD_LINE]
-    run = line.runs[-1]
-    assert run.text.endswith("G/B   C")
-    runs: tuple[Run, ...]
-    if fine:
-        runs = (
-            replace(run, text=run.text[:-1]),
-            Run(" ", 2.0, bold=True),
-            Run("C", 12.0, bold=True),
-        )
-    else:
-        runs = (replace(run, text=run.text[:-1] + " C"),)
-    lines[CHORD_LINE] = replace(line, runs=(*line.runs[:-1], *runs))
-    changed = replace(document, paragraphs=(replace(paragraph, lines=tuple(lines)),))
-    target.write_bytes(to_bytes(changed))
-    return target
-
-
 @pytest.fixture
 def draws(monkeypatch: pytest.MonkeyPatch) -> Draws:
-    """Replace the renderer with the helper and return the list of its calls."""
-    calls: Draws = []
-    monkeypatch.setattr(check_command, "draw_file", fake_draw(calls))
-    return calls
+    """Replace the renderer and the LibreOffice profile; return what they were asked for."""
+    recorded = Draws()
+    sentinel = object()
+
+    @contextlib.contextmanager
+    def counting_profile() -> Iterator[object]:
+        recorded.profiles.append(sentinel)
+        yield sentinel
+
+    monkeypatch.setattr(render, "libreoffice_profile", counting_profile)
+    monkeypatch.setattr(check_command, "draw_file", fake_draw(recorded))
+    return recorded
 
 
 @pytest.fixture
@@ -2072,7 +3172,7 @@ def old_folder(tmp_path: Path) -> Path:
     return folder
 
 
-class TestAgainst:
+class TestRunAgainst:
     """Tests of ``sheets check <file> --against <other>``."""
 
     def test_a_copy_is_the_same(
@@ -2093,7 +3193,28 @@ class TestAgainst:
         out = capsys.readouterr().out.splitlines()
         assert code == 0
         assert out[-2:] == [f"{NAME} against {NAME}:", "the same"]
-        assert draws == [(path, None)]
+        assert draws.files == [(path, None)]
+
+    def test_a_sheet_with_rule_findings_against_its_own_copy_returns_one(
+        self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a sheet breaks a rule and is the same as the other file, the status is 1.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        name = "Lorem Ipsum - G (large print).docx"
+        path = copy_sample(tmp_path, name)
+        other = copy_sample(old_folder(tmp_path), name)
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(other)])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        assert code == 1
+        assert out[-2:] == [f"{name} against {name}:", "the same"]
+        assert "no rule breaks" not in out
 
     def test_one_moved_chord_is_reported_and_no_other(
         self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
@@ -2119,7 +3240,25 @@ class TestAgainst:
             f"  largest move: {moved}",
             "1 chord moved",
         ]
-        assert draws == [(path, None), (other, None)]
+        assert draws.files == [(path, None), (other, None)]
+
+    def test_both_files_are_drawn_with_one_profile_made_once(
+        self, tmp_path: Path, draws: Draws
+    ) -> None:
+        """When two files are compared, they should be drawn with one LibreOffice profile.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+
+        # Act
+        cli.main(["check", str(path), "--against", str(other)])
+
+        # Assert
+        assert len(draws.profiles) == 1
+        assert [profile for _, _, profile in draws.calls] == [draws.profiles[0]] * 2
 
     def test_a_smaller_move_is_counted_and_the_sheet_is_the_same(
         self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
@@ -2184,7 +3323,7 @@ class TestAgainst:
         captured = capsys.readouterr()
         assert code == 2
         assert captured.err.strip() == "sheets check: --all needs --against <other.docx>"
-        assert (captured.out, draws) == ("", [])
+        assert (captured.out, draws.calls) == ("", [])
 
     def test_a_lyrics_sheet_is_compared_without_drawing_the_other_file(
         self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
@@ -2204,8 +3343,10 @@ class TestAgainst:
         # Assert
         out = capsys.readouterr().out.splitlines()
         assert code == 1
+        assert f"{name} against {name}:" in out
         assert out[-1] != "the same"
-        assert draws == [(path, None)]
+        assert "line" in out[-1]
+        assert draws.files == [(path, None)]
 
     def test_a_combined_file_is_not_compared(
         self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
@@ -2245,8 +3386,33 @@ class TestAgainst:
         assert captured.out.splitlines()[-1] == "no rule breaks"
         assert f"{other}: could not read the file" in captured.err
 
+    def test_a_file_that_is_not_a_word_file_is_named(
+        self, tmp_path: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the other file is not a Word file, the rules should print and the status be 2.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+        other = old_folder(tmp_path) / NAME
+        other.write_bytes(b"not a zip")
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(other)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out.splitlines()[-1] == "no rule breaks"
+        assert str(other) in captured.err
+
     def test_a_render_failure_is_met_once(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self,
+        tmp_path: Path,
+        draws: Draws,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """When the render fails, the findings should print, the status be 2, one try made.
 
@@ -2255,9 +3421,8 @@ class TestAgainst:
         # Arrange
         path = copy_sample(tmp_path, NAME)
         other = last_chord_moved(path, old_folder(tmp_path) / NAME)
-        calls: Draws = []
         failure = render.RenderError("LibreOffice was not found")
-        monkeypatch.setattr(check_command, "draw_file", fake_draw(calls, failure))
+        monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure))
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other)])
@@ -2267,7 +3432,62 @@ class TestAgainst:
         assert code == 2
         assert captured.out.splitlines()[-1] == "no rule breaks"
         assert "the page count needs a rendered file: LibreOffice was not found" in captured.err
-        assert calls == [(path, None)]
+        assert draws.files == [(path, None)]
+
+    def test_a_render_failure_of_the_other_file_alone(
+        self,
+        tmp_path: Path,
+        draws: Draws,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When only the other file fails to render, the rules print first and the status is 2.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        failure = render.RenderError("LibreOffice timed out")
+        monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure, fail_on=other))
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(other)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.out.splitlines()[-1] == "no rule breaks"
+        assert (
+            f"{other}: the comparison needs a rendered file: LibreOffice timed out" in captured.err
+        )
+        assert draws.files == [(path, None), (other, None)]
+
+    def test_an_unexpected_error_while_comparing_prints_a_traceback(
+        self,
+        tmp_path: Path,
+        draws: Draws,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When drawing the other file fails unexpectedly, the status is 2 and a traceback prints.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+        other = last_chord_moved(path, old_folder(tmp_path) / NAME)
+        failure = RuntimeError("boom")
+        monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure, fail_on=other))
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(other)])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert f"{other}: the comparison failed: RuntimeError: boom" in captured.err
+        assert "Traceback (most recent call last)" in captured.err
 
     def test_the_plain_check_does_not_use_the_shared_renderer(
         self, tmp_path: Path, draws: Draws, monkeypatch: pytest.MonkeyPatch
@@ -2284,10 +3504,10 @@ class TestAgainst:
         code = cli.main(["check", str(path)])
 
         # Assert
-        assert (code, draws) == (0, [])
+        assert (code, draws.calls) == (0, [])
 
 
-class TestPages:
+class TestRunPages:
     """Tests of ``sheets check <file> --pages``."""
 
     def test_images_go_into_a_new_temporary_folder_that_is_printed(
@@ -2313,7 +3533,7 @@ class TestPages:
         assert folder.name.startswith(check_command.PAGES_PREFIX)
         assert [image.name for image in folder.iterdir()] == ["Lorem Ipsum - G-1.png"]
         assert list(songs.iterdir()) == [path]
-        assert draws == [(path, folder)]
+        assert draws.files == [(path, folder)]
 
     def test_the_other_files_pages_go_into_the_against_folder(
         self, tmp_path: Path, temp: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
@@ -2338,10 +3558,70 @@ class TestPages:
             str(Path("against") / "Lorem Ipsum - G-1.png"),
         ]
 
+    def test_a_lyrics_sheet_writes_no_against_folder(
+        self, tmp_path: Path, temp: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a lyrics sheet is compared with --pages, the other file is not drawn.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        name = "Lorem Ipsum - lyrics.docx"
+        path = copy_sample(tmp_path, name, "lyrics")
+        other = copy_sample(old_folder(tmp_path), name, "congregation")
+
+        # Act
+        cli.main(["check", str(path), "--against", str(other), "--pages"])
+
+        # Assert
+        folder = Path(capsys.readouterr().out.splitlines()[-1].removeprefix("page images: "))
+        assert [image.name for image in folder.iterdir()] == ["Lorem Ipsum - lyrics-1.png"]
+
+    def test_the_folder_is_kept_and_printed_when_the_other_file_is_missing(
+        self, tmp_path: Path, temp: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the other file is missing, the sheet's image should still be kept and printed.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+        other = tmp_path / "old" / NAME
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(other), "--pages"])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        folder = Path(out[-1].removeprefix("page images: "))
+        assert code == 2
+        assert [image.name for image in folder.iterdir()] == ["Lorem Ipsum - G-1.png"]
+
+    def test_the_folder_is_kept_and_printed_for_a_combined_file(
+        self, tmp_path: Path, temp: Path, draws: Draws, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a combined file cannot be compared, its image should still be kept and printed.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, "11-22-26 chords.docx")
+        other = copy_sample(old_folder(tmp_path), NAME)
+
+        # Act
+        code = cli.main(["check", str(path), "--against", str(other), "--pages"])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        folder = Path(out[-1].removeprefix("page images: "))
+        assert code == 2
+        assert [image.name for image in folder.iterdir()] == ["11-22-26 chords-1.png"]
+
     def test_no_folder_is_left_when_the_render_fails(
         self,
         tmp_path: Path,
         temp: Path,
+        draws: Draws,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -2352,7 +3632,7 @@ class TestPages:
         # Arrange
         path = copy_sample(tmp_path, NAME)
         failure = render.RenderError("LibreOffice was not found")
-        monkeypatch.setattr(check_command, "draw_file", fake_draw([], failure))
+        monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure))
 
         # Act
         code = cli.main(["check", str(path), "--pages"])
@@ -2361,6 +3641,36 @@ class TestPages:
         assert code == 2
         assert "page images:" not in capsys.readouterr().out
         assert not [f for f in temp.iterdir() if f.name.startswith(check_command.PAGES_PREFIX)]
+
+    def test_a_folder_that_cannot_be_made_is_a_failure_to_check(
+        self,
+        tmp_path: Path,
+        draws: Draws,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When the page images folder cannot be made, the status should be 2 with the reason.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, NAME)
+
+        def no_folder(prefix: str) -> str:
+            raise OSError("the disk is full")
+
+        monkeypatch.setattr(tempfile, "mkdtemp", no_folder)
+
+        # Act
+        code = cli.main(["check", str(path), "--pages"])
+
+        # Assert
+        captured = capsys.readouterr()
+        assert code == 2
+        assert captured.err.strip() == (
+            "sheets check: could not make a folder for the page images: the disk is full"
+        )
+        assert (captured.out, draws.calls) == ("", [])
 
 
 class TestDrawFile:
@@ -2371,6 +3681,9 @@ class TestDrawFile:
     ) -> None:
         """When images are asked for, draw_file should render once and write them there.
 
+        The profile it is given reaches the render, and the render's work folder is outside
+        the test's folder and gone afterward.
+
         Function under test: :func:`songsheets.commands.check.draw_file`
         """
         # Arrange
@@ -2378,9 +3691,12 @@ class TestDrawFile:
         images = tmp_path / "images"
         images.mkdir()
         pages = drawn(read_docx(path))
+        profile = LibreOfficeProfile(tmp_path / "profile")
         seen: list[tuple[str, object]] = []
+        work: list[Path] = []
 
         def fake_render(docx: Path, out_dir: Path, **kwargs: object) -> render.Rendering:
+            work.append(out_dir)
             seen.append(("render", kwargs.get("profile")))
             return render.Rendering(out_dir / f"{docx.stem}.pdf", 1, pages, ())
 
@@ -2392,14 +3708,16 @@ class TestDrawFile:
         monkeypatch.setattr(render, "page_images", fake_images)
 
         # Act
-        result = check_command.draw_file(path, profile=None, images_to=images)
+        result = check_command.draw_file(path, profile=profile, images_to=images)
 
         # Assert
         assert result == check_command.Drawn(1, pages)
         assert seen == [
-            ("render", None),
+            ("render", profile),
             ("images", ("Lorem Ipsum - G.pdf", images, check_command.PAGES_DPI)),
         ]
+        assert tmp_path not in work[0].parents
+        assert not work[0].exists()
 
     def test_no_images_are_written_unless_asked(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2425,6 +3743,62 @@ class TestDrawFile:
 
         # Assert
         assert result == check_command.Drawn(2, ())
+
+
+class TestDrawings:
+    """Tests of :class:`songsheets.commands.check._Drawings`."""
+
+    def test_a_file_that_failed_is_drawn_once_and_the_same_error_is_raised_again(
+        self, draws: Draws, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a file's draw failed, asking for it again should raise the error, not retry.
+
+        Function under test: :meth:`songsheets.commands.check._Drawings.draw`
+        """
+        # Arrange
+        failure = render.RenderError("LibreOffice was not found")
+        monkeypatch.setattr(check_command, "draw_file", fake_draw(draws, failure))
+        drawings = check_command._Drawings()
+        path = Path("Lorem Ipsum - G.docx")
+
+        # Act
+        with pytest.raises(render.RenderError) as first:
+            drawings.draw(path)
+        with pytest.raises(render.RenderError) as second:
+            drawings.draw(path)
+
+        # Assert
+        assert first.value is second.value is failure
+        assert draws.files == [(path, None)]
+
+    def test_a_profile_folder_that_cannot_be_removed_is_logged_not_raised(
+        self,
+        tmp_path: Path,
+        draws: Draws,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """When the profile folder cannot be removed on close, close should log it and go on.
+
+        Function under test: :meth:`songsheets.commands.check._Drawings.close`
+        """
+
+        # Arrange
+        @contextlib.contextmanager
+        def stuck_profile() -> Iterator[object]:
+            yield object()
+            raise OSError("the folder is in use")
+
+        monkeypatch.setattr(render, "libreoffice_profile", stuck_profile)
+        drawings = check_command._Drawings()
+        drawings.draw(copy_sample(tmp_path, NAME))
+
+        # Act
+        with caplog.at_level(logging.WARNING):
+            drawings.close()
+
+        # Assert
+        assert [record.getMessage() for record in caplog.records] == ["profile-folder-left"]
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -2435,8 +3809,8 @@ Run:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_check_against.py -q --no-testmon
 ```
 
-Expected: every test fails or errors: `AttributeError` for `draw_file` and `Drawn`, which
-`songsheets.commands.check` does not have yet.
+Expected: every test fails or errors: `AttributeError` for `draw_file`, `Drawn` or
+`_Drawings`, which `songsheets.commands.check` does not have yet.
 
 - [ ] **Step 3: Write the command**
 
@@ -2455,9 +3829,12 @@ handled as a render failure.
 each chord that moved more than 0.8 pt, the largest move, a count of the smaller moves
 (``--all`` lists them), and the chords and lines only one of the two has. A chart is compared
 as LibreOffice draws it; a lyrics sheet by its lines. ``--pages`` also writes one image of
-each page into a new temporary folder, which is kept and whose path is printed; with
-``--against`` the other file's pages go into a folder named ``against`` inside it. With
-either option each file is rendered once, and both share one LibreOffice profile.
+each page into a new temporary folder. The other file's pages go into a folder named
+``against`` inside it, but only when that file is drawn, which is not the case for a lyrics
+sheet or when the two files are byte for byte the same. The folder is kept and its path
+printed (``page images: <folder>``, last, whatever the exit status) whenever it holds at
+least one file; a folder that holds none is removed. With either option each file is
+rendered once, and both share one LibreOffice profile.
 
 Exit status, as the repository's other checks: 0 when the sheet passes (and, with
 ``--against``, is the same as the other file), 1 when it breaks a rule or differs, 2 when it
@@ -2620,7 +3997,9 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--pages",
         action="store_true",
-        help="also write an image of each page into a new temporary folder and print its path",
+        help="also write an image of each page into a new temporary folder and print its "
+        "path; the other file's pages (--against) go in its 'against' folder, but only when "
+        "that file is drawn, which a lyrics sheet is not, nor two files that are the same",
     )
 
 
@@ -2669,6 +4048,7 @@ def _compared(
         return None
 
     def draw(docx: Path) -> tuple[render.Page, ...]:
+        """Draw one file for the comparison; the other file's images go in ``against``."""
         images = pages_folder
         if images is not None and docx != path:
             images = images / AGAINST_FOLDER
@@ -2681,7 +4061,29 @@ def _compared(
         _cannot_check(str(error))
     except (render.RenderError, OSError) as error:
         _cannot_check(f"{other}: the comparison needs a rendered file: {error}")
+    except Exception as error:
+        # Anything else is a fault in this program, not a difference: show where, return None.
+        _cannot_check(f"{other}: the comparison failed: {type(error).__name__}: {error}")
+        traceback.print_exc()
     return None
+
+
+def _finish_pages(folder: Path) -> None:
+    """Print the page images folder if it holds a file; otherwise remove it, empty or not made.
+
+    An empty ``against`` folder inside it is removed first, so it never keeps the folder.
+    """
+    with contextlib.suppress(OSError):
+        (folder / AGAINST_FOLDER).rmdir()
+    try:
+        kept = any(path.is_file() for path in folder.rglob("*"))
+    except OSError:
+        kept = True  # what cannot be listed is not removed
+    if kept:
+        print(f"page images: {folder}")
+    else:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -2731,15 +4133,11 @@ def _run(args: argparse.Namespace) -> int:
                 print(text)
             if not comparison.same:
                 status = 1
-        if pages_folder is not None:
-            print(f"page images: {pages_folder}")
         return status
     finally:
         drawings.close()
         if pages_folder is not None:
-            # Nothing was drawn into it: do not leave an empty folder behind.
-            with contextlib.suppress(OSError):
-                pages_folder.rmdir()
+            _finish_pages(pages_folder)
 
 
 COMMAND = Command(
@@ -2768,8 +4166,8 @@ Run:
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_check_against.py tests/unit/test_command_check.py tests/unit/test_cli.py tests/fitness -q --no-testmon
 ```
 
-Expected: all pass (15 tests in `test_command_check_against.py`; the two existing files
-unchanged and passing). Then:
+Expected: all pass (26 tests in `test_command_check_against.py`; the two existing
+files unchanged and passing). Then:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy
@@ -2810,12 +4208,16 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ### Task 6: The comparison on real renders
 
+**Depends on:** Tasks 1 to 5.
+
 This task adds tests only. They pin, on files LibreOffice and Ghostscript really render,
 the facts the earlier tasks rest on, and the 12.4 rows that name real positions. They are
-expected to pass as soon as they are written. **If one fails, stop and report it; do not
-change a pinned value or the code to make it pass.** A failure here means the renderer on
-this machine draws something differently from 2026-12-10, and that is a finding for the
-user.
+expected to pass as soon as they are written. **If one fails, stop and report it.** The
+cause is either the renderer on this machine drawing something differently from
+2026-12-10, or a defect in Tasks 1 to 5. A defect is fixed in the task that owns it, with a
+unit test there. A pinned value (the 2.5 pt allowance, the two numbers-chart chords and
+their bounds) is never changed to make a test pass: a value that no longer holds is a
+finding for the user.
 
 **Files:**
 
@@ -2823,12 +4225,16 @@ user.
 
 **Interfaces:**
 
-- Consumes: `compare.chart_rows`, `compare.compare_rows`, `compare.Comparison`,
-  `compare.Row`; `compose.keyed_chart(song, keys)`, `compose.numbers_chart(song)` (each
-  returns a `Built` with `.document`); `chordpro.read_file(path) -> Song`;
-  `render.convert`, `render.characters`, `render.libreoffice_profile`; `cli.main`;
-  `profile.CCLI_LICENSE_ENV` and `tests.compose_helpers.LICENSE` (the chart builders read
-  the license number from the environment).
+- Consumes: `compare.chart_rows`, `compare.compare_rows`, `compare.Comparison` (`over`,
+  `largest`, `lines_added`, `moved`), `compare.Row`; `check.numbered_lines`;
+  `compose.keyed_chart(song, keys)`, `compose.numbers_chart(song)` (each returns a `Built`
+  with `.document`); `chordpro.read_file(path) -> Song`; `docx_io.read_docx`, `to_bytes`,
+  `Document`, `Line`, `Run`; `render.convert`, `render.characters`,
+  `render.libreoffice_profile`, `render.LibreOfficeProfile`, `render.Page`; `cli.main`;
+  `profile.ALLOWANCE`, `profile.CCLI_LICENSE_ENV` and `tests.compose_helpers.LICENSE` (the
+  chart builders read the license number from the environment);
+  `tests.compare_helpers` (`drawn`, `last_chord_moved`); `tests.chart_helpers` (`chart`,
+  `chord_line`, `lyric`); `tests.docx_helpers` (`FIXTURES`, `copy_sample`).
 - Produces: nothing other plans use.
 
 - [ ] **Step 1: Write the tests**
@@ -2857,10 +4263,11 @@ import pytest
 from songsheets import chordpro, cli, compose
 from songsheets.check import numbered_lines
 from songsheets.compare import Comparison, Row, chart_rows, compare_rows
-from songsheets.docx_io import Document, Line, read_docx, to_bytes
-from songsheets.profile import CCLI_LICENSE_ENV
+from songsheets.docx_io import Document, Line, Run, read_docx, to_bytes
+from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV
 from songsheets.render import LibreOfficeProfile, Page, characters, convert, libreoffice_profile
-from tests.chart_helpers import chart, chord_line, lyric
+from tests.chart_helpers import chart, chord_line, label, lyric
+from tests.compare_helpers import drawn, last_chord_moved
 from tests.compose_helpers import LICENSE
 from tests.docx_helpers import FIXTURES, copy_sample
 
@@ -2871,12 +4278,15 @@ SAMPLE_ALLOWANCE = 2500
 """How far a rebuilt chord may sit from the hand-made sample's, in millipoints (spec section
 5 rule 7): 2.5 pt."""
 
-NUMBERS_CHORDS_AFTER_THE_WORDS = {("line 31 (Dolor sit)", "4"), ("line 67 (Totam rem)", "1/3")}
+NUMBERS_CHORDS_AFTER_THE_WORDS = {
+    ("line 31 (Dolor sit)", "4"): 3200,
+    ("line 67 (Totam rem)", "1/3"): 2900,
+}
 """The numbers sample's two chords after a line's last word, which the build places by the
-rule 8 distance measured on letter chords (the compose plan's Task 8 pins the same two)."""
-
-NUMBERS_CHORDS_AFTER_THE_WORDS_LARGEST_MOVE = 3200
-"""The bound on those two: 3.14 pt and 2.75 pt were measured on 2026-12-10."""
+rule 8 distance measured on letter chords (the compose plan's Task 8 pins the same two), each
+with the most it may sit from the sample's, in millipoints. This is the rendered distance
+from the nearest letter, which is why it differs from the 2780 in
+``tests/unit/test_compose_samples.py``, measured from the sample's chord."""
 
 
 @pytest.fixture(scope="module")
@@ -2906,19 +4316,70 @@ def split_pairs(document: Document, pages: tuple[Page, ...]) -> int:
     """Count the lines drawn higher on the page than the line before them.
 
     That happens once for each line that starts a new column: the line before it ended the
-    last one. The characters are walked in the file's order, white space left out.
+    last one. The characters are walked in the file's order, white space left out, so this is
+    for a document with no empty line (an empty line has no character to find).
     """
-    drawn = [char for page in pages for char in page.chars if not char.text.isspace()]
+    drawn_chars = [char for page in pages for char in page.chars if not char.text.isspace()]
     tops: list[int] = []
     at = 0
     for numbered in numbered_lines(document):
         count = sum(1 for run in numbered.line.runs for c in run.text if not c.isspace())
-        tops.append(drawn[at].baseline)
+        tops.append(drawn_chars[at].baseline)
         at += count
     return sum(1 for before, after in itertools.pairwise(tops) if after < before)
 
 
-class TestSamplesRebuilt:
+def lorem_pairs(lead: int) -> Document:
+    """Return ``lead`` lyric lines, then 40 chord lines each over a lyric line."""
+    lines: list[Line] = [lyric("Lorem ipsum")] * lead
+    for _ in range(40):
+        lines += [chord_line("G      C"), lyric("Lorem ipsum dolor sit amet")]
+    return chart(*lines)
+
+
+class TestChartRowsRendered:
+    """Tests of :func:`songsheets.compare.chart_rows` on rendered pages."""
+
+    def test_a_flat_a_superscript_and_a_fine_space_are_read_where_the_metrics_put_them(
+        self, tmp_path: Path, profile: LibreOfficeProfile
+    ) -> None:
+        """When a chord line has a flat, a superscript and a fine space, each mark should be right.
+
+        Each mark starts within 0.8 pt of where the font metrics put it.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        flat = chr(0x266D)
+        chords = Line(
+            runs=(
+                Run("A", 12.0, bold=True),
+                Run("7", 12.0, bold=True, superscript=True),
+                Run("  B", 12.0, bold=True),
+                Run(flat, 12.0, bold=True, font="Segoe UI Symbol"),
+                Run(" ", 2.0, bold=True),
+                Run("   C", 12.0, bold=True),
+            ),
+            break_size=12.0,
+            break_bold=True,
+        )
+        document = chart(label("Verse 1"), chords, lyric("Lorem ipsum dolor sit amet"))
+        expected = chart_rows(document, drawn(document), "expected.docx")
+
+        # Act
+        rows = rendered_rows(document, tmp_path, "flat.docx", profile)
+
+        # Assert
+        assert [(row.kind, row.key) for row in rows] == [(row.kind, row.key) for row in expected]
+        marks = [(mark.name, mark.left) for row in rows for mark in row.marks]
+        wanted = [(mark.name, mark.left) for row in expected for mark in row.marks]
+        assert [name for name, _ in marks] == [name for name, _ in wanted]
+        assert all(
+            abs(left - at) <= ALLOWANCE for (_, left), (_, at) in zip(marks, wanted, strict=True)
+        )
+
+
+class TestCompareRowsRendered:
     """The Lorem samples against the charts built from their source (spec section 12.4)."""
 
     def test_the_keyed_chart_is_within_the_sample_allowance(
@@ -2930,17 +4391,20 @@ class TestSamplesRebuilt:
         """
         # Arrange
         monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
-        sample = read_docx(FIXTURES / "lorem-sample-keyed.docx")
+        fixture = FIXTURES / "lorem-sample-keyed.docx"
+        sample = chart_rows(
+            read_docx(fixture),
+            characters(convert(fixture, tmp_path, "pdf", profile=profile)),
+            "sample.docx",
+        )
         built = compose.keyed_chart(chordpro.read_file(SOURCE), ("G",)).document
 
         # Act
-        result = compare_rows(
-            rendered_rows(sample, tmp_path, "sample.docx", profile),
-            rendered_rows(built, tmp_path, "built.docx", profile),
-        )
+        result = compare_rows(sample, rendered_rows(built, tmp_path, "built.docx", profile))
 
         # Assert
         assert replace(result, moved=()) == Comparison()
+        assert result.over()
         assert result.largest <= SAMPLE_ALLOWANCE
 
     def test_the_numbers_chart_is_within_the_sample_allowance(
@@ -2952,32 +4416,25 @@ class TestSamplesRebuilt:
         """
         # Arrange
         monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
-        sample = read_docx(FIXTURES / "lorem-sample-numbers.docx")
+        fixture = FIXTURES / "lorem-sample-numbers.docx"
+        sample = chart_rows(
+            read_docx(fixture),
+            characters(convert(fixture, tmp_path, "pdf", profile=profile)),
+            "sample.docx",
+        )
         built = compose.numbers_chart(chordpro.read_file(SOURCE)).document
 
         # Act
-        result = compare_rows(
-            rendered_rows(sample, tmp_path, "sample.docx", profile),
-            rendered_rows(built, tmp_path, "built.docx", profile),
-        )
+        result = compare_rows(sample, rendered_rows(built, tmp_path, "built.docx", profile))
 
         # Assert
         assert replace(result, moved=()) == Comparison()
-        far = {(move.place, move.name) for move in result.over(SAMPLE_ALLOWANCE)}
-        assert far == NUMBERS_CHORDS_AFTER_THE_WORDS
-        assert result.largest <= NUMBERS_CHORDS_AFTER_THE_WORDS_LARGEST_MOVE
-
-
-class TestColumns:
-    """A chord line at the bottom of one column with its lyric at the top of the next."""
-
-    @staticmethod
-    def _pairs(lead: int) -> Document:
-        """Return ``lead`` lyric lines, then 40 chord lines each over a lyric line."""
-        lines: list[Line] = [lyric("Lorem ipsum")] * lead
-        for _ in range(40):
-            lines += [chord_line("G      C"), lyric("Lorem ipsum dolor sit amet")]
-        return chart(*lines)
+        assert result.over()
+        far = {
+            (move.place, move.name): abs(move.millipoints) for move in result.over(SAMPLE_ALLOWANCE)
+        }
+        assert far.keys() == NUMBERS_CHORDS_AFTER_THE_WORDS.keys()
+        assert all(far[key] <= bound for key, bound in NUMBERS_CHORDS_AFTER_THE_WORDS.items())
 
     def test_a_pair_split_by_the_column_break_shows_no_move(
         self, tmp_path: Path, profile: LibreOfficeProfile
@@ -2987,10 +4444,10 @@ class TestColumns:
         One more line at the top moves every pair down a line, so in exactly one of the two
         charts the column ends on a chord line.
 
-        Function under test: :func:`songsheets.compare.chart_rows`
+        Function under test: :func:`songsheets.compare.compare_rows`
         """
         # Arrange
-        plain, shifted = self._pairs(0), self._pairs(1)
+        plain, shifted = lorem_pairs(0), lorem_pairs(1)
         plain_pages = drawn_pages(plain, tmp_path, "plain.docx", profile)
         shifted_pages = drawn_pages(shifted, tmp_path, "shifted.docx", profile)
 
@@ -3003,11 +4460,14 @@ class TestColumns:
         # Assert
         assert split_pairs(plain, plain_pages) == 1
         assert split_pairs(shifted, shifted_pages) == 1
-        assert result.moved == ()
+        assert result == Comparison(lines_added=result.lines_added, moved=result.moved)
+        # Positions are in steps of 0.01 pt, so a move of a step between two columns is not
+        # a real move.
+        assert result.over() == ()
         assert len(result.lines_added) == 1
 
 
-class TestCommand:
+class TestRunRendered:
     """``sheets check --against --pages`` with the real renderer."""
 
     def test_one_moved_chord_and_the_page_images(
@@ -3028,19 +4488,7 @@ class TestCommand:
         songs.mkdir()
         old.mkdir()
         path = copy_sample(songs, "Lorem Ipsum - G.docx")
-        document = read_docx(path)
-        lines = list(document.paragraphs[0].lines)
-        run = lines[5].runs[-1]
-        assert run.text.endswith("G/B   C")
-        lines[5] = replace(
-            lines[5], runs=(*lines[5].runs[:-1], replace(run, text=run.text[:-1] + " C"))
-        )
-        other = old / "Lorem Ipsum - G.docx"
-        other.write_bytes(
-            to_bytes(
-                replace(document, paragraphs=(replace(document.paragraphs[0], lines=tuple(lines)),))
-            )
-        )
+        other = last_chord_moved(path, old / "Lorem Ipsum - G.docx")
 
         # Act
         code = cli.main(["check", str(path), "--against", str(other), "--pages"])
@@ -3064,13 +4512,13 @@ class TestCommand:
 
 - [ ] **Step 2: Run the tests**
 
-Run (about 20 seconds):
+Run (allow a minute; it starts LibreOffice several times):
 
 ```bash
 python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_compare_rendered.py -q --no-testmon
 ```
 
-Expected: `4 passed`. Then:
+Expected: `5 passed`. Then:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run mypy
@@ -3094,7 +4542,8 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## After the last task
 
-- [ ] Run the whole gate once, each line as `.claude/gate.json` lists it:
+- [ ] Run the whole gate once: the lines of `.claude/gate.json`, with testmon off so every
+  test runs:
 
 ```bash
 uv run ruff format --check .
@@ -3135,14 +4584,36 @@ rm -r "$tmp"
 rm -r "<the folder printed after 'page images:'>"
 ```
 
-- [ ] Update the spec's section 11 table: in the row for "The chart comparison
-  (`songsheets.compare`) and `sheets check --against`, `--all` and `--pages`", change the
-  State from `Planned` to `Built`. In section 14 ("Resume state and next steps"), move that
-  piece from "planned, not built" to the built list, and change the first line under "What
-  to do next" to name the `sheets meta` and `sheets build` plans. In the spec's Status line,
-  add the comparison to what is built. In `README.md`'s Status table, add
-  "comparing two sheets (`compare`)" to the libraries built and note that `sheets check`
-  now takes `--against` and `--pages`. Commit:
+- [ ] Update the spec, `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`,
+  and the README. These are the edits, each one line or a few:
+
+  1. Section 11's table: in the row "The chart comparison (`songsheets.compare`) and
+     `sheets check --against`, `--all` and `--pages`", change the State from `Planned` to
+     `Built`.
+  2. The Status line at the top: replace "The plan for the chart comparison and `sheets
+     check --against` is written (2026-12-10) and not yet built." with "The chart
+     comparison and `sheets check --against`, `--all` and `--pages` are built (the date)."
+  3. Section 6's table: in the row "Chord positions vs. source", change the last cell to
+     "Works (`songsheets.compare`; `verify_pdf.py` was the prototype); 0.01 pt resolution".
+     In the row "Round trip", change the last cell to "The comparison is built
+     (`songsheets.compare`); the import-and-build round trip itself comes with `sheets
+     import`".
+  4. Section 14: change "Last updated" to the date. In "Built and merged", add the chart
+     comparison to the list and change the last sentence to "Two commands run today:
+     `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` and `sheets
+     paragraphs <notes file>`." Delete the whole "Planned, not built" paragraph. Under
+     "What to do next", delete item 1 and renumber the rest from 1; in the item for the
+     `sheets build` plan, keep the sentence about the comparison plan's "For sibling
+     plans" section. Leave the "Found on 2026-12-10" list as it is.
+  5. `README.md`, the Status table's second row: add "comparing two sheets (`compare`)" to
+     the libraries built, and change "`sheets check` (step 8, the rules part)" to "`sheets
+     check` (step 8, and step 2's `--against` and `--pages`)".
+
+  Do not change the wording of section 12.4's rows. One of them does not hold as written
+  and is the user's to decide (see open question 7).
+
+  Run `uv run pre-commit run markdownlint-cli2 --files
+  docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md README.md`, then commit:
 
 ```bash
 git add docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md README.md
@@ -3158,21 +4629,21 @@ git commit -m "docs: mark the chart comparison and check --against built"
 |---|---|
 | 4.3 `check --against`: list each chord that moved more than 0.8 pt, give the largest move, count the smaller ones | Task 3 (`Comparison.over`, `largest`, `lines`), Task 5 |
 | 4.3 `--all` lists the smaller moves too | Task 3 (`lines(show_all=True)`), Task 5 |
-| 4.3 `--pages`: page images in a new temporary folder whose path is printed, never in a song or service folder | Task 5 (`TestPages`), Task 6 (`TestCommand`) |
+| 4.3 `--pages`: page images in a new temporary folder whose path is printed, never in a song or service folder | Task 5 (`TestRunPages`), Task 6 (`TestRunRendered`) |
 | 4.3 exit status 0, 1, 2 | Task 5; extended to "differs" by design decision 11 (open question 1) |
 | 4.3 "When the file already exists": the same code compares rendered files; "3 chords moved, 1 line changed" or "is the same" | Task 3 (`summary`, `same`), Task 4 (`compare_files`); `sheets build` calls it in its own plan |
-| 4.3 a lyrics sheet is compared the same way, by its lines | Task 1 (`text_rows`), Task 4 (`chart=False`), Task 5 (`test_a_lyrics_sheet_is_compared_without_drawing_the_other_file`) |
+| 4.3 a lyrics sheet is compared the same way, by its lines | Task 1 (`text_rows`), Task 4 (`chart=False`), Task 5 (the lyrics sheet test of `TestRunAgainst`) |
 | 5 rule 7: LibreOffice is the reference renderer; 0.8 pt and 2.5 pt | Global Constraints; Task 6 |
-| 5 rule 8: a tie between two letters goes to the earlier | Task 3 (`_anchor`) |
+| 5 rule 8: a tie between two letters goes to the earlier | Task 3 (`_anchor`, pinned by a test with a chord midway between two letters) |
 | 6 "Chord positions vs. source": render both, read character positions, compare; list everything over 0.8 pt | Tasks 2 to 5 |
 | 6 "Round trip" needs: any body size, real column edges, one page at a time | Task 2: sizes are never read, columns come from `PageSetup`, and positions are joined to lines in the file's order, so pages need no merging |
-| 8, the 295 pt row: pair lines within one column and page only | Task 2 (`_column_left`), Task 3 (`test_a_chord_and_its_lyric_in_different_columns_show_no_move`), Task 6 (`TestColumns`). Stronger than the spec's wording: a pair split by the column break is still compared, with each line measured from its own column |
+| 8, the 295 pt row: pair lines within one column and page only | Task 2 (`_Columns`, and the column test parametrized over a pair split across columns), Task 3 (the one end-to-end check through `compare_rows`), Task 6 (a real render). Stronger than the spec's wording: a pair split by the column break is still compared, with each line measured from its own column |
 | 7.1: no more than the first two words of a line in any output | `line_place` everywhere; chord names and distances otherwise |
 | 12.4 "a chart and a copy with one chord moved 3 pt: reports that chord and no other" | Task 3, Task 5, Task 6 (one bold space, 3.34 pt) |
-| 12.4 "one chord moved 0.5 pt and one moved 0.9 pt; the same with `--all`" | Task 3 (`TestComparison`: 0.56 pt and 3.34 pt, and a move of exactly the allowance), Task 5 (a 2 pt fine space, 0.56 pt, counted then listed with `--all`) |
-| 12.4 two-column chart whose first column ends with a chord line | Task 3 (unit), Task 6 (`TestColumns`, real render) |
+| 12.4 "one chord moved 0.5 pt and one moved 0.9 pt; the same with `--all`" | Task 3 (a move of 0.56 pt out of `compare_rows`, a move of exactly the allowance and one a thousandth of a point past it), Task 5 (a 2 pt fine space, 0.56 pt, counted then listed with `--all`) |
+| 12.4 two-column chart whose first column ends with a chord line | Task 2 and Task 3 (unit), Task 6 (`TestCompareRowsRendered`, real render) |
 | 12.4 "a copy with one word changed; with one chord added; with one chord removed" | Task 3 |
-| 12.4 samples rebuilt, "against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed" | Task 6 (`TestSamplesRebuilt`); the numbers chart's two chords after the words are pinned, as in the compose plan's Task 8 |
+| 12.4 samples rebuilt, "against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed" | Task 6 (`TestCompareRowsRendered`). The keyed sample meets the row. The numbers sample does not as written: two chords after a line's last word sit 3.14 pt and 2.75 pt from the build, the same two the compose plan's Task 8 pins. They are pinned here with a bound each; open question 7 |
 | 12.4 samples rebuilt, "every chord within 0.8 pt of its syllable"; the "Rendered positions" row | Not here: the `sheets build` plan (see Scope) |
 | 12.4 `check` on a file that is not there | Already built (rule checker plan); Task 5 adds the same for `<other.docx>` |
 
@@ -3189,21 +4660,29 @@ Each has the answer this plan builds. A different answer is a small change, name
    setup is not seen, so `build` will call such a file "the same" and leave it alone.
    Adding a count of lines whose formats differ is a new comparison of the two documents'
    runs in `compare_rows`, about one task.
-3. **A changed line's chords are not compared** (design decision 8). The other choice,
-   comparing them anyway, reports a move for every chord after the changed word.
-4. **Words of a cue written on a chord line count as chords** in the comparison, so a cue
-   that moves or changes is reported as a chord that moved, was added or was removed. They
-   are placed like chords in the song source (`[*cresc.]`), so this follows the spec.
-   Leaving cues out is a filter on italic runs in `_marks`.
+3. **A changed line's chords are not compared** (design decision 8), and one sentence
+   covers every kind of changed line. The other choice, comparing them anyway, reports a
+   move for every chord after a changed word.
+4. **Words of a cue written on a chord line count as chords** in the comparison, over a
+   lyric and on a chord-only line alike, so a cue that moves or changes is reported as a
+   chord that moved, was added or was removed. They are placed like chords in the song
+   source (`[*cresc.]`), so this follows the spec. Leaving cues out is a filter on italic
+   runs in `_marks`.
 5. **Combined files are refused for now** (see Scope). The `sheets service` plan adds them.
 6. **`--pages` images are 100 dots per inch and the folder is never removed by the tool.**
    Windows clears the temporary folder in its own time. A different size is the one
    constant `PAGES_DPI`.
+7. **The numbers sample is not within 2.5 pt of its rebuild** (section 12.4, the samples
+   row). Two chords after a line's last word are 3.14 pt and 2.75 pt away, as the compose
+   plan already found. This plan pins them as known exceptions and leaves the spec's row
+   as it is. The choices: reword the row to name the exception, re-place those two chords
+   in the sample and the fixture, or change how the build places a chord after the last
+   word.
 
 ## Resume State
 
-- Last completed task: none (plan written 2026-12-10, not started)
-- Commit SHA: the commit that added this plan
+- Last completed task: none (plan written 2026-12-10 at `93bc7da`, reviewed the same day, not started)
+- Commit SHA: `93bc7da` plus the review commit
 - Checkboxes: 0 ticked
 - Next task: Task 1: The `compare` module's layer, `line_place`, and text rows
 - Known-failing tests / caveats: none on `main` at `4c86caf` (the `local` tests, 62, passed

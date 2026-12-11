@@ -2133,7 +2133,7 @@ section records the results.
 
 **What to do next**, in this order:
 
-1. Review the comparison plan (`/review-plan`), answer its six open questions, and build it.
+1. Review the comparison plan (`/review-plan`), answer its seven open questions, and build it.
 2. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
    and built at the same time as step 1.
 3. Write the `sheets build` plan, against the "For sibling plans" section of the comparison

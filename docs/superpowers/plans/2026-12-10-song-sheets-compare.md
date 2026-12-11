@@ -2666,7 +2666,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
   when the two files' bytes are equal or either has a footer. Whatever `draw` raises comes
   out unchanged. Every message names a file by its full path.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_compare.py`, replace the import block with:
 
@@ -2913,7 +2913,7 @@ class TestCompareFiles:
             compare_files(reference, sheet, chart=True, draw=_never_drawn)
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run:
 
@@ -2924,7 +2924,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compar
 Expected: an error while collecting, `ImportError: cannot import name 'compare_files' from
 'songsheets.compare'`.
 
-- [ ] **Step 3: Write `compare_files`**
+- [x] **Step 3: Write `compare_files`**
 
 In `src/songsheets/compare.py`, replace the import block with:
 
@@ -3013,7 +3013,7 @@ def compare_files(
     )
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run:
 
@@ -3029,7 +3029,7 @@ uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv
 
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compare.py tests/unit/test_compare.py
@@ -3040,6 +3040,8 @@ git commit -m "feat(compare): add compare_files, which reads two files and compa
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`0e95621`):** matches plan.
 
 ---
 

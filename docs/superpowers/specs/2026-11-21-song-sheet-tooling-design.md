@@ -1,6 +1,6 @@
 # Song sheet tooling: design spec
 
-**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The plan for the chart comparison and `sheets check --against` is written (2026-12-10) and not yet built. Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
+**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The chart comparison and `sheets check --against`, `--all` and `--pages` are built (2026-12-10). Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
 
 <!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md -->
 
@@ -1001,10 +1001,10 @@ These were worked out and confirmed during the session.
 | Check | Method | Status of the method |
 |---|---|---|
 | File opens, page count | Render to PDF, count pages; `check` prints the count | Works |
-| Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt | Works (`verify_pdf.py`); 0.01 pt resolution |
+| Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt | Works (`songsheets.compare`; `verify_pdf.py` was the prototype); 0.01 pt resolution |
 | Follows the rules | Read runs, compare each to the profile | Not built; the rules document's section 6 lists the tests. `check` picks its rule set by the kind of sheet, taken from the file name: section 6's "exactly one paragraph" and "no column or page breaks" hold for a single chart or lyrics sheet, but not for a chart that changes key (one column break, rules 2.4 item 1b) or a combined file (many paragraphs, rules 3A item 2). A chord line need not have a lyric line under it: a chord-only line is allowed before a lyric line (an intro) and directly after one (chords that ran past the column, section 5 rule 6). Paragraph spacing is checked on combined files only, where 8 pt after each paragraph separates the items (rules 3A item 2); on a single sheet the one paragraph's spacing has no visible effect (decided 2026-12-08). The combined lyrics file is checked against its own page setup, 3A item 11 |
 | Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned. The second pass of section 4.4 uses the same loop: trim one step, render, read the page count |
-| Round trip | Import a chart, build it again, compare chord positions of the two rendered files | Not built. Needs `check` to handle more than `verify_pdf.py` does (section 4.2): any body size, real column edges, one page at a time |
+| Round trip | Import a chart, build it again, compare chord positions of the two rendered files | The comparison is built (`songsheets.compare`); the import-and-build round trip itself comes with `sheets import` |
 | Valid ChordPro, apart from `ccli` | A unit test, not a command: our `chordpro` module reads every file it writes, and writes only directive forms that the ChordPro program accepted in strict mode in probes P2 and P7. `{meta: ccli N}` is the one exception: strict mode warns about it unless the config line of section 4.1 is used. Chord names are not limited to the list probe P3 tried; that list is the tested subset, and a quality outside it is written as our `chords` module spells it. The program itself is not run (decision D22) | Not built. The probes were one-time; their results are in section 10.1 |
 | Unit tests | Lorem Ipsum sources as fixtures; expected run lists stored as text | Not built |
 
@@ -1637,7 +1637,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `service` (reading a service description, shortcuts) | 5 | `2026-12-08-song-sheets-service.md` | Built |
 | `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Built |
 | Rule checker (`sheets check` without `--against`) | 8 | `2026-12-08-song-sheets-rule-checker.md` | Built |
-| The chart comparison (`songsheets.compare`) and `sheets check --against`, `--all` and `--pages` | 2 | `2026-12-10-song-sheets-compare.md` | Planned |
+| The chart comparison (`songsheets.compare`) and `sheets check --against`, `--all` and `--pages` | 2 | `2026-12-10-song-sheets-compare.md` | Built |
 | `sheets meta` | 2 | none yet | Not planned |
 | `sheets build`, with its report when a file already exists (it calls the chart comparison) | 2 | none yet | Not planned |
 | The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | none yet | Not planned |
@@ -2123,24 +2123,20 @@ session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
-`service`, `paragraphs` with the `sheets` entry point, and the rule checker. Two commands
-run today: `sheets check <file.docx>` and `sheets paragraphs <notes file>`.
-
-**Planned, not built:** the chart comparison and `sheets check --against`, `--all` and
-`--pages` (`docs/superpowers/plans/2026-12-10-song-sheets-compare.md`, six tasks). Every
-code block in that plan was run before the plan was written, and its "What was measured"
-section records the results.
+`service`, `paragraphs` with the `sheets` entry point, the rule checker, and the chart
+comparison (`songsheets.compare`). Two commands run today:
+`sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` and
+`sheets paragraphs <notes file>`.
 
 **What to do next**, in this order:
 
-1. Review the comparison plan (`/review-plan`), answer its seven open questions, and build it.
-2. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
-   and built at the same time as step 1.
-3. Write the `sheets build` plan, against the "For sibling plans" section of the comparison
+1. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
+   and built at any time.
+2. Write the `sheets build` plan, against the "For sibling plans" section of the comparison
    plan. It also takes over the acceptance test that plan leaves out: every chord of a built
    chart within 0.8 pt of its own syllable, on the rendered page (section 12.4).
-4. Plan the congregation sheet change below, before or together with `sheets build`.
-5. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
+3. Plan the congregation sheet change below, before or together with `sheets build`.
+4. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
 
 **Found on 2026-12-10 and not yet settled.** Each needs an answer or a plan before the
 piece that depends on it:

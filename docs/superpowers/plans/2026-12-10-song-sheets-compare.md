@@ -4554,7 +4554,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
 
 ## After the last task
 
-- [ ] Run the whole gate once: the lines of `.claude/gate.json`, with testmon off so every
+- [x] Run the whole gate once: the lines of `.claude/gate.json`, with testmon off so every
   test runs:
 
 ```bash
@@ -4571,7 +4571,7 @@ Expected: every line passes. The `local` line needs the user's own settings
 (`SONGSHEETS_RULES_DOC`) and fails, never skips, without them; this plan adds no `local`
 test.
 
-- [ ] Try it once by hand on the Lorem fixture, in a new temporary folder (never on the
+- [x] Try it once by hand on the Lorem fixture, in a new temporary folder (never on the
   user's own files, and never in the repository, so nothing is left to commit):
 
 ```bash
@@ -4596,7 +4596,7 @@ rm -r "$tmp"
 rm -r "<the folder printed after 'page images:'>"
 ```
 
-- [ ] Update the spec, `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`,
+- [x] Update the spec, `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`,
   and the README. These are the edits, each one line or a few:
 
   1. Section 11's table: in the row "The chart comparison (`songsheets.compare`) and
@@ -4701,11 +4701,8 @@ Each has the answer this plan builds. A different answer is a small change, name
 
 ## Resume State
 
-- Last completed task: none (plan written 2026-12-10 at `93bc7da`, reviewed the same day, not started)
-- Commit SHA: `93bc7da` plus the review commit
-- Checkboxes: 0 ticked
-- Next task: Task 1: The `compare` module's layer, `line_place`, and text rows
-- Known-failing tests / caveats: none on `main` at `4c86caf` (the `local` tests, 62, passed
-  on 2026-12-10 against the rules document as changed that day). The working tree had one
-  change that is not this plan's: `docs/superpowers/plans/2026-12-06-song-sheets-foundation.md`
-  moved, uncommitted, into `docs/superpowers/plans/Implemented/`. Leave it as it is.
+- Last completed task: Task 6: The comparison on real renders
+- Commit SHA: 77dc3c9
+- Checkboxes: 33/33 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: none. Whole gate green at 77dc3c9: ruff format and check, lint-imports (3 kept), mypy clean; pytest not-local 3933 passed, fitness 190 passed, local 62 passed. The hand try matched the expected output (a copy: the same, exit 0; one chord moved: that chord only, exit 1). Task 3's watch-it-fail step was skipped (as-built note). Deferred minor review findings are in the SDD ledger for the branch review. scripts/plan_end_gate.py does not exist in this repo, so the plan's After-the-last-task gate served as the plan-boundary backstop.

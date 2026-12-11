@@ -1633,7 +1633,7 @@ git commit -m "feat(compare): read a chart's rows from its lines and drawn chara
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`8426115`):** matches plan.
+> **As built (`8426115`):** diverged — `_marks` takes the line and names a word `word <n>` when it is not a chord, a bar or a repeat count and is not in an italic run, so a bold phrase that is not chords is never printed word by word (spec 7.1); the module docstring lists `_chords_only` and `_REPEAT_COUNT` among the helpers repeated from `check`; four tests that branched now carry their expected values in their parameter rows (one was split in two); reason: branch review Minor findings, fixed in `b2cdb61`.
 
 ---
 
@@ -2640,7 +2640,7 @@ git commit -m "feat(compare): compare two sheets' rows: chords moved, added, rem
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`03e0bd7`):** diverged — Step 2 (watch the tests fail) was skipped: the tests and the code were applied together; the code and tests are the plan's; reason: implementer's choice, accepted by the task review as a process note.
+> **As built (`03e0bd7`):** diverged — Step 2 (watch the tests fail) was skipped: the tests and the code were applied together; reason: implementer's choice, accepted by the task review as a process note. Later: `_points` rounds up with whole-number arithmetic and no longer imports `math`, and one test checks that a row of `word <n>` marks prints no word of the line; reason: branch review Minor findings, fixed in `b2cdb61`.
 
 ---
 
@@ -4212,7 +4212,7 @@ git commit -m "feat(check): add --against, --all and --pages to sheets check"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`a16f223`):** matches plan.
+> **As built (`a16f223`):** diverged — the message for a failure while the other file is drawn reads "the comparison needs the other file drawn"; the tests share a `moved_pair` helper, and one more test covers `--against` naming the file itself; reason: branch review Minor findings, fixed in `b2cdb61`.
 
 ---
 
@@ -4548,7 +4548,7 @@ git commit -m "test(compare): pin the chart comparison on real renders"
 
 Then check it landed: `git log --oneline -1` shows the message above.
 
-> **As built (`7f9f3de`):** matches plan.
+> **As built (`7f9f3de`):** diverged — `split_pairs` became `column_starts` with a helper `column_ends_on_a_chord_line`, and the column test now asserts that exactly one of the two charts ends its column on a chord line; no pinned value changed; reason: branch review Minor findings, fixed in `b2cdb61`.
 
 ---
 
@@ -4697,7 +4697,10 @@ Each has the answer this plan builds. A different answer is a small change, name
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 3 | `03e0bd7` | Step 2 (watch the tests fail) was skipped: the tests and the code were applied together; the code and tests are the plan's; reason: implementer's choice, accepted by the task review as a process note. |
+| 2 | `8426115` | `_marks` takes the line and names a word `word <n>` when it is not a chord, a bar or a repeat count and is not in an italic run, so a bold phrase that is not chords is never printed word by word (spec 7.1); the module docstring lists `_chords_only` and `_REPEAT_COUNT` among the helpers repeated from `check`; four tests that branched now carry their expected values in their parameter rows (one was split in two); reason: branch review Minor findings, fixed in `b2cdb61`. |
+| 3 | `03e0bd7` | Step 2 (watch the tests fail) was skipped: the tests and the code were applied together; reason: implementer's choice, accepted by the task review as a process note. Later: `_points` rounds up with whole-number arithmetic and no longer imports `math`, and one test checks that a row of `word <n>` marks prints no word of the line; reason: branch review Minor findings, fixed in `b2cdb61`. |
+| 5 | `a16f223` | the message for a failure while the other file is drawn reads "the comparison needs the other file drawn"; the tests share a `moved_pair` helper, and one more test covers `--against` naming the file itself; reason: branch review Minor findings, fixed in `b2cdb61`. |
+| 6 | `7f9f3de` | `split_pairs` became `column_starts` with a helper `column_ends_on_a_chord_line`, and the column test now asserts that exactly one of the two charts ends its column on a chord line; no pinned value changed; reason: branch review Minor findings, fixed in `b2cdb61`. |
 
 ## Resume State
 

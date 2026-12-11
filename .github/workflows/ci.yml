@@ -80,7 +80,13 @@ jobs:
       - name: Tests
         # --no-testmon: CI answers "did it pass?", never "what changed?". `local` tests read
         # the user's own files, which CI does not have. tests/fitness/ ran in the step above.
-        run: uv run pytest tests --ignore=tests/fitness -n auto --no-testmon -m "not local"
+        #
+        # --basetemp: a short folder for pytest's temporary files. Two tests put LibreOffice's
+        # profile under their own temporary folder, and under the runner's default one (deep
+        # inside the runner account's own temporary folder) LibreOffice wrote no file and
+        # reported nothing. The same failure shows on the development
+        # machine once the folder's path is long enough.
+        run: uv run pytest tests --ignore=tests/fitness -n auto --no-testmon -m "not local" --basetemp "${{ runner.temp }}\pt"
 
   secrets:
     # Full-history gitleaks scan on every run. It fails closed: gitleaks exits 0 with no

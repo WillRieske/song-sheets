@@ -749,7 +749,7 @@ Then check it landed: `git log --oneline -1` shows the message above.
   `CHORD_LINE`, `last_chord_moved(source: Path, target: Path, *, fine=False) -> Path`
   (first used in Task 5).
 
-- [ ] **Step 1: Write the test helper**
+- [x] **Step 1: Write the test helper**
 
 Create `tests/compare_helpers.py`:
 
@@ -850,7 +850,7 @@ def last_chord_moved(source: Path, target: Path, *, fine: bool = False) -> Path:
     return target
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 In `tests/unit/test_compare.py`, replace everything between the module docstring and
 `class TestTextRows:` with:
@@ -1356,7 +1356,7 @@ class TestChartRows:
             chart_rows(document, drawn(document), "Lorem - G.docx")
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run:
 
@@ -1367,7 +1367,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compar
 Expected: an error while collecting, `ImportError: cannot import name 'chart_rows' from
 'songsheets.compare'`.
 
-- [ ] **Step 4: Write `chart_rows`**
+- [x] **Step 4: Write `chart_rows`**
 
 In `src/songsheets/compare.py`, replace the import block with:
 
@@ -1605,7 +1605,7 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
     return tuple(rows)
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run:
 
@@ -1621,7 +1621,7 @@ uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv
 
 Expected: clean.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add tests/compare_helpers.py src/songsheets/compare.py tests/unit/test_compare.py
@@ -1632,6 +1632,8 @@ git commit -m "feat(compare): read a chart's rows from its lines and drawn chara
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`8426115`):** matches plan.
 
 ---
 

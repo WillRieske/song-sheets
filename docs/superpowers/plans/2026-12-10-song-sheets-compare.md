@@ -3081,7 +3081,7 @@ The keyed sample's first chord line is line 6 of the file (`CHORD_LINE = 5`) and
 `G/B   C`; `last_chord_moved` asserts that before it changes anything, and the lyric under
 it is `line 7 (Lorem ipsum)`, which the expected output below relies on.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_command_check_against.py`:
 
@@ -3809,7 +3809,7 @@ class TestDrawings:
         assert [record.getMessage() for record in caplog.records] == ["profile-folder-left"]
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run:
 
@@ -3820,7 +3820,7 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_comman
 Expected: every test fails or errors: `AttributeError` for `draw_file`, `Drawn` or
 `_Drawings`, which `songsheets.commands.check` does not have yet.
 
-- [ ] **Step 3: Write the command**
+- [x] **Step 3: Write the command**
 
 Replace `src/songsheets/commands/check.py` with:
 
@@ -4166,7 +4166,7 @@ COMMAND = Command(
 )
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run:
 
@@ -4183,7 +4183,7 @@ uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv
 
 Expected: clean.
 
-- [ ] **Step 5: Update the README**
+- [x] **Step 5: Update the README**
 
 In `README.md`, under "Commands built so far", replace the `sheets check <file.docx>` row
 with:
@@ -4200,7 +4200,7 @@ uv run pre-commit run markdownlint-cli2 --files README.md
 
 Expected: `Passed`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/commands/check.py tests/unit/test_command_check_against.py README.md
@@ -4211,6 +4211,8 @@ git commit -m "feat(check): add --against, --all and --pages to sheets check"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`a16f223`):** matches plan.
 
 ---
 

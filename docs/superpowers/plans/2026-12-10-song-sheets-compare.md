@@ -4247,7 +4247,7 @@ finding for the user.
   `chord_line`, `lyric`); `tests.docx_helpers` (`FIXTURES`, `copy_sample`).
 - Produces: nothing other plans use.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 Create `tests/integration/test_compare_rendered.py`:
 
@@ -4520,7 +4520,7 @@ class TestRunRendered:
         assert list(old.iterdir()) == [other]
 ```
 
-- [ ] **Step 2: Run the tests**
+- [x] **Step 2: Run the tests**
 
 Run (allow a minute; it starts LibreOffice several times):
 
@@ -4536,7 +4536,7 @@ uv run ruff format --check . && uv run ruff check . && uv run mypy
 
 Expected: clean.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add tests/integration/test_compare_rendered.py
@@ -4547,6 +4547,8 @@ git commit -m "test(compare): pin the chart comparison on real renders"
 ```
 
 Then check it landed: `git log --oneline -1` shows the message above.
+
+> **As built (`7f9f3de`):** matches plan.
 
 ---
 

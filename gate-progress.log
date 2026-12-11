@@ -78,3 +78,4 @@ d898ae0 compose task 7: test_compose_lyrics 7 passed
 2026-12-10 23:40 compare plan Task 3: 03e0bd7 276 passed (test_compare 86, fitness 190)
 2026-12-10 23:44 compare plan Task 4: 0e95621 289 passed (test_compare 99, fitness 190)
 2026-12-10 23:50 compare plan Task 5: a16f223 248 passed (test_command_check_against 26, test_command_check 20, test_cli 12, fitness 190)
+2026-12-10 23:55 compare plan Task 6: 7f9f3de 5 passed (integration test_compare_rendered, 22 s)

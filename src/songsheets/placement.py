@@ -277,10 +277,10 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     lay it out again with ``has_room=True`` and cut that layout.
 
     A chord past the words (``word=None``) is placed where wanted, measured from the lyric as
-    printed, so a spread earlier on the line moves it. The first one follows the chord over the
-    words before it by at least two spaces, even when that chord ends past the last letter
-    (rules document 2.3, chord line item 5); one after another chord past the words may be
-    one space after it, as in a run (2.4, item 3). It is never fixed with a spread or hyphen,
+    printed, so a spread earlier on the line moves it. The first one follows the chord before
+    it, a lead-in chord included, by at least two spaces, even when that chord ends past the
+    last letter (rules document 2.3, chord line item 5); one after another chord past the words
+    may be one space after it, as in a run (2.4, item 3). It is never fixed with a spread or hyphen,
     and never reported. A lead-in chord (rule 11) indents the lyric.
 
     The guarantee: when the line is laid out, every chord over a word is within ``ALLOWANCE`` of
@@ -328,6 +328,7 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
     has_previous = spec.lead_in is not None
     previous_word: int | None = None
     previous_char: int | None = None
+    previous_past_the_words = False
     gaps: list[Gap] = []
     positions: list[int] = []
     for chord in spec.chords:
@@ -335,9 +336,10 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
         syllable = chord.offset + indent_width + sum(i.width for i in inserts if i.at <= char)
         minimum = MIN_CHORD_GAP_SPACES if has_previous else 0
         gap = fill_gap(syllable - x, widths, min_spaces=minimum)
-        # The first chord past the words keeps two spaces after the chord over the words before
-        # it, however far that chord runs past the last letter (rules document 2.3 item 5).
-        first_past_the_words = chord.word is None and previous_word is not None
+        # The first chord past the words keeps two spaces after the chord before it (a lead-in
+        # chord included), however far that chord runs past the last letter (rules document
+        # 2.3 item 5). Later ones are a run, one space apart when crowded (2.4 item 3).
+        first_past_the_words = chord.word is None and has_previous and not previous_past_the_words
         if not first_past_the_words and x + gap.width(widths) - syllable > ALLOWANCE:
             gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
             overrun = x + widths.space - syllable
@@ -357,6 +359,7 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
         has_previous = True
         previous_word = chord.word
         previous_char = char
+        previous_past_the_words = chord.word is None
     # Measure every chord again against the finished inserts (see the guarantee in layout_line).
     placed: list[Placed] = []
     reports: list[str] = []

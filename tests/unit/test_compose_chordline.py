@@ -284,6 +284,21 @@ class TestLyricLines:
         assert text_of(lyric) == "Lorem do"
         assert text_of(chords) == expected
 
+    def test_a_chord_after_a_lead_in_chord_is_two_spaces_after_it(self) -> None:
+        """When a lead-in chord runs past the words, lyric_lines should follow it by two spaces.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line("[A7/C#] Lo [D]")
+
+        # Act
+        chords, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+
+        # Assert
+        assert text_of(lyric) == "  Lo"
+        assert text_of(chords) == "A7/C#  D"
+
     def test_a_cue_after_the_words_is_on_the_lyric_line(self) -> None:
         """When an annotation follows the words, lyric_lines should print it after the lyric.
 

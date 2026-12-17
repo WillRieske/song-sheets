@@ -916,7 +916,7 @@ These were worked out and confirmed during the session.
    a run of chords typed one space apart after the last word (decision D28), bar lines
    included. In a song source such a run is written with single spaces, `[A] [E] | [D]`.
    The first chord after the last word goes at least two spaces after the chord before it,
-   even when that chord, sitting over the last word, runs on past the last letter (rules
+   a lead-in chord included, even when that chord runs on past the last letter (rules
    document 2.3, chord line item 5; corrected 2026-12-17, decision 32).
 4. Changing key or symbol format changes widths, so every chord line is laid out again from
    positions, never by replacing text.
@@ -1499,7 +1499,7 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 | 29 | Two files saved at the same time | By Claude: name order decides. |
 | 30 | Letter case in a song name | By Claude: song lookup ignores it. |
 | 31 | Where `check --pages` writes | By Claude: a temporary folder, whose path it prints. |
-| 32 | A chord after the last word when the chord before it runs past the last letter | By Claude: it follows by one space. Corrected 2026-12-17 to two spaces, as the rules document's 2.3 chord line item 5 says, whichever word that chord is over. A bar in that place is spaced the same way (`6m  \| 5`); a run after it stays one space apart. |
+| 32 | A chord after the last word when the chord before it runs past the last letter | By Claude: it follows by one space. Corrected 2026-12-17 to two spaces, as the rules document's 2.3 chord line item 5 says, whichever word that chord is over, and after a lead-in chord too. A bar in that place is spaced the same way (`6m  \| 5`); a run after it stays one space apart. |
 | 33 | "Wider than two columns" | By Claude: it means a half that is still wider than the column after one cut; the line is reported and left as it was. |
 | 34 | The road map letter for `Refrain` | By Claude: `C`, in a song that has no `Chorus`. `R` stays the reading. |
 

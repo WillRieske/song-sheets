@@ -858,6 +858,11 @@ def check_paragraphs(
             message = f"one of {len(breaks)} column breaks; a chart has at most one"
         elif _modulates(after) or _keeps_a_section_together(after):
             continue
+        elif _keeps_a_section_together([n for n in after if not _is_empty(n.line)]):
+            message = (
+                "a column break with an empty line above the section after it;"
+                " the spacer before a section stays at the bottom of column one"
+            )
         else:
             cue = "modulate up/down" if kind.sheet is Sheet.NUMBERS_CHART else "modulate to"
             message = (
@@ -919,11 +924,17 @@ def check_paragraph_spacing(
 def _aligning_lines(document: Document, lines: Sequence[NumberedLine]) -> set[int]:
     """Return the numbers of the lines exempt from the spacer rules on a key-change chart.
 
-    They are the line a column break ends, and the empty lines at the top of the new column
-    before its first label, which line it up with the first column (rules 2.4 item 1c).
+    They are the line a key change's column break ends, and the empty lines at the top of
+    the new column before its first label, which line it up with the first column (rules 2.4
+    item 1c). A column break that keeps a section together exempts nothing: its spacer stays
+    at the bottom of the first column (rules 2.8 item 3).
     """
     exempt: set[int] = set()
-    starts = {i for i, p in enumerate(document.paragraphs) if p.column_break_before}
+    starts = {
+        i
+        for i, p in enumerate(document.paragraphs)
+        if p.column_break_before and _modulates([n for n in lines if n.paragraph == i])
+    }
     for position, numbered in enumerate(lines):
         following = lines[position + 1] if position + 1 < len(lines) else None
         if following is not None and following.paragraph in starts - {numbered.paragraph}:
@@ -940,8 +951,9 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
     """Check empty lines: each one's break is the spacer size (rules 6 item 5), never two in a row.
 
     Two empty lines in a row break rules 1.4 item 1. Lines that line up a key-change chart's
-    second column are exempt. A combined file is not checked: its column fitting uses small
-    blank lines (rules 3A item 9).
+    second column are exempt; the spacer above a section kept together by a column break is
+    not. A combined file is not checked: its column fitting uses small blank lines (rules 3A
+    item 9).
     """
     if kind.is_combined:
         return []

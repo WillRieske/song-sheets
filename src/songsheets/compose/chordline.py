@@ -150,7 +150,8 @@ def lyric_lines(
 
     Chords over words sit over their syllables (rules 1 to 3, 9, 10); a chord or bar after the
     last word is placed as many spaces past the words as the source has characters past them
-    (rule 8's distance), and one space after the chord before it when crowded (D28). An
+    (rule 8's distance): the first at least two spaces after the chord over the words before
+    it (2.3 item 5), each later one at least one space after the one before it (D28). An
     annotation inside the words is a cue placed like a chord, except ``[*|]``, a bar over the
     words, which prints as a bold body-size bar; one after the words is a cue at
     the end of the lyric line, after the spaces typed before it, at least two. A lead-in chord

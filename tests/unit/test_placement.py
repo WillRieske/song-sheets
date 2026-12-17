@@ -1204,9 +1204,9 @@ class TestLayoutLine:
         layout = layout_line(spec, widths_at(12))
 
         # Assert
-        assert layout.lyric == "  lorem ipsum"
-        assert layout.chords[0].miss == -6672
-        assert layout.reports == ('Chord 1 on "lorem ipsum" sits 6.67 pt short of its syllable',)
+        assert layout.lyric == "   lorem ipsum"
+        assert layout.chords[0].miss == -10008
+        assert layout.reports == ('Chord 1 on "lorem ipsum" sits 10.01 pt short of its syllable',)
 
     def test_lead_in_with_a_wider_lyric_space(self) -> None:
         """When the lyric space differs from the chord space, layout_line should search a period.
@@ -1254,7 +1254,10 @@ class TestLayoutLine:
         assert str(caught.value) == expected
 
     def test_after_a_chord_past_the_last_letter(self) -> None:
-        """When the chord on the last word runs past it, layout_line should follow by one space.
+        """When the chord on the last word runs past it, layout_line should follow by two spaces.
+
+        Rules document 2.3, chord line item 5: a chord after the last word goes two spaces
+        after the chord before it, even when that chord ends past the last letter.
 
         Function under test: :func:`songsheets.placement.layout_line`
         """
@@ -1271,8 +1274,8 @@ class TestLayoutLine:
 
         # Assert
         first, second = layout.chords
-        assert second.gap == Gap(1, None)
-        assert second.position == first.position + 25000 + 3336
+        assert second.gap == Gap(2, None)
+        assert second.position == first.position + 25000 + 2 * 3336
         assert layout.reports == ()
 
     def test_after_a_chord_ending_at_the_last_letter(self) -> None:
@@ -1302,7 +1305,7 @@ class TestLayoutLine:
         ("second_width", "gap", "position"),
         [
             pytest.param(9336, Gap(10, None), 78868, id="keeps its distance"),
-            pytest.param(35000, Gap(1, None), 74508, id="one space after"),
+            pytest.param(40000, Gap(2, None), 82844, id="two spaces after"),
             pytest.param(31000, Gap(3, 6), 78848, id="ends before the last letter"),
         ],
     )

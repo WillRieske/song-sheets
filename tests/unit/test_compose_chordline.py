@@ -255,6 +255,33 @@ class TestLyricLines:
         start_of_a = chord_starts(chords)[1][1]
         assert start_of_a >= run_width(Run("Lorem", 12)) + 2 * SPACE - ALLOWANCE
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("[Em]Lorem [Em]do [D]", "6m  5", id="one chord after"),
+            pytest.param("[Em]Lorem [Em]do [D] [C]", "6m  5 4", id="a run after"),
+        ],
+    )
+    def test_a_chord_after_a_wide_last_word_chord_is_two_spaces_after_it(
+        self, text: str, expected: str
+    ) -> None:
+        """When the chord over the last word runs past it, lyric_lines should space the next two.
+
+        The chord after the last word goes two spaces after the chord before it (rules
+        document 2.3, chord line item 5); a run after it stays one space apart (2.4, item 3).
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line(text)
+
+        # Act
+        chords, lyric = lyric_lines(line, NUMBERS_IN_G, CHART, "Verse 1, line 1", [])
+
+        # Assert
+        assert text_of(lyric) == "Lorem do"
+        assert text_of(chords).endswith(expected)
+
     def test_a_cue_after_the_words_is_on_the_lyric_line(self) -> None:
         """When an annotation follows the words, lyric_lines should print it after the lyric.
 

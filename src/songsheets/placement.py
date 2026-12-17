@@ -277,9 +277,11 @@ def layout_line(spec: LineSpec, widths: Widths, *, has_room: bool | None = None)
     lay it out again with ``has_room=True`` and cut that layout.
 
     A chord past the words (``word=None``) is placed where wanted, measured from the lyric as
-    printed, so a spread earlier on the line moves it; it follows the chord before it by one
-    space when that chord is on the last word and ends past the last letter. It is never fixed
-    with a spread or hyphen, and never reported. A lead-in chord (rule 11) indents the lyric.
+    printed, so a spread earlier on the line moves it. The first one follows the chord over the
+    words before it by at least two spaces, even when that chord ends past the last letter
+    (rules document 2.3, chord line item 5); one after another chord past the words may be
+    one space after it, as in a run (2.4, item 3). It is never fixed with a spread or hyphen,
+    and never reported. A lead-in chord (rule 11) indents the lyric.
 
     The guarantee: when the line is laid out, every chord over a word is within ``ALLOWANCE`` of
     its syllable in ``LineLayout.lyric`` or has a line in ``reports``. Each chord is measured
@@ -326,15 +328,15 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
     has_previous = spec.lead_in is not None
     previous_word: int | None = None
     previous_char: int | None = None
-    last_word = len(spec.word_starts) - 1
     gaps: list[Gap] = []
     positions: list[int] = []
     for chord in spec.chords:
         char = _syllable_char(spec, chord)
         syllable = chord.offset + indent_width + sum(i.width for i in inserts if i.at <= char)
-        lyric_end = spec.lyric_width + indent_width + sum(i.width for i in inserts)
-        if chord.word is None and previous_word == last_word and x > lyric_end:
-            gap = Gap(TIGHT_CHORD_GAP_SPACES, None)
+        if chord.word is None and previous_word is not None:
+            # The first chord past the words: never closer than two spaces to the chord over
+            # the words before it, however far that chord runs past the last letter.
+            gap = fill_gap(syllable - x, widths, min_spaces=MIN_CHORD_GAP_SPACES)
         else:
             minimum = MIN_CHORD_GAP_SPACES if has_previous else 0
             gap = fill_gap(syllable - x, widths, min_spaces=minimum)

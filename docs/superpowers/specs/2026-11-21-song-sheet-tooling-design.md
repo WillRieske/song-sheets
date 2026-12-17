@@ -915,8 +915,9 @@ These were worked out and confirmed during the session.
    Chords are also one space apart on a chord-only line (rules document 2.4, item 3) and in
    a run of chords typed one space apart after the last word (decision D28), bar lines
    included. In a song source such a run is written with single spaces, `[A] [E] | [D]`.
-   A chord after the last word also follows the chord before it by one space when that
-   chord, sitting over the last word, runs on past the last letter.
+   The first chord after the last word goes at least two spaces after the chord before it,
+   even when that chord, sitting over the last word, runs on past the last letter (rules
+   document 2.3, chord line item 5; corrected 2026-12-17, decision 32).
 4. Changing key or symbol format changes widths, so every chord line is laid out again from
    positions, never by replacing text.
 5. **Large print is laid out again from the song source at 14 pt** (decided 2026-12-06),
@@ -1498,7 +1499,7 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 | 29 | Two files saved at the same time | By Claude: name order decides. |
 | 30 | Letter case in a song name | By Claude: song lookup ignores it. |
 | 31 | Where `check --pages` writes | By Claude: a temporary folder, whose path it prints. |
-| 32 | A chord after the last word when the chord before it runs past the last letter | By Claude: it follows by one space. |
+| 32 | A chord after the last word when the chord before it runs past the last letter | By Claude: it follows by one space. Corrected 2026-12-17 to two spaces, as the rules document's 2.3 chord line item 5 says; a run after it stays one space apart. |
 | 33 | "Wider than two columns" | By Claude: it means a half that is still wider than the column after one cut; the line is reported and left as it was. |
 | 34 | The road map letter for `Refrain` | By Claude: `C`, in a song that has no `Chorus`. `R` stays the reading. |
 
@@ -1752,7 +1753,7 @@ All at 12 pt.
 | First chord, gap wanted 5.5 pt | 1 whole space + one 8 pt space (5.56 pt). The closest whole count, 2, overshoots by 1.17 pt, so adding to it cannot work |
 | The same lines laid out at 14 pt (large print, section 5 rule 5) | laid out again from the source, not scaled: a space is 3.892 pt; every chord within 0.8 pt of its syllable at 14 pt; a gap may get a different fine space than at 12 pt |
 | A line with a spread that just fits the column at 12 pt, laid out at 14 pt where the spread line would not fit | at 14 pt the crowded gap is tightened, not spread, if the line fits that way; the regular chart keeps its spread |
-| A chord after the last word, where the chord over the last word runs past the last letter | it follows that chord by one space |
+| A chord after the last word, where the chord over the last word runs past the last letter | it follows that chord by two spaces; a run after it stays one space apart |
 | A superscript `7` at 12 pt | 4.34 pt wide (0.556 of the size, times 65%), to within 0.01 pt |
 | First chord, gap wanted 4.136 pt (one space is exactly 0.8 pt off) | 1 whole space; no fine space, because the rule is "more than 0.8 pt". Compared in whole thousandths of a point (4136 − 3336 = 800), since the same subtraction in floating point gives slightly more than 0.8 |
 | First chord, gap wanted 4.14 pt (one space is 0.804 pt off) | 1 whole space + one 2 pt space (3.89 pt, 0.25 pt off) |

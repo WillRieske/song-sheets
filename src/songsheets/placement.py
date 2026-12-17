@@ -333,25 +333,23 @@ def _arrange(spec: LineSpec, widths: Widths, *, may_insert: bool) -> LineLayout:
     for chord in spec.chords:
         char = _syllable_char(spec, chord)
         syllable = chord.offset + indent_width + sum(i.width for i in inserts if i.at <= char)
-        if chord.word is None and previous_word is not None:
-            # The first chord past the words: never closer than two spaces to the chord over
-            # the words before it, however far that chord runs past the last letter.
-            gap = fill_gap(syllable - x, widths, min_spaces=MIN_CHORD_GAP_SPACES)
-        else:
-            minimum = MIN_CHORD_GAP_SPACES if has_previous else 0
-            gap = fill_gap(syllable - x, widths, min_spaces=minimum)
-            if x + gap.width(widths) - syllable > ALLOWANCE:
+        minimum = MIN_CHORD_GAP_SPACES if has_previous else 0
+        gap = fill_gap(syllable - x, widths, min_spaces=minimum)
+        # The first chord past the words keeps two spaces after the chord over the words before
+        # it, however far that chord runs past the last letter (rules document 2.3 item 5).
+        first_past_the_words = chord.word is None and previous_word is not None
+        if not first_past_the_words and x + gap.width(widths) - syllable > ALLOWANCE:
+            gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
+            overrun = x + widths.space - syllable
+            insert = (
+                _fix(spec, widths, chord, previous_word, previous_char, overrun)
+                if may_insert
+                else None
+            )
+            if insert is not None:
+                inserts.append(insert)
+                syllable += insert.width
                 gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
-                overrun = x + widths.space - syllable
-                insert = (
-                    _fix(spec, widths, chord, previous_word, previous_char, overrun)
-                    if may_insert
-                    else None
-                )
-                if insert is not None:
-                    inserts.append(insert)
-                    syllable += insert.width
-                    gap = fill_gap(syllable - x, widths, min_spaces=TIGHT_CHORD_GAP_SPACES)
         position = x + gap.width(widths)
         gaps.append(gap)
         positions.append(position)

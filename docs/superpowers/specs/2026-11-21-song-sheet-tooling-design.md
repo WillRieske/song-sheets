@@ -1499,7 +1499,7 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 | 29 | Two files saved at the same time | By Claude: name order decides. |
 | 30 | Letter case in a song name | By Claude: song lookup ignores it. |
 | 31 | Where `check --pages` writes | By Claude: a temporary folder, whose path it prints. |
-| 32 | A chord after the last word when the chord before it runs past the last letter | By Claude: it follows by one space. Corrected 2026-12-17 to two spaces, as the rules document's 2.3 chord line item 5 says; a run after it stays one space apart. |
+| 32 | A chord after the last word when the chord before it runs past the last letter | By Claude: it follows by one space. Corrected 2026-12-17 to two spaces, as the rules document's 2.3 chord line item 5 says, whichever word that chord is over. A bar in that place is spaced the same way (`6m  \| 5`); a run after it stays one space apart. |
 | 33 | "Wider than two columns" | By Claude: it means a half that is still wider than the column after one cut; the line is reported and left as it was. |
 | 34 | The road map letter for `Refrain` | By Claude: `C`, in a song that has no `Chorus`. `R` stays the reading. |
 

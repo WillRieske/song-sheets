@@ -1185,8 +1185,9 @@ class TestLayoutLine:
     def test_miss_is_measured_after_a_later_insert(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """When a later fix moves an earlier chord's syllable, layout_line should still report it.
 
-        LineSpec refuses a break on a chord past the words, so the validation is switched off
-        to reach the final measuring pass: the later spread moves the first chord's syllable.
+        LineSpec refuses chords out of lyric order, so the validation is switched off to reach
+        the final measuring pass: the third chord, over the first word after a chord over the
+        second, gets a spread that moves the first chord's syllable.
 
         Function under test: :func:`songsheets.placement.layout_line`
         """
@@ -1195,7 +1196,7 @@ class TestLayoutLine:
         spec = _two_words(
             (
                 ChordSpot(width=9336, offset=0, word=0),
-                ChordSpot(width=9336, offset=12000, word=None, break_at=2),
+                ChordSpot(width=9336, offset=12000, word=1, break_at=8),
                 ChordSpot(width=9336, offset=18000, word=0, break_at=3),
             )
         )
@@ -1204,9 +1205,9 @@ class TestLayoutLine:
         layout = layout_line(spec, widths_at(12))
 
         # Assert
-        assert layout.lyric == "   lorem ipsum"
-        assert layout.chords[0].miss == -10008
-        assert layout.reports == ('Chord 1 on "lorem ipsum" sits 10.01 pt short of its syllable',)
+        assert layout.lyric == "  lorem ipsum"
+        assert layout.chords[0].miss == -6672
+        assert layout.reports[0] == 'Chord 1 on "lorem ipsum" sits 6.67 pt short of its syllable'
 
     def test_lead_in_with_a_wider_lyric_space(self) -> None:
         """When the lyric space differs from the chord space, layout_line should search a period.
@@ -1301,10 +1302,35 @@ class TestLayoutLine:
         assert second.gap == Gap(3, None)
         assert layout.reports == ()
 
+    def test_after_a_chord_over_an_earlier_word_running_past_the_words(self) -> None:
+        """When an earlier word's chord runs past the words, layout_line should keep two spaces.
+
+        The first chord after the last word goes two spaces after the chord before it, whichever
+        word that chord is over (rules document 2.3, chord line item 5).
+
+        Function under test: :func:`songsheets.placement.layout_line`
+        """
+        # Arrange
+        spec = _two_words(
+            (
+                ChordSpot(width=70000, offset=0, word=0),
+                ChordSpot(width=9336, offset=65340 + 3336, word=None),
+            )
+        )
+
+        # Act
+        layout = layout_line(spec, widths_at(12))
+
+        # Assert
+        second = layout.chords[1]
+        assert second.gap == Gap(2, None)
+        assert second.position == 70000 + 2 * 3336
+
     @pytest.mark.parametrize(
         ("second_width", "gap", "position"),
         [
             pytest.param(9336, Gap(10, None), 78868, id="keeps its distance"),
+            pytest.param(35000, Gap(2, 4), 78956, id="two spaces and a fine space after"),
             pytest.param(40000, Gap(2, None), 82844, id="two spaces after"),
             pytest.param(31000, Gap(3, 6), 78848, id="ends before the last letter"),
         ],

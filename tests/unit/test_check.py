@@ -124,6 +124,21 @@ def broken_chart(column_one: tuple[Line, ...], column_two: tuple[Line, ...]) -> 
     )
 
 
+def split_before(doc: Document, label: str, *, above: int = 0) -> Document:
+    """Return ``doc`` split in two, column two starting ``above`` lines before ``label``."""
+    lines = doc.paragraphs[0].lines
+    at = next(
+        i for i, each in enumerate(lines) if each.runs and each.runs[0].text.startswith(label)
+    )
+    return replace(
+        doc,
+        paragraphs=(
+            replace(doc.paragraphs[0], lines=lines[: at - above]),
+            replace(doc.paragraphs[0], lines=lines[at - above :], column_break_before=True),
+        ),
+    )
+
+
 def chart(*body: Line) -> Document:
     """Return a one-paragraph chart holding ``body`` between its header and CCLI line."""
     return document(chart_lines(*body))
@@ -1384,7 +1399,7 @@ class TestCheckParagraphs:
         """
         # Arrange
         doc = broken_chart(column_one, column_two)
-        first = numbered_lines(doc)[4 + len(column_one)]
+        first = next(each for each in numbered_lines(doc) if each.paragraph == 1)
 
         # Act
         findings = check_paragraphs(doc, numbered_lines(doc), sheet)
@@ -2531,7 +2546,9 @@ class TestCheckDocument:
         ],
     )
     def test_column_break(self, cue: str, expected: set[str]) -> None:
-        """When a break leaves a spacer atop column two, only one with no cue is reported.
+        """When a break leaves a spacer above a label, check_document should report it with no cue.
+
+        A key-change cue on the label passes it.
 
         Function under test: :func:`songsheets.check.check_document`
         """
@@ -2540,17 +2557,10 @@ class TestCheckDocument:
         lines = doc.paragraphs[0].lines
         label = lines[32]
         cued = replace(label, runs=(label.runs[0], replace(label.runs[1], text=cue)))
-        split = replace(
-            doc,
-            paragraphs=(
-                replace(doc.paragraphs[0], lines=lines[:31]),
-                replace(
-                    doc.paragraphs[0],
-                    lines=(lines[31], cued, *lines[33:]),
-                    column_break_before=True,
-                ),
-            ),
+        cued_doc = replace(
+            doc, paragraphs=(replace(doc.paragraphs[0], lines=(*lines[:32], cued, *lines[33:])),)
         )
+        split = split_before(cued_doc, label.runs[0].text, above=1)
 
         # Act
         findings = check_document(split, KEY_CHANGE)
@@ -2566,20 +2576,7 @@ class TestCheckDocument:
         Function under test: :func:`songsheets.check.check_document`
         """
         # Arrange
-        doc = fixture("keyed")
-        lines = doc.paragraphs[0].lines
-        at = next(
-            i
-            for i, each in enumerate(lines)
-            if each.runs and each.runs[0].text.startswith("Verse 2")
-        )
-        split = replace(
-            doc,
-            paragraphs=(
-                replace(doc.paragraphs[0], lines=lines[:at]),
-                replace(doc.paragraphs[0], lines=lines[at:], column_break_before=True),
-            ),
-        )
+        split = split_before(fixture("keyed"), "Verse 2")
 
         # Act
         findings = check_document(split, KEYED)

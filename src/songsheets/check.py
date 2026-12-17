@@ -2,10 +2,11 @@
 
 The kind of sheet is taken from the file name (spec section 4.3, ``sheets check``), and the
 rule set depends on it. A single chart or lyrics sheet is one paragraph with no column break.
-A chart that changes key may have one column break, before a section whose cue starts
-``modulate to`` (a keyed chart) or ``modulate up`` / ``modulate down`` (a numbers chart)
-(rules document 2.4, item 1b). A combined file has many paragraphs and may
-have column breaks (rules document 3A, items 2 and 9). Findings name the rule and the line,
+A chart may have one column break: before a section whose cue starts ``modulate to`` (a
+keyed chart) or ``modulate up`` / ``modulate down`` (a numbers chart) when it changes key
+(rules document 2.4, item 1b), or directly before a section label to keep that section
+together (rules document 2.8, item 3). A combined file has many paragraphs and may have
+column breaks (rules document 3A, items 2 and 9). Findings name the rule and the line,
 and quote no more than the first two words of a line (spec rule 7.1).
 """
 
@@ -787,6 +788,15 @@ def _modulates(lines: Sequence[NumberedLine]) -> bool:
     return False
 
 
+def _keeps_a_section_together(lines: Sequence[NumberedLine]) -> bool:
+    """Whether the first of ``lines``, the top of a new column, is a section's label line.
+
+    The spacer before that label stays at the bottom of the column before (rules 2.8
+    item 3), so an empty line above the label does not count.
+    """
+    return bool(lines) and _is_label_line(lines[0].line)
+
+
 def _is_label_line(line: Line) -> bool:
     """Whether a line is a bold label line."""
     return _is_bold_line(line) and is_label(_plain_text(line))
@@ -822,10 +832,13 @@ def check_paragraphs(
 
     ``docx_io`` reads a column break as the start of a new paragraph, so a paragraph that
     starts with one is counted as a column break, not as a paragraph. A chart may have one
-    column break when the first label after it carries a key change cue: ``modulate to`` on
-    a keyed chart, ``modulate up`` or ``modulate down`` on a numbers chart (rules 2.4 item
-    1b). A cue of that kind on a section that does not start a new column is a break of the
-    same item. A combined file is not checked here.
+    column break, in one of two places. One is before a key change: the first label after
+    the break carries a key change cue, ``modulate to`` on a keyed chart, ``modulate up`` or
+    ``modulate down`` on a numbers chart (rules 2.4 item 1b). The other keeps a section
+    together: the break comes directly before a section's label line (rules 2.8 item 3).
+    That second kind is allowed only while the chart still fits one page, which
+    ``check_page_count`` checks. A cue of the key change kind on a section that does not
+    start a new column is a break of rules 2.4 item 1b. A combined file is not checked here.
     """
     if kind.is_combined:
         return []
@@ -839,13 +852,23 @@ def check_paragraphs(
     for index in breaks:
         after = [numbered for numbered in lines if numbered.paragraph == index]
         where = _where(after[0]) if after else "end of file"
-        if kind.is_chart and len(breaks) == 1 and _modulates(after):
-            continue
-        if kind.is_chart:
-            cue = "modulate up/down" if kind.sheet is Sheet.NUMBERS_CHART else "modulate to"
-            message = f"a column break with no '{cue}' cue on the section after it"
-        else:
+        if not kind.is_chart:
             message = "a column break"
+        elif len(breaks) > 1:
+            message = f"one of {len(breaks)} column breaks; a chart has at most one"
+        elif _modulates(after) or _keeps_a_section_together(after):
+            continue
+        elif _keeps_a_section_together([n for n in after if not _is_empty(n.line)]):
+            message = (
+                "a column break with an empty line above the section after it;"
+                " the spacer before a section stays at the bottom of column one"
+            )
+        else:
+            cue = "modulate up/down" if kind.sheet is Sheet.NUMBERS_CHART else "modulate to"
+            message = (
+                "a column break that is not directly before a section label"
+                f" and has no '{cue}' cue on the section after it"
+            )
         findings.append(Finding("6.4", where, message))
     if kind.is_chart:
         findings.extend(
@@ -901,11 +924,17 @@ def check_paragraph_spacing(
 def _aligning_lines(document: Document, lines: Sequence[NumberedLine]) -> set[int]:
     """Return the numbers of the lines exempt from the spacer rules on a key-change chart.
 
-    They are the line a column break ends, and the empty lines at the top of the new column
-    before its first label, which line it up with the first column (rules 2.4 item 1c).
+    They are the line a key change's column break ends, and the empty lines at the top of
+    the new column before its first label, which line it up with the first column (rules 2.4
+    item 1c). A column break that keeps a section together exempts nothing: its spacer stays
+    at the bottom of the first column (rules 2.8 item 3).
     """
     exempt: set[int] = set()
-    starts = {i for i, p in enumerate(document.paragraphs) if p.column_break_before}
+    starts = {
+        i
+        for i, p in enumerate(document.paragraphs)
+        if p.column_break_before and _modulates([n for n in lines if n.paragraph == i])
+    }
     for position, numbered in enumerate(lines):
         following = lines[position + 1] if position + 1 < len(lines) else None
         if following is not None and following.paragraph in starts - {numbered.paragraph}:
@@ -922,8 +951,9 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
     """Check empty lines: each one's break is the spacer size (rules 6 item 5), never two in a row.
 
     Two empty lines in a row break rules 1.4 item 1. Lines that line up a key-change chart's
-    second column are exempt. A combined file is not checked: its column fitting uses small
-    blank lines (rules 3A item 9).
+    second column are exempt; the spacer above a section kept together by a column break is
+    not. A combined file is not checked: its column fitting uses small blank lines (rules 3A
+    item 9).
     """
     if kind.is_combined:
         return []

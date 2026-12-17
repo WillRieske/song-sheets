@@ -111,6 +111,34 @@ def document(
     )
 
 
+def broken_chart(column_one: tuple[Line, ...], column_two: tuple[Line, ...]) -> Document:
+    """Return a chart with one column break: header and ``column_one``, then ``column_two``.
+
+    The second paragraph starts with the break and ends with a spacer, the CCLI line and
+    the mark.
+    """
+    return document(
+        (TITLE, AUTHORS, ROAD_MAP, SPACER, *column_one),
+        (*column_two, SPACER, CCLI, MARK),
+        breaks=(False, True),
+    )
+
+
+def split_before(doc: Document, label: str, *, above: int = 0) -> Document:
+    """Return ``doc`` split in two, column two starting ``above`` lines before ``label``."""
+    lines = doc.paragraphs[0].lines
+    at = next(
+        i for i, each in enumerate(lines) if each.runs and each.runs[0].text.startswith(label)
+    )
+    return replace(
+        doc,
+        paragraphs=(
+            replace(doc.paragraphs[0], lines=lines[: at - above]),
+            replace(doc.paragraphs[0], lines=lines[at - above :], column_break_before=True),
+        ),
+    )
+
+
 def chart(*body: Line) -> Document:
     """Return a one-paragraph chart holding ``body`` between its header and CCLI line."""
     return document(chart_lines(*body))
@@ -1335,17 +1363,67 @@ class TestCheckParagraphs:
         # Assert
         assert findings == []
 
-    def test_column_break_without_cue(self) -> None:
-        """When a chart's column break has no modulate cue after it, it should be reported.
+    @pytest.mark.parametrize("sheet", [KEYED, NUMBERS, KEY_CHANGE])
+    def test_column_break_keeping_a_section_together(self, sheet: Kind) -> None:
+        """When a chart's one column break comes directly before a section label, it should pass.
 
         Function under test: :func:`songsheets.check.check_paragraphs`
         """
         # Arrange
-        doc = document(
-            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
-            (VERSE, CHORDS, LYRIC, SPACER, CCLI, MARK),
-            breaks=(False, True),
-        )
+        doc = broken_chart((VERSE, CHORDS, LYRIC, SPACER), (VERSE, CHORDS, LYRIC))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), sheet)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize(
+        ("sheet", "cue"), [(KEYED, "modulate to"), (NUMBERS, "modulate up/down")]
+    )
+    @pytest.mark.parametrize(
+        ("column_one", "column_two"),
+        [((VERSE, CHORDS), (LYRIC,)), ((VERSE,), (CHORDS, LYRIC))],
+        ids=["before a lyric line", "before a chord line"],
+    )
+    def test_column_break_inside_a_section(
+        self,
+        sheet: Kind,
+        cue: str,
+        column_one: tuple[Line, ...],
+        column_two: tuple[Line, ...],
+    ) -> None:
+        """When a chart's column break falls inside a section, it should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = broken_chart(column_one, column_two)
+        first = next(each for each in numbered_lines(doc) if each.paragraph == 1)
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), sheet)
+
+        # Assert
+        assert findings == [
+            Finding(
+                "6.4",
+                line_place(first),
+                "a column break that is not directly before a section label"
+                f" and has no '{cue}' cue on the section after it",
+            )
+        ]
+
+    def test_column_break_before_a_spacer_and_a_label_without_cue(self) -> None:
+        """When a break puts a spacer above a label with no cue, it should be reported.
+
+        The spacer of a kept-together section stays at the bottom of column one (rules 2.8
+        item 3); only a key change lines column two up with empty lines (rules 2.4 item 1c).
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = broken_chart((VERSE, CHORDS, LYRIC), (SPACER, VERSE, CHORDS, LYRIC))
 
         # Act
         findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
@@ -1354,34 +1432,47 @@ class TestCheckParagraphs:
         assert findings == [
             Finding(
                 "6.4",
-                "line 8 (Verse 1)",
-                "a column break with no 'modulate to' cue on the section after it",
+                "line 8",
+                "a column break with an empty line above the section after it;"
+                " the spacer before a section stays at the bottom of column one",
             )
         ]
 
-    def test_numbers_chart_column_break_without_cue(self) -> None:
-        """When a numbers chart's column break has no cue, check_paragraphs should name its cue.
+    def test_keeping_a_section_together_does_not_excuse_an_unbroken_key_change(self) -> None:
+        """When a kept-together break sits beside a modulate cue in column one, the cue is reported.
 
         Function under test: :func:`songsheets.check.check_paragraphs`
         """
         # Arrange
-        doc = document(
-            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC),
-            (VERSE, CHORDS, LYRIC, SPACER, CCLI, MARK),
-            breaks=(False, True),
+        doc = broken_chart(
+            (VERSE, CHORDS, LYRIC, SPACER, MODULATE, CHORDS, LYRIC, SPACER), (VERSE, CHORDS, LYRIC)
         )
 
         # Act
-        findings = check_paragraphs(doc, numbered_lines(doc), NUMBERS)
+        findings = check_paragraphs(doc, numbered_lines(doc), KEY_CHANGE)
 
         # Assert
         assert findings == [
             Finding(
-                "6.4",
-                "line 8 (Verse 1)",
-                "a column break with no 'modulate up/down' cue on the section after it",
+                "2.4 item 1b",
+                "line 9 (Chorus modulate)",
+                "a key change cue on a section that does not start a new column",
             )
         ]
+
+    def test_column_break_ending_a_chart(self) -> None:
+        """When a chart's one column break has no lines after it, it should be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(chart_lines(VERSE, CHORDS, LYRIC), (), breaks=(False, True))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [(f.rule, f.where) for f in findings] == [("6.4", "end of file")]
 
     @pytest.mark.parametrize("cue", ["modulate up a whole step", "modulate down 5 half steps"])
     def test_numbers_chart_key_change_column_break(self, cue: str) -> None:
@@ -1509,6 +1600,42 @@ class TestCheckParagraphs:
 
         # Assert
         assert [finding.rule for finding in findings] == ["6.4", "6.4"]
+
+    def test_two_column_breaks_before_labels(self) -> None:
+        """When a chart has two breaks, each before a label, check_paragraphs should report both.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document(
+            (TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, CHORDS, LYRIC, SPACER),
+            (VERSE, CHORDS, LYRIC, SPACER),
+            (VERSE, CHORDS, LYRIC, SPACER, CCLI, MARK),
+            breaks=(False, True, True),
+        )
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("6.4", "line 9 (Verse 1)", "one of 2 column breaks; a chart has at most one"),
+            Finding("6.4", "line 13 (Verse 1)", "one of 2 column breaks; a chart has at most one"),
+        ]
+
+    def test_column_break_before_a_label_on_a_lyrics_sheet(self) -> None:
+        """When a lyrics sheet has a column break before a label, it should still be reported.
+
+        Function under test: :func:`songsheets.check.check_paragraphs`
+        """
+        # Arrange
+        doc = document((TITLE, LYRIC, SPACER), (VERSE, LYRIC, CCLI), breaks=(False, True))
+
+        # Act
+        findings = check_paragraphs(doc, numbered_lines(doc), SLIDE)
+
+        # Assert
+        assert findings == [Finding("6.4", "line 4 (Verse 1)", "a column break")]
 
     def test_column_break_on_a_lyrics_sheet(self) -> None:
         """When a lyrics sheet has a column break, check_paragraphs should report it.
@@ -1722,6 +1849,25 @@ class TestCheckSpacers:
 
         # Assert
         assert findings == []
+
+    def test_spacer_ending_column_one_above_a_kept_together_section(self) -> None:
+        """When a kept-together section's spacer is the wrong size, check_spacers should report it.
+
+        The spacer stays at the bottom of column one (rules 2.8 item 3), so it is not one of
+        the lines that line up a key change's second column (rules 2.4 item 1c).
+
+        Function under test: :func:`songsheets.check.check_spacers`
+        """
+        # Arrange
+        doc = broken_chart((VERSE, CHORDS, LYRIC, line()), (VERSE, CHORDS, LYRIC))
+
+        # Act
+        findings = check_spacers(doc, numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == [
+            Finding("6.5", "line 8", "an empty line whose break is 12 pt, not 7 pt")
+        ]
 
     def test_combined_file(self) -> None:
         """When a combined file has small blank lines, check_spacers should report nothing.
@@ -2400,7 +2546,9 @@ class TestCheckDocument:
         ],
     )
     def test_column_break(self, cue: str, expected: set[str]) -> None:
-        """When a chart has a column break, only a break with no modulate cue is reported.
+        """When a break leaves a spacer above a label, check_document should report it with no cue.
+
+        A key-change cue on the label passes it.
 
         Function under test: :func:`songsheets.check.check_document`
         """
@@ -2409,23 +2557,32 @@ class TestCheckDocument:
         lines = doc.paragraphs[0].lines
         label = lines[32]
         cued = replace(label, runs=(label.runs[0], replace(label.runs[1], text=cue)))
-        split = replace(
-            doc,
-            paragraphs=(
-                replace(doc.paragraphs[0], lines=lines[:31]),
-                replace(
-                    doc.paragraphs[0],
-                    lines=(lines[31], cued, *lines[33:]),
-                    column_break_before=True,
-                ),
-            ),
+        cued_doc = replace(
+            doc, paragraphs=(replace(doc.paragraphs[0], lines=(*lines[:32], cued, *lines[33:])),)
         )
+        split = split_before(cued_doc, label.runs[0].text, above=1)
 
         # Act
         findings = check_document(split, KEY_CHANGE)
 
         # Assert
         assert rules(findings) == expected
+
+    def test_column_break_keeping_a_section_together(self) -> None:
+        """When a chart's one column break sits directly before a label, nothing is reported.
+
+        The spacer before the label stays at the bottom of column one (rules 2.8 item 3).
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        split = split_before(fixture("keyed"), "Verse 2")
+
+        # Act
+        findings = check_document(split, KEYED)
+
+        # Assert
+        assert findings == []
 
     @pytest.mark.parametrize(
         ("label", "expected"), [("Turn", {"2.3 label line item 1"}), ("Refrain", set())]

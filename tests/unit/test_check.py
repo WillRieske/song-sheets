@@ -1755,6 +1755,44 @@ class TestCheckEnds:
         # Assert
         assert findings == []
 
+    @pytest.mark.parametrize(
+        "credit",
+        [
+            "\N{COPYRIGHT SIGN} Lorem ipsum: Public Domain CCLI License # 00000",
+            "\N{COPYRIGHT SIGN} Dolor sit, public domain",
+        ],
+    )
+    def test_public_domain_credit_ends_the_sheet(self, credit: str) -> None:
+        """When a public-domain song ends with its credit line, check_ends should report nothing.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = document((TITLE, VERSE, LYRIC, SPACER, line(run(credit, 6), break_size=6)))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    def test_copyright_without_public_domain_is_not_the_ccli_line(self) -> None:
+        """When a copyrighted song's sheet ends with a copyright line, check_ends should say so.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        credit = line(run("\N{COPYRIGHT SIGN} 2001 Lorem Music", 6), break_size=6)
+        doc = document((TITLE, VERSE, LYRIC, SPACER, credit))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.message for finding in findings] == [
+            "the last line with text does not start with CCLI"
+        ]
+
     def test_no_title_no_ccli(self) -> None:
         """When the first line is a lyric and the last a lyric, check_ends should say both.
 

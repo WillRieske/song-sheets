@@ -678,8 +678,15 @@ class _Tallies:
 
 
 def _is_ccli(line: Line) -> bool:
-    """Whether a line is the CCLI line."""
-    return _text_of(line).lstrip().startswith("CCLI")
+    """Whether a line is the CCLI line, or a public-domain song's credit line in its place.
+
+    A public-domain song has no CCLI song number, so its last line starts with the copyright
+    sign and says ``Public Domain`` (rules 1.5 item 5).
+    """
+    text = _text_of(line).lstrip()
+    if text.startswith("CCLI"):
+        return True
+    return text.startswith("\N{COPYRIGHT SIGN}") and "public domain" in text.casefold()
 
 
 _ORDINAL_ON_THE_LINE = re.compile(r"[0-9](?:st|nd|rd|th)\b")
@@ -953,7 +960,8 @@ def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
 
     The title is every worded run bold and at the sheet's title size. ``check_runs`` leaves
     the worded runs of the first line to this check, so a wrong title is reported once, even
-    at the size of another format the sheet uses. A combined file is not checked: it starts
+    at the size of another format the sheet uses. A public-domain song's credit line counts as
+    its CCLI line (rules 1.5 item 5). A combined file is not checked: it starts
     with the date (rules 3A item 3).
     """
     if kind.is_combined:

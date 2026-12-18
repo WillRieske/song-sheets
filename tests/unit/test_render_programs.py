@@ -13,7 +13,7 @@ from songsheets.render.errors import (
     RenderTimeoutError,
     WordLeftRunningWarning,
 )
-from songsheets.render.programs import POWERSHELL, Program, find_program
+from songsheets.render.programs import ONLYOFFICE, POWERSHELL, Program, find_program
 
 ENV_VAR = "SONGSHEETS_TEST_LOREM"
 
@@ -309,6 +309,21 @@ class TestFindProgram:
             "PATH, for lorem.exe",
             str(tmp_path / "gs" / "gs*/bin/lorem.exe"),
         )
+
+    def test_the_environment_variable_names_the_onlyoffice_converter(self, tmp_path: Path) -> None:
+        """When SONGSHEETS_X2T names a file, find_program should return it for OnlyOffice.
+
+        Function under test: :func:`songsheets.render.programs.find_program`
+        """
+        # Arrange
+        converter = tmp_path / "x2t.exe"
+        converter.write_bytes(b"")
+
+        # Act
+        found = find_program(ONLYOFFICE, environ={"SONGSHEETS_X2T": str(converter)})
+
+        # Assert
+        assert found == converter
 
 
 class TestProgramMissingError:

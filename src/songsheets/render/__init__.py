@@ -32,14 +32,7 @@ from .ghostscript import (
 from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, libreoffice_profile
 from .onlyoffice import ONLYOFFICE_TIMEOUT_S, onlyoffice_to_pdf
 from .positions import Char, Page
-from .programs import (
-    GHOSTSCRIPT,
-    LIBREOFFICE,
-    ONLYOFFICE,
-    POWERSHELL,
-    Program,
-    find_program,
-)
+from .programs import GHOSTSCRIPT, LIBREOFFICE, ONLYOFFICE, POWERSHELL, Program, find_program
 from .word import WORD_TIMEOUT_S, WordHost, default_word_host, word_to_pdf
 
 _log = logging.getLogger("songsheets.render")
@@ -79,7 +72,11 @@ __all__ = [
 
 
 class Engine(enum.Enum):
-    """Which program turns the ``.docx`` into a PDF (decision D4): LibreOffice, OnlyOffice, Word."""
+    """Which program turns the ``.docx`` into a PDF (decision D4).
+
+    ``LIBREOFFICE`` is the reference renderer, ``ONLYOFFICE`` is where the church opens and
+    prints the sheets, and ``WORD`` is Microsoft Word.
+    """
 
     LIBREOFFICE = "LibreOffice"
     ONLYOFFICE = "OnlyOffice"
@@ -109,7 +106,8 @@ def render(
 
     ``out_dir`` gets ``<stem>.pdf`` and, when ``image_dpi`` is given, ``<stem>-<n>.png``;
     no existing file is replaced. ``profile`` is used by LibreOffice, ``word_host`` by
-    Word. Raises `RenderFailedError` when the page count and the pages of text disagree.
+    Word. OnlyOffice needs neither; its page count is the one the user prints.
+    Raises `RenderFailedError` when the page count and the pages of text disagree.
     When a step after the conversion fails, the PDF this call wrote is removed (and
     `page_images` removes its own images), so a retry does not hit `FileExistsError`; a PDF
     that cannot be removed is logged (``pdf-left``) and the original error is raised. A bad

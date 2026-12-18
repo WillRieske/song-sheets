@@ -28,11 +28,20 @@ def fonts_folder(environ: Mapping[str, str] | None = None) -> Path:
     """Return the folder holding OnlyOffice's font index, which it writes on first start.
 
     Raises:
-        ProgramMissingError: The index is not there.
+        ProgramMissingError: ``LOCALAPPDATA`` is not set to a full path, or the index is not
+            there.
 
     """
     environ = os.environ if environ is None else environ
-    base = Path(environ.get("LOCALAPPDATA", ""))
+    local = environ.get("LOCALAPPDATA", "").strip()
+    if not local or not Path(local).is_absolute():
+        raise ProgramMissingError(
+            "OnlyOffice's font index",
+            [],
+            "The LOCALAPPDATA environment variable is not set to a full path, so OnlyOffice's "
+            "data folder cannot be found.",
+        )
+    base = Path(local)
     folder = base / "ONLYOFFICE" / "DesktopEditors" / "data" / "fonts"
     if not (folder / _FONT_INDEX).is_file():
         raise ProgramMissingError(

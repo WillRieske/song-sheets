@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -12,15 +12,21 @@ from songsheets.render import onlyoffice
 from songsheets.render.errors import ProgramMissingError, RenderFailedError, RenderTimeoutError
 from songsheets.render.onlyoffice import fonts_folder, onlyoffice_to_pdf, params_xml
 from songsheets.render.process import Finished
-from songsheets.render.programs import ONLYOFFICE, find_program
 
 
 class _FakeX2t:
     """A stand-in for ``run_limited``: reads the parameter file, writes the PDF it names."""
 
-    def __init__(self, *, write_pdf: bool = True, raises: Exception | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        write_pdf: bool = True,
+        raises: Exception | None = None,
+        before_return: Callable[[], None] | None = None,
+    ) -> None:
         self.write_pdf = write_pdf
         self.raises = raises
+        self.before_return = before_return
         self.calls = 0
         self.timeout_s = 0.0
         self.temp_dir: Path | None = None
@@ -47,6 +53,8 @@ class _FakeX2t:
         if self.write_pdf:
             made = ElementTree.parse(params).getroot().findtext("m_sFileTo")
             Path(str(made)).write_bytes(b"%PDF-lorem")
+        if self.before_return is not None:
+            self.before_return()
         return Finished("", "", 0.0)
 
 
@@ -112,6 +120,8 @@ class TestParamsXml:
 
 
 class TestFontsFolder:
+    """Tests of :func:`songsheets.render.onlyoffice.fonts_folder`."""
+
     def test_finds_the_font_index_under_local_app_data(self, tmp_path: Path) -> None:
         """When the font index exists, fonts_folder should return the folder that holds it.
 
@@ -138,24 +148,34 @@ class TestFontsFolder:
             fonts_folder({"LOCALAPPDATA": str(tmp_path)})
 
 
-class TestOnlyofficeProgram:
-    def test_the_environment_variable_names_the_converter(self, tmp_path: Path) -> None:
-        """When SONGSHEETS_X2T names a file, find_program should return it for OnlyOffice.
+class TestFontsFolderEnvironment:
+    """Tests of :func:`songsheets.render.onlyoffice.fonts_folder` and ``LOCALAPPDATA``."""
 
-        Function under test: :func:`songsheets.render.programs.find_program`
+    @pytest.mark.parametrize(
+        "environ",
+        [
+            pytest.param({}, id="unset"),
+            pytest.param({"LOCALAPPDATA": ""}, id="empty"),
+            pytest.param({"LOCALAPPDATA": "appdata"}, id="not a full path"),
+        ],
+    )
+    def test_a_local_app_data_that_is_not_a_full_path_is_refused(
+        self, environ: dict[str, str]
+    ) -> None:
+        """When LOCALAPPDATA is unset, empty or relative, fonts_folder should say it is not set.
+
+        Nothing is looked up from the current folder.
+
+        Function under test: :func:`songsheets.render.onlyoffice.fonts_folder`
         """
-        # Arrange
-        converter = tmp_path / "x2t.exe"
-        converter.write_bytes(b"")
-
-        # Act
-        found = find_program(ONLYOFFICE, environ={"SONGSHEETS_X2T": str(converter)})
-
-        # Assert
-        assert found == converter
+        # Arrange & Act & Assert
+        with pytest.raises(ProgramMissingError, match=r"LOCALAPPDATA.*is not set"):
+            fonts_folder(environ)
 
 
 class TestOnlyofficeToPdf:
+    """Tests of :func:`songsheets.render.onlyoffice.onlyoffice_to_pdf`."""
+
     def test_writes_the_pdf_and_leaves_the_input_folder_alone(
         self, tmp_path: Path, installed: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -230,21 +250,13 @@ class TestOnlyofficeToPdf:
         # Arrange
         out_dir = _out_folder(tmp_path)
         appeared = out_dir / "lorem.pdf"
-        fake = _FakeX2t()
 
-        def run_and_appear(
-            program: str,
-            args: Sequence[str],
-            *,
-            timeout_s: float,
-            cwd: Path | None = None,
-            temp_dir: Path | None = None,
-        ) -> Finished:
-            finished = fake(program, args, timeout_s=timeout_s, cwd=cwd, temp_dir=temp_dir)
+        def appear() -> None:
             appeared.write_bytes(b"dolor")
-            return finished
 
-        monkeypatch.setattr(onlyoffice, "run_limited", run_and_appear)
+        fake = _FakeX2t(before_return=appear)
+
+        monkeypatch.setattr(onlyoffice, "run_limited", fake)
 
         # Act
         with pytest.raises(FileExistsError):
@@ -293,7 +305,7 @@ class TestOnlyofficeToPdf:
         assert not fake.work.exists()
         assert [path.name for path in installed.parent.iterdir()] == ["lorem.docx"]
 
-    def test_a_missing_input_is_refused(self, tmp_path: Path, installed: Path) -> None:
+    def test_a_missing_input_is_refused(self, tmp_path: Path) -> None:
         """When the .docx does not exist, onlyoffice_to_pdf should raise FileNotFoundError.
 
         Function under test: :func:`songsheets.render.onlyoffice.onlyoffice_to_pdf`
@@ -304,6 +316,32 @@ class TestOnlyofficeToPdf:
         # Act & Assert
         with pytest.raises(FileNotFoundError):
             onlyoffice_to_pdf(tmp_path / "missing.docx", out_dir)
+
+    @pytest.mark.parametrize("missing", ["converter", "font index"])
+    def test_a_program_that_is_missing_runs_nothing_and_leaves_no_file(
+        self, tmp_path: Path, installed: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+    ) -> None:
+        """When x2t.exe or the font index is missing, onlyoffice_to_pdf should run nothing.
+
+        Function under test: :func:`songsheets.render.onlyoffice.onlyoffice_to_pdf`
+        """
+        # Arrange
+        fake = _FakeX2t()
+        monkeypatch.setattr(onlyoffice, "run_limited", fake)
+        out_dir = _out_folder(tmp_path)
+        if missing == "converter":
+            monkeypatch.setenv("SONGSHEETS_X2T", str(tmp_path / "gone" / "x2t.exe"))
+        else:
+            index = tmp_path / "appdata" / "ONLYOFFICE" / "DesktopEditors" / "data" / "fonts"
+            (index / "AllFonts.js").unlink()
+
+        # Act
+        with pytest.raises(ProgramMissingError):
+            onlyoffice_to_pdf(installed, out_dir)
+
+        # Assert
+        assert fake.calls == 0
+        assert list(out_dir.iterdir()) == []
 
     def test_an_output_folder_that_is_not_there_is_refused(
         self, tmp_path: Path, installed: Path

@@ -507,7 +507,27 @@ class TestSongsRoot:
             monkeypatch.setenv(profile.SONGS_ENV, value)
 
         # Act & Assert
-        with pytest.raises(ValueError, match="SONGSHEETS_SONGS"):
+        with pytest.raises(ValueError, match="is not set") as caught:
+            profile.songs_root()
+        assert "SONGSHEETS_SONGS" in str(caught.value)
+
+    @pytest.mark.parametrize("value", ["Songs", r".\Songs", r"..\Songs", "Songs/Lorem"])
+    def test_a_relative_path_is_refused_even_when_it_names_a_folder(
+        self, value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the variable is not a full path, songs_root should say to give the full path.
+
+        The folder exists relative to the current folder, which is what must not be used.
+
+        Function under test: :func:`songsheets.profile.songs_root`
+        """
+        # Arrange
+        (tmp_path / "Songs" / "Lorem").mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv(profile.SONGS_ENV, value)
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="must be a full path"):
             profile.songs_root()
 
     def test_a_folder_that_is_not_there_is_refused(

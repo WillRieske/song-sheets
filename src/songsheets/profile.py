@@ -334,7 +334,8 @@ def songs_root() -> Path:
     local setting and never written into the repository.
 
     Raises:
-        ValueError: The variable is not set, or names something that is not a folder.
+        ValueError: The variable is not set, is not a full path, or names something that is
+            not a folder.
 
     """
     value = os.environ.get(SONGS_ENV, "").strip()
@@ -344,6 +345,11 @@ def songs_root() -> Path:
             "to its path once, from a normal terminal"
         )
     root = Path(value)
+    if not root.is_absolute():
+        raise ValueError(
+            f"{SONGS_ENV} must be a full path, such as C:\\Music\\Songs, not {value!r}: a "
+            "relative one would mean a different folder from each place the tool starts"
+        )
     if not root.is_dir():
         raise ValueError(f"{SONGS_ENV} names {value}, which is not a folder")
     return root

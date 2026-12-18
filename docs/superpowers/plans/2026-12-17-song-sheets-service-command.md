@@ -9492,21 +9492,28 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 ## Resume State
 
 - **Last task done:** Task 14 (`3e96549`). All 14 tasks are ticked, each with its as-built
-  notes.
-- **Checkboxes:** 14 of 14 tasks. Of the five "After the last task" boxes, three are ticked:
-  the whole suite, lint, and the real-service check (done in a scratch copy of the
-  2026-12-20 service). Open: the saved-page parser check, and moving this plan to
-  `Implemented/`.
+  note. Checkboxes: 98/100 ticked.
+- **After the last task:** three of five boxes ticked: the whole suite (4,503 passed at
+  `22e596a`), lint (ruff, format, mypy, import contracts clean), and the real-service check
+  (done in a scratch copy of the 2026-12-20 service; nothing in the user's folders was
+  changed). Open: the saved-page parser check (needs the user), and moving this plan to
+  `Implemented/` (after that check).
 - **Branch review and fixes:** the review-will fleet's findings are in
-  `reviews/2026-12-17-service-command-code-review/SUMMARY.md`. Fix pass A is done
-  (`9ea08e9..4f55601`), fix pass B is done (`4f55601..3faf8ca`), and fix pass C (the docs)
-  is committed as `9d99222`. One new Minor from the pass-A re-review is left to fix:
-  `resolve._resolve_song` catches every `SongLookupError` for a `chart:` song, so an
-  ambiguous or missing arrangement becomes `source=None`; narrow it to the no-source case.
-- **Next:** open the pull request for the `sheets service` branch.
+  `reviews/2026-12-17-service-command-code-review/SUMMARY.md` (2 Important, 29 Minor, no
+  Critical). All are fixed: pass A `9ea08e9..4f55601`, pass B `4f55601..3faf8ca`, pass C
+  (docs) `9d99222`, and the pass-A re-review's one new Minor (`resolve._resolve_song`
+  catching every lookup error for a `chart:` song) in `22e596a`. Each pass had a scoped
+  re-review with nothing left open.
+- **Next:** the pull request for the `sheets service` branch (draft).
 - **Pending for the user:**
   - Read hymnary.org's terms (the module docstring says "terms not checked, 2026-12-18") and
     save a real listing page of `TWC` from the browser, then run the saved-page parser
     check. The parser has been tested on Lorem pages only.
-  - Spec gaps the real-service check found (listed in `.superpowers/sdd/2026-12-17-song-sheets-service-command/progress.md`, the line starting "After: real-service scratch check done"): `.md` notes readings keep Markdown markers and lose the bold `All:` and the line split; minor keys must be given as the relative major; `chart:` cannot skip verses; the road map cannot repeat a verse; a song used twice prints twice in the lyrics file; the header and footer distances are 720/720 where the hand-made file has 0/288.
+  - Spec gaps the real-service check found: `.md` notes readings keep Markdown markers and
+    lose the bold `All:` and the line split; minor keys must be given as the relative major;
+    `chart:` cannot skip verses; the road map cannot repeat a verse; a song used twice
+    prints twice in the lyrics file; the header and footer distances are 720/720 where the
+    hand-made file has 0/288.
+  - The large-print `translation_pt` (11) and `date_pt` (14) are provisional guesses; the
+    rules document does not give them.
 - **Caveats:** re-check the spec's section 14 "Built and merged" paragraph at the merge.

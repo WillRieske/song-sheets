@@ -3,9 +3,10 @@
 Every builder takes a ``chordpro.Song`` and returns a :class:`Built`: a ``docx_io.Document``
 and the notes the build reports. Nothing here reads or writes a file; the caller saves
 ``docx_io.to_bytes(built.document)`` safely. Built here: the numbers chart, the keyed chart
-(a key change included), the slide lyrics sheet and the congregation lyrics sheet. The combined
-chords file (``combined_chords``) and the combined lyrics file (``combined_lyrics``) are
-built here. Not here yet: large print and cutting lines wider than the column.
+(a key change included), the slide lyrics sheet, the congregation lyrics sheet, a song's chart
+for a combined chords file (``packet_chart``, or ``pasted_chart`` for an existing chart), and
+the combined chords file (``combined_chords``) and combined lyrics file (``combined_lyrics``).
+Not here yet: large print and cutting lines wider than the column.
 """
 
 from songsheets.compose.chart import keyed_chart, numbers_chart

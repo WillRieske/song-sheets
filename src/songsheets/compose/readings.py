@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from songsheets.compose.model import ComposeError
 from songsheets.compose.text import check_text, line_of
 from songsheets.docx_io import Line, Run
 from songsheets.profile import SheetProfile
@@ -12,26 +13,25 @@ from songsheets.service.model import Reading, ServiceSection
 
 ALL_LABEL = "All:"
 """What starts a line the congregation reads."""
-TRANSLATION_PT = 10.0
-"""The translation's size in a combined chords file's reading heading (3A item 4)."""
-LYRICS_TRANSLATION_PT = 11.0
-"""The translation's size in a combined lyrics file's reading heading.
-
-Taken from ``prototype/build_ppt_lyrics.py`` ``heading()`` (BOLD14 reference, BOLD11
-translation); it is not a rule in the rules document.
-"""
 
 _ALL = re.compile(r"^all:\s*", re.IGNORECASE)
 _VERSE = re.compile(r"^(\d+)(\s+\S.*)$", re.DOTALL)
 
 
+def _translation_pt(sheet: SheetProfile) -> float:
+    """Return the sheet's translation size, which a sheet with readings must have."""
+    if sheet.translation_pt is None:
+        raise ComposeError(f"the {sheet.name} sheet has no translation size")
+    return sheet.translation_pt
+
+
 def text_lines(paragraphs: Sequence[str], sheet: SheetProfile) -> list[Line]:
     """Return a reading's text, one line per paragraph, in regular body type.
 
-    A paragraph that starts with ``All:`` gets that label in bold and its text in regular
-    type: the label alone marks where the congregation joins (3A item 5, as amended
-    2026-12-17). A verse number that starts a paragraph, or follows the label, is
-    superscript.
+    Each paragraph is trimmed first. A paragraph that starts with ``All:`` gets that label in
+    bold and its text in regular type: the label alone marks where the congregation joins
+    (3A item 5, as amended 2026-12-17). A verse number that starts a paragraph, or follows
+    the label, is superscript.
     """
     size = sheet.body_pt
     lines: list[Line] = []
@@ -59,7 +59,7 @@ def section_lines(
 
     A bold heading; with a note, a colon and the note in regular type; with a reading, the
     reading heading (label and colon in bold, the reference in regular type, the
-    translation at 10 pt) and then the reading's text from ``paragraphs``.
+    translation at the sheet's translation size) and then the reading's text from ``paragraphs``.
     """
     size = sheet.body_pt
     reading = section.reading
@@ -70,7 +70,7 @@ def section_lines(
     if reading is not None:
         check_text(reading.reference, "a reading's reference")
         head.append(Run(f" {reading.reference} ", size))
-        head.append(Run(reading.translation, TRANSLATION_PT))
+        head.append(Run(reading.translation, _translation_pt(sheet)))
     if section.note is not None:
         check_text(section.note, "a section's note")
         head.append(Run(f" {section.note}", size))
@@ -89,6 +89,6 @@ def lyrics_heading(reading: Reading, sheet: SheetProfile) -> Line:
     check_text(reading.reference, "a reading's reference")
     runs = [
         Run(f"{reading.reference} ", sheet.body_pt, bold=True),
-        Run(reading.translation, LYRICS_TRANSLATION_PT, bold=True),
+        Run(reading.translation, _translation_pt(sheet), bold=True),
     ]
     return line_of(runs, sheet.body_pt)

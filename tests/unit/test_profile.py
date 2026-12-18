@@ -69,6 +69,8 @@ _NO_EXTRAS: dict[str, float | int | None] = {
     "blank_slide_note_pt": None,
     "footer_license_pt": None,
     "footer_page_number_pt": None,
+    "translation_pt": None,
+    "date_pt": None,
 }
 _CHART_SIZES: dict[str, float | int | None] = {
     "title_pt": 16,
@@ -120,6 +122,8 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         "cue_pt": 11,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
+        "translation_pt": 10,
+        "date_pt": 12,
     },
     "packet-large-print": {
         **_NO_EXTRAS,
@@ -129,6 +133,8 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         "cue_pt": 12,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
+        "translation_pt": 11,
+        "date_pt": 14,
     },
     "packet-lyrics": {
         **_NO_EXTRAS,
@@ -143,6 +149,8 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         "blank_slide_note_pt": 12,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
+        "translation_pt": 11,
+        "date_pt": 12,
     },
 }
 """Every size and margin of each profile, written out so CI pins the house values. The rules

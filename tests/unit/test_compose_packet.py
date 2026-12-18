@@ -361,6 +361,53 @@ class TestPastedChart:
         # Assert
         assert texts(built.document)[-2] == CCLI
 
+    @pytest.mark.parametrize("separator", [" -", " \u2013", " \u2014", " |", ",", ";"], ids=repr)
+    def test_takes_off_a_dash_or_bar_left_before_the_license(self, separator: str) -> None:
+        """When a dash or bar stands before the license, pasted_chart should take it off too.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI}{separator} CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert texts(built.document)[-2] == CCLI
+
+    def test_keeps_a_period_before_the_license(self) -> None:
+        """When the copyright ends in an abbreviation's period, pasted_chart should keep it.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI} Lorem Inc. CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert texts(built.document)[-2] == f"{CCLI} Lorem Inc."
+
+    def test_finds_the_ccli_line_in_a_paragraph_before_an_empty_one(self) -> None:
+        """When the CCLI line ends a paragraph and an empty one follows, pasted_chart should cut it.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI} CCLI License # 00000", 6))
+        empty = Paragraph((Line((), 7),))
+        document = replace(chart, paragraphs=(*chart.paragraphs, empty))
+
+        # Act
+        built = pasted_chart(document, CHART_NAME)
+
+        # Assert
+        assert built.document.paragraphs[0].lines[3] == Line((Run(CCLI, 6),), 6)
+        assert built.document.paragraphs[1] == empty
+        assert built.notes == ()
+
     @pytest.mark.parametrize("license_text", ["CCLI LICENSE # 00000", "ccli license # 00000"])
     def test_finds_the_license_in_any_capitals(self, license_text: str) -> None:
         """When the license words are in other capitals, pasted_chart should still cut there.

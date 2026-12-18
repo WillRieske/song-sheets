@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from songsheets.compose.model import ComposeError
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
 from songsheets.docx_io import Line
-from songsheets.profile import PACKET, PACKET_LYRICS
+from songsheets.profile import PACKET, PACKET_LARGE_PRINT, PACKET_LYRICS
 from songsheets.service.model import Reading, ServiceSection
 
 
@@ -20,6 +22,8 @@ READING = Reading("Lorem 9:2, 6", "ESV", text="lorem")
 
 
 class TestTextLines:
+    """Tests of :func:`songsheets.compose.readings.text_lines`."""
+
     def test_each_paragraph_is_a_regular_line(self) -> None:
         """When a reading has two paragraphs, text_lines should print each on a line of its own.
 
@@ -105,6 +109,26 @@ class TestTextLines:
         # Assert
         assert formats(line) == [("All: ", 12, True, False)]
 
+    @pytest.mark.parametrize(
+        ("paragraph", "printed"),
+        [("  Lorem ipsum.  ", "Lorem ipsum."), ("Lorem\x0b", "Lorem"), ("", "")],
+        ids=["spaces", "trailing vertical tab", "empty"],
+    )
+    def test_a_paragraph_is_trimmed_before_it_is_printed(
+        self, paragraph: str, printed: str
+    ) -> None:
+        """When a paragraph has white space around it, text_lines should print it trimmed.
+
+        A trailing vertical tab is white space, so it is trimmed away and not refused.
+
+        Function under test: :func:`songsheets.compose.readings.text_lines`
+        """
+        # Arrange & Act
+        (line,) = text_lines([paragraph], PACKET)
+
+        # Assert
+        assert "".join(run.text for run in line.runs) == printed
+
     def test_text_a_word_file_cannot_hold_is_refused(self) -> None:
         """When a paragraph holds a vertical tab, text_lines should raise ComposeError.
 
@@ -119,6 +143,8 @@ class TestTextLines:
 
 
 class TestSectionLines:
+    """Tests of :func:`songsheets.compose.readings.section_lines`."""
+
     def test_a_section_with_no_reading_is_a_bold_heading(self) -> None:
         """When a section has no reading, section_lines should print its heading in bold.
 
@@ -231,8 +257,37 @@ class TestSectionLines:
         with pytest.raises(ComposeError, match=where):
             section_lines(section, [], PACKET)
 
+    def test_the_translation_is_set_at_the_sheets_translation_size(self) -> None:
+        """When the sheet is large print, section_lines should set the translation at its size.
+
+        Function under test: :func:`songsheets.compose.readings.section_lines`
+        """
+        # Arrange
+        section = ServiceSection(line=1, heading="Reading", reading=READING)
+
+        # Act
+        (head,) = section_lines(section, [], PACKET_LARGE_PRINT)
+
+        # Assert
+        assert [(run.text, run.size) for run in head.runs][-1] == ("ESV", 11)
+
+    def test_a_sheet_with_no_translation_size_is_refused(self) -> None:
+        """When the sheet has no translation size, section_lines should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.readings.section_lines`
+        """
+        # Arrange
+        section = ServiceSection(line=1, heading="Reading", reading=READING)
+        sheet = replace(PACKET, translation_pt=None)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="translation size"):
+            section_lines(section, [], sheet)
+
 
 class TestLyricsHeading:
+    """Tests of :func:`songsheets.compose.readings.lyrics_heading`."""
+
     def test_the_reference_is_bold_with_a_smaller_translation(self) -> None:
         """When a reading is printed in the lyrics file, lyrics_heading should bold both parts.
 
@@ -255,3 +310,29 @@ class TestLyricsHeading:
         # Act & Assert
         with pytest.raises(ComposeError, match="a reading's reference"):
             lyrics_heading(reading, PACKET_LYRICS)
+
+    def test_the_translation_is_set_at_the_sheets_translation_size(self) -> None:
+        """When the sheet names another translation size, lyrics_heading should use it.
+
+        Function under test: :func:`songsheets.compose.readings.lyrics_heading`
+        """
+        # Arrange
+        sheet = replace(PACKET_LYRICS, translation_pt=13.0)
+
+        # Act
+        line = lyrics_heading(READING, sheet)
+
+        # Assert
+        assert formats(line)[-1] == ("ESV", 13, True, False)
+
+    def test_a_sheet_with_no_translation_size_is_refused(self) -> None:
+        """When the sheet has no translation size, lyrics_heading should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.readings.lyrics_heading`
+        """
+        # Arrange
+        sheet = replace(PACKET_LYRICS, translation_pt=None)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="translation size"):
+            lyrics_heading(READING, sheet)

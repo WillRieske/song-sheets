@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -9,9 +10,17 @@ import pytest
 from songsheets.compose import ComposeError, slide_lyrics
 from songsheets.compose.combined import SectionPart, SongPart, combined_lyrics, lyrics_block
 from songsheets.docx_io import Document, Line, Paragraph, Run
-from songsheets.profile import CCLI_LICENSE_ENV
-from songsheets.service.model import Reading, ServiceSection, SongEntry
-from tests.compose_helpers import LICENSE, all_lines, license_words_in, song_of, text_of, texts
+from songsheets.profile import CCLI_LICENSE_ENV, PACKET_LYRICS
+from songsheets.service.model import Reading, ServiceSection
+from tests.compose_helpers import (
+    LICENSE,
+    all_lines,
+    entry,
+    license_words_in,
+    song_of,
+    text_of,
+    texts,
+)
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -50,11 +59,6 @@ def reading_part(heading: str = "CTW", *, lyrics_heading: bool = False) -> Secti
     return SectionPart(section, ("Lorem ipsum.", "All: Dolor sit."))
 
 
-def entry(number: int, name: str, hymnal: str | None = None) -> SongEntry:
-    """Return song line ``number``."""
-    return SongEntry(line=number, number=number, name=name, keys=("G",), hymnal=hymnal)
-
-
 EMPTY = Document((), lyrics().page)
 TITLE = Line((Run("Lorem Ipsum", 14.0, bold=True),), 14.0)
 WORDS = Line((Run("Dolor sit amet", 14.0),), 14.0)
@@ -85,6 +89,8 @@ def sheet_of(*lines: Line) -> Document:
 
 
 class TestCombinedLyrics:
+    """Tests of :func:`songsheets.compose.combined.combined_lyrics`."""
+
     def test_a_reading_is_a_heading_paragraph_then_a_text_paragraph(self) -> None:
         """When a section has a reading, combined_lyrics should print two paragraphs for it.
 
@@ -275,6 +281,78 @@ class TestCombinedLyrics:
         with pytest.raises(ComposeError, match="license number is not set"):
             combined_lyrics(DAY, PARTS)
 
+    @pytest.mark.parametrize("number", ["133a", "\u0663", "1 3", "", "-1", "1\x0b"], ids=repr)
+    def test_a_hymnal_number_that_is_not_plain_digits_is_refused(self, number: str) -> None:
+        """When a hymnal song's number is not ASCII digits, combined_lyrics should refuse it.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        part = SongPart(entry(1, "Amet Consectetur", hymnal=number), EMPTY)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"Amet Consectetur.*whole number"):
+            combined_lyrics(DAY, (part,))
+
+    def test_the_date_is_set_at_the_sheets_date_size(self) -> None:
+        """When the sheet names a date size, combined_lyrics should print the date at that size.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        sheet = replace(PACKET_LYRICS, date_pt=9.0)
+
+        # Act
+        first = combined_lyrics(DAY, PARTS, sheet).document.paragraphs[0]
+
+        # Assert
+        assert [(run.text, run.size) for run in first.lines[0].runs] == [("January 4, 2026", 9.0)]
+
+    def test_a_sheet_with_no_date_size_is_refused(self) -> None:
+        """When the sheet has no date size, combined_lyrics should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        sheet = replace(PACKET_LYRICS, date_pt=None)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="date size"):
+            combined_lyrics(DAY, PARTS, sheet)
+
+    def test_a_ccli_line_pasted_into_the_copyright_prints_clean_with_no_license(self) -> None:
+        """When a song's copyright holds a whole CCLI line, the lyrics file should print it clean.
+
+        The song source has no ``{meta: ccli}`` line: its copyright holds the song number, the
+        sign, the publisher and the license number, and the year is a directive of its own. The
+        printed line has one sign, the year and no license number (that is the footer's).
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        sign = chr(0xA9)
+        source = (
+            "{title: Lorem Ipsum}",
+            "{composer: Dolor Sit}",
+            f"{{copyright: CCLI Song # 0000000 {sign} Lorem Ipsum Publishing "
+            "(w. by Dolor Sit) CCLI License # 99999}",
+            "{year: 2001}",
+            "{key: G}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum dolor",
+            "{end_of_verse}",
+        )
+        parts = (SongPart(entry(1, "Lorem Ipsum"), EMPTY, lyrics(*source)),)
+
+        # Act
+        printed = texts(combined_lyrics(DAY, parts).document)
+
+        # Assert
+        ccli = [text for text in printed if "CCLI Song" in text]
+        assert ccli == [f"CCLI Song # 0000000 {sign} 2001 Lorem Ipsum Publishing (w. by Dolor Sit)"]
+        assert not license_words_in(printed)
+        assert "99999" not in " ".join(printed)
+
     @pytest.mark.parametrize(
         "part",
         [
@@ -321,6 +399,8 @@ class TestCombinedLyrics:
 
 
 class TestLyricsBlock:
+    """Tests of :func:`songsheets.compose.combined.lyrics_block`."""
+
     def test_only_the_title_stays_bold(self) -> None:
         """When a slide lyrics sheet is made ready, lyrics_block should keep only the title bold.
 
@@ -371,6 +451,22 @@ class TestLyricsBlock:
 
         # Assert
         assert any(text.endswith("0000 CCLI License Lorem") for text in printed)
+
+    def test_a_note_before_the_title_leaves_the_title_bold(self) -> None:
+        """When a sheet starts with a note, lyrics_block should still keep the title bold.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_block`
+        """
+        # Arrange
+        document = sheet_of(NOTE, SPACER, TITLE, SPACER, WORDS, SPACER, CCLI)
+
+        # Act
+        lines = all_lines(lyrics_block(document))
+
+        # Assert
+        assert text_of(lines[0]) == "Lorem Ipsum"
+        assert all(run.bold for run in lines[0].runs)
+        assert not any(run.bold for line in lines[1:] for run in line.runs)
 
     def test_a_blank_slide_note_and_the_spacer_after_it_are_dropped(self) -> None:
         """When a sheet holds a blank-slide note, lyrics_block should drop it and its spacer.

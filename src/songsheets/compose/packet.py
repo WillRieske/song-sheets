@@ -1,4 +1,8 @@
-"""A song's chart as it prints inside a combined chords file (rules document 3A items 6-6b)."""
+"""A song's chart as it prints inside a combined chords file (rules document 3A items 6-6b).
+
+The chart is built from a song source (``packet_chart``) or taken from an existing chart
+(``pasted_chart``).
+"""
 
 from __future__ import annotations
 
@@ -10,6 +14,10 @@ from songsheets.compose.chart import _chart
 from songsheets.compose.model import Built, ComposeError, PacketOptions
 from songsheets.docx_io import Document, Line, Run
 from songsheets.profile import PACKET, SheetProfile
+
+_LICENSE = re.compile(r"[;,|\-\u2013\u2014]?\s*CCLI License\b.*$", re.IGNORECASE)
+"""The license number of a CCLI line, with the one separator (``;``, ``,``, ``|`` or a dash)
+that may stand in front of it. A period is not one: it may end an abbreviation."""
 
 
 def packet_chart(
@@ -41,9 +49,6 @@ def packet_chart(
     return _chart(song, keys, skip, False, sheet, PacketOptions(hymnal, cues))
 
 
-_LICENSE = re.compile(r"[;,]?\s*CCLI License\b.*$", re.IGNORECASE)
-
-
 def _without_license(line: Line) -> Line | None:
     """Return ``line`` cut before its license number, or None when it has none."""
     text = "".join(run.text for run in line.runs)
@@ -64,11 +69,11 @@ def pasted_chart(document: Document, name: str) -> Built:
     """Return an existing chart ready for a combined chords file: its license number removed.
 
     The last line with text is the chart's CCLI line. It is cut before ``CCLI License``,
-    with any ``;`` or ``,`` left in front, because a combined file prints the license in its
-    footer. Every other line is kept as it is, and so are the paragraphs' attributes, the page
-    setup and the footer: the caller owns the first paragraph's column break and the page
-    setup. A last line that held only the license is dropped. ``name`` is the chart's file
-    name, for the note and the error.
+    with any ``;``, ``,``, ``|`` or dash just before it removed too, because a combined file
+    prints the license in its footer. Every other line is kept as it is, and so are the
+    paragraphs' attributes, the page setup and the footer: the caller owns the first
+    paragraph's column break and the page setup. A last line that held only the license is
+    dropped. ``name`` is the chart's file name, for the note and the error.
 
     Raises:
         ComposeError: The chart has no line with text.

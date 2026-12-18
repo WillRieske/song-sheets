@@ -36,23 +36,63 @@ def page_setup(sheet: SheetProfile) -> PageSetup:
     )
 
 
+_PASTED_LINE = re.compile(
+    r"^CCLI\s+Song\s*(?:#|No\.?)\s*(?P<number>\d+)\s*(?P<rest>.*)$", re.I | re.S
+)
+"""A copyright that is a whole pasted CCLI line: ``CCLI Song # N``, then the rest."""
+_LICENSE_TAIL = re.compile(r"\s*CCLI\s+License\b.*$", re.IGNORECASE | re.DOTALL)
+_SIGN = re.compile(rf"^(?:{_COPYRIGHT_SIGN}|\(c\))\s*", re.IGNORECASE)
+"""A copyright sign written ahead of the copyright text: the build adds its own."""
+_YEAR = re.compile(r"^\{\s*year\s*(?::\s*|\s+)(?P<year>\d{4})\s*\}$", re.IGNORECASE)
+
+
+def _ccli_parts(song: Song) -> tuple[str | None, str | None]:
+    """Return the CCLI song number and the copyright text to print, from the song source.
+
+    The text is the source's ``{copyright}`` with a copyright sign ahead of it taken off,
+    since the line adds one. A copyright that is a whole pasted CCLI line (``CCLI Song # N
+    (c) ... CCLI License # N``) is read apart: its number is used when the source has no
+    ``{meta: ccli}``, and its license number is dropped, because the license is the footer's.
+    A ``{year: YYYY}`` directive is put before the copyright text when the text lacks it.
+    """
+    ccli, text = present(song.ccli), present(song.copyright)
+    if text is None:
+        return ccli, None
+    pasted = _PASTED_LINE.match(text)
+    if pasted is not None:
+        ccli = ccli or pasted["number"]
+        text = _LICENSE_TAIL.sub("", pasted["rest"]).strip()
+    text = _SIGN.sub("", text, count=1).strip()
+    if not text:
+        return ccli, None
+    for extra in song.extras:
+        found = _YEAR.match(extra.text.strip())
+        if found is not None and found["year"] not in text:
+            text = f"{found['year']} {text}"
+            break
+    return ccli, text
+
+
 def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
     """Return the CCLI line, or None when the source has neither CCLI number nor copyright.
 
     ``CCLI Song # <ccli> © <copyright> CCLI License # <license>``, with only the parts the
     source has (spec section 4.1). ``with_license=False`` stops before ``CCLI License #``, as a
-    combined file prints it (rules 1.5, item 4).
+    combined file prints it (rules 1.5, item 4). A copyright that already holds a whole CCLI
+    line, or a sign, or has its year in a ``{year}`` directive, is printed once and in order
+    (see :func:`_ccli_parts`).
 
     Raises:
         ComposeError: the license number is wanted and not set (see ``profile.ccli_license``), or
             a part holds a character a Word file cannot hold.
 
     """
+    ccli, copyright_text = _ccli_parts(song)
     parts: list[str] = []
-    if (ccli := present(song.ccli)) is not None:
+    if ccli is not None:
         check_text(ccli, "{meta: ccli}")
         parts.append(f"CCLI Song # {ccli}")
-    if (copyright_text := present(song.copyright)) is not None:
+    if copyright_text is not None:
         check_text(copyright_text, "{copyright}")
         parts.append(f"{_COPYRIGHT_SIGN} {copyright_text}")
     if not parts:
@@ -68,7 +108,7 @@ def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
 def missing_notes(song: Song) -> list[str]:
     """Return a note for each part of the header and CCLI line the source lacks (D10)."""
     notes: list[str] = []
-    ccli, copyright_text = present(song.ccli), present(song.copyright)
+    ccli, copyright_text = _ccli_parts(song)
     if present(song.composer) is None:
         notes.append("no {composer}: the authors line is left out")
     if ccli is None and copyright_text is None:
@@ -166,20 +206,25 @@ def with_hymnal(header: list[Line], hymnal: str, sheet: SheetProfile) -> list[Li
     stay on one line: when title and number are wider than the column, the number starts the
     authors line instead (or a line of its own when the song has no composer), and when the
     title alone is wider than the column it is set at 14 pt; a title wider even then is left
-    to wrap.
+    to wrap. ``header`` is what :func:`title_lines` returns: its title is one run.
 
     Raises:
-        ComposeError: ``hymnal`` is not a whole number.
+        ComposeError: ``hymnal`` is not a whole number, or the title holds a character that
+            neither font has a width for.
 
     """
     if not (hymnal.isascii() and hymnal.isdigit()):
         raise ComposeError(f"hymnal {hymnal}: the hymnal number must be a whole number")
     title = header[0]
-    text = title.runs[0].text
+    text = title.runs[0].text  # title_lines builds the title as exactly one run
     number = f"({hymnal})"
     room = sheet.column_width  # a property, in millipoints
-    title_width = text_width(text, sheet.title_pt, Face.BOLD)
-    if title_width + text_width(_HYMNAL_GAP + number, sheet.body_pt) <= room:
+    try:
+        title_width = text_width(text, sheet.title_pt, Face.BOLD)
+        number_width = text_width(_HYMNAL_GAP + number, sheet.body_pt)
+    except ValueError as error:
+        raise ComposeError(f"the title: {error}") from error
+    if title_width + number_width <= room:
         runs = [*title.runs, Run(_HYMNAL_GAP + number, sheet.body_pt)]
         return [line_of(runs, title.break_size, break_bold=title.break_bold), *header[1:]]
     if title_width > room:
@@ -191,6 +236,7 @@ def with_hymnal(header: list[Line], hymnal: str, sheet: SheetProfile) -> list[Li
         moved = line_of(
             [Run(number + " ", sheet.body_pt), *authors.runs],
             authors.break_size,
+            break_bold=authors.break_bold,
             break_italic=authors.break_italic,
         )
         return [title, moved, *header[2:]]

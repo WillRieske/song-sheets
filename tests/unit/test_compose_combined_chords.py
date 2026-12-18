@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -17,9 +18,9 @@ from songsheets.compose.combined import (
 from songsheets.compose.model import ComposeError
 from songsheets.compose.packet import packet_chart
 from songsheets.docx_io import Document, Line, Paragraph, Run, from_bytes, to_bytes
-from songsheets.profile import CCLI_LICENSE_ENV, CHART
-from songsheets.service.model import Reading, ServiceSection, SongEntry
-from tests.compose_helpers import LICENSE, song_of, text_of, texts
+from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, PACKET_LARGE_PRINT
+from songsheets.service.model import Reading, ServiceSection
+from tests.compose_helpers import LICENSE, entry, song_of, text_of, texts
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -40,8 +41,7 @@ def chart(title: str) -> Document:
 
 def song(number: int, title: str) -> SongPart:
     """Return the service's song ``number``, called ``title``."""
-    entry = SongEntry(line=number, number=number, name=title, keys=("G",))
-    return SongPart(entry, chart(title))
+    return SongPart(entry(number, title), chart(title))
 
 
 PARTS = (
@@ -78,6 +78,8 @@ def breaks_by_text(document: Document) -> dict[str, bool]:
 
 
 class TestLongDate:
+    """Tests of :func:`songsheets.compose.combined.long_date`."""
+
     def test_writes_the_month_out_with_no_leading_zero(self) -> None:
         """When given a date, long_date should write it as the rules document does.
 
@@ -91,6 +93,8 @@ class TestLongDate:
 
 
 class TestCombinedChords:
+    """Tests of :func:`songsheets.compose.combined.combined_chords`."""
+
     def test_prints_the_date_then_every_part_in_order(self) -> None:
         """When a service has sections and songs, combined_chords should print them in order.
 
@@ -180,8 +184,7 @@ class TestCombinedChords:
         Function under test: :func:`songsheets.compose.combined.combined_chords`
         """
         # Arrange
-        entry = SongEntry(line=1, number=1, name="Dolor", keys=("G",))
-        parts = (SongPart(entry, two_paragraph_chart("Dolor one", "Dolor two")),)
+        parts = (SongPart(entry(1, "Dolor"), two_paragraph_chart("Dolor one", "Dolor two")),)
 
         # Act
         breaks = breaks_by_text(combined_chords(DAY, parts).document)
@@ -196,9 +199,8 @@ class TestCombinedChords:
         Function under test: :func:`songsheets.compose.combined.combined_chords`
         """
         # Arrange
-        entry = SongEntry(line=1, number=1, name="Dolor", keys=("G",))
         chart_with_break = two_paragraph_chart("Dolor one", "Dolor two", first_break=True)
-        parts = (SongPart(entry, chart_with_break), song(2, "Ipsum"))
+        parts = (SongPart(entry(1, "Dolor"), chart_with_break), song(2, "Ipsum"))
 
         # Act
         breaks = breaks_by_text(combined_chords(DAY, parts).document)
@@ -214,8 +216,8 @@ class TestCombinedChords:
         Function under test: :func:`songsheets.compose.combined.combined_chords`
         """
         # Arrange
-        entry = SongEntry(line=2, number=2, name="Dolor", keys=("G",))
-        parts = (song(1, "Lorem"), SongPart(entry, two_paragraph_chart("Dolor one", "Dolor two")))
+        dolor = SongPart(entry(2, "Dolor"), two_paragraph_chart("Dolor one", "Dolor two"))
+        parts = (song(1, "Lorem"), dolor)
 
         # Act
         breaks = breaks_by_text(combined_chords(DAY, parts).document)
@@ -282,7 +284,7 @@ class TestCombinedChords:
     def test_the_built_file_survives_being_written_and_read_back(self) -> None:
         """When the file is built, combined_chords should give a document Word can hold exactly.
 
-        Task 9 adds the check with ``document_difference``; it does not exist yet here.
+        The file keeps every paragraph, line and run through ``to_bytes`` and ``from_bytes``.
 
         Function under test: :func:`songsheets.compose.combined.combined_chords`
         """
@@ -294,6 +296,45 @@ class TestCombinedChords:
 
         # Assert
         assert read_back == document
+
+    def test_a_song_with_no_paragraphs_is_not_counted(self) -> None:
+        """When a song's chart has no paragraphs, combined_chords should not count it as a song.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange
+        empty = SongPart(entry(1, "Lorem"), Document((), PACKET_PAGE))
+        parts = (empty, song(2, "Ipsum"))
+
+        # Act
+        paragraphs = combined_chords(DAY, parts).document.paragraphs
+
+        # Assert
+        assert [text_of(p.lines[0]) for p in paragraphs] == ["January 4, 2026", "Ipsum"]
+        assert paragraphs[1].column_break_before is False
+
+    def test_the_date_is_set_at_the_sheets_date_size(self) -> None:
+        """When the sheet is large print, combined_chords should print the date at its size.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange & Act
+        first = combined_chords(DAY, (), PACKET_LARGE_PRINT).document.paragraphs[0]
+
+        # Assert
+        assert [(run.text, run.size) for run in first.lines[0].runs] == [("January 4, 2026", 14.0)]
+
+    def test_a_sheet_with_no_date_size_is_refused(self) -> None:
+        """When the sheet has no date size, combined_chords should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange
+        sheet = replace(PACKET, date_pt=None)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="date size"):
+            combined_chords(DAY, PARTS, sheet)
 
     def test_an_unset_license_number_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """When the license variable is not set, combined_chords should raise ComposeError.
@@ -309,6 +350,8 @@ class TestCombinedChords:
 
 
 class TestLicenseFooter:
+    """Tests of :func:`songsheets.compose.combined.license_footer`."""
+
     def test_a_sheet_with_no_footer_sizes_is_refused(self) -> None:
         """When the sheet has no footer sizes, license_footer should raise ComposeError.
 

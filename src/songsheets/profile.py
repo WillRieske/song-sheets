@@ -119,6 +119,10 @@ class SheetProfile:
     blank_slide_note_pt: float | None = None
     footer_license_pt: float | None = None
     footer_page_number_pt: float | None = None
+    translation_pt: float | None = None
+    """The size of a reading's translation (``ESV``) in a combined file's reading heading."""
+    date_pt: float | None = None
+    """The size of the date line that starts a combined file."""
 
     def __post_init__(self) -> None:
         """Reject a profile with no column, which has no column width.
@@ -245,6 +249,8 @@ PACKET = SheetProfile(
     ccli_pt=6,
     footer_license_pt=6,
     footer_page_number_pt=12,
+    translation_pt=10,
+    date_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -269,6 +275,8 @@ PACKET_LARGE_PRINT = SheetProfile(
     ccli_pt=7,
     footer_license_pt=6,
     footer_page_number_pt=12,
+    translation_pt=11,
+    date_pt=14,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -278,7 +286,11 @@ PACKET_LARGE_PRINT = SheetProfile(
     columns=2,
     column_gap=144,
 )
-"""A large print packet (rules document 3A item 10): packet page, large print sizes."""
+"""A large print packet (rules document 3A item 10): packet page, large print sizes.
+
+``translation_pt`` (the packet's 10 pt plus the 1 pt that large print adds to the small words
+and cues) and ``date_pt`` (the body size) are provisional: large print is not built yet, and
+the rules document does not give them."""
 
 PACKET_LYRICS = SheetProfile(
     name="packet-lyrics",
@@ -294,6 +306,8 @@ PACKET_LYRICS = SheetProfile(
     ccli_pt=6,
     footer_license_pt=6,
     footer_page_number_pt=12,
+    translation_pt=11,
+    date_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,

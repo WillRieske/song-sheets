@@ -1033,7 +1033,7 @@ git commit -m "feat(service): read roadmap and minor keys on a song line"
 - Produces: `PacketOptions.minor: tuple[bool, ...] = ()`;
   `packet_chart(song, keys, *, skip=(), hymnal=None, cues=(), minor=(), sheet=PACKET)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `TestPacketChart` (the module's `KEY_CHANGE` source is a chorus in G, then
 `{key: A}` and the same chorus):
@@ -1086,12 +1086,12 @@ Add to `TestPacketChart` (the module's `KEY_CHANGE` source is a chorus in G, the
             packet_chart(song_of(*KEY_CHANGE), ("G",), minor=(True, True))
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_packet.py -q --no-testmon`
 Expected: FAIL (`unexpected keyword argument 'minor'`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `compose/model.py`, in `PacketOptions` after `cues`:
 
@@ -1144,12 +1144,12 @@ the `return`:
     return _chart(song, keys, skip, False, sheet, PacketOptions(hymnal, cues, minor))
 ```
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_packet.py tests/unit/test_compose_chart.py -q --no-testmon`
 Expected: all pass; the keyed and numbers chart tests are unchanged.
 
-- [ ] **Step 5: Lint and commit**
+- [x] **Step 5: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/compose/model.py src/songsheets/compose/chart.py src/songsheets/compose/packet.py tests/unit/test_compose_packet.py
@@ -1161,6 +1161,8 @@ git add src/songsheets/compose/model.py src/songsheets/compose/chart.py src/song
 ```bash
 git commit -m "feat(compose): print a minor key-change cue for minor service keys"
 ```
+
+> **As built (`e1c5009`):** matches plan.
 
 ### Task 5: The sections a road map leaves out
 

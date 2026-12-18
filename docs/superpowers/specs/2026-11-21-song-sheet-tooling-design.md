@@ -1650,7 +1650,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | none yet | Not planned |
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
 | `sheets catalog --dry-run` | 4 | none yet | Not planned |
-| The combined chords file and `sheets service` | 5 | none yet | Not planned |
+| The combined chords file, the combined lyrics file and `sheets service` (no large print, no render-and-adjust fitting) | 5 | `2026-12-17-song-sheets-service-command.md` | Planned |
 | `fit` (column fitting) | 6 | none yet | Not planned |
 | Large print | 7 | none yet | Not planned |
 | The three skills | 9 | none yet | Not planned |
@@ -2153,6 +2153,13 @@ comparison (`songsheets.compare`). Two commands run today:
      section 12.4).
 3. Plan the congregation sheet change below, before or together with `sheets build`.
 4. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
+
+**Planned ahead of that order (2026-12-17).** `sheets service` has its plan,
+`2026-12-17-song-sheets-service-command.md`, written after the 2026-12-20 service was made
+with one-off scripts and two of the user's hand edits were overwritten. It can be built
+before `meta` and `build`: it adds the `SONGSHEETS_SONGS` reader itself (its Task 1), so
+build only one of the three at a time. It also records what that service taught about
+column fitting and large print, for the `fit` and large print plans.
 
 Write and build the `sheets meta` and `sheets build` plans one at a time, not side by side:
 both add the function that reads `SONGSHEETS_SONGS` (section 10), and sessions working in

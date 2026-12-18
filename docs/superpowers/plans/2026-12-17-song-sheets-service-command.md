@@ -2467,7 +2467,7 @@ the label marks the change). A verse number that starts a line is superscript.
   - `compose.readings.section_lines(section: ServiceSection, paragraphs: Sequence[str], sheet: SheetProfile) -> list[Line]`
   - `compose.readings.lyrics_heading(reading: Reading, sheet: SheetProfile) -> Line`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 """Tests for service sections and reading text in a combined file."""
@@ -2729,12 +2729,12 @@ class TestLyricsHeading:
             lyrics_heading(reading, PACKET_LYRICS)
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_readings.py -q --no-testmon`
 Expected: FAIL at import, `No module named 'songsheets.compose.readings'`.
 
-- [ ] **Step 3: Write `src/songsheets/compose/readings.py`**
+- [x] **Step 3: Write `src/songsheets/compose/readings.py`**
 
 ```python
 """Service sections and reading text in a combined file (rules document 3A items 4, 5, 11)."""
@@ -2836,11 +2836,11 @@ def lyrics_heading(reading: Reading, sheet: SheetProfile) -> Line:
 A bare `reading` line arrives with the heading `Reading` (`service/description.py` sets it),
 so `section_lines` prints `Reading:` with no special case.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: the Step 2 command. Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compose/readings.py tests/unit/test_compose_readings.py
@@ -2851,6 +2851,8 @@ git commit -m "feat(compose): print service sections and reading text, with All:
 ```
 
 ---
+
+> **As built (`f521b30`):** matches plan.
 
 ### Task 7: The combined chords file
 

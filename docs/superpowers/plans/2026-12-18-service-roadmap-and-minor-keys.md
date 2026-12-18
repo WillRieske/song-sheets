@@ -1981,12 +1981,12 @@ git commit -m "docs: record the service road map and minor keys in the specs and
 
 ## After the last task
 
-- [ ] Run the whole suite once:
+- [x] Run the whole suite once:
   `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -q --no-testmon`
   Expected: all pass.
-- [ ] Run `uv run ruff check src tests`, `uv run ruff format --check src tests`,
+- [x] Run `uv run ruff check src tests`, `uv run ruff format --check src tests`,
   `uv run mypy src tests` and `uv run lint-imports`. Expected: clean.
-- [ ] Try it on a real service, in a scratch copy only. Copy a past service folder to a
+- [x] Try it on a real service, in a scratch copy only. Copy a past service folder to a
   scratch folder outside the repository, and copy the song folders its description names
   into a scratch Songs folder. Three guards for this run:
   - Set the variable on the command itself so a forgotten `export` cannot point the run at
@@ -2007,9 +2007,9 @@ git commit -m "docs: record the service road map and minor keys in the specs and
   then give the same song a major key and check the run stops with the minor-song message.
   Report differences quoting no more than two words of any song line. Never write in the
   user's real service or Songs folders.
-- [ ] Change the feature spec's `**Status:**` line to `implemented` (`/organize-docs` files
+- [x] Change the feature spec's `**Status:**` line to `implemented` (`/organize-docs` files
   it).
-- [ ] Move this plan to `docs/superpowers/plans/Implemented/` (the `/organize-docs` skill).
+- [x] Move this plan to `docs/superpowers/plans/Implemented/` (the `/organize-docs` skill).
 
 ## Self-review notes
 
@@ -2033,4 +2033,8 @@ git commit -m "docs: record the service road map and minor keys in the specs and
 
 ## Resume State
 
-Not started.
+- Last completed task: Task 7: The specs and the README
+- Commit SHA: 767a335
+- Checkboxes: 40/40 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: full suite 4638 passed at 767a335 (baseline 4503); ruff, format, mypy, lint-imports clean. Real-service trial on a scratch copy of the 2026-12-20 service with copied song folders: road map V1-V1 note and line, capo 3 (Cm) cue, and the minor-song stop (also for a pasted chart) as planned. 14 Minor task-review findings deferred in the SDD ledger for the /review-will fix pass. No release yet.

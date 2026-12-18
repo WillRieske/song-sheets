@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-18
 
-**Status:** plan written (`2026-12-18-service-roadmap-and-minor-keys.md`)
+**Status:** implemented 2026-12-18 via `2026-12-18-service-roadmap-and-minor-keys.md`
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.4, 12.4)
 

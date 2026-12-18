@@ -756,18 +756,35 @@ class Written(enum.Enum):
 
 def _record_path(target: Path) -> Path:
     """Return where the record covering ``target`` is kept."""
-    return target.parent / "_backups" / RECORD_NAME
+    return target.parent / BACKUPS_FOLDER / RECORD_NAME
+
+
+def _load_record(target: Path) -> dict[str, str]:
+    """Return the record covering ``target``.
+
+    The result is empty when there is no record or its contents are not a JSON object.
+
+    Raises:
+        OSError: The record exists but cannot be read.
+
+    """
+    try:
+        loaded = json.loads(_record_path(target).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return {str(name): str(digest) for name, digest in loaded.items()}
 
 
 def _read_record(target: Path) -> dict[str, str]:
     """Return the record covering ``target``; empty when there is none or it cannot be read."""
     try:
-        loaded = json.loads(_record_path(target).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return _load_record(target)
+    except OSError:
         return {}
-    if not isinstance(loaded, dict):
-        return {}
-    return {str(name): str(digest) for name, digest in loaded.items()}
 
 
 def _record_not_saved(path: Path, error: OSError) -> str:
@@ -781,14 +798,21 @@ def record_written(target: Path, data: bytes) -> None:
     The record is the tool's own file and is rewritten freely (spec section 7.2 covers the
     user's files, not this one). It is written under a temporary name and renamed.
 
+    A record that exists but cannot be read is not overwritten, so one unreadable moment does
+    not lose the entries of the other files; a record that holds no valid JSON object is
+    replaced.
+
     Raises:
-        WriteError: The record could not be written; no temporary file is left. The command
+        WriteError: The record could not be read or written; no temporary file is left. The command
             treats this as "the file was written, but its record was not saved".
 
     """
-    record = _read_record(target)
-    record[target.name] = hashlib.sha256(data).hexdigest()
     path = _record_path(target)
+    try:
+        record = _load_record(target)
+    except OSError as error:
+        raise WriteError(_record_not_saved(path, error)) from error
+    record[target.name] = hashlib.sha256(data).hexdigest()
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
     try:
         path.parent.mkdir(exist_ok=True)

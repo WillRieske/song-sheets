@@ -60,11 +60,12 @@ class TestRecordWritten:
         target = written_file(tmp_path)
 
         # Act
-        newer = written_file(tmp_path, data=b"dolor sit")
+        written_file(tmp_path, data=b"dolor sit")
 
         # Assert
-        assert newer == target
         assert judge_written(target) is Written.UNCHANGED
+        target.write_bytes(DATA)
+        assert judge_written(target) is Written.EDITED
 
     def test_a_corrupt_record_is_replaced_by_the_next_record(self, tmp_path: Path) -> None:
         """When the record cannot be read, record_written should write a good one.
@@ -115,6 +116,54 @@ class TestRecordWritten:
 
         # Act
         with pytest.raises(WriteError):
+            record_written(target, DATA)
+
+        # Assert
+        assert list((tmp_path / "_backups").iterdir()) == []
+
+    def test_an_unreadable_record_raises_write_error_and_is_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the record cannot be read, record_written should raise WriteError, not wipe it.
+
+        Function under test: :func:`songsheets.files.record_written`
+        """
+        # Arrange
+        target = written_file(tmp_path)
+        record = tmp_path / "_backups" / RECORD_NAME
+        before = record.read_bytes()
+        real_read_text = Path.read_text
+
+        def refuse(self: Path, *args: object, **kwargs: object) -> str:
+            if self.name == RECORD_NAME:
+                raise PermissionError("lorem")
+            return real_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", refuse)
+
+        # Act & Assert
+        with pytest.raises(WriteError, match="could not be saved"):
+            record_written(target, b"dolor")
+        assert record.read_bytes() == before
+
+    def test_an_interrupted_rename_leaves_no_temporary_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the rename is interrupted, record_written should clean up and let it propagate.
+
+        Function under test: :func:`songsheets.files.record_written`
+        """
+        # Arrange
+        target = tmp_path / "1-4-26 chords.docx"
+        target.write_bytes(DATA)
+
+        def interrupt(move: object, destination: Path, before_try: object = None) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr("songsheets.files._rename_patiently", interrupt)
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
             record_written(target, DATA)
 
         # Assert
@@ -200,3 +249,20 @@ class TestJudgeWritten:
         # Act & Assert
         with pytest.raises(OSError):
             judge_written(target)
+
+    def test_a_record_entry_that_is_not_a_hash_is_edited(self, tmp_path: Path) -> None:
+        """When the record's entry for the file is null, judge_written should say EDITED.
+
+        Function under test: :func:`songsheets.files.judge_written`
+        """
+        # Arrange
+        target = written_file(tmp_path)
+        (tmp_path / "_backups" / RECORD_NAME).write_text(
+            '{"1-4-26 chords.docx": null}', encoding="utf-8"
+        )
+
+        # Act
+        judged = judge_written(target)
+
+        # Assert
+        assert judged is Written.EDITED

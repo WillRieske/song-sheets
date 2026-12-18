@@ -3,11 +3,19 @@
 Every builder takes a ``chordpro.Song`` and returns a :class:`Built`: a ``docx_io.Document``
 and the notes the build reports. Nothing here reads or writes a file; the caller saves
 ``docx_io.to_bytes(built.document)`` safely. Built here: the numbers chart, the keyed chart
-(a key change included), the slide lyrics sheet and the congregation lyrics sheet. Not here
-yet: combined files, large print and cutting lines wider than the column.
+(a key change included), the slide lyrics sheet and the congregation lyrics sheet. The combined
+chords file is built here (``combined_chords``). Not here yet: the combined lyrics file, large
+print and cutting lines wider than the column.
 """
 
 from songsheets.compose.chart import keyed_chart, numbers_chart
+from songsheets.compose.combined import (
+    SectionPart,
+    SongPart,
+    combined_chords,
+    license_footer,
+    long_date,
+)
 from songsheets.compose.header import ccli_line
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import Built, ComposeError, FolderChart, PacketOptions
@@ -19,9 +27,14 @@ __all__ = [
     "ComposeError",
     "FolderChart",
     "PacketOptions",
+    "SectionPart",
+    "SongPart",
     "ccli_line",
+    "combined_chords",
     "congregation_lyrics",
     "keyed_chart",
+    "license_footer",
+    "long_date",
     "numbers_chart",
     "packet_chart",
     "pasted_chart",

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from songsheets import files, profile
 from songsheets.commands import Command, CommandError
+from songsheets.service.hymnal import HymnalError, check_code
 from songsheets.service.hymnal_index import Hymn, index_path, parse_listing, write_text
 
 
@@ -24,14 +25,15 @@ def _save(target: Path, data: bytes, overwrite: bool) -> str:
     if not target.exists():
         files.write_new(target, data)
         return "new"
-    if target.read_bytes() == data:
+    old = target.read_bytes()
+    if old == data:
         return "same"
     if not overwrite:
         raise files.TargetExistsError(
             f"{target.name} already exists and differs; run again with --overwrite to "
             "replace it after a backup"
         )
-    files.replace_with_backup(target, data)
+    files.replace_with_backup(target, data, expected=old)
     return "replaced"
 
 
@@ -46,32 +48,53 @@ def run_index(
 ) -> int:
     """Read the saved listing ``pages`` and write hymnal ``code``'s index; return the status.
 
-    Hymns are joined across pages, a hymn already seen by number is dropped, and the index
-    is sorted by number. An existing index is replaced only with ``overwrite``, after a
-    backup; one already holding the same bytes is left alone. Every stop and error goes to
-    ``warn``; nothing is raised.
+    Hymns are joined across pages, a hymn already seen by number is dropped (with a warning,
+    once for each number, when the later page gives it another first line), and the index is
+    sorted by number. A page that is not UTF-8 text stops the run. ``code`` must be a short
+    word (:func:`songsheets.service.hymnal.check_code`). An existing index is replaced only
+    with ``overwrite``, after a backup; one already holding the same bytes is left alone.
+    Every stop and error goes to ``warn``; nothing is raised.
     """
+    try:
+        code = check_code(code, "the hymnal code")
+    except HymnalError as error:
+        warn(str(error))
+        return 1
     if not songs_root.is_dir():
         warn(f"the Songs folder {songs_root} is not a folder")
         return 1
-    found: dict[int, Hymn] = {}
+    found: dict[int, tuple[Hymn, str]] = {}
+    differing: set[int] = set()
     skipped = 0
     for page in pages:
         try:
-            html = page.read_text(encoding="utf-8", errors="replace")
+            html = page.read_bytes().decode("utf-8-sig")
         except OSError as error:
             warn(f"cannot read {page.name}: {error}")
+            return 1
+        except UnicodeDecodeError:
+            warn(
+                f"{page.name} is not UTF-8 text, so nothing was written: save the page again "
+                "from the browser as HTML only, or convert it to UTF-8"
+            )
             return 1
         listing = parse_listing(html)
         skipped += listing.skipped
         for hymn in listing.hymns:
-            found.setdefault(int(hymn.number), hymn)
+            number = int(hymn.number)
+            earlier = found.setdefault(number, (hymn, page.name))
+            if earlier[0].first_line != hymn.first_line and number not in differing:
+                differing.add(number)
+                warn(
+                    f"hymn {number} has a different first line on {page.name} than on "
+                    f"{earlier[1]}; the first is kept"
+                )
     if not found:
         warn(
             "the pages hold no hymn rows, so nothing was written: were they saved from the listing?"
         )
         return 1
-    hymns = [found[number] for number in sorted(found)]
+    hymns = [found[number][0] for number in sorted(found)]
     target = index_path(songs_root, code)
     try:
         done = _save(target, write_text(hymns).encode("utf-8"), overwrite)
@@ -79,9 +102,9 @@ def run_index(
         warn(str(error))
         return 1
     count = f"{len(hymns)} hymns"
-    left_out = f"; skipped {skipped} row(s) whose number is not plain digits" if skipped else ""
+    left_out = f"; skipped {skipped} row(s) that are not hymn rows" if skipped else ""
     if done == "same":
-        echo(f"{target.name} is the same; nothing was written ({count})")
+        echo(f"{target.name} is the same; nothing was written ({count}{left_out})")
     else:
         echo(f"wrote {target.name}: {count}{left_out}")
     return 0

@@ -119,8 +119,7 @@ class Service:
     service folder, a relative path is taken from the service folder, and an absolute path
     is used as it is.
     ``lyrics_file`` is ``False`` for ``lyrics-file: none``; ``skip_last`` is the ``N`` of
-    ``lyrics-file: skip last N songs``. ``hymnal`` is the ``hymnal:`` line as written, or
-    ``None`` without one. ``warnings`` are things to tell the person that do
+    ``lyrics-file: skip last N songs``. ``warnings`` are things to tell the person that do
     not stop the run.
     """
 

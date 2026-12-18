@@ -17,6 +17,18 @@ DEFAULTS_NAME = "service-defaults.txt"
 NONE = "none"
 """The value that says: print no hymnal numbers."""
 
+__all__ = [
+    "DEFAULTS_NAME",
+    "NONE",
+    "Choice",
+    "HymnalError",
+    "check_code",
+    "choose",
+    "find_defaults",
+    "read_defaults",
+    "song_number",
+]
+
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
 _SETTING = re.compile(r"^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*$")
 _SONG_LINE = re.compile(r"^\{\s*meta\s*:\s*hymnal(?:\s+([^}]*?))?\s*\}$", re.IGNORECASE)
@@ -37,6 +49,27 @@ class Choice:
     source: str
 
 
+def check_code(value: str, where: str) -> str:
+    """Return a hymnal code in capitals; refuse ``none`` and anything that is not a short word.
+
+    A code is a letter, then up to eleven letters and digits: it names a file, so it can
+    hold no path separator, colon or space. ``where`` says whose code it is, for the message.
+
+    Raises:
+        HymnalError: ``value`` is not such a word, or is ``none`` (which is not a code).
+
+    """
+    text = value.strip()
+    if text.lower() == NONE:
+        raise HymnalError(f"{where}: {value!r} is not a hymnal code")
+    if not _CODE.fullmatch(text):
+        raise HymnalError(
+            f"{where}: the hymnal code {value!r} must be a short word of letters and digits, "
+            f"such as TWC, or {NONE!r}"
+        )
+    return text.upper()
+
+
 def _checked(value: str, where: str, *, allow_none: bool = True) -> str | None:
     """Return a hymnal code in capitals, or None for ``none``; refuse anything else.
 
@@ -45,14 +78,9 @@ def _checked(value: str, where: str, *, allow_none: bool = True) -> str | None:
     text = value.strip()
     if text.lower() == NONE:
         if not allow_none:
-            raise HymnalError(f"{where} {NONE}: use --no-hymnal to print no hymnal numbers")
+            raise HymnalError(f"{where} {text}: use --no-hymnal to print no hymnal numbers")
         return None
-    if not _CODE.fullmatch(text):
-        raise HymnalError(
-            f"{where}: the hymnal code {value!r} must be a short word of letters and digits, "
-            f"such as TWC, or {NONE!r}"
-        )
-    return text.upper()
+    return check_code(value, where)
 
 
 def find_defaults(folder: Path) -> Path | None:

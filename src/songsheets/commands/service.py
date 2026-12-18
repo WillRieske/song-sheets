@@ -87,6 +87,15 @@ def _number_from_index(
     title = (source.title or "").strip() if source is not None else ""
     match = find(title or entry.name, hymns)
     where = f"song {entry.number}, {entry.name}"
+    named = (
+        match.number if match.number is not None else match.guess.number if match.guess else None
+    )
+    if named is not None and not (named.isascii() and named.isdigit()):
+        notes.append(
+            f"{where}: the {code} index gives {named!r}, which is not a whole number, so it is "
+            "not used; fix that row of the index"
+        )
+        return None
     if match.number is not None:
         notes.append(
             f"{where}: hymnal number {match.number} came from the {code} index. To settle it, "

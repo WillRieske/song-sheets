@@ -678,6 +678,30 @@ class TestPlanServiceIndex:
         assert any(text.endswith("  #7") for text in texts(from_bytes(plan.files[1].data)))
         assert any("{meta: hymnal TWC 7}" in note for note in plan.notes)
 
+    @pytest.mark.parametrize("number", ["133a", "\u0663"], ids=["letter", "digit"])
+    def test_an_index_number_that_is_not_plain_digits_is_not_printed(
+        self, tmp_path: Path, number: str
+    ) -> None:
+        """When the index row's number is not ASCII digits, plan_service should say so and skip it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[0], "Lorem Ipsum Dolor Sit Amet")
+        write_index(tmp_path, "TWC", f"{number}\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        title = "Lorem Ipsum Dolor Sit Amet"
+        printed = [t for f in plan.files[:2] for t in texts(from_bytes(f.data)) if title in t]
+        assert printed
+        assert not any("#" in text or "(" in text for text in printed)
+        assert any("is not a whole number" in note for note in plan.notes)
+        assert not any("{meta: hymnal TWC" in note for note in plan.notes)
+
     def test_a_title_that_only_starts_a_first_line_gets_a_note_and_no_number(
         self, tmp_path: Path
     ) -> None:

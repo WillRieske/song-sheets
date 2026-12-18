@@ -1063,6 +1063,22 @@ class TestParseDescription:
         # Assert
         assert problems == ("line 3: hymnal: has no value",)
 
+    @pytest.mark.parametrize("code", ["1TWC", "T W C", "..\\x", "TWC:x", "ABCDEFGHIJKLM"], ids=repr)
+    def test_a_hymnal_line_with_a_bad_code_is_an_error_naming_its_line(self, code: str) -> None:
+        """When the hymnal line holds a code that is not a short word, parse_description raises.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"hymnal: {code}")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert len(problems) == 1
+        assert problems[0].startswith("line 3: hymnal: the hymnal code")
+
 
 class TestReadDescription:
     """Tests of :func:`songsheets.service.description.read_description`."""

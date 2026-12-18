@@ -22,6 +22,8 @@ HYMNS = tuple(Hymn(*row) for row in LOREM_ROWS)
 
 
 class TestParseListing:
+    """Tests of :func:`songsheets.service.hymnal_index.parse_listing`."""
+
     def test_reads_each_hymn_row_and_skips_the_rest(self) -> None:
         """When a saved listing page is read, parse_listing should return its hymn rows only.
 
@@ -107,8 +109,107 @@ class TestParseListing:
         # Assert
         assert listing.hymns == (Hymn("7", "Lorem ipsum dolor", ""),)
 
+    def test_cells_with_no_end_tags_are_still_read(self) -> None:
+        """When a page leaves its td and tr tags open, parse_listing should still read each row.
 
-class TestIndexFile:
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        html = (
+            "<table><tr><td>1<td>Lorem ipsum dolor<td>AMET"
+            "<tr><td>2<td>Sit amet elit<td>ELIT</table>"
+        )
+
+        # Act
+        listing = parse_listing(html)
+
+        # Assert
+        assert listing.hymns == (
+            Hymn("1", "Lorem ipsum dolor", "AMET"),
+            Hymn("2", "Sit amet elit", "ELIT"),
+        )
+
+    @pytest.mark.parametrize("tag", ["<br>", "<br/>", "<p>", "<div>"])
+    def test_a_line_break_between_words_is_a_space(self, tag: str) -> None:
+        """When a first line is split by a break, parse_listing should join its words with a space.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        html = f"<table><tr><td>1</td><td>Lorem{tag}ipsum dolor</td><td>AMET</td></tr></table>"
+
+        # Act
+        listing = parse_listing(html)
+
+        # Assert
+        assert listing.hymns == (Hymn("1", "Lorem ipsum dolor", "AMET"),)
+
+    def test_inline_tags_inside_a_word_do_not_split_it(self) -> None:
+        """When a word is split by an inline tag, parse_listing should keep it whole.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        html = "<table><tr><td>1</td><td>Lo<b>rem</b> ipsum dolor</td></tr></table>"
+
+        # Act
+        listing = parse_listing(html)
+
+        # Assert
+        assert listing.hymns == (Hymn("1", "Lorem ipsum dolor", ""),)
+
+    def test_a_table_inside_a_cell_does_not_break_the_rows_around_it(self) -> None:
+        """When the hymn table sits inside a layout table, parse_listing should read its rows.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        inner = listing_page(LOREM_ROWS)
+        html = f"<table><tr><td>{inner}</td><td>Lorem ipsum</td></tr></table>"
+
+        # Act
+        listing = parse_listing(html)
+
+        # Assert
+        assert listing.hymns == HYMNS
+        assert listing.skipped == 0
+
+    def test_a_script_or_style_is_not_part_of_a_cell(self) -> None:
+        """When a cell holds a script or a style, parse_listing should leave its code out.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        html = (
+            "<table><tr><td>1</td><td>Lorem<script>var x = 1;</script> ipsum"
+            "<style>p { color: red }</style> dolor</td></tr></table>"
+        )
+
+        # Act
+        listing = parse_listing(html)
+
+        # Assert
+        assert listing.hymns == (Hymn("1", "Lorem ipsum dolor", ""),)
+
+    def test_a_page_number_row_is_not_a_hymn(self) -> None:
+        """When a row is page numbers, with digits in every cell, parse_listing should read no hymn.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        html = "<table><tr><td>1</td><td>2</td><td>3</td></tr></table>"
+
+        # Act
+        listing = parse_listing(html)
+
+        # Assert
+        assert listing.hymns == ()
+        assert listing.skipped == 1
+
+
+class TestReadIndex:
+    """Tests for reading an index file."""
+
     def test_what_is_written_is_read_back(self, tmp_path: Path) -> None:
         """When an index is written and read, read_index should return the same hymns.
 
@@ -139,6 +240,35 @@ class TestIndexFile:
         # Assert
         assert hymns == (Hymn("1", "Lorem ipsum", "AMET"),)
 
+
+class TestWriteText:
+    """Tests for the text of an index file."""
+
+    def test_one_line_a_hymn_with_tabs_between_the_fields(self) -> None:
+        """When hymns are given, write_text should give one tab-separated line for each.
+
+        Function under test: :func:`songsheets.service.hymnal_index.write_text`
+        """
+        # Arrange & Act
+        text = write_text(HYMNS[:2])
+
+        # Assert
+        assert text == (
+            "1\tLorem ipsum dolor sit amet\tAMET\n2\tConsectetur adipiscing elit! Sed do\tELIT\n"
+        )
+
+    def test_no_hymns_give_no_text(self) -> None:
+        """When there are no hymns, write_text should return an empty string.
+
+        Function under test: :func:`songsheets.service.hymnal_index.write_text`
+        """
+        # Arrange & Act & Assert
+        assert write_text(()) == ""
+
+
+class TestIndexPath:
+    """Tests for where an index file is kept."""
+
     def test_the_index_lives_beside_the_template_folder(self, tmp_path: Path) -> None:
         """When asked where a hymnal's index is, index_path should name the Hymnals folder.
 
@@ -152,6 +282,8 @@ class TestIndexFile:
 
 
 class TestFind:
+    """Tests of :func:`songsheets.service.hymnal_index.find`."""
+
     @pytest.mark.parametrize(
         ("title", "number"),
         [
@@ -197,6 +329,24 @@ class TestFind:
         assert match.guess is None
         assert match.note is not None and "1" in match.note and "3" in match.note
 
+    def test_two_exact_matches_give_no_number_and_say_so(self) -> None:
+        """When a title equals two first lines, find should give no number and a tie note.
+
+        Function under test: :func:`songsheets.service.hymnal_index.find`
+        """
+        # Arrange
+        hymns = (Hymn("4", "Lorem ipsum dolor", "A"), Hymn("9", "Lorem, ipsum dolor", "B"))
+
+        # Act
+        match = find("Lorem ipsum dolor", hymns)
+
+        # Assert
+        assert match.number is None
+        assert match.guess is None
+        assert match.note is not None
+        assert "more than one hymn has this first line" in match.note
+        assert "4 (Lorem ipsum...)" in match.note and "9 (Lorem, ipsum...)" in match.note
+
     @pytest.mark.parametrize("title", ["Lorem", "Nullus Cantus Est", "", "  !  "])
     def test_a_short_unknown_or_empty_title_gives_nothing(self, title: str) -> None:
         """When a title is under 8 letters, empty, or matches nothing, find should say nothing.
@@ -223,6 +373,8 @@ class TestFind:
 
 
 class TestOpening:
+    """Tests of :func:`songsheets.service.hymnal_index.opening`."""
+
     def test_keeps_the_first_two_words(self) -> None:
         """When a first line is long, opening should return its first two words.
 

@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 
 from songsheets.chords import ChordError, check_key
+from songsheets.service.hymnal import NONE, HymnalError, check_code
 from songsheets.service.model import (
     Paragraphs,
     Reading,
@@ -189,6 +190,11 @@ def _header(reader: _Reader, number: int, name: str, value: str) -> None:
     reader.headers[name] = (number, value)
     if not value:
         reader.fail(number, f"{name} has no value")
+    elif name == "hymnal:" and value.strip().lower() != NONE:
+        try:
+            check_code(value, "hymnal")
+        except HymnalError as error:
+            reader.fail(number, str(error))
 
 
 def _options(

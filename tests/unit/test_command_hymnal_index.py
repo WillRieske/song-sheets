@@ -7,9 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from songsheets import files
 from songsheets.cli import build_parser
+from songsheets.commands import CommandError
 from songsheets.commands.hymnal_index import COMMAND, run_index
 from songsheets.files import lock_path
+from songsheets.profile import SONGS_ENV
 from songsheets.service.hymnal_index import index_path, read_index
 from tests.hymnal_pages import LOREM_ROWS, listing_page
 
@@ -21,7 +24,7 @@ def save_page(folder: Path, name: str, rows: Sequence[tuple[str, str, str]] = LO
     return page
 
 
-def run(root: Path, pages: list[Path], *, overwrite: bool = False) -> tuple[int, list[str]]:
+def run_lor(root: Path, pages: list[Path], *, overwrite: bool = False) -> tuple[int, list[str]]:
     """Make the LOR index under ``root`` from ``pages``; return the status and every message."""
     said: list[str] = []
     code = run_index("lor", pages, root, overwrite=overwrite, echo=said.append, warn=said.append)
@@ -37,6 +40,8 @@ def make_old_index(root: Path) -> Path:
 
 
 class TestRunIndex:
+    """Tests of :func:`songsheets.commands.hymnal_index.run_index`."""
+
     def test_writes_the_index_in_number_order(self, tmp_path: Path) -> None:
         """When pages are given, run_index should write the hymnal's index and say how many.
 
@@ -48,7 +53,7 @@ class TestRunIndex:
         page = save_page(tmp_path, "page0.html")
 
         # Act
-        code, said = run(tmp_path, [page])
+        code, said = run_lor(tmp_path, [page])
 
         # Assert
         assert code == 0
@@ -68,7 +73,7 @@ class TestRunIndex:
         earlier = save_page(tmp_path, "page0.html", LOREM_ROWS[:2])
 
         # Act
-        code, _ = run(tmp_path, [later, earlier])
+        code, _ = run_lor(tmp_path, [later, earlier])
 
         # Assert
         assert code == 0
@@ -85,7 +90,7 @@ class TestRunIndex:
         page = save_page(tmp_path, "page0.html", rows)
 
         # Act
-        run(tmp_path, [page])
+        run_lor(tmp_path, [page])
 
         # Assert
         numbers = [hymn.number for hymn in read_index(index_path(tmp_path, "LOR"))]
@@ -101,7 +106,7 @@ class TestRunIndex:
         page = save_page(tmp_path, "page0.html", rows)
 
         # Act
-        code, said = run(tmp_path, [page])
+        code, said = run_lor(tmp_path, [page])
 
         # Assert
         assert code == 0
@@ -117,7 +122,7 @@ class TestRunIndex:
         page = save_page(tmp_path, "page0.html")
 
         # Act
-        code, said = run(tmp_path, [page])
+        code, said = run_lor(tmp_path, [page])
 
         # Assert
         assert code == 1
@@ -134,25 +139,26 @@ class TestRunIndex:
         page = save_page(tmp_path, "page0.html")
 
         # Act
-        code, _ = run(tmp_path, [page], overwrite=True)
+        code, _ = run_lor(tmp_path, [page], overwrite=True)
 
         # Assert
         assert code == 0
         assert len(list((path.parent / "_backups").glob("LOR *.tsv"))) == 1
 
-    def test_the_same_index_again_changes_nothing(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("overwrite", [False, True], ids=["plain", "overwrite"])
+    def test_the_same_index_again_changes_nothing(self, tmp_path: Path, overwrite: bool) -> None:
         """When the index already holds exactly what would be written, run_index should say so.
 
         Function under test: :func:`songsheets.commands.hymnal_index.run_index`
         """
         # Arrange
         page = save_page(tmp_path, "page0.html")
-        run(tmp_path, [page])
+        run_lor(tmp_path, [page])
         path = index_path(tmp_path, "LOR")
         before = path.read_bytes()
 
         # Act
-        code, said = run(tmp_path, [page], overwrite=True)
+        code, said = run_lor(tmp_path, [page], overwrite=overwrite)
 
         # Assert
         assert code == 0
@@ -170,7 +176,7 @@ class TestRunIndex:
         empty.write_text("<html></html>", encoding="utf-8")
 
         # Act
-        code, _ = run(tmp_path, [empty])
+        code, _ = run_lor(tmp_path, [empty])
 
         # Assert
         assert code == 1
@@ -185,7 +191,7 @@ class TestRunIndex:
         missing = tmp_path / "nowhere.html"
 
         # Act
-        code, said = run(tmp_path, [missing])
+        code, said = run_lor(tmp_path, [missing])
 
         # Assert
         assert code == 1
@@ -201,7 +207,7 @@ class TestRunIndex:
         elsewhere = tmp_path / "no Songs here"
 
         # Act
-        code, said = run(elsewhere, [page])
+        code, said = run_lor(elsewhere, [page])
 
         # Assert
         assert code == 1
@@ -220,15 +226,148 @@ class TestRunIndex:
         page = save_page(tmp_path, "page0.html")
 
         # Act
-        code, said = run(tmp_path, [page])
+        code, said = run_lor(tmp_path, [page])
 
         # Assert
         assert code == 1
         assert not target.exists()
         assert said
 
+    @pytest.mark.parametrize(
+        "code", ["../x", "..\\\\..\\\\evil", "TWC:x", "1TWC", "none", ""], ids=repr
+    )
+    def test_a_code_that_is_not_a_short_word_writes_nothing(
+        self, tmp_path: Path, code: str
+    ) -> None:
+        """When the hymnal code is not a short word, run_index should warn, exit 1, write nothing.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        page = save_page(tmp_path, "page0.html")
+        said: list[str] = []
+
+        # Act
+        status = run_index(
+            code, [page], tmp_path, overwrite=False, echo=said.append, warn=said.append
+        )
+
+        # Assert
+        assert status == 1
+        assert any("hymnal code" in line for line in said)
+        assert not (tmp_path / "__About, Other").exists()
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["page0.html"]
+
+    def test_the_unchanged_message_still_says_how_many_rows_were_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        """When the index is unchanged and a row was skipped, run_index should still say so.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        rows = (*LOREM_ROWS, ("133a", "Dolor sit amet elit", "AMET"))
+        page = save_page(tmp_path, "page0.html", rows)
+        run_lor(tmp_path, [page])
+
+        # Act
+        code, said = run_lor(tmp_path, [page])
+
+        # Assert
+        assert code == 0
+        assert any("the same" in line and "skipped 1" in line for line in said)
+
+    def test_a_page_that_is_not_utf8_text_is_named_and_writes_nothing(self, tmp_path: Path) -> None:
+        """When a page holds bytes that are not UTF-8, run_index should name it and write nothing.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        page = tmp_path / "latin.html"
+        page.write_bytes(
+            listing_page(LOREM_ROWS).replace("Lorem ipsum dolor", "Lor\xe9m").encode("latin-1")
+        )
+
+        # Act
+        code, said = run_lor(tmp_path, [page])
+
+        # Assert
+        assert code == 1
+        assert any("latin.html" in line and "UTF-8" in line for line in said)
+        assert not index_path(tmp_path, "LOR").exists()
+
+    def test_two_pages_giving_a_number_different_first_lines_warn_once_and_keep_the_first(
+        self, tmp_path: Path
+    ) -> None:
+        """When two pages give one number two first lines, run_index should warn and keep the first.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        first = save_page(tmp_path, "page0.html", (("1", "Lorem ipsum dolor", "A"),))
+        second = save_page(tmp_path, "page1.html", (("1", "Sit amet elit", "B"),))
+        third = save_page(tmp_path, "page2.html", (("1", "Sed do eiusmod", "C"),))
+
+        # Act
+        code, said = run_lor(tmp_path, [first, second, third])
+
+        # Assert
+        assert code == 0
+        assert [hymn.first_line for hymn in read_index(index_path(tmp_path, "LOR"))] == [
+            "Lorem ipsum dolor"
+        ]
+        warned = [line for line in said if "hymn 1" in line and "different" in line]
+        assert len(warned) == 1
+
+    def test_a_file_changed_after_it_was_read_is_not_replaced(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the index changes between the read and the replace, run_index should refuse.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        old = make_old_index(tmp_path)
+        page = save_page(tmp_path, "page0.html")
+        real = files.replace_with_backup
+
+        def edited_first(target: Path, data: bytes, **kwargs: bytes | None) -> Path | None:
+            target.write_text("9\tEdited by hand\tX\n", encoding="utf-8")
+            return real(target, data, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(files, "replace_with_backup", edited_first)
+
+        # Act
+        code, said = run_lor(tmp_path, [page], overwrite=True)
+
+        # Assert
+        assert code == 1
+        assert old.read_text(encoding="utf-8") == "9\tEdited by hand\tX\n"
+        assert said
+
+
+class TestRun:
+    """Tests for the command's entry point, which reads the Songs folder from the environment."""
+
+    def test_a_songs_folder_that_is_not_set_is_a_command_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When SONGSHEETS_SONGS is not set, the command should raise CommandError.
+
+        Function under test: :data:`songsheets.commands.hymnal_index.COMMAND`
+        """
+        # Arrange
+        monkeypatch.delenv(SONGS_ENV, raising=False)
+        args = build_parser([COMMAND]).parse_args(["hymnal-index", "lor", "--from", "a.html"])
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=SONGS_ENV):
+            COMMAND.run(args)
+
 
 class TestCommand:
+    """Tests of the ``hymnal-index`` command's arguments."""
+
     def test_takes_a_code_pages_and_overwrite(self) -> None:
         """When the command's arguments are parsed, COMMAND should read the code and pages.
 

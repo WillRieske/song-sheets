@@ -9,6 +9,7 @@ from songsheets.service.hymnal import (
     DEFAULTS_NAME,
     Choice,
     HymnalError,
+    check_code,
     choose,
     find_defaults,
     read_defaults,
@@ -36,6 +37,8 @@ def church(root: Path, value: str | None = "TWC") -> Path:
 
 
 class TestChoose:
+    """Tests of :func:`songsheets.service.hymnal.choose`."""
+
     @pytest.mark.parametrize(
         ("flag", "no_flag", "described", "defaults", "code", "source"),
         [
@@ -192,6 +195,35 @@ class TestChoose:
         with pytest.raises(HymnalError, match="use --no-hymnal"):
             choose(flag="none", no_flag=False, described=None, folder=folder)
 
+    def test_hymnal_none_is_echoed_as_typed(self, tmp_path: Path) -> None:
+        """When --hymnal NONE is given, choose should repeat it as typed in its message.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match="--hymnal NONE: use --no-hymnal"):
+            choose(flag="NONE", no_flag=False, described=None, folder=folder)
+
+    def test_a_nearer_defaults_file_wins_over_a_farther_one_with_another_code(
+        self, tmp_path: Path
+    ) -> None:
+        """When two defaults files name different codes, choose should use the nearer one.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, "FAR")
+        (folder.parent / DEFAULTS_NAME).write_text("hymnal: near\n", encoding="utf-8")
+
+        # Act
+        choice = choose(flag=None, no_flag=False, described=None, folder=folder)
+
+        # Assert
+        assert choice == Choice("NEAR", str(folder.parent / DEFAULTS_NAME))
+
     def test_a_bad_code_in_the_description_is_refused(self, tmp_path: Path) -> None:
         """When the description names a code that is not a short word, choose should raise.
 
@@ -232,7 +264,41 @@ class TestChoose:
             choose(flag=None, no_flag=False, described=None, folder=folder)
 
 
+class TestCheckCode:
+    """Tests for the one rule every hymnal code must meet."""
+
+    @pytest.mark.parametrize(
+        ("value", "code"), [("twc", "TWC"), (" Twc ", "TWC"), ("a1", "A1")], ids=str
+    )
+    def test_a_short_word_is_returned_in_capitals(self, value: str, code: str) -> None:
+        """When a code is a short word, check_code should return it in capitals.
+
+        Function under test: :func:`songsheets.service.hymnal.check_code`
+        """
+        # Act
+        checked = check_code(value, "the code")
+
+        # Assert
+        assert checked == code
+
+    @pytest.mark.parametrize(
+        "value",
+        ["", "T W C", "1TWC", "..\\..\\evil", "../x", "TWC:x", "ABCDEFGHIJKLM", "none", "NONE"],
+        ids=repr,
+    )
+    def test_anything_else_is_refused_naming_where(self, value: str) -> None:
+        """When a code is not a short word, or is ``none``, check_code should raise HymnalError.
+
+        Function under test: :func:`songsheets.service.hymnal.check_code`
+        """
+        # Act & Assert
+        with pytest.raises(HymnalError, match="the code: "):
+            check_code(value, "the code")
+
+
 class TestFindDefaults:
+    """Tests of :func:`songsheets.service.hymnal.find_defaults`."""
+
     def test_the_nearest_file_wins(self, tmp_path: Path) -> None:
         """When two folders above hold a defaults file, find_defaults should return the nearer.
 
@@ -283,6 +349,8 @@ class TestFindDefaults:
 
 
 class TestReadDefaults:
+    """Tests of :func:`songsheets.service.hymnal.read_defaults`."""
+
     def test_reads_the_hymnal_line_among_comments_and_blank_lines(self, tmp_path: Path) -> None:
         """When the file has comments and a hymnal line, read_defaults should return its value.
 
@@ -331,6 +399,8 @@ class TestReadDefaults:
 
 
 class TestSongNumber:
+    """Tests of :func:`songsheets.service.hymnal.song_number`."""
+
     @pytest.mark.parametrize(("code", "number"), [("TWC", "133"), ("ABC", "27"), ("XYZ", None)])
     def test_reads_the_number_for_the_chosen_hymnal(self, code: str, number: str | None) -> None:
         """When the source lists hymnals, song_number should return the chosen one's number.

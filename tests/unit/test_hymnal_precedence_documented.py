@@ -34,22 +34,35 @@ def _section(whole: str, heading: str) -> str:
     return "".join(kept)
 
 
+def _document_text(name: str) -> str:
+    """Return the text of document ``name`` that describes the hymnal setting.
+
+    The command help is the command's description; the spec and the README give the section
+    that holds the rule, found by its heading.
+    """
+    if name == "command help":
+        return COMMAND.description
+    if name == "spec":
+        found = next((ROOT / "docs").rglob(SPEC_NAME), None)
+        assert found is not None, f"no {SPEC_NAME} under docs/"
+        path = found
+    else:
+        path = ROOT / "README.md"
+    whole = path.read_text(encoding="utf-8")
+    assert HEADINGS[name] in whole, f"the {name} has no {HEADINGS[name]!r}"
+    return _section(whole, HEADINGS[name])
+
+
 def described_from_the_first_flag(name: str) -> str:
     """Return the part of document ``name`` that starts at its first ``--hymnal``."""
-    if name == "command help":
-        text = COMMAND.description
-    else:
-        found = next((ROOT / "docs").rglob(SPEC_NAME), None)
-        assert name != "spec" or found is not None, f"no {SPEC_NAME} under docs/"
-        path = found if name == "spec" and found is not None else ROOT / "README.md"
-        whole = path.read_text(encoding="utf-8")
-        assert HEADINGS[name] in whole, f"the {name} has no {HEADINGS[name]!r}"
-        text = _section(whole, HEADINGS[name])
+    text = _document_text(name)
     assert "--hymnal" in text, f"the {name} never names --hymnal"
     return text[text.index("--hymnal") :]
 
 
 class TestHymnalPrecedenceDocumented:
+    """Tests that the documents and the command help agree with ``choose`` on the order."""
+
     @pytest.mark.parametrize("name", ["spec", "README", "command help"])
     def test_each_document_names_the_places_in_the_order_the_code_reads_them(
         self, name: str

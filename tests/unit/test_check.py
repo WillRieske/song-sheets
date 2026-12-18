@@ -83,13 +83,16 @@ VERSE = line(run("Verse 1", bold=True), break_bold=True)
 CHORDS = line(run("G          C", bold=True), break_bold=True)
 LYRIC = line(run("Lorem ipsum dolor"))
 CCLI = line(run("CCLI Song # 0000000", 6), break_size=6)
+PD_CREDIT = line(
+    run("\N{COPYRIGHT SIGN} Lorem ipsum: Public Domain CCLI License # 00000", 6), break_size=6
+)
 MARK = line(break_size=7)
 PACKET_FOOTER = Footer(center=(run("CCLI License # 00000", 6),), page_number_size=12.0)
 
 
-def chart_lines(*body: Line) -> tuple[Line, ...]:
-    """Return a whole chart's lines: header, spacer, ``body``, spacer, CCLI line, mark."""
-    return (TITLE, AUTHORS, ROAD_MAP, SPACER, *body, SPACER, CCLI, MARK)
+def chart_lines(*body: Line, last: Line = CCLI) -> tuple[Line, ...]:
+    """Return a whole chart's lines: header, spacer, ``body``, spacer, ``last``, mark."""
+    return (TITLE, AUTHORS, ROAD_MAP, SPACER, *body, SPACER, last, MARK)
 
 
 def document(
@@ -139,9 +142,9 @@ def split_before(doc: Document, label: str, *, above: int = 0) -> Document:
     )
 
 
-def chart(*body: Line) -> Document:
-    """Return a one-paragraph chart holding ``body`` between its header and CCLI line."""
-    return document(chart_lines(*body))
+def chart(*body: Line, last: Line = CCLI) -> Document:
+    """Return a one-paragraph chart holding ``body`` between its header and ``last`` line."""
+    return document(chart_lines(*body, last=last))
 
 
 def rules(findings: list[Finding]) -> set[str]:
@@ -1130,7 +1133,8 @@ class TestCheckRuns:
         # Assert
         assert [finding.message for finding in findings] == ["text in Calibri, not Arial"]
 
-    def test_large_print_ccli_may_be_smaller(self) -> None:
+    @pytest.mark.parametrize("last", [CCLI, PD_CREDIT], ids=["ccli", "public domain"])
+    def test_large_print_ccli_may_be_smaller(self, last: Line) -> None:
         """When a large print chart's CCLI line is under 7 pt, check_runs should accept it.
 
         Function under test: :func:`songsheets.check.check_runs`
@@ -1142,7 +1146,7 @@ class TestCheckRuns:
             SPACER,
             line(run("Verse 1", 14, bold=True)),
             line(run("Lorem ipsum", 14)),
-            line(run("CCLI Song # 0000000", 6), break_size=6),
+            last,
         )
 
         # Act
@@ -1901,6 +1905,53 @@ class TestCheckEnds:
         # Assert
         assert findings == []
 
+    @pytest.mark.parametrize(
+        "credit",
+        [
+            "\N{COPYRIGHT SIGN} Lorem ipsum: Public Domain CCLI License # 00000",
+            "\N{COPYRIGHT SIGN} Lorem/Ipsum: public domain",
+            "\N{COPYRIGHT SIGN} Lorem & Ipsum: Public Domain",
+            "\N{COPYRIGHT SIGN} Public Domain",
+        ],
+    )
+    def test_public_domain_credit_ends_the_sheet(self, credit: str) -> None:
+        """When a public-domain song ends with its credit line, check_ends should report nothing.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = chart(VERSE, LYRIC, last=line(run(credit, 6), break_size=6))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert findings == []
+
+    @pytest.mark.parametrize(
+        "copyright_text",
+        [
+            "\N{COPYRIGHT SIGN} 2001 Lorem Music",
+            "\N{COPYRIGHT SIGN} 2001 Lorem Music, arr. of a public domain hymn",
+        ],
+        ids=["copyright", "arrangement of a public-domain song"],
+    )
+    def test_copyright_line_is_not_the_ccli_line(self, copyright_text: str) -> None:
+        """When a copyrighted song's sheet ends with a copyright line, check_ends should say so.
+
+        Function under test: :func:`songsheets.check.check_ends`
+        """
+        # Arrange
+        doc = chart(VERSE, LYRIC, last=line(run(copyright_text, 6), break_size=6))
+
+        # Act
+        findings = check_ends(numbered_lines(doc), KEYED)
+
+        # Assert
+        assert [finding.message for finding in findings] == [
+            "the last line with text is neither a CCLI line nor a public-domain credit"
+        ]
+
     def test_no_title_no_ccli(self) -> None:
         """When the first line is a lyric and the last a lyric, check_ends should say both.
 
@@ -1916,7 +1967,9 @@ class TestCheckEnds:
         assert findings == [
             Finding("6.6", "line 1 (Lorem ipsum)", "the first line is not a bold title"),
             Finding(
-                "6.6", "line 3 (Lorem ipsum)", "the last line with text does not start with CCLI"
+                "6.6",
+                "line 3 (Lorem ipsum)",
+                "the last line with text is neither a CCLI line nor a public-domain credit",
             ),
         ]
 
@@ -2329,13 +2382,14 @@ class TestCheckChartLines:
             Finding("2.3", "line 6 (Lorem ipsum)", "words before the first section label")
         ]
 
-    def test_chord_line_above_the_ccli_line(self) -> None:
+    @pytest.mark.parametrize("last", [CCLI, PD_CREDIT], ids=["ccli", "public domain"])
+    def test_chord_line_above_the_ccli_line(self, last: Line) -> None:
         """When a chord line sits directly above the CCLI line, it has no lyric line under it.
 
         Function under test: :func:`songsheets.check.check_chart_lines`
         """
         # Arrange
-        doc = document((TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, LYRIC, CHORDS, CCLI, MARK))
+        doc = document((TITLE, AUTHORS, ROAD_MAP, SPACER, VERSE, LYRIC, CHORDS, last, MARK))
 
         # Act
         findings = check_chart_lines(numbered_lines(doc), KEYED)
@@ -2343,13 +2397,14 @@ class TestCheckChartLines:
         # Assert
         assert [finding.rule for finding in findings] == ["6.7"]
 
-    def test_ccli_line_is_not_words_before_the_first_label(self) -> None:
+    @pytest.mark.parametrize("last", [CCLI, PD_CREDIT], ids=["ccli", "public domain"])
+    def test_ccli_line_is_not_words_before_the_first_label(self, last: Line) -> None:
         """When a chart has no label and only a CCLI line, no words come before a label.
 
         Function under test: :func:`songsheets.check.check_chart_lines`
         """
         # Arrange
-        doc = chart()
+        doc = chart(last=last)
 
         # Act
         findings = check_chart_lines(numbered_lines(doc), KEYED)

@@ -678,9 +678,23 @@ class _Tallies:
         return [tally.finding() for tally in self._by_message.values()]
 
 
+# A public-domain song's credit: the copyright sign, an optional label such as
+# ``Words/Music:``, then ``Public Domain`` (rules 1.5 item 5).
+_PUBLIC_DOMAIN_CREDIT = re.compile(
+    r"\N{COPYRIGHT SIGN}\s*(?:[^\W\d]+(?:(?:\s*[/&]\s*|\s+)[^\W\d]+)*:\s*)?public domain\b",
+    re.IGNORECASE,
+)
+_NOT_THE_CCLI_LINE = "the last line with text is neither a CCLI line nor a public-domain credit"
+
+
 def _is_ccli(line: Line) -> bool:
-    """Whether a line is the CCLI line."""
-    return _text_of(line).lstrip().startswith("CCLI")
+    """Whether a line is the CCLI line, or a public-domain song's credit line in its place.
+
+    A public-domain song has no CCLI song number, so its last line is its credit instead: the
+    copyright sign, an optional label, then ``Public Domain`` (rules 1.5 item 5).
+    """
+    text = _text_of(line).lstrip()
+    return text.startswith("CCLI") or _PUBLIC_DOMAIN_CREDIT.match(text) is not None
 
 
 _ORDINAL_ON_THE_LINE = re.compile(r"[0-9](?:st|nd|rd|th)\b")
@@ -981,6 +995,7 @@ def check_spacers(document: Document, lines: Sequence[NumberedLine], kind: Kind)
 def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     """Check the first line is a bold title and the last line with text the CCLI line (6.6).
 
+    The CCLI line may be a public-domain song's credit line in its place (rules 1.5 item 5).
     The title is every worded run bold and at the sheet's title size. ``check_runs`` leaves
     the worded runs of the first line to this check, so a wrong title is reported once, even
     at the size of another format the sheet uses. A combined file is not checked: it starts
@@ -1000,7 +1015,7 @@ def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     last = next((n for n in reversed(lines) if not _is_empty(n.line)), None)
     if last is None or not _is_ccli(last.line):
         where = _where(last) if last is not None else "file"
-        findings.append(Finding("6.6", where, "the last line with text does not start with CCLI"))
+        findings.append(Finding("6.6", where, _NOT_THE_CCLI_LINE))
     return findings
 
 

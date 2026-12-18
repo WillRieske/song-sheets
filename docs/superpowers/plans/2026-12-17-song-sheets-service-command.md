@@ -3424,7 +3424,7 @@ has checked: the section heading, the translation and a hymnal song's name.
     built with `with_license=False`, made ready for the combined file)
   - `compose.combined.combined_lyrics(day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET_LYRICS) -> Built`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 The module sets `pytestmark = pytest.mark.usefixtures("lorem_license")` after its imports, so
 every test builds with the Lorem license number set (the unit fixture is opt-in). Task 9's
@@ -3820,12 +3820,12 @@ class TestLyricsBlock:
         assert printed == ["Lorem Ipsum", "", "Dolor sit amet", "", "CCLI Song # 0000000"]
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_combined_lyrics.py -q --no-testmon`
 Expected: FAIL, `cannot import name 'lyrics_block'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Add to `src/songsheets/compose/combined.py`. Import `lyrics_heading`, `text_lines` from
 `songsheets.compose.readings`; `check_text` from `songsheets.compose.text` (beside
@@ -3930,11 +3930,11 @@ file, change Task 7's sentence to "The combined chords file (`combined_chords`) 
 combined lyrics file (`combined_lyrics`) are built here. Not here yet: large print and
 cutting lines wider than the column."
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: the Step 2 command. Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compose tests/unit/test_compose_combined_lyrics.py
@@ -3945,6 +3945,8 @@ git commit -m "feat(compose): build a service's combined lyrics file"
 ```
 
 ---
+
+> **As built (`dcb556f`):** matches plan.
 
 ### Task 9: Whether an existing combined file is the same
 

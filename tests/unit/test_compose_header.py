@@ -9,10 +9,12 @@ from songsheets.compose.header import (
     page_setup,
     roadmap_line,
     title_lines,
+    with_cues,
+    with_hymnal,
 )
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, PageSetup, Run
-from songsheets.profile import CCLI_LICENSE_ENV, CHART, SLIDE_LYRICS
+from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, SLIDE_LYRICS
 from tests.compose_helpers import LICENSE, song_of
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
@@ -328,6 +330,85 @@ class TestClosingLines:
 
         # Assert
         assert lines == body
+
+    def test_a_combined_file_stops_the_ccli_line_before_the_license(self) -> None:
+        """When with_license is False, closing_lines should print the CCLI line without it.
+
+        Function under test: :func:`songsheets.compose.header.closing_lines`
+        """
+        # Arrange
+        song = song_of("{meta: ccli 0000000}")
+        body = [Line((Run("Lorem", 12),), 12)]
+
+        # Act
+        lines = closing_lines(body, song, CHART, with_license=False)
+
+        # Assert
+        assert lines[2] == Line((Run("CCLI Song # 0000000", 6),), 6)
+
+
+class TestWithHymnal:
+    """Tests of :func:`songsheets.compose.header.with_hymnal`."""
+
+    def test_adds_the_number_to_the_title_when_it_fits(self) -> None:
+        """When title and number fit, with_hymnal should end the title line with the number.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        header = title_lines(
+            song_of("{title: Lorem}", "{composer: Dolor Sit}"), PACKET, authors_break_italic=False
+        )
+
+        # Act
+        result = with_hymnal(header, "7", PACKET)
+
+        # Assert
+        assert [(run.text, run.size) for run in result[0].runs] == [("Lorem", 16), ("  (7)", 12)]
+        assert result[1:] == header[1:]
+
+    @pytest.mark.parametrize("hymnal", ["14o", "\u0663", "", " 3", "-3", "1.5"])
+    def test_a_number_that_is_not_digits_is_refused(self, hymnal: str) -> None:
+        """When the hymnal number is not a whole number, with_hymnal should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        header = title_lines(song_of("{title: Lorem}"), PACKET, authors_break_italic=False)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"hymnal .*whole number"):
+            with_hymnal(header, hymnal, PACKET)
+
+
+class TestWithCues:
+    """Tests of :func:`songsheets.compose.header.with_cues`."""
+
+    def test_adds_one_cue_after_the_road_map(self) -> None:
+        """When there is a road map and one cue, with_cues should add the cue in bold italic.
+
+        Function under test: :func:`songsheets.compose.header.with_cues`
+        """
+        # Arrange
+        roadmap = roadmap_line("V1", None, PACKET, numbers=False)
+
+        # Act
+        line = with_cues(roadmap, ("capo 3 (Bb)",), PACKET)
+
+        # Assert
+        assert [(run.text, run.size, run.bold, run.italic) for run in line.runs] == [
+            ("V1  ", 12, True, False),
+            ("capo 3 (Bb)", 11, True, True),
+        ]
+
+    def test_a_cue_with_a_control_character_is_refused(self) -> None:
+        """When a cue holds a character a Word file cannot hold, with_cues should refuse it.
+
+        Function under test: :func:`songsheets.compose.header.with_cues`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="a cue"):
+            with_cues(None, ("lorem\x0b",), PACKET)
 
 
 class TestPageSetup:

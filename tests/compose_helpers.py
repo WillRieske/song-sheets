@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 
 from songsheets.chordpro import Song, read
@@ -12,6 +13,7 @@ __all__ = [
     "LICENSE",
     "all_lines",
     "chord_starts",
+    "license_words_in",
     "song_of",
     "text_of",
     "texts",
@@ -78,3 +80,12 @@ def chord_starts(line: Line) -> list[tuple[str, int]]:
                 items[-1] = ("".join(current), items[-1][1])
             x += run_width(replace(run, text=character))
     return items
+
+
+def license_words_in(texts: Iterable[str]) -> bool:
+    """Whether any of ``texts`` holds the words ``CCLI License``, as a license number follows.
+
+    Tests of a CCLI line without its license number use this, not ``LICENSE in text``: the
+    Lorem song number ``0000000`` contains ``LICENSE``, so that test is true of a correct build.
+    """
+    return any("CCLI License" in text for text in texts)

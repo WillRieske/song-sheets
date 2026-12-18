@@ -16,8 +16,10 @@ from songsheets.compose.header import (
     page_setup,
     roadmap_line,
     title_lines,
+    with_cues,
+    with_hymnal,
 )
-from songsheets.compose.model import Built, ComposeError
+from songsheets.compose.model import Built, ComposeError, PacketOptions
 from songsheets.compose.roadmap import kept_roadmap
 from songsheets.compose.sections import (
     dropped_notes,
@@ -181,6 +183,7 @@ def _chart(
     skip: tuple[str, ...],
     columns: bool,
     sheet: SheetProfile,
+    packet: PacketOptions | None = None,
 ) -> Built:
     """Build a numbers chart (``keys`` None) or a keyed chart."""
     if not has_chords(song):
@@ -193,12 +196,16 @@ def _chart(
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
     header = title_lines(song, sheet, authors_break_italic=False)
+    if packet is not None and packet.hymnal is not None:
+        header = with_hymnal(header, packet.hymnal, sheet)
     roadmap = kept_roadmap(song, skipped)
     if present(song.roadmap) is None:
         notes.append("no {x_roadmap}: the road map is left out")
     if present(song.tempo) is None:
         notes.append("no {tempo}: the tempo is left out")
     top = roadmap_line(roadmap, song.tempo, sheet, numbers=keys is None)
+    if packet is not None and packet.cues:
+        top = with_cues(top, packet.cues, sheet)
     if top is not None:
         header.append(top)
     header.append(spacer(sheet))
@@ -210,7 +217,7 @@ def _chart(
         level = [Line((), line.runs[0].size) for line in header if not is_blank(line)]
         level += [Line((), sheet.body_pt) for _ in range(lead)]
         paragraphs.append([*level, spacer(sheet), *second])
-    paragraphs[-1] = closing_lines(paragraphs[-1], song, sheet)
+    paragraphs[-1] = closing_lines(paragraphs[-1], song, sheet, with_license=packet is None)
     document = Document(
         paragraphs=tuple(
             Paragraph(

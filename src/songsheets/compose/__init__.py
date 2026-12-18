@@ -10,17 +10,20 @@ yet: combined files, large print and cutting lines wider than the column.
 from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.header import ccli_line
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
-from songsheets.compose.model import Built, ComposeError, FolderChart
+from songsheets.compose.model import Built, ComposeError, FolderChart, PacketOptions
+from songsheets.compose.packet import packet_chart
 from songsheets.compose.sections import section_names
 
 __all__ = [
     "Built",
     "ComposeError",
     "FolderChart",
+    "PacketOptions",
     "ccli_line",
     "congregation_lyrics",
     "keyed_chart",
     "numbers_chart",
+    "packet_chart",
     "section_names",
     "slide_lyrics",
 ]

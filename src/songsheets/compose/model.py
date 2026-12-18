@@ -33,3 +33,13 @@ class FolderChart:
 
     name: str
     labels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PacketOptions:
+    """What a chart gains when it is printed inside a combined chords file (rules 3A)."""
+
+    hymnal: str | None = None
+    """The hymnal number, printed after the title: ``Lorem  (140)`` (3A item 6a)."""
+    cues: tuple[str, ...] = ()
+    """Cues for the road map line, such as ``capo 3 (Bb)``, printed in bold italic."""

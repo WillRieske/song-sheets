@@ -31,12 +31,15 @@ def slide_lyrics(
     *,
     skip: tuple[str, ...] = (),
     folder_charts: tuple[FolderChart, ...] = (),
+    with_license: bool = True,
 ) -> Built:
     """Build the slide lyrics sheet: words in road map order, cut into slides (rules 3.1).
 
     Choruses are bold; a section sung again is a repeat marker. ``skip`` drops a section only
     when every copy of it is named. ``folder_charts`` lists the folder's chord charts, most
     recently saved first, for the message when a road map token's section is only there.
+    A combined file passes ``with_license=False``: its license number is in the page footer
+    (rules 1.5 item 4).
 
     Raises:
         ComposeError: no title, a ``skip`` name that matches nothing, two sections with one
@@ -57,7 +60,9 @@ def slide_lyrics(
             _add_marker(lines, item, sheet)
         else:
             _add_block(lines, item, sheet)
-    return _built(lines, song, sheet, notes, (0, 240), _SLIDE_DEFAULT_SIZE)
+    return _built(
+        lines, song, sheet, notes, (0, 240), _SLIDE_DEFAULT_SIZE, with_license=with_license
+    )
 
 
 def congregation_lyrics(
@@ -130,10 +135,12 @@ def _built(
     notes: list[str],
     spacing: tuple[int, int],
     default_size: float,
+    *,
+    with_license: bool = True,
 ) -> Built:
     """Close the sheet with its CCLI line and wrap it as one paragraph."""
     paragraph = Paragraph(
-        tuple(closing_lines(lines, song, sheet)),
+        tuple(closing_lines(lines, song, sheet, with_license=with_license)),
         spacing_after=spacing[0],
         line_spacing=spacing[1],
     )

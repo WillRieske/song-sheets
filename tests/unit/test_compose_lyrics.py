@@ -10,7 +10,7 @@ from songsheets.compose.model import Built, ComposeError, FolderChart
 from songsheets.compose.roadmap import Marker
 from songsheets.docx_io import Line, Run
 from songsheets.profile import SLIDE_LYRICS
-from tests.compose_helpers import LICENSE, all_lines, song_of, texts
+from tests.compose_helpers import LICENSE, all_lines, license_words_in, song_of, texts
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -133,6 +133,24 @@ class TestSlideLyrics:
 
         # Assert
         assert texts(built.document) == ["Lorem", "", "Lorem ipsum", ""]
+
+    def test_the_license_number_can_be_left_out(self) -> None:
+        """When with_license is False, slide_lyrics should print the CCLI line without it.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = song_of(*SOURCE)
+        control = texts(slide_lyrics(song).document)
+
+        # Act
+        printed = texts(slide_lyrics(song, with_license=False).document)
+
+        # Assert
+        assert license_words_in(control)
+        assert not license_words_in(printed)
+        assert printed[:-2] == control[:-2]
+        assert printed[-2] == "CCLI Song # 0000000 \u00a9 0000 Lorem Ipsum Publishing"
 
 
 class TestCongregationLyrics:

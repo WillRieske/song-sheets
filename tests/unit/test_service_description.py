@@ -258,7 +258,7 @@ class TestParseDescription:
             pytest.param(
                 ["hymn Lorem | key G"],
                 "line 3: 'hymn' is not a kind of line; a line starts with date:, "
-                "readings-from:, song, item, reading or lyrics-file:",
+                "readings-from:, hymnal:, song, item, reading or lyrics-file:",
                 id="unknown kind",
             ),
             pytest.param(
@@ -1017,6 +1017,51 @@ class TestParseDescription:
         section = service.items[1]
         assert isinstance(section, ServiceSection)
         assert section.reading == Reading("Psalm 1:1-2", "ESV", text="Lorem.")
+
+    @pytest.mark.parametrize(
+        ("line", "wanted"), [("hymnal: TWC", "TWC"), ("hymnal: none", "none"), ("", None)]
+    )
+    def test_reads_the_hymnal_line(self, line: str, wanted: str | None) -> None:
+        """When the description has a hymnal line, parse_description should keep its value.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(line)
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.hymnal == wanted
+
+    def test_two_hymnal_lines_are_an_error(self) -> None:
+        """When the description names a hymnal twice, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("hymnal: TWC", "hymnal: ABC")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 4: a second hymnal: line; the first is line 3",)
+
+    def test_a_hymnal_line_with_no_value_is_an_error(self) -> None:
+        """When the hymnal line has nothing after the colon, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("hymnal:")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: hymnal: has no value",)
 
 
 class TestReadDescription:

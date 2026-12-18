@@ -119,7 +119,8 @@ class Service:
     service folder, a relative path is taken from the service folder, and an absolute path
     is used as it is.
     ``lyrics_file`` is ``False`` for ``lyrics-file: none``; ``skip_last`` is the ``N`` of
-    ``lyrics-file: skip last N songs``. ``warnings`` are things to tell the person that do
+    ``lyrics-file: skip last N songs``. ``hymnal`` is the ``hymnal:`` line as written, or
+    ``None`` without one. ``warnings`` are things to tell the person that do
     not stop the run.
     """
 
@@ -128,6 +129,8 @@ class Service:
     readings_from: str | None = None
     lyrics_file: bool = True
     skip_last: int = 0
+    hymnal: str | None = None
+    """The description's ``hymnal:`` line as written (``TWC``, ``none``), or None without one."""
     warnings: tuple[str, ...] = ()
 
     @property

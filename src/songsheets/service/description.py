@@ -1,6 +1,6 @@
 """Read a service description into a :class:`~songsheets.service.model.Service` (section 4.4).
 
-Each line is a kind (``date:``, ``readings-from:``, ``song``, ``item``, ``reading``,
+Each line is a kind (``date:``, ``readings-from:``, ``hymnal:``, ``song``, ``item``, ``reading``,
 ``lyrics-file:``), then its value, then options separated by `` | ``. Blank lines are
 ignored. Every fault in the text is collected and reported together, each naming its line.
 """
@@ -24,7 +24,7 @@ from songsheets.service.model import (
     SongEntry,
 )
 
-_HEADERS = ("date:", "readings-from:", "lyrics-file:")
+_HEADERS = ("date:", "readings-from:", "lyrics-file:", "hymnal:")
 _KINDS = ("song", "item", "reading")
 _COLON_OPTIONS = ("note:", "chart:", "text:")
 _SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "hymnal")
@@ -144,7 +144,7 @@ def parse_description(text: str) -> Service:
             reader.fail(
                 number,
                 f"{kind!r} is not a kind of line; a line starts with date:, readings-from:, "
-                "song, item, reading or lyrics-file:",
+                "hymnal:, song, item, reading or lyrics-file:",
             )
             continue
         # A first option with no name before it ("song | key D") has the separator at the start.
@@ -181,7 +181,7 @@ def read_description(path: Path) -> Service:
 
 
 def _header(reader: _Reader, number: int, name: str, value: str) -> None:
-    """Record a ``date:``, ``readings-from:`` or ``lyrics-file:`` line."""
+    """Record a ``date:``, ``readings-from:``, ``lyrics-file:`` or ``hymnal:`` line."""
     if name in reader.headers:
         reader.fail(number, f"a second {name} line; the first is line {reader.headers[name][0]}")
         return
@@ -402,6 +402,7 @@ def _finish(reader: _Reader) -> Service:
     if reader.song_count == 0:
         reader.problems.append("the description lists no songs")
     readings_from = reader.headers.get("readings-from:")
+    hymnal = reader.headers.get("hymnal:")
     if readings_from is None:
         for item in reader.items:
             if isinstance(item, ServiceSection) and item.reading and item.reading.paragraphs:
@@ -416,6 +417,7 @@ def _finish(reader: _Reader) -> Service:
         date=day,
         items=tuple(reader.items),
         readings_from=None if readings_from is None else readings_from[1],
+        hymnal=None if hymnal is None else hymnal[1],
         lyrics_file=lyrics_file,
         skip_last=skip_last,
         warnings=tuple(reader.warnings),

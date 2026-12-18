@@ -699,9 +699,11 @@ COMMAND = Command(
     description=(
         "Read a service description and write, in its folder, the combined chords file, the "
         "combined lyrics file and one shortcut per song. It never imports a song: a song "
-        "with no song source stops it. Nothing is replaced without --overwrite, and a file "
+        "with no song source stops it (a chart: song needs none unless the lyrics file must print "
+        "its words). Nothing is replaced without --overwrite, and a file "
         "edited by hand is not replaced even with --overwrite alone: that needs "
-        "--discard-edits too. Every replaced file, a shortcut that points elsewhere "
+        "--discard-edits too. A file that cannot be replaced (Read-only) stops the run before "
+        "anything is written. Every replaced file, a shortcut that points elsewhere "
         "included, is first copied into _backups. Hymnal numbers are printed only "
         "when a hymnal is chosen, by the first of: --hymnal <code> or --no-hymnal; a "
         "'hymnal: <code>' line in the service description; a 'hymnal: <code>' line in a "

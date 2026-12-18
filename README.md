@@ -42,10 +42,10 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 
 | Command | What it does |
 |---|---|
-| `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. With `--against`, also says how the sheet differs from another file: each chord that moved more than 0.8 pt, the largest move, a count of the smaller moves (`--all` lists them), chords added or removed, and lines that changed. With `--pages`, also writes an image of each page into a new temporary folder and prints its path. Exit status 0 when it passes and is the same as the other file, 1 when it breaks a rule or differs, 2 when it cannot be checked or compared. Reads the files and changes nothing in their folders |
+| `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. With `--against`, also says how the sheet differs from another file: each chord that moved more than 0.8 pt, the largest move, a count of the smaller moves (`--all` lists them), chords added or removed, and lines that changed. With `--pages`, also writes an image of each page into a new temporary folder and prints its path. Exit status 0 when it passes and is the same as the other file, 1 when it breaks a rule or differs, 2 when it cannot be checked or compared. A page header added by hand, or a footer beyond the one default footer, is reported as a rule 1.2 item 3 break. Reads the files and changes nothing in their folders |
 | `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
-| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing). Needs `SONGSHEETS_SONGS`. Exit status 0 when it wrote or found everything the same, 1 when it stopped |
-| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup |
+| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped |
+| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser is checked on Lorem pages only, not yet against a real hymnary.org page, and hymnary.org's terms were not read (terms not checked, 2026-12-18); a real page may give "no hymn rows" or skipped rows |
 
 ## Hymnal numbers
 
@@ -76,8 +76,22 @@ A song's number comes from its song source, one line per hymnal the song is in:
 {meta: hymnal TWC 133}
 ```
 
-A hymnal's index (`sheets hymnal-index`) lets the run propose a number from a song's
-title; it never prints one that only starts a hymn's first line.
+A hymnal code is a short word: a letter, then letters or digits, up to 12 in all. A bad
+`hymnal:` line in a service description is reported with its line number. A hymnal's index
+(`sheets hymnal-index`) lets the run propose a number from a song's title; it never prints
+one that only starts a hymn's first line, and a number in the index that is not plain digits
+(`133a`) is not printed at all. The index parser is checked on Lorem pages only; it has not
+yet seen a real hymnary.org page, and hymnary.org's terms were not read.
+
+## The CCLI line
+
+A song's CCLI line prints as `CCLI Song # <number> © <year> <copyright>`. A `©` or `(c)`
+that the copyright starts with is not doubled, and a `{year: YYYY}` the copyright lacks is put
+in front of it. A whole CCLI line pasted into `{copyright}` is read apart: its number is used
+when there is no `{meta: ccli}`, and its `CCLI License #` part is left out of the song's line
+(the page footer holds the license). Sizes of a reading's translation and of the date line
+come from the sheet's profile; the large print ones (11 pt and 14 pt) are provisional, since
+the rules document does not give them.
 
 ## Rules the toolkit keeps
 
@@ -139,7 +153,7 @@ Some values stay on this machine and are never committed:
 | `.private-terms` (untracked file) | The personal terms the private-terms check looks for, one per line. `case:` before a term matches only its own capitals |
 | `SONGSHEETS_RULES_DOC` (user environment variable) | The path of the rules document. Tests marked `local` compare `profile` with it |
 | `SONGSHEETS_CCLI_LICENSE` (user environment variable) | The church's CCLI license number, read by `profile.ccli_license()` |
-| `SONGSHEETS_SONGS` (user environment variable) | The path of the Songs folder, read by `profile.songs_root()` |
+| `SONGSHEETS_SONGS` (user environment variable) | The full path of the Songs folder (a relative path is refused), read by `profile.songs_root()` |
 
 Set the environment variables with `setx` from a normal terminal, not from inside the
 Claude desktop app.
@@ -155,7 +169,7 @@ this order:
 |---|---|---|
 | LibreOffice (`soffice.com`) | `SONGSHEETS_SOFFICE`, the full path | `PATH`, then `C:\Program Files\LibreOffice\program` |
 | Ghostscript (`gswin64c.exe`) | `SONGSHEETS_GHOSTSCRIPT`, the full path | `PATH`, then the newest `C:\Program Files\gs\gs*\bin` |
-| OnlyOffice (`x2t.exe`) | `SONGSHEETS_X2T`, the full path | `C:\Program Files\ONLYOFFICE\DesktopEditors\converter` |
+| OnlyOffice (`x2t.exe`) | `SONGSHEETS_X2T`, the full path | `PATH`, then `C:\Program Files\ONLYOFFICE\DesktopEditors\converter`, then the `Program Files (x86)` one |
 
 OnlyOffice is optional: `sheets service` takes each file's page count from it when it is
 installed.

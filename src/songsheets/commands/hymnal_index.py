@@ -152,8 +152,9 @@ COMMAND = Command(
         "Read listing pages you saved from hymnary.org in a browser "
         "(https://hymnary.org/hymnal/<code>, then each ?page=N) and write the hymnal's index, "
         "<Songs>/__About, Other/Hymnals/<code>.tsv, for `sheets service` to look a hymn's "
-        "number up in. This command never goes on line itself. An existing index is replaced "
-        "only with --overwrite, after a backup."
+        "number up in. The code is a short word: a letter, then letters or digits, 12 at most, "
+        "not 'none'. Pages must be UTF-8. This command never goes on line itself. An existing "
+        "index is replaced only with --overwrite, after a backup."
     ),
     add_arguments=_add_arguments,
     run=_run,

@@ -17,15 +17,34 @@ HEADINGS = {
 PLACES = ("--hymnal", "service description", "service-defaults.txt")
 
 
+def _section(whole: str, heading: str) -> str:
+    """Return the part of ``whole`` from ``heading`` to the next heading of its level or higher."""
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = whole[whole.index(heading) :].splitlines(keepends=True)
+    kept = [lines[0]]
+    in_code = False
+    for line in lines[1:]:
+        if line.startswith("```"):
+            in_code = not in_code
+        elif not in_code and line.startswith("#"):
+            marks = len(line) - len(line.lstrip("#"))
+            if marks <= level and line[marks : marks + 1] == " ":
+                break
+        kept.append(line)
+    return "".join(kept)
+
+
 def described_from_the_first_flag(name: str) -> str:
     """Return the part of document ``name`` that starts at its first ``--hymnal``."""
     if name == "command help":
         text = COMMAND.description
     else:
-        path = next((ROOT / "docs").rglob(SPEC_NAME)) if name == "spec" else ROOT / "README.md"
+        found = next((ROOT / "docs").rglob(SPEC_NAME), None)
+        assert name != "spec" or found is not None, f"no {SPEC_NAME} under docs/"
+        path = found if name == "spec" and found is not None else ROOT / "README.md"
         whole = path.read_text(encoding="utf-8")
         assert HEADINGS[name] in whole, f"the {name} has no {HEADINGS[name]!r}"
-        text = whole[whole.index(HEADINGS[name]) :]
+        text = _section(whole, HEADINGS[name])
     assert "--hymnal" in text, f"the {name} never names --hymnal"
     return text[text.index("--hymnal") :]
 

@@ -320,7 +320,7 @@ def parallel_minor(key: str) -> str:
         ChordError: ``key`` is not one of :data:`KEYS`.
 
     """
-    pitch = key_pitch(key)
+    pitch = key_pitch(key)  # validates: raises ChordError for a key not in KEYS
     if key + "m" in MINOR_KEYS:
         return key + "m"
     return next(name for name in MINOR_KEYS if _pitch(name[:-1]) == pitch)

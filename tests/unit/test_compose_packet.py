@@ -1,5 +1,6 @@
 """Tests for a song's chart as it prints inside a combined chords file."""
 
+import re
 from dataclasses import replace
 
 import pytest
@@ -330,6 +331,24 @@ class TestPacketChart:
 
         # Assert
         assert "Chorus  modulate to A" in texts(built.document)
+
+    def test_a_minor_flag_leaves_the_chord_lines_unchanged(self) -> None:
+        """When the keys are flagged minor, packet_chart should change only the key-change cue.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange
+        song = song_of(*KEY_CHANGE)
+        cue = re.compile(r"modulate to \S+")
+
+        # Act
+        major = texts(packet_chart(song, ("G", "A"), minor=()).document)
+        minor = texts(packet_chart(song, ("G", "A"), minor=(True, True)).document)
+
+        # Assert
+        assert "Chorus  modulate to A" in major
+        assert "Chorus  modulate to F#m" in minor
+        assert [cue.sub("", line) for line in minor] == [cue.sub("", line) for line in major]
 
     def test_a_minor_flag_for_each_key_or_none(self) -> None:
         """When the minor flags do not match the keys, packet_chart should raise.

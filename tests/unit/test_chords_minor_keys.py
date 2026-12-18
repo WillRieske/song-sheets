@@ -7,6 +7,8 @@ from songsheets.chords import (
     MINOR_KEYS,
     ChordError,
     Key,
+    _pitch,
+    key_pitch,
     parallel_minor,
     parse_key,
     relative_minor,
@@ -57,7 +59,14 @@ class TestParseKey:
 
     @pytest.mark.parametrize(
         ("text", "spelled"),
-        [("Dbm", "C#m"), ("Gbm", "F#m"), ("Abm", "G#m"), ("A#m", "Bbm")],
+        [
+            ("Dbm", "C#m"),
+            ("Gbm", "F#m"),
+            ("Abm", "G#m"),
+            ("A#m", "Bbm"),
+            ("B#m", "Cm"),
+            ("Cbm", "Bm"),
+        ],
     )
     def test_another_spelling_of_a_minor_key_is_refused(self, text: str, spelled: str) -> None:
         """When a minor key is spelled another way, parse_key should name the spelling to use.
@@ -172,6 +181,19 @@ class TestParallelMinor:
 
         # Assert
         assert found == minor
+
+    @pytest.mark.parametrize("major", KEYS)
+    def test_is_on_the_same_tonic_for_every_major_key(self, major: str) -> None:
+        """When given any major key, parallel_minor should give a minor key on its tonic.
+
+        Function under test: :func:`songsheets.chords.parallel_minor`
+        """
+        # Arrange & Act
+        minor = parallel_minor(major)
+
+        # Assert
+        assert minor in MINOR_KEYS
+        assert _pitch(minor[:-1]) == key_pitch(major)
 
     def test_a_key_that_is_not_major_is_refused(self) -> None:
         """When given a minor key, parallel_minor should raise.

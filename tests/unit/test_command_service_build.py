@@ -931,6 +931,14 @@ def with_first_song(tmp_path: Path, option: str, *body: str) -> Path:
     return description
 
 
+def with_pasted_chart(tmp_path: Path, option: str, *body: str) -> Path:
+    """Make the Lorem service with a ``chart: alt`` first song, its source ``body`` and chart."""
+    description = make_service(tmp_path, lines=chart_song_lines(option))
+    write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=body)
+    write_chart(description, lorem_chart())
+    return description
+
+
 class TestPlanServiceRoadmapAndMinorKeys:
     """Tests of :func:`songsheets.commands.service.plan_service`: road map and minor keys."""
 
@@ -996,7 +1004,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
     def test_a_chorus_written_again_in_a_new_key_stays(
         self, tmp_path: Path, roadmap: str, left_out: list[str]
     ) -> None:
-        """When a road map names a chorus written again in a new key, plan_service keeps both.
+        """When a road map names a chorus written again in a new key, plan_service should keep both.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -1023,7 +1031,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
     def test_a_guessed_or_missing_token_is_noted(
         self, tmp_path: Path, roadmap: str, note: str
     ) -> None:
-        """When a road map token is guessed or names no instrumental, plan_service notes it.
+        """When a road map token is guessed or names no instrumental, plan_service should note it.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -1039,7 +1047,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
     def test_skip_that_names_a_section_the_road_map_leaves_out_is_noted_once(
         self, tmp_path: Path
     ) -> None:
-        """When skip names the chorus a road map leaves out, plan_service keeps the other one.
+        """When skip names the chorus a road map leaves out, plan_service should keep the other one.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -1100,9 +1108,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
         # Arrange
-        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
-        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=ROADMAP_BODY)
-        write_chart(description, lorem_chart())
+        description = with_pasted_chart(tmp_path, "| roadmap V1", *ROADMAP_BODY)
 
         # Act
         plan = plan_of(description)
@@ -1117,9 +1123,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
         # Arrange
-        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1-V1-C"))
-        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=ROADMAP_BODY)
-        write_chart(description, lorem_chart())
+        description = with_pasted_chart(tmp_path, "| roadmap V1-V1-C", *ROADMAP_BODY)
 
         # Act
         lyrics = printed_of(plan_of(description), 1)
@@ -1128,6 +1132,18 @@ class TestPlanServiceRoadmapAndMinorKeys:
         assert sum("Quis nostrud" in text for text in lyrics) == 1
         assert "(Verse 1)" in lyrics
         assert not any("Ullamco laboris" in text for text in lyrics)
+
+    def test_a_pasted_chart_with_an_unusable_road_map_stops_the_run(self, tmp_path: Path) -> None:
+        """When a chart: song has a road map naming no section, plan_service should stop the run.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_pasted_chart(tmp_path, "| roadmap V1-V5", *ROADMAP_BODY)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}road map token V5 names no section"):
+            plan_of(description)
 
     def test_a_pasted_chart_with_no_source_and_a_road_map_builds(self, tmp_path: Path) -> None:
         """When a chart: song with no source has a road map, plan_service should only note it.
@@ -1195,15 +1211,13 @@ class TestPlanServiceRoadmapAndMinorKeys:
     def test_a_minor_song_with_a_pasted_chart_given_a_major_key_stops_the_run(
         self, tmp_path: Path
     ) -> None:
-        """When a song marked minor with a pasted chart gets a major key, plan_service stops.
+        """When a song marked minor with a pasted chart gets a major key, plan_service should stop.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
         # Arrange
-        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
         body = ("{meta: mode minor}", *KEY_CHANGE_BODY)
-        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=body)
-        write_chart(description, lorem_chart())
+        description = with_pasted_chart(tmp_path, "| roadmap V1", *body)
         message = "this song is minor; write key Gm or key Em"
 
         # Act & Assert

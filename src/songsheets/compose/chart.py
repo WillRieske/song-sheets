@@ -168,6 +168,7 @@ def _cue_keys(targets: tuple[str | None, ...], minor: tuple[bool, ...]) -> tuple
     """
     if not minor:
         return targets
+    assert len(minor) in (1, len(targets))  # packet_chart checks the count
     flags = minor if len(minor) == len(targets) else (minor[0],) * len(targets)
     return tuple(
         relative_minor(target) if flag and target is not None else target

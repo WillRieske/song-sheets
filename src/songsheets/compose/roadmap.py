@@ -250,7 +250,8 @@ def unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> Ro
 
     """
     names = section_names(song)
-    # skipped_sections would refuse this with its own --skip message; say the same thing as below.
+    # Checked first so this message wins over skipped_sections' --skip one (this also hides
+    # a skip name given twice).
     if names and set(skip) >= set(names):
         raise ComposeError(NOTHING_LEFT)
     resolver = Resolver(song, skipped=skipped_sections(song, skip))

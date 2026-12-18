@@ -92,8 +92,8 @@ class SongEntry:
     def chart_keys(self) -> tuple[str, ...]:
         """The keys the chart is written in: each key's major, ``capo`` half steps lower.
 
-        ``key Bb | capo 3`` gives a G chart and ``key Em`` a G chart. Of the two spellings of
-        one pitch, the one that comes first in :data:`songsheets.chords.KEYS` is used.
+        ``key Bb | capo 3`` gives a G chart; ``key Em`` (no capo) gives a G chart. Of the two
+        spellings of one pitch, the one that comes first in :data:`songsheets.chords.KEYS` is used.
         """
         majors = tuple(key.major for key in self.keys)
         if self.capo is None:

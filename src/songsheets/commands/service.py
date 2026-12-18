@@ -236,6 +236,10 @@ def _song_part(
     (:func:`_with_roadmap`); a pasted chart keeps its own, and only its words in the lyrics
     file follow the road map. A song marked ``{meta: mode minor}`` stops the run when the
     line gives it a major key, whether or not the chart is pasted.
+
+    Raises:
+        CommandError: the song cannot be built (the message names the song).
+
     """
     entry = song.entry
     label = f"song {entry.number}, {entry.name}"
@@ -258,16 +262,12 @@ def _song_part(
         print_words = in_lyrics_file and number is None
         if print_words and source is None:
             raise CommandError(
-                f"song {entry.number}, {entry.name}: needs a song source for its words in the "
-                "lyrics file; import one first"
+                f"{label}: needs a song source for its words in the lyrics file; import one first"
             )
         if song.chart is not None:
             built = pasted_chart(read_docx(song.chart), song.chart.name)
             if number is not None:
-                notes.append(
-                    f"song {entry.number}, {entry.name}: the pasted chart is not given the "
-                    "hymnal number"
-                )
+                notes.append(f"{label}: the pasted chart is not given the hymnal number")
         else:
             cues = tuple(cue for cue in (entry.capo_cue, entry.note) if cue)
             assert source is not None  # only a ``chart:`` song may have no source
@@ -284,7 +284,7 @@ def _song_part(
             assert source is not None  # checked above
             lyrics = slide_lyrics(source, skip=skip, with_license=False).document
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
-        raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
+        raise CommandError(f"{label}: {error}") from error
     notes.extend(f"{label}: {note}" for note in built.notes if note not in hidden)
     title = (source.title or "").strip() if source is not None else ""
     title = title or (entry.name if source is not None else song.folder.name)

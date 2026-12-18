@@ -1101,6 +1101,17 @@ class TestUnnamedSections:
         # Assert
         assert drop.notes == (note,)
 
+    def test_a_drop_and_a_note_come_together(self) -> None:
+        """When a road map drops a section and guesses a token, unnamed_sections should give both.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act
+        drop = unnamed_sections(THREE_SECTIONS, "V1-Chor")
+
+        # Assert
+        assert drop == RoadmapDrop(("Verse 2",), ("road map token Chor is taken to mean Chorus",))
+
     def test_a_token_that_names_no_section_is_an_error(self) -> None:
         """When a token names no section, unnamed_sections should raise, naming the token.
 

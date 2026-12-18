@@ -153,7 +153,7 @@ class TestRead:
         )
 
     def test_other_meta_names_are_unknown_directives(self) -> None:
-        """When the meta directive names something other than ccli or mode, read keeps it unknown.
+        """When a meta directive names other than ccli or mode, read should keep it unknown.
 
         Function under test: :func:`songsheets.chordpro.read`
         """

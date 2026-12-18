@@ -1483,7 +1483,7 @@ number.
     holds `CCLI License`. Not `LICENSE in text`: the Lorem song number `0000000` contains
     `LICENSE` (`00000`), so that test is true of a correct build.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 First the helper. In `tests/compose_helpers.py` add `from collections.abc import Iterable` to
 the imports, `"license_words_in"` to `__all__` (after `"chord_starts"`), and:
@@ -1931,13 +1931,13 @@ the packet column (`PACKET.column_width`, 273.6 pt); with `Elit` added the title
 alone and 280.1 pt with the number, over it; `LONG_TITLE` alone is 313.8 pt. Do not tune the
 titles: if an assert fails, a metric changed, so read the new widths with `metrics.text_width`.
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_packet.py tests/unit/test_compose_header.py tests/unit/test_compose_lyrics.py -q --no-testmon`
 Expected: FAIL: `No module named 'songsheets.compose.packet'` for the first file, and an
 `ImportError` on `with_cues` for the second.
 
-- [ ] **Step 3: Let `closing_lines` leave the license number out**
+- [x] **Step 3: Let `closing_lines` leave the license number out**
 
 In `src/songsheets/compose/header.py` change the signature and the one call inside:
 
@@ -1951,7 +1951,7 @@ and `text = ccli_line(song, with_license=with_license)`. Add to the docstring: "
 file passes ``with_license=False``: its license number is in the page footer (rules 1.5
 item 4)."
 
-- [ ] **Step 4: Let `slide_lyrics` leave the license number out**
+- [x] **Step 4: Let `slide_lyrics` leave the license number out**
 
 Task 8's combined lyrics file prints each song's slide lyrics with the license number left
 out, and it must not cut the number out of finished lines afterward (a song whose copyright
@@ -1988,7 +1988,7 @@ def _built(
 (the rest of `_built` stays as it is). `congregation_lyrics` keeps its call, which prints the
 license.
 
-- [ ] **Step 5: Add the options type**
+- [x] **Step 5: Add the options type**
 
 In `src/songsheets/compose/model.py`:
 
@@ -2003,7 +2003,7 @@ class PacketOptions:
     """Cues for the road map line, such as ``capo 3 (Bb)``, printed in bold italic."""
 ```
 
-- [ ] **Step 6: Let `_chart` take them**
+- [x] **Step 6: Let `_chart` take them**
 
 In `src/songsheets/compose/chart.py`, import `PacketOptions` from `songsheets.compose.model`
 (beside `Built, ComposeError`), and add `with_cues` and `with_hymnal` to the header import
@@ -2030,7 +2030,7 @@ list in alphabetical order (after `title_lines`, since `roadmap_line`, `title_li
 `with_hymnal` and `with_cues` are imported from `songsheets.compose.header`, where Step 7
 puts them.
 
-- [ ] **Step 7: Write the two header helpers**
+- [x] **Step 7: Write the two header helpers**
 
 Add to `src/songsheets/compose/header.py` (`Face` and `text_width` from
 `songsheets.metrics`; `cue_runs` from `songsheets.compose.text`; `ComposeError`, `Run`,
@@ -2101,7 +2101,7 @@ line with no tempo reads `"V1  "` then the cue. The cue run is 11 pt bold italic
 separate. After a tempo, the regular tempo run comes first and the gap stands as its own bold
 run (the second cue test).
 
-- [ ] **Step 8: Write `src/songsheets/compose/packet.py`**
+- [x] **Step 8: Write `src/songsheets/compose/packet.py`**
 
 ```python
 """A song's chart as it prints inside a combined chords file (rules document 3A items 6-6b)."""
@@ -2145,14 +2145,14 @@ def packet_chart(
 
 Export `packet_chart` and `PacketOptions` from `src/songsheets/compose/__init__.py`.
 
-- [ ] **Step 9: Run the tests to see them pass**
+- [x] **Step 9: Run the tests to see them pass**
 
 Run the new and the changed tests, plus the existing chart, header, lyrics and sample tests,
 which must not change (`closing_lines` and `slide_lyrics` changed signature):
 `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_packet.py tests/unit/test_compose_chart.py tests/unit/test_compose_header.py tests/unit/test_compose_lyrics.py tests/unit/test_compose_samples.py -q --no-testmon`
 Expected: all pass.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 Run `uv run ruff format` and `uv run ruff check` on the changed files first, so the hook does
 not rewrite staged files.
@@ -2166,6 +2166,8 @@ git commit -m "feat(compose): build a song's chart for a combined chords file"
 ```
 
 ---
+
+> **As built (`0099003`):** matches plan.
 
 ### Task 5: The pasted chart
 

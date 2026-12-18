@@ -2161,6 +2161,12 @@ before `meta` and `build`: it adds the `SONGSHEETS_SONGS` reader itself (its Tas
 build only one of the three at a time. It also records what that service taught about
 column fitting and large print, for the `fit` and large print plans.
 
+The same plan gates hymnal numbers behind a hymnal setting (decided with the user on
+2026-12-17): a hymnal's short code, taken from `--hymnal`, then a `hymnal:` line in the
+service description, then the church's `service-defaults.txt`, and otherwise none. A song's
+number moves into its song source, `{meta: hymnal <CODE> <n>}`. The plan's last task writes
+this into section 4.4; until then the `hymnal 140` option there describes the old way.
+
 Write and build the `sheets meta` and `sheets build` plans one at a time, not side by side:
 both add the function that reads `SONGSHEETS_SONGS` (section 10), and sessions working in
 one checkout would overwrite each other.

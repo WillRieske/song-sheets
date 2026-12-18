@@ -10,7 +10,7 @@ blocks below were written from the modules' public signatures (listed under
 **Spec:** `2026-11-21-song-sheet-tooling-design.md` (section 4.3 the `service` row, section
 4.4, section 7.2, section 11 build step 5, section 12.4 the `service` rows).
 
-**Goal:** Build `sheets service <service.txt> [--overwrite] [--discard-edits]`, which turns a
+**Goal:** Build `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]`, which turns a
 Sunday's service description into the combined chords file, the combined lyrics file and the
 song folder shortcuts, and never destroys a hand edit.
 
@@ -41,7 +41,7 @@ Two later pieces of the design are **not** in this plan and each gets its own:
 `fit` (column fitting by render-and-adjust, build step 6) and large print (build step 7).
 Until they are built, this command starts every song at the top of a column and does not
 write the large print file; "Findings handed to later plans" below records what the
-2026-12-20 service taught about both, and Task 12 writes them into the spec.
+2026-12-20 service taught about both, and Task 13 writes them into the spec.
 
 ## Key terms
 
@@ -54,6 +54,9 @@ write the large print file; "Findings handed to later plans" below records what 
 | **Written record** | `_backups/written.json` beside the files a command writes: for each file name, the SHA-256 of the bytes the tool last wrote there. |
 | **Hand-edited** | A file whose bytes no longer match the written record: someone changed it after the tool wrote it. A file with no record at all is treated the same way. |
 | **Stale build** | A file that still matches the written record but differs from what the tool would write now (the inputs changed). It holds no hand edit. |
+| **Hymnal setting** | Which hymnal a service uses, by its short code (`TWC`). Hymnal numbers are printed only when one is chosen. It comes from the first of: the command line, the service description, the church's defaults file. |
+| **Church defaults file** | `service-defaults.txt`, kept in a church's own folder above its service folders. It holds `hymnal: TWC`. It is the user's file, outside the repository. |
+| **Hymnal index** | `<Songs>/__About, Other/Hymnals/<CODE>.tsv`: each hymn's number, first line and tune, made from listing pages saved from hymnary.org. |
 | **Leader and All** | A reading read in parts: the leader's lines are regular type; a line the congregation reads starts with a bold `All:` and its text is regular or bold (rules document 3A item 5, as amended 2026-12-17). |
 
 ## Global Constraints
@@ -76,7 +79,7 @@ write the large print file; "Findings handed to later plans" below records what 
   details either (spec section 7.1a): no home path, no user name, no real license number.
 - **File safety (spec section 7.2).** Nothing is written into a service folder except
   through `songsheets.files`. No file is replaced without `--overwrite`; a hand-edited file
-  is not replaced even with it (Task 2, Task 11).
+  is not replaced even with it (Task 2, Task 12).
 - **Unit test style** (`~/.claude/development-methodology.md`, "Unit test style"): each test
   has a docstring `When <condition>, <function> should <result>.` and a
   `Function under test:` line; one test class per function under test; `# Arrange`,
@@ -88,7 +91,7 @@ write the large print file; "Findings handed to later plans" below records what 
 ## Decisions this plan makes
 
 Each is a choice the spec left open or that the 2026-12-20 service forced. They are written
-into the spec in Task 12.
+into the spec in Task 13.
 
 1. **Scope: regular chords file, lyrics file, shortcuts.** The large print file and
    render-and-adjust fitting are later plans (spec section 11, steps 6 and 7). This command
@@ -104,10 +107,19 @@ into the spec in Task 12.
    stale builds (after the dated backup of section 7.2). A hand-edited file stops the run
    with its differences listed, unless `--discard-edits` is also given; then it is backed
    up and replaced. This is the rule the 2026-12-17 overwrites broke.
-4. **Hymnal songs are listed in the combined lyrics file.** The spec's open point (end of
-   section 4.4): a song with `hymnal <n>` prints in the lyrics file as one line, its title
-   and `#<n>`, where it falls in the order. A service where every song is from the hymnal
-   still gets a lyrics file with its readings. `lyrics-file: none` still writes no file.
+4. **Hymnal numbers are printed only when a hymnal is chosen (decided with the user,
+   2026-12-17).** The choice is a hymnal's short code and comes from the first of: the
+   command line (`--hymnal TWC`, or `--no-hymnal`), a `hymnal:` line in the service
+   description, the church's defaults file `service-defaults.txt` at or above the service
+   folder, and otherwise nothing, which prints no numbers. A song's number in the chosen
+   hymnal is the first of: the service line's `hymnal <n>`, the song source's
+   `{meta: hymnal <CODE> <n>}`, the hymnal's index (Task 14). With a hymnal chosen, a song
+   that has a number prints it after its title in the chords file, and in the lyrics file
+   is one line, title and `#<n>`, in place of its words. A song with no number is treated
+   as not in the hymnal. With no hymnal chosen, a service line's `hymnal <n>` prints
+   nothing and the run says so. Task 10 holds the order as a table; Task 13 writes it into
+   the spec, the README and the command's help, and the run prints which hymnal it used
+   and where the choice came from.
 5. **A reading is two paragraphs in the combined lyrics file:** the heading (reference and
    translation, bold) with no space after it, then the text. The bulletin command tells a
    reading from a song by that shape; a heading and text in one paragraph are read as a
@@ -121,7 +133,7 @@ into the spec in Task 12.
 
 ## Findings handed to later plans
 
-Not built here. Task 12 writes each into the spec so the `fit` and large print plans start
+Not built here. Task 13 writes each into the spec so the `fit` and large print plans start
 from them.
 
 | Finding (2026-12-20 service) | Belongs to |
@@ -187,7 +199,7 @@ Everything this plan needs is on `main`:
 **One shared piece.** The spec (section 10) says the first of the `sheets meta` and
 `sheets build` plans adds the function that reads `SONGSHEETS_SONGS`. Neither is built.
 Task 1 adds it here as `profile.songs_root()`. If one of those plans is built first and
-has added a function for it, skip Task 1 and use that function's name in Task 10.
+has added a function for it, skip Task 1 and use that function's name in Task 11.
 
 ## File Structure
 
@@ -201,6 +213,8 @@ has added a function for it, skip Task 1 and use that function's name in Task 10
 | `src/songsheets/compose/chart.py`, `header.py` (modify) | Let `_chart` take the sheet's packet options; `closing_lines` without the license number. |
 | `src/songsheets/compose/readings.py` (create) | Section headings, reading headings, reading text with `All:`. |
 | `src/songsheets/compose/combined.py` (create) | `combined_chords`, `combined_lyrics`, the license footer. |
+| `src/songsheets/service/hymnal.py` (create) | The hymnal setting: the order of precedence, the church defaults file, a song's number. |
+| `src/songsheets/service/hymnal_index.py`, `commands/hymnal_index.py` (create) | A hymnal's index from saved hymnary.org pages, and matching a title to it. |
 | `src/songsheets/compare.py` (modify) | `document_difference`: same or how two documents differ, footer included. |
 | `src/songsheets/commands/service.py` (create) | The command: read, build, judge, write, report. |
 | `src/songsheets/cli.py` (modify) | Register the command. |
@@ -2313,7 +2327,7 @@ def combined_lyrics(
 
 `Line` joins the module's imports from `songsheets.docx_io`. A hymnal song prints the name
 the service description gives it (`entry.name`), which is the song folder's name; the
-command (Task 10) passes a `SongEntry` whose `name` is the song source's `{title}` when the
+command (Task 11) passes a `SongEntry` whose `name` is the song source's `{title}` when the
 source has one, so the printed title is the hymn's own.
 
 - [ ] **Step 4: Run the tests to see them pass**
@@ -2522,7 +2536,522 @@ git commit -m "feat(compare): judge a combined file the same from its content"
 
 ---
 
-### Task 10: Read a service folder and build its files in memory
+### Task 10: The hymnal setting
+
+Hymnal numbers are printed only when a hymnal is chosen, by its short code (`TWC`). A song's
+number in that hymnal comes from the song itself. Which hymnal a service uses is decided by
+the first of these that says anything (decision 4):
+
+| Order | Where | Written as | Turns numbers off with |
+|---|---|---|---|
+| 1 | The command line | `--hymnal TWC` | `--no-hymnal` |
+| 2 | The service description | a line `hymnal: TWC` | `hymnal: none` |
+| 3 | The church's defaults file | `service-defaults.txt` in the service folder or any folder above it, holding `hymnal: TWC` | `hymnal: none` |
+| 4 | Nothing says | | no numbers are printed |
+
+The nearest defaults file wins: the one in the service folder before one in its parent.
+Only one is read. `--hymnal` and `--no-hymnal` together are refused.
+
+A song's number in the chosen hymnal is the first of: the service line's `hymnal <n>`
+option; a `{meta: hymnal <CODE> <n>}` line in the song source (one line per hymnal the song
+is in; the code is compared without regard to letter case); the hymnal's index file, when
+there is one (Task 14). A song with no number in the chosen hymnal is not in it.
+
+**Files:**
+
+- Create: `src/songsheets/service/hymnal.py`
+- Modify: `src/songsheets/service/description.py` and `src/songsheets/service/model.py`
+  (the `hymnal:` line)
+- Test: `tests/unit/test_service_hymnal.py`, and one class added to
+  `tests/unit/test_service_description.py` (the file that tests `parse_description`)
+
+**Interfaces:**
+
+- Consumes: `chordpro.Song` (`extras`, each an `Extra` whose `text` is the directive as
+  written, such as `{meta: hymnal TWC 133}`).
+- Produces:
+  - `service.model.Service.hymnal: str | None = None` (`"none"` when the description says
+    `hymnal: none`; None when it has no such line)
+  - `service.hymnal.DEFAULTS_NAME = "service-defaults.txt"`
+  - `service.hymnal.HymnalError(ValueError)`
+  - `service.hymnal.Choice(code: str | None, source: str)` (frozen dataclass; `code` is
+    upper case, None when no numbers are printed; `source` says where the choice came
+    from, in words the command prints)
+  - `service.hymnal.find_defaults(folder: Path) -> Path | None`
+  - `service.hymnal.read_defaults(path: Path) -> str | None` (the file's `hymnal` value)
+  - `service.hymnal.choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Path) -> Choice`
+  - `service.hymnal.song_number(song: Song, code: str) -> str | None`
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+"""Tests for choosing a service's hymnal and finding a song's number in it."""
+
+from pathlib import Path
+
+import pytest
+
+from songsheets.chordpro import read
+from songsheets.service.hymnal import (
+    DEFAULTS_NAME,
+    Choice,
+    HymnalError,
+    choose,
+    find_defaults,
+    read_defaults,
+    song_number,
+)
+
+
+def church(root: Path, value: str | None = "TWC") -> Path:
+    """Make a church folder with a service folder two levels down; return the service folder.
+
+    With ``value``, the church folder gets a defaults file holding ``hymnal: <value>``.
+    """
+    service = root / "Lorem Church" / "Worship" / "2026-01-04"
+    service.mkdir(parents=True)
+    if value is not None:
+        (root / "Lorem Church" / DEFAULTS_NAME).write_text(f"hymnal: {value}\n", encoding="utf-8")
+    return service
+
+
+class TestChoose:
+    @pytest.mark.parametrize(
+        ("flag", "no_flag", "described", "defaults", "code", "source"),
+        [
+            # 1. the command line wins over everything
+            ("ABC", False, "DEF", "TWC", "ABC", "--hymnal"),
+            (None, True, "DEF", "TWC", None, "--no-hymnal"),
+            # 2. then the service description
+            (None, False, "DEF", "TWC", "DEF", "the service description"),
+            (None, False, "none", "TWC", None, "the service description"),
+            # 3. then the church's defaults file
+            (None, False, None, "TWC", "TWC", DEFAULTS_NAME),
+            (None, False, None, "none", None, DEFAULTS_NAME),
+            # 4. nothing says: no numbers
+            (None, False, None, None, None, "no hymnal is set"),
+        ],
+        ids=[
+            "flag over description and defaults",
+            "no-hymnal over description and defaults",
+            "description over defaults",
+            "description none over defaults",
+            "defaults alone",
+            "defaults none",
+            "nothing set",
+        ],
+    )
+    def test_the_first_place_that_says_anything_wins(
+        self,
+        tmp_path: Path,
+        flag: str | None,
+        no_flag: bool,
+        described: str | None,
+        defaults: str | None,
+        code: str | None,
+        source: str,
+    ) -> None:
+        """When several places name a hymnal, choose should take the first in the stated order.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, defaults)
+
+        # Act
+        choice = choose(flag=flag, no_flag=no_flag, described=described, folder=folder)
+
+        # Assert
+        assert choice.code == code
+        assert source in choice.source
+
+    def test_a_code_is_printed_in_capitals_whatever_its_case(self, tmp_path: Path) -> None:
+        """When the code is typed in small letters, choose should return it in capitals.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+
+        # Act
+        choice = choose(flag="twc", no_flag=False, described=None, folder=folder)
+
+        # Assert
+        assert choice == Choice("TWC", "--hymnal")
+
+    def test_both_flags_together_are_refused(self, tmp_path: Path) -> None:
+        """When --hymnal and --no-hymnal are both given, choose should raise HymnalError.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path)
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match="--hymnal and --no-hymnal"):
+            choose(flag="TWC", no_flag=True, described=None, folder=folder)
+
+    @pytest.mark.parametrize("code", ["", "T W C", "TWC!", "1TWC", "ABCDEFGHIJKLM"])
+    def test_a_code_that_is_not_a_short_word_is_refused(self, tmp_path: Path, code: str) -> None:
+        """When a hymnal code is not letters and digits, choose should raise HymnalError.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match="hymnal code"):
+            choose(flag=code, no_flag=False, described=None, folder=folder)
+
+    def test_the_source_names_the_defaults_file_it_read(self, tmp_path: Path) -> None:
+        """When the choice comes from a defaults file, choose should say which file.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path)
+
+        # Act
+        choice = choose(flag=None, no_flag=False, described=None, folder=folder)
+
+        # Assert
+        assert choice.source == str(tmp_path / "Lorem Church" / DEFAULTS_NAME)
+
+
+class TestFindDefaults:
+    def test_the_nearest_file_wins(self, tmp_path: Path) -> None:
+        """When two folders above hold a defaults file, find_defaults should return the nearer.
+
+        Function under test: :func:`songsheets.service.hymnal.find_defaults`
+        """
+        # Arrange
+        folder = church(tmp_path)
+        nearer = folder.parent / DEFAULTS_NAME
+        nearer.write_text("hymnal: ABC\n", encoding="utf-8")
+
+        # Act
+        found = find_defaults(folder)
+
+        # Assert
+        assert found == nearer
+
+    def test_no_file_anywhere_above_is_none(self, tmp_path: Path) -> None:
+        """When no folder above holds a defaults file, find_defaults should return None.
+
+        Function under test: :func:`songsheets.service.hymnal.find_defaults`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+
+        # Act
+        found = find_defaults(folder)
+
+        # Assert
+        assert found is None
+
+
+class TestReadDefaults:
+    def test_reads_the_hymnal_line_among_comments_and_blank_lines(self, tmp_path: Path) -> None:
+        """When the file has comments and a hymnal line, read_defaults should return its value.
+
+        Function under test: :func:`songsheets.service.hymnal.read_defaults`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text("# Lorem Church\n\n  Hymnal :  TWC  \n", encoding="utf-8-sig")
+
+        # Act
+        value = read_defaults(path)
+
+        # Assert
+        assert value == "TWC"
+
+    def test_a_file_with_no_hymnal_line_says_nothing(self, tmp_path: Path) -> None:
+        """When the file has no hymnal line, read_defaults should return None.
+
+        Function under test: :func:`songsheets.service.hymnal.read_defaults`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text("# nothing yet\n", encoding="utf-8")
+
+        # Act
+        value = read_defaults(path)
+
+        # Assert
+        assert value is None
+
+    @pytest.mark.parametrize("text", ["hymnal TWC\n", "color: red\n", "hymnal: TWC\nhymnal: ABC\n"])
+    def test_a_line_it_does_not_know_is_refused_with_its_number(
+        self, tmp_path: Path, text: str
+    ) -> None:
+        """When a line is not a known setting, read_defaults should raise naming the line.
+
+        Function under test: :func:`songsheets.service.hymnal.read_defaults`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text(text, encoding="utf-8")
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match=r"line \d"):
+            read_defaults(path)
+
+
+class TestSongNumber:
+    SOURCE = (
+        "{title: Lorem Ipsum}\n"
+        "{meta: hymnal TWC 133}\n"
+        "{meta: hymnal abc 27}\n"
+        "{start_of_verse: Verse 1}\nLorem ipsum\n{end_of_verse}\n"
+    )
+
+    @pytest.mark.parametrize(("code", "number"), [("TWC", "133"), ("ABC", "27"), ("XYZ", None)])
+    def test_reads_the_number_for_the_chosen_hymnal(self, code: str, number: str | None) -> None:
+        """When the source lists hymnals, song_number should return the chosen one's number.
+
+        Function under test: :func:`songsheets.service.hymnal.song_number`
+        """
+        # Arrange
+        song = read(self.SOURCE)
+
+        # Act
+        found = song_number(song, code)
+
+        # Assert
+        assert found == number
+
+    def test_a_number_that_is_not_digits_is_refused(self) -> None:
+        """When a hymnal line's number is not a whole number, song_number should raise.
+
+        Function under test: :func:`songsheets.service.hymnal.song_number`
+        """
+        # Arrange
+        song = read("{title: Lorem}\n{meta: hymnal TWC 13b}\n")
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match="hymnal TWC"):
+            song_number(song, "TWC")
+```
+
+And in the file that tests `parse_description`, a class of its own:
+
+```python
+class TestParseDescriptionHymnal:
+    @pytest.mark.parametrize(
+        ("line", "wanted"), [("hymnal: TWC", "TWC"), ("hymnal: none", "none"), ("", None)]
+    )
+    def test_reads_the_hymnal_line(self, line: str, wanted: str | None) -> None:
+        """When the description has a hymnal line, parse_description should keep its value.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = f"date: 2026-01-04\n{line}\n\nitem Prayer\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.hymnal == wanted
+
+    def test_two_hymnal_lines_are_an_error(self) -> None:
+        """When the description names a hymnal twice, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\nhymnal: TWC\nhymnal: ABC\n\nitem Prayer\n"
+
+        # Act & Assert
+        with pytest.raises(ServiceError, match="hymnal"):
+            parse_description(text)
+```
+
+- [ ] **Step 2: Run the tests to see them fail**
+
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_hymnal.py -q --no-testmon`
+Expected: FAIL at import, `No module named 'songsheets.service.hymnal'`.
+
+- [ ] **Step 3: Write `src/songsheets/service/hymnal.py`**
+
+```python
+"""Which hymnal a service uses, and a song's number in it (design section 4.4).
+
+Hymnal numbers are printed only when a hymnal is chosen. The choice is the first of: the
+command line, the service description, the church's defaults file, nothing.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from songsheets.chordpro import Song
+
+DEFAULTS_NAME = "service-defaults.txt"
+"""A church's defaults file, kept in the church's own folder, above its service folders."""
+NONE = "none"
+"""The value that says: print no hymnal numbers."""
+
+_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
+_SETTING = re.compile(r"^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*$")
+_SONG_LINE = re.compile(r"^\{\s*meta\s*:\s*hymnal\s+(\S+)\s+(\S+)\s*\}$", re.IGNORECASE)
+
+
+class HymnalError(ValueError):
+    """A hymnal setting or a song's hymnal line that cannot be used; the message says why."""
+
+
+@dataclass(frozen=True)
+class Choice:
+    """The hymnal a service uses: its code in capitals, or None for no numbers.
+
+    ``source`` says where the choice came from, in words the command prints.
+    """
+
+    code: str | None
+    source: str
+
+
+def _checked(value: str, where: str) -> str | None:
+    """Return a hymnal code in capitals, or None for ``none``; refuse anything else."""
+    text = value.strip()
+    if text.lower() == NONE:
+        return None
+    if not _CODE.fullmatch(text):
+        raise HymnalError(
+            f"{where}: the hymnal code {value!r} must be a short word of letters and digits, "
+            f"such as TWC, or {NONE!r}"
+        )
+    return text.upper()
+
+
+def find_defaults(folder: Path) -> Path | None:
+    """Return the nearest defaults file: in ``folder``, or in the closest folder above it."""
+    for place in (folder, *folder.parents):
+        path = place / DEFAULTS_NAME
+        if path.is_file():
+            return path
+    return None
+
+
+def read_defaults(path: Path) -> str | None:
+    """Return the ``hymnal`` value of a defaults file, or None when it has no such line.
+
+    The file is plain text, UTF-8: one ``name: value`` per line, blank lines and lines
+    starting with ``#`` ignored. ``hymnal`` is the only name known today.
+
+    Raises:
+        HymnalError: A line is not ``name: value``, names a setting this command does not
+            know, or sets ``hymnal`` a second time; the message gives the line's number.
+
+    """
+    found: str | None = None
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        setting = _SETTING.match(line)
+        if setting is None or setting.group(1).lower() != "hymnal":
+            raise HymnalError(f"{path}, line {number}: not a setting this command knows: {line.strip()}")
+        if found is not None:
+            raise HymnalError(f"{path}, line {number}: hymnal is set twice")
+        found = setting.group(2)
+    return found
+
+
+def choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Path) -> Choice:
+    """Choose a service's hymnal from the first place that says anything.
+
+    The order: ``--hymnal <code>`` or ``--no-hymnal`` on the command line; a ``hymnal:``
+    line in the service description (``described``); the nearest defaults file at or above
+    ``folder``; and when none says anything, no hymnal, so no numbers are printed.
+
+    Raises:
+        HymnalError: Both flags were given, or a code is not a short word, or the defaults
+            file cannot be read.
+
+    """
+    if flag is not None and no_flag:
+        raise HymnalError("--hymnal and --no-hymnal cannot both be given")
+    if no_flag:
+        return Choice(None, "--no-hymnal")
+    if flag is not None:
+        return Choice(_checked(flag, "--hymnal"), "--hymnal")
+    if described is not None:
+        return Choice(_checked(described, "the service description"), "the service description")
+    path = find_defaults(folder)
+    if path is not None:
+        try:
+            value = read_defaults(path)
+        except OSError as error:
+            raise HymnalError(f"{path} cannot be read: {error}") from error
+        if value is not None:
+            return Choice(_checked(value, str(path)), str(path))
+    return Choice(None, "no hymnal is set")
+
+
+def song_number(song: Song, code: str) -> str | None:
+    """Return the song's number in the hymnal ``code``, from its ``{meta: hymnal ...}`` lines.
+
+    A song source holds one such line per hymnal the song is in:
+    ``{meta: hymnal TWC 133}``. The code is compared without regard to letter case.
+
+    Raises:
+        HymnalError: The line for ``code`` has a number that is not a whole number.
+
+    """
+    for extra in song.extras:
+        found = _SONG_LINE.match(extra.text.strip())
+        if found is None or found.group(1).upper() != code.upper():
+            continue
+        number = found.group(2)
+        if not (number.isascii() and number.isdigit()):
+            raise HymnalError(f"{{meta: hymnal {found.group(1)} {number}}}: the number must be a whole number")
+        return number
+    return None
+```
+
+Check how `chordpro.read` keeps a `{meta: ...}` line it does not know: this code expects it
+in `song.extras` with `text` holding the directive as written, braces included. If the
+braces are not kept, drop them from `_SONG_LINE`. If `read` refuses an unknown `meta`
+name, that is fixed in `chordpro` with a test of its own (an unknown `meta` is kept, not
+refused), because a song source may also hold other `meta` lines.
+
+- [ ] **Step 4: Read the `hymnal:` line of a service description**
+
+In `src/songsheets/service/model.py` add to `Service`, after `skip_last`:
+
+```python
+    hymnal: str | None = None
+    """The description's ``hymnal:`` line as written (``TWC``, ``none``), or None without one."""
+```
+
+In `src/songsheets/service/description.py`, read a `hymnal:` line exactly as the
+`readings-from:` line is read (same place in the grammar, same "given twice" error), and
+pass its value to `Service(hymnal=...)`. The value is kept as written; `service.hymnal`
+judges it.
+
+- [ ] **Step 5: Run the tests to see them pass**
+
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_hymnal.py tests/unit/test_service_description.py -q --no-testmon`
+Expected: all pass (use the real name of the file that tests `parse_description`).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/songsheets/service tests/unit/test_service_hymnal.py tests/unit/test_service_description.py
+```
+
+```bash
+git commit -m "feat(service): choose a service's hymnal by flag, description or church defaults"
+```
+
+---
+
+### Task 11: Read a service folder and build its files in memory
 
 The first half of the command. It reads everything and builds everything, and writes
 nothing. Any problem stops it here, before a file is touched.
@@ -2534,16 +3063,18 @@ nothing. Any problem stops it here, before a file is touched.
 
 **Interfaces:**
 
-- Consumes: Tasks 1, 4, 5, 7, 8; `service.description.read_description`,
+- Consumes: Tasks 1, 4, 5, 7, 8, 10; `service.description.read_description`,
   `service.resolve.resolve`, `combined_file_names`, `planned_shortcuts`;
   `service.shortcuts.shortcut_bytes`; `notes.read_notes`, `pick`, `reading_hash`,
   `ParagraphRange`; `chordpro.read_file`; `docx_io.read_docx`, `to_bytes`.
 - Produces:
   - `commands.service.Planned(target: Path, data: bytes, document: Document | None, shortcut_target: Path | None = None)`
     (frozen dataclass; `document` is None for a shortcut)
-  - `commands.service.Plan(files: tuple[Planned, ...], notes: tuple[str, ...])`
-  - `commands.service.plan_service(description: Path, songs_root: Path) -> Plan`
-    (raises `CommandError`)
+  - `commands.service.Plan(files: tuple[Planned, ...], notes: tuple[str, ...], hymnal: Choice)`
+  - `commands.service.plan_service(description: Path, songs_root: Path, *, hymnal: str | None = None, no_hymnal: bool = False) -> Plan`
+    (raises `CommandError`). `hymnal` and `no_hymnal` are the command line's `--hymnal
+    <code>` and `--no-hymnal`; the service description's own `hymnal:` line and the
+    church's defaults file are read inside, through Task 10's `choose`.
   - `tests/service_folder.py`: `make_service(root: Path, *, lines: Sequence[str] | None = None) -> Path`
     returning the path of the service description it wrote, with a Songs tree beside it
     and a `.txt` notes file.
@@ -2723,6 +3254,85 @@ class TestPlanService:
         # Assert
         assert "1-4-26 Lyrics.docx" not in names
 
+    def test_no_hymnal_chosen_prints_no_number_and_says_so(self, tmp_path: Path) -> None:
+        """When no hymnal is chosen, plan_service should print no number and note the line's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs")
+
+        # Assert
+        assert plan.hymnal.code is None
+        assert not any("(133)" in text for text in texts(from_bytes(plan.files[0].data)))
+        assert not any("#133" in text for text in texts(from_bytes(plan.files[1].data)))
+        assert any("hymnal 133 is not printed" in note for note in plan.notes)
+
+    def test_a_chosen_hymnal_prints_the_service_lines_number_in_both_files(
+        self, tmp_path: Path
+    ) -> None:
+        """When a hymnal is chosen, plan_service should print the number in chords and lyrics.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert plan.hymnal.code == "TWC"
+        assert any(text.endswith("  (133)") for text in texts(from_bytes(plan.files[0].data)))
+        assert any(text.endswith("  #133") for text in texts(from_bytes(plan.files[1].data)))
+
+    def test_a_song_sources_own_number_is_used_for_the_chosen_hymnal(
+        self, tmp_path: Path
+    ) -> None:
+        """When the song source lists the chosen hymnal, plan_service should print its number.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        first = description.read_text(encoding="utf-8").splitlines()[4].split(" | ")[0][5:]
+        source = next((tmp_path / "Songs").rglob(f"{first}.cho"))
+        source.write_text(
+            "{meta: hymnal TWC 27}\n{meta: hymnal ABC 9}\n" + source.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+
+        # Act
+        twc = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+        other = plan_service(description, tmp_path / "Songs", hymnal="XYZ")
+
+        # Assert
+        assert any(text.endswith("  (27)") for text in texts(from_bytes(twc.files[0].data)))
+        assert not any("(27)" in text for text in texts(from_bytes(other.files[0].data)))
+
+    def test_the_church_defaults_file_chooses_the_hymnal(self, tmp_path: Path) -> None:
+        """When a defaults file above the service names a hymnal, plan_service should use it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "hymnal: TWC\n", encoding="utf-8"
+        )
+
+        # Act
+        chosen = plan_service(description, tmp_path / "Songs")
+        turned_off = plan_service(description, tmp_path / "Songs", no_hymnal=True)
+
+        # Assert
+        assert chosen.hymnal.code == "TWC"
+        assert "service-defaults.txt" in chosen.hymnal.source
+        assert turned_off.hymnal.code is None
+
     def test_a_capo_builds_the_lower_chart_and_prints_the_cue(self, tmp_path: Path) -> None:
         """When a song line has a capo, plan_service should print the capo cue on its chart.
 
@@ -2763,7 +3373,8 @@ from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.docx_io import Document, DocxError, read_docx, to_bytes
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service.description import read_description
-from songsheets.service.model import Reading, ServiceError, ServiceSection
+from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
+from songsheets.service.model import Reading, ServiceError, ServiceSection, SongEntry
 from songsheets.service.resolve import (
     ResolvedService,
     ResolvedSong,
@@ -2791,6 +3402,32 @@ class Plan:
 
     files: tuple[Planned, ...]
     notes: tuple[str, ...]
+    hymnal: Choice
+
+
+def _number_for(
+    entry: SongEntry, source: chordpro.Song, choice: Choice, notes: list[str]
+) -> str | None:
+    """Return the hymnal number to print for a song, or None (design section 4.4).
+
+    With no hymnal chosen, nothing is printed, and a number typed on the service line is
+    reported, not used. With one chosen, the service line's number comes first, then the
+    song source's ``{meta: hymnal <CODE> <n>}`` line. A song with neither is not in the
+    hymnal.
+    """
+    if choice.code is None:
+        if entry.hymnal is not None:
+            notes.append(
+                f"song {entry.number}, {entry.name}: hymnal {entry.hymnal} is not printed, "
+                f"because no hymnal is chosen ({choice.source})"
+            )
+        return None
+    if entry.hymnal is not None:
+        return entry.hymnal
+    try:
+        return song_number(source, choice.code)
+    except HymnalError as error:
+        raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
 
 
 def _reading_paragraphs(
@@ -2821,27 +3458,37 @@ def _reading_paragraphs(
     return texts
 
 
-def _song_part(song: ResolvedSong, print_words: bool, notes: list[str]) -> SongPart:
-    """Build one song's chart, and its slide lyrics when the lyrics file prints its words."""
+def _song_part(
+    song: ResolvedSong, in_lyrics_file: bool, choice: Choice, notes: list[str]
+) -> SongPart:
+    """Build one song's chart, and its slide lyrics when the lyrics file prints its words.
+
+    A song with a number in the chosen hymnal is sung from the hymnal, so the lyrics file
+    prints its title and number and not its words.
+    """
     entry = song.entry
     try:
         source = chordpro.read_file(song.source)
+        number = _number_for(entry, source, choice, notes)
+        print_words = in_lyrics_file and number is None
         if song.chart is not None:
             built = pasted_chart(read_docx(song.chart), song.chart.name)
         else:
             cues = tuple(cue for cue in (entry.capo_cue(), entry.note) if cue)
             built = packet_chart(
-                source, entry.chart_keys(), skip=entry.skip, hymnal=entry.hymnal, cues=cues
+                source, entry.chart_keys(), skip=entry.skip, hymnal=number, cues=cues
             )
         lyrics = slide_lyrics(source, skip=entry.skip).document if print_words else None
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
         raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
     notes.extend(f"song {entry.number}, {entry.name}: {note}" for note in built.notes)
     title = (source.title or "").strip() or entry.name
-    return SongPart(replace(entry, name=title), built.document, lyrics)
+    return SongPart(replace(entry, name=title, hymnal=number), built.document, lyrics)
 
 
-def _parts(resolved: ResolvedService, notes: list[str]) -> list[SectionPart | SongPart]:
+def _parts(
+    resolved: ResolvedService, choice: Choice, notes: list[str]
+) -> list[SectionPart | SongPart]:
     """Return the service's sections and songs in order, each built."""
     numbered: tuple[str, ...] | None = None
     if resolved.readings_from is not None:
@@ -2857,16 +3504,23 @@ def _parts(resolved: ResolvedService, notes: list[str]) -> list[SectionPart | So
             texts = _reading_paragraphs(reading, numbered) if reading is not None else ()
             parts.append(SectionPart(item, texts))
         else:
-            print_words = id(item) in with_words and item.entry.hymnal is None
-            parts.append(_song_part(item, print_words, notes))
+            parts.append(_song_part(item, id(item) in with_words, choice, notes))
     return parts
 
 
-def plan_service(description: Path, songs_root: Path) -> Plan:
+def plan_service(
+    description: Path,
+    songs_root: Path,
+    *,
+    hymnal: str | None = None,
+    no_hymnal: bool = False,
+) -> Plan:
     """Read a service description and build every file its run would write, in memory.
 
     Nothing is written. The Word files come first (chords, then lyrics), then one shortcut
-    per song in service order.
+    per song in service order. ``hymnal`` and ``no_hymnal`` are the command line's
+    ``--hymnal <code>`` and ``--no-hymnal``; with neither, the hymnal is the service
+    description's or the church defaults file's, or none (:func:`service.hymnal.choose`).
 
     Raises:
         CommandError: The description, a song, the notes file or a reading cannot be used;
@@ -2878,8 +3532,14 @@ def plan_service(description: Path, songs_root: Path) -> Plan:
         resolved = resolve(service, songs_root, description.parent)
     except (ServiceError, SongLookupError, OSError) as error:
         raise CommandError(str(error)) from error
+    try:
+        choice = choose(
+            flag=hymnal, no_flag=no_hymnal, described=service.hymnal, folder=description.parent
+        )
+    except HymnalError as error:
+        raise CommandError(str(error)) from error
     notes = list(service.warnings)
-    parts = _parts(resolved, notes)
+    parts = _parts(resolved, choice, notes)
     names = combined_file_names(service.date)
     try:
         chords = combined_chords(service.date, parts).document
@@ -2891,7 +3551,7 @@ def plan_service(description: Path, songs_root: Path) -> Plan:
         raise CommandError(str(error)) from error
     for shortcut in planned_shortcuts(resolved):
         files.append(Planned(shortcut.path, shortcut_bytes(shortcut.target), None, shortcut.target))
-    return Plan(tuple(files), tuple(notes))
+    return Plan(tuple(files), tuple(notes), choice)
 ```
 
 Check three things against the code before running: `ResolvedService.lyrics_songs()`
@@ -2915,7 +3575,7 @@ git commit -m "feat(service): read a service folder and build its files in memor
 
 ---
 
-### Task 11: Judge every file, then write
+### Task 12: Judge every file, then write
 
 The second half of the command, and the part that protects the user's edits.
 
@@ -2952,7 +3612,7 @@ Rules (spec section 12.4, the `service` rows; decision 3):
 
 **Interfaces:**
 
-- Consumes: Tasks 2, 3, 9, 10; `files.write_new`, `replace_with_backup`, `ensure_unlocked`,
+- Consumes: Tasks 2, 3, 9, 10, 11; `files.write_new`, `replace_with_backup`, `ensure_unlocked`,
   `judge_written`, `record_written`, `Written`, `FileSafetyError`;
   `service.shortcuts.judge_shortcut`, `ShortcutState`; `profile.songs_root`;
   `commands.Command`.
@@ -2960,7 +3620,7 @@ Rules (spec section 12.4, the `service` rows; decision 3):
   - `commands.service.State` (enum): `MISSING`, `SAME`, `STALE`, `EDITED`, `ELSEWHERE`
   - `commands.service.Judged(planned: Planned, state: State, differences: tuple[str, ...] = ())`
   - `commands.service.judge(planned: Planned) -> Judged`
-  - `commands.service.run_service(description: Path, songs_root: Path, *, overwrite: bool, discard_edits: bool, echo: Callable[[str], None], count_pages: Callable[[Path], str | None]) -> int`
+  - `commands.service.run_service(description: Path, songs_root: Path, *, overwrite: bool, discard_edits: bool, echo: Callable[[str], None], count_pages: Callable[[Path], str | None], hymnal: str | None = None, no_hymnal: bool = False) -> int`
   - `commands.service.page_counts(docx: Path) -> str | None`
   - `commands.service.COMMAND: Command`
 
@@ -2973,6 +3633,7 @@ from pathlib import Path
 
 import pytest
 
+from songsheets.commands import CommandError
 from songsheets.commands.service import State, judge, plan_service, run_service
 from songsheets.files import lock_path
 from tests.service_folder import make_service
@@ -3224,6 +3885,61 @@ class TestRunService:
         assert any(shortcut.target.name in line and "points at" in line for line in said)
 
 
+class TestRunServiceHymnal:
+    def test_says_which_hymnal_it_used_and_where_that_came_from(self, tmp_path: Path) -> None:
+        """When a run starts, run_service should first say the hymnal and the choice's source.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "hymnal: TWC\n", encoding="utf-8"
+        )
+
+        # Act
+        _, said = run(description, tmp_path)
+
+        # Assert
+        assert said[0].startswith("hymnal: TWC (")
+        assert "service-defaults.txt" in said[0]
+
+    def test_with_nothing_set_it_says_none(self, tmp_path: Path) -> None:
+        """When no hymnal is set anywhere, run_service should say none and why.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        _, said = run(description, tmp_path)
+
+        # Assert
+        assert said[0] == "hymnal: none (no hymnal is set)"
+
+    def test_both_flags_together_stop_the_command(self, tmp_path: Path) -> None:
+        """When --hymnal and --no-hymnal are both given, run_service should raise CommandError.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="cannot both be given"):
+            run_service(
+                description,
+                tmp_path / "Songs",
+                overwrite=False,
+                discard_edits=False,
+                echo=lambda line: None,
+                count_pages=lambda docx: None,
+                hymnal="TWC",
+                no_hymnal=True,
+            )
+
+
 class TestJudge:
     def test_a_missing_file_is_missing(self, tmp_path: Path) -> None:
         """When the target is not there, judge should say MISSING.
@@ -3360,8 +4076,13 @@ def run_service(
     discard_edits: bool,
     echo: Callable[[str], None],
     count_pages: Callable[[Path], str | None],
+    hymnal: str | None = None,
+    no_hymnal: bool = False,
 ) -> int:
     """Build a service's files and write the ones that are missing or may be replaced.
+
+    The first line said is the hymnal used and where that choice came from, so a number
+    that appears or is missing is never a surprise.
 
     Every file is built and judged before anything is written; a file that may not be
     replaced, a shortcut pointing elsewhere or a lock file stops the run with nothing
@@ -3371,7 +4092,8 @@ def run_service(
         CommandError: The service cannot be read or built (from :func:`plan_service`).
 
     """
-    plan = plan_service(description, songs_root)
+    plan = plan_service(description, songs_root, hymnal=hymnal, no_hymnal=no_hymnal)
+    echo(f"hymnal: {plan.hymnal.code or 'none'} ({plan.hymnal.source})")
     for note in plan.notes:
         echo(f"note: {note}")
     judged = [judge(planned) for planned in plan.files]
@@ -3455,6 +4177,17 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="with --overwrite: also replace a file that was edited by hand (it is backed up first)",
     )
+    parser.add_argument(
+        "--hymnal",
+        metavar="<code>",
+        help="print hymnal numbers for this hymnal, such as TWC (overrides the service "
+        "description and the church's service-defaults.txt)",
+    )
+    parser.add_argument(
+        "--no-hymnal",
+        action="store_true",
+        help="print no hymnal numbers, whatever the service description or defaults file says",
+    )
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -3471,6 +4204,8 @@ def _run(args: argparse.Namespace) -> int:
         discard_edits=args.discard_edits,
         echo=print,
         count_pages=page_counts,
+        hymnal=args.hymnal,
+        no_hymnal=args.no_hymnal,
     )
 
 
@@ -3482,7 +4217,11 @@ COMMAND = Command(
         "combined lyrics file and one shortcut per song. It never imports a song: a song "
         "with no song source stops it. Nothing is replaced without --overwrite, and a file "
         "edited by hand is not replaced even then unless --discard-edits is also given; "
-        "every replaced file is first copied into _backups."
+        "every replaced file is first copied into _backups. Hymnal numbers are printed only "
+        "when a hymnal is chosen, by the first of: --hymnal <code> or --no-hymnal; a "
+        "'hymnal: <code>' line in the service description; a 'hymnal: <code>' line in a "
+        "service-defaults.txt file in the service folder or the nearest folder above it; "
+        "otherwise none. 'hymnal: none' turns numbers off at that level."
     ),
     add_arguments=_add_arguments,
     run=_run,
@@ -3572,7 +4311,7 @@ git commit -m "feat(service): add sheets service, which never replaces a hand ed
 
 ---
 
-### Task 12: The spec and the README
+### Task 13: The spec and the README
 
 Documentation only; no code. Each edit is in place and short.
 
@@ -3598,11 +4337,30 @@ Documentation only; no code. Each edit is in place and short.
   file the user had edited seconds before, twice; a backup existed both times and did not
   help, because nothing said an edit was there."
 
-- [ ] **Step 3: Section 4.4.** Replace the "Open point for the `service` plan" paragraph
-  with: "**Hymnal songs in the combined lyrics file (decided 2026-12-17).** A song with
-  `hymnal <n>` prints there as one line, its title and `#<n>`, where it falls in the
-  order. A service whose songs are all from the hymnal still gets a lyrics file with its
-  readings; `lyrics-file: none` still writes none." Then add, after "What the combined
+- [ ] **Step 3a: Section 4.4, the hymnal setting.** Replace the "Open point for the
+  `service` plan" paragraph with a subsection, **"Which hymnal, and when numbers print
+  (decided 2026-12-17)"**, holding, in this order:
+  1. One sentence: hymnal numbers are printed, in either combined file, only when a hymnal
+     is chosen, by its short code.
+  2. The order-of-precedence table of this plan's Task 10, copied whole (the four rows:
+     command line, service description, church defaults file, nothing), with the two
+     sentences under it (the nearest defaults file wins; both flags together are refused).
+  3. Where a song's number comes from, in order: the service line's `hymnal <n>`; the song
+     source's `{meta: hymnal <CODE> <n>}`, one line per hymnal; the hymnal's index.
+  4. What prints: with a hymnal chosen, a song with a number prints it after its title in
+     the chords file and is a title-and-number line in the lyrics file in place of its
+     words; a song with no number is not in the hymnal; with no hymnal chosen a service
+     line's `hymnal <n>` prints nothing and the run says so.
+  5. The defaults file's format: plain text, UTF-8, `name: value` lines, `#` comments,
+     `hymnal` the one name known; kept in the church's own folder so another church's
+     services are not given its hymnal; never in the repository.
+  6. That every run's first line is the hymnal used and where the choice came from.
+  Also change the `hymnal 140` row of the song options table to say it is a one-off
+  number for the chosen hymnal, printed only when a hymnal is chosen; and add `hymnal:` to
+  the grammar's list of line kinds and to the example description. In section 4.1's table
+  of song source directives add the row `{meta: hymnal <CODE> <n>}`.
+
+- [ ] **Step 3b: Section 4.4, readings.** Add, after "What the combined
   lyrics file prints besides songs": "A reading is two paragraphs there: its heading
   (reference and translation, bold) with no space after it, then its text. The bulletin
   command (a separate project) tells a reading from a song by that shape, and stops when
@@ -3631,7 +4389,7 @@ Documentation only; no code. Each edit is in place and short.
 
 - [ ] **Step 6: Section 11's table.** The row "The combined chords file and
   `sheets service`" already names this plan with the state "Planned" (set when the plan
-  was written). Change the state to "Built" (this step runs after Task 11). Leave `fit`
+  was written). Change the state to "Built" (this step runs after Task 12). Leave `fit`
   and Large print as "Not planned".
 
 - [ ] **Step 7: Section 12.4.** Add three rows to the table, beside the other `service`
@@ -3651,9 +4409,68 @@ Documentation only; no code. Each edit is in place and short.
   passes'." Set "Last updated" to the day this task is done.
 
 - [ ] **Step 9: `README.md`.** In the build-step table, mark the service command done, and
-  add one line under "How it works": "**Service.** `sheets service <service.txt>` builds a
+  add under "How it works": "**Service.** `sheets service <service.txt>` builds a
   Sunday's combined chords file, combined lyrics file and song shortcuts. It will not
-  replace a file you edited by hand unless you tell it to twice."
+  replace a file you edited by hand unless you tell it to twice." Then a short section,
+  "Hymnal numbers", with the order-of-precedence table of Task 10 copied whole, one
+  example of a `service-defaults.txt` (`hymnal: TWC`), and one example of a song source
+  line (`{meta: hymnal TWC 133}`).
+
+- [ ] **Step 9a: One test that the three written orders agree.** Add
+  `tests/unit/test_hymnal_precedence_documented.py`: it reads the spec, `README.md` and
+  the `service` command's `description` text, and asserts that each names the four places
+  in the same order: the position of `--hymnal` is before the position of `service
+  description`, which is before `service-defaults.txt`, in all three texts. The order in
+  code is held by `TestChoose` (Task 10); this test holds the documents to it, so the
+  order cannot be changed in one place alone.
+
+```python
+"""The order hymnal settings are read in is written in three places; hold them together."""
+
+from pathlib import Path
+
+import pytest
+
+from songsheets.commands.service import COMMAND
+
+ROOT = Path(__file__).parents[2]
+SPEC = ROOT / "docs" / "superpowers" / "specs" / "2026-11-21-song-sheet-tooling-design.md"
+PLACES = ("--hymnal", "service description", "service-defaults.txt")
+
+
+def after(text: str, heading: str) -> str:
+    """Return ``text`` from ``heading`` on, or all of it when the heading is empty."""
+    return text[text.index(heading) :] if heading else text
+
+
+class TestHymnalPrecedenceDocumented:
+    @pytest.mark.parametrize(
+        ("name", "text"),
+        [
+            ("spec", after(SPEC.read_text(encoding="utf-8"), "Which hymnal, and when numbers print")),
+            ("README", after((ROOT / "README.md").read_text(encoding="utf-8"), "Hymnal numbers")),
+            ("command help", COMMAND.description),
+        ],
+    )
+    def test_each_document_names_the_places_in_the_order_the_code_reads_them(
+        self, name: str, text: str
+    ) -> None:
+        """When a document describes the hymnal setting, it should list the places in order.
+
+        Function under test: :func:`songsheets.service.hymnal.choose` (its documented order)
+        """
+        # Arrange
+        lowered = text.lower()
+
+        # Act
+        positions = [lowered.index(place.lower()) for place in PLACES]
+
+        # Assert
+        assert positions == sorted(positions), name
+```
+
+  If the spec is filed under another folder when this runs (`specs/Plan written/`), find it
+  with `next((ROOT / "docs").rglob("2026-11-21-song-sheet-tooling-design.md"))`.
 
 - [ ] **Step 10: Check the documents and commit**
 
@@ -3666,6 +4483,493 @@ git add docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md README.md
 
 ```bash
 git commit -m "docs: record sheets service and the 2026-12-20 findings in the spec"
+```
+
+---
+
+### Task 14: A hymnal's index from hymnary.org
+
+So nobody types a hymn's number: hymnary.org lists a hymnal's contents. Checked on
+2026-12-17 for The Worshiping Church: its code there is `TWC`; the listing is
+`https://hymnary.org/hymnal/TWC`, then `?page=1`, `?page=2` and so on, 100 hymns a page;
+each row of the page's table is the number, the hymn's **first line** (not its title) and
+the tune's name, and links to `/hymn/TWC/<number>`. There is no download link. (The code
+`TWC1990` is a 404; a hymnal's hymnary code is found by searching hymnary for its name.)
+
+This task is last and the command works without it: with no index, a song's number comes
+from the service line or the song source (Task 10).
+
+**What is built:**
+
+- An index file per hymnal, `<Songs>/__About, Other/Hymnals/<CODE>.tsv`: UTF-8, one hymn a
+  line, `number<TAB>first line<TAB>tune`. It is the user's file, outside the repository.
+- `sheets hymnal-index <CODE> --from <saved page>...` reads listing pages saved from the
+  browser (`.html`) and writes that file. It never goes on line itself: Step 1 says why.
+- A lookup used by `sheets service` as the third source of a song's number: the song's
+  `{title}` matched against the index's first lines.
+- `sheets service` proposes, and never writes: when a number comes from the index, the run
+  prints the line to add to the song source, `{meta: hymnal TWC 133}`, so the number is
+  settled there once and the index is not needed for that song again.
+
+**Matching a title to a first line.** Both are reduced to letters and digits in one case.
+An exact match gives the number. Otherwise, when the reduced title is at least 8
+characters long and is the start of exactly one first line, that hymn is taken and the run
+says which first line it matched. Two or more matches give no number and a note listing
+them. No match gives no number.
+
+**Files:**
+
+- Create: `src/songsheets/service/hymnal_index.py`, `src/songsheets/commands/hymnal_index.py`
+- Modify: `src/songsheets/commands/service.py` (the third source), `src/songsheets/cli.py`
+- Test: `tests/unit/test_service_hymnal_index.py`, `tests/unit/test_command_hymnal_index.py`,
+  and one class added to `tests/unit/test_command_service_build.py`
+- Fixture: `tests/fixtures/hymnal-listing-lorem.html` (a hand-made page in the same table
+  shape, Lorem Ipsum first lines only; no real hymn's words)
+
+**Interfaces:**
+
+- Consumes: Task 10's `Choice`, `song_number`; Task 11's `plan_service`.
+- Produces:
+  - `service.hymnal_index.Hymn(number: str, first_line: str, tune: str)`
+  - `service.hymnal_index.parse_listing(html: str) -> tuple[Hymn, ...]`
+  - `service.hymnal_index.index_path(songs_root: Path, code: str) -> Path`
+  - `service.hymnal_index.read_index(path: Path) -> tuple[Hymn, ...]`
+  - `service.hymnal_index.write_text(hymns: Sequence[Hymn]) -> str`
+  - `service.hymnal_index.Match(number: str | None, note: str | None)`
+  - `service.hymnal_index.find(title: str, hymns: Sequence[Hymn]) -> Match`
+  - `commands.hymnal_index.COMMAND: Command`
+
+- [ ] **Step 1: Read hymnary.org's terms before anything else**
+
+Open `https://hymnary.org/robots.txt` and the site's copyright and terms pages in a
+browser and read what they say about automated access and about reusing the listing. Write
+two sentences on what they say at the top of `src/songsheets/service/hymnal_index.py`'s
+docstring, with the date. This plan assumes the answer that needs no permission: the tool
+reads pages **the user saved from their own browser** and never requests one itself. If
+the terms forbid even that reuse, stop this task and tell the user; the rest of the plan
+does not depend on it.
+
+- [ ] **Step 2: Make the fixture**
+
+Save `tests/fixtures/hymnal-listing-lorem.html`: a small page with a table whose header row
+is `#`, `Text`, `Tune` and whose rows are, in order: `1 | Lorem ipsum dolor sit amet | AMET`;
+`2 | Consectetur adipiscing elit! Sed do | ELIT`; `3 | Lorem ipsum dolor sit elit | ELIT`;
+plus two rows above the header as hymnary has (`Editor: | Lorem Ipsum`,
+`Publisher: | Dolor, 1990`) and each number cell linking to `/hymn/LOR/<number>`. Copy the
+element structure (which cells are `th`, which `td`, where the link sits) from a real saved
+listing page so the parser is written against the real shape; keep only Lorem text.
+
+- [ ] **Step 3: Write the failing tests**
+
+```python
+"""Tests for a hymnal's index: reading a saved listing, the index file, matching a title."""
+
+from pathlib import Path
+
+import pytest
+
+from songsheets.service.hymnal_index import (
+    Hymn,
+    find,
+    index_path,
+    parse_listing,
+    read_index,
+    write_text,
+)
+from tests.docx_helpers import FIXTURES
+
+HYMNS = (
+    Hymn("1", "Lorem ipsum dolor sit amet", "AMET"),
+    Hymn("2", "Consectetur adipiscing elit! Sed do", "ELIT"),
+    Hymn("3", "Lorem ipsum dolor sit elit", "ELIT"),
+)
+
+
+class TestParseListing:
+    def test_reads_each_hymn_row_and_skips_the_rest(self) -> None:
+        """When a saved listing page is read, parse_listing should return its hymn rows only.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange
+        html = (FIXTURES / "hymnal-listing-lorem.html").read_text(encoding="utf-8")
+
+        # Act
+        hymns = parse_listing(html)
+
+        # Assert
+        assert hymns == HYMNS
+
+    def test_a_page_with_no_hymn_table_gives_nothing(self) -> None:
+        """When the page has no listing, parse_listing should return no hymns.
+
+        Function under test: :func:`songsheets.service.hymnal_index.parse_listing`
+        """
+        # Arrange & Act
+        hymns = parse_listing("<html><body><p>Lorem</p></body></html>")
+
+        # Assert
+        assert hymns == ()
+
+
+class TestIndexFile:
+    def test_what_is_written_is_read_back(self, tmp_path: Path) -> None:
+        """When an index is written and read, read_index should return the same hymns.
+
+        Function under test: :func:`songsheets.service.hymnal_index.read_index`
+        """
+        # Arrange
+        path = tmp_path / "LOR.tsv"
+        path.write_text(write_text(HYMNS), encoding="utf-8")
+
+        # Act
+        hymns = read_index(path)
+
+        # Assert
+        assert hymns == HYMNS
+
+    def test_the_index_lives_beside_the_template_folder(self, tmp_path: Path) -> None:
+        """When asked where a hymnal's index is, index_path should name the Hymnals folder.
+
+        Function under test: :func:`songsheets.service.hymnal_index.index_path`
+        """
+        # Arrange & Act
+        path = index_path(tmp_path, "twc")
+
+        # Assert
+        assert path == tmp_path / "__About, Other" / "Hymnals" / "TWC.tsv"
+
+
+class TestFind:
+    @pytest.mark.parametrize(
+        ("title", "number"),
+        [
+            ("Lorem Ipsum Dolor Sit Amet", "1"),  # the same words, other capitals
+            ("lorem ipsum, dolor sit amet!", "1"),  # punctuation does not count
+            ("Consectetur Adipiscing Elit", "2"),  # the title starts one first line only
+        ],
+    )
+    def test_finds_the_hymn_a_title_names(self, title: str, number: str) -> None:
+        """When a title matches one first line, find should return that hymn's number.
+
+        Function under test: :func:`songsheets.service.hymnal_index.find`
+        """
+        # Arrange & Act
+        match = find(title, HYMNS)
+
+        # Assert
+        assert match.number == number
+
+    def test_a_match_by_its_start_says_which_first_line(self) -> None:
+        """When a title only starts a first line, find should name the line it matched.
+
+        Function under test: :func:`songsheets.service.hymnal_index.find`
+        """
+        # Arrange & Act
+        match = find("Consectetur Adipiscing Elit", HYMNS)
+
+        # Assert
+        assert match.note is not None and "Consectetur adipiscing elit! Sed do" in match.note
+
+    def test_a_title_that_starts_two_first_lines_gives_no_number(self) -> None:
+        """When a title starts two first lines, find should give no number and list both.
+
+        Function under test: :func:`songsheets.service.hymnal_index.find`
+        """
+        # Arrange & Act
+        match = find("Lorem Ipsum Dolor Sit", HYMNS)
+
+        # Assert
+        assert match.number is None
+        assert match.note is not None and "1" in match.note and "3" in match.note
+
+    @pytest.mark.parametrize("title", ["Lorem", "Nullus Cantus Est"])
+    def test_a_short_or_unknown_title_gives_no_number(self, title: str) -> None:
+        """When a title is under 8 letters or matches nothing, find should give no number.
+
+        Function under test: :func:`songsheets.service.hymnal_index.find`
+        """
+        # Arrange & Act
+        match = find(title, HYMNS)
+
+        # Assert
+        assert match.number is None
+```
+
+- [ ] **Step 4: Run them to see them fail**
+
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_hymnal_index.py -q --no-testmon`
+Expected: FAIL at import, `No module named 'songsheets.service.hymnal_index'`.
+
+- [ ] **Step 5: Write `src/songsheets/service/hymnal_index.py`**
+
+```python
+"""A hymnal's index: each hymn's number, first line and tune, kept in the user's Songs folder.
+
+The index is made from listing pages the user saved from hymnary.org in a browser; this
+module never requests a page itself.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from pathlib import Path
+
+MIN_START = 8
+"""A title must have this many letters and digits before it may match a first line's start."""
+
+
+@dataclass(frozen=True)
+class Hymn:
+    """One hymn of a hymnal: its number, its first line and its tune's name."""
+
+    number: str
+    first_line: str
+    tune: str
+
+
+@dataclass(frozen=True)
+class Match:
+    """What an index says about a title: the hymn's number, and anything worth telling."""
+
+    number: str | None
+    note: str | None = None
+
+
+class _Rows(HTMLParser):
+    """Collect the text of each table row's cells."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self._cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "tr":
+            self.rows.append([])
+        elif tag in ("td", "th") and self.rows:
+            self._cell = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("td", "th") and self._cell is not None and self.rows:
+            self.rows[-1].append(" ".join("".join(self._cell).split()))
+            self._cell = None
+
+    def handle_data(self, data: str) -> None:
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+def parse_listing(html: str) -> tuple[Hymn, ...]:
+    """Return the hymns of one saved listing page: the rows whose first cell is a number."""
+    parser = _Rows()
+    parser.feed(html)
+    hymns = []
+    for cells in parser.rows:
+        if len(cells) >= 2 and cells[0].isascii() and cells[0].isdigit() and cells[1]:
+            hymns.append(Hymn(cells[0], cells[1], cells[2] if len(cells) > 2 else ""))
+    return tuple(hymns)
+
+
+def index_path(songs_root: Path, code: str) -> Path:
+    """Return where the index of hymnal ``code`` is kept under the Songs folder."""
+    return songs_root / "__About, Other" / "Hymnals" / f"{code.upper()}.tsv"
+
+
+def write_text(hymns: Sequence[Hymn]) -> str:
+    """Return an index file's text: one hymn a line, tab between number, first line and tune."""
+    return "".join(f"{hymn.number}\t{hymn.first_line}\t{hymn.tune}\n" for hymn in hymns)
+
+
+def read_index(path: Path) -> tuple[Hymn, ...]:
+    """Read an index file; a line with fewer than two fields is skipped."""
+    hymns = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        fields = line.split("\t")
+        if len(fields) >= 2 and fields[0].strip():
+            hymns.append(Hymn(fields[0].strip(), fields[1].strip(), fields[2].strip() if len(fields) > 2 else ""))
+    return tuple(hymns)
+
+
+def _key(text: str) -> str:
+    """Reduce a title or a first line to its letters and digits in one case."""
+    return "".join(character for character in text.casefold() if character.isalnum())
+
+
+def find(title: str, hymns: Sequence[Hymn]) -> Match:
+    """Find the hymn a song's title names, by the hymns' first lines.
+
+    An exact match of letters and digits gives the number. Otherwise a title of at least
+    ``MIN_START`` letters and digits that starts exactly one first line gives that hymn,
+    with a note naming the line. A title that starts several gives no number and a note
+    listing them; anything else gives no number.
+    """
+    key = _key(title)
+    exact = [hymn for hymn in hymns if _key(hymn.first_line) == key]
+    if len(exact) == 1:
+        return Match(exact[0].number)
+    starts = exact or (
+        [hymn for hymn in hymns if _key(hymn.first_line).startswith(key)]
+        if len(key) >= MIN_START
+        else []
+    )
+    if len(starts) == 1:
+        hymn = starts[0]
+        return Match(hymn.number, f"matched hymn {hymn.number} by its first line, {hymn.first_line!r}")
+    if starts:
+        listed = "; ".join(f"{hymn.number} {hymn.first_line!r}" for hymn in starts)
+        return Match(None, f"the title fits more than one hymn, so no number is printed: {listed}")
+    return Match(None)
+```
+
+- [ ] **Step 6: Run the tests to see them pass**
+
+Run: the Step 4 command. Expected: all pass.
+
+- [ ] **Step 7: The `sheets hymnal-index` command**
+
+Write `tests/unit/test_command_hymnal_index.py` first, with these tests of
+`songsheets.commands.hymnal_index.run_index(code, pages, songs_root, *, overwrite, echo) -> int`:
+
+```python
+"""Tests for `sheets hymnal-index`: making a hymnal's index from saved listing pages."""
+
+from pathlib import Path
+
+from songsheets.commands.hymnal_index import run_index
+from songsheets.service.hymnal_index import index_path, read_index
+from tests.docx_helpers import FIXTURES
+
+PAGE = FIXTURES / "hymnal-listing-lorem.html"
+
+
+def run(root: Path, *, overwrite: bool = False) -> tuple[int, list[str]]:
+    """Make the LOR index under ``root`` from the fixture page; return status and messages."""
+    said: list[str] = []
+    return run_index("lor", [PAGE], root, overwrite=overwrite, echo=said.append), said
+
+
+class TestRunIndex:
+    def test_writes_the_index_in_number_order(self, tmp_path: Path) -> None:
+        """When pages are given, run_index should write the hymnal's index and say how many.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange & Act
+        code, said = run(tmp_path)
+
+        # Assert
+        assert code == 0
+        assert [hymn.number for hymn in read_index(index_path(tmp_path, "LOR"))] == ["1", "2", "3"]
+        assert any("3 hymns" in line for line in said)
+
+    def test_an_existing_index_is_kept_without_overwrite(self, tmp_path: Path) -> None:
+        """When the index exists and differs, run_index should keep it and exit 1.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        path = index_path(tmp_path, "LOR")
+        path.parent.mkdir(parents=True)
+        path.write_text("9\tLorem\tX\n", encoding="utf-8")
+
+        # Act
+        code, said = run(tmp_path)
+
+        # Assert
+        assert code == 1
+        assert path.read_text(encoding="utf-8") == "9\tLorem\tX\n"
+        assert any("--overwrite" in line for line in said)
+
+    def test_overwrite_backs_the_old_index_up(self, tmp_path: Path) -> None:
+        """When --overwrite is given, run_index should copy the old index into _backups first.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        path = index_path(tmp_path, "LOR")
+        path.parent.mkdir(parents=True)
+        path.write_text("9\tLorem\tX\n", encoding="utf-8")
+
+        # Act
+        code, _ = run(tmp_path, overwrite=True)
+
+        # Assert
+        assert code == 0
+        assert len(list((path.parent / "_backups").glob("LOR *.tsv"))) == 1
+
+    def test_pages_with_no_hymns_write_nothing(self, tmp_path: Path) -> None:
+        """When the pages hold no hymn rows, run_index should write nothing and exit 1.
+
+        Function under test: :func:`songsheets.commands.hymnal_index.run_index`
+        """
+        # Arrange
+        empty = tmp_path / "empty.html"
+        empty.write_text("<html></html>", encoding="utf-8")
+        said: list[str] = []
+
+        # Act
+        code = run_index("LOR", [empty], tmp_path, overwrite=False, echo=said.append)
+
+        # Assert
+        assert code == 1
+        assert not index_path(tmp_path, "LOR").exists()
+```
+
+Then write `src/songsheets/commands/hymnal_index.py`: `run_index` reads each page
+(`utf-8`, errors replaced), joins the hymns of all pages, drops a hymn already seen by
+number, sorts by `int(number)`, and writes `write_text(...)` encoded as UTF-8 through
+`files.write_new` (new file) or, with `overwrite`, `files.replace_with_backup` (an existing
+file that differs); an existing file with the same bytes is left alone with a message.
+`COMMAND` takes `<code>`, `--from <page>` (one or more, required) and `--overwrite`, and
+calls `run_index` with `profile.songs_root()`. Its description says the pages are saved
+from hymnary.org in a browser (`https://hymnary.org/hymnal/<code>`, then each `?page=N`),
+and that the command itself never goes on line. Register it in `cli.py`.
+
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_hymnal_index.py tests/unit/test_cli.py -q --no-testmon`
+Expected: all pass.
+
+- [ ] **Step 8: Use the index in `sheets service`**
+
+In `commands/service.py`, `_number_for` (Task 11) gains the third source. After the song
+source's own line gives nothing, and when `index_path(songs_root, choice.code)` exists:
+
+```python
+    match = find((source.title or "").strip() or entry.name, hymns)
+    if match.number is not None:
+        notes.append(
+            f"song {entry.number}, {entry.name}: hymnal number {match.number} came from the "
+            f"{choice.code} index. To settle it, add this line to the song source: "
+            f"{{meta: hymnal {choice.code} {match.number}}}"
+        )
+    if match.note is not None:
+        notes.append(f"song {entry.number}, {entry.name}: {match.note}")
+    return match.number
+```
+
+`hymns` is read once per run (`read_index`) and passed down. Add to
+`tests/unit/test_command_service_build.py` a class `TestPlanServiceIndex` with two tests:
+a song with no number anywhere but a title in the index gets the number printed after its
+title and a note holding the `{meta: hymnal ...}` line; and a song whose service line or
+song source already has a number keeps it, with no note, even when the index names another.
+
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_build.py -q --no-testmon`
+Expected: all pass.
+
+- [ ] **Step 9: Document it and commit**
+
+In the spec's section 4.4, under the hymnal setting (Task 13 Step 3a), add the third
+source and the index file's place and format; in section 4.3's command table add the
+`sheets hymnal-index <CODE> --from <page>... [--overwrite]` row.
+
+```bash
+git add src/songsheets tests docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md
+```
+
+```bash
+git commit -m "feat(service): take a hymn's number from a hymnal index made from hymnary.org"
 ```
 
 ---
@@ -3686,23 +4990,31 @@ git commit -m "docs: record sheets service and the 2026-12-20 findings in the sp
 
 ## Self-review notes
 
-- **Spec coverage.** Section 4.3's `service` row: Tasks 10, 11. Section 4.4 songs options
+- **Spec coverage.** Section 4.3's `service` row: Tasks 11, 12. Section 4.4 songs options
   (`key`, `arrangement` through `resolve`, `capo`, `note`, `chart`, `skip`, `hymnal`):
-  Tasks 4, 5, 10. Service sections, readings, `text:`, `paragraphs` and the hash check,
-  `lyrics-heading`: Tasks 6, 8, 10. `lyrics-file: none` and `skip last N`: Task 10 through
-  `Service.lyrics_file` and `lyrics_songs()`. Title with a hymnal number: Task 4. Section
-  7.2: Tasks 2, 11. Section 12.4 `service` rows (differs, shortcut elsewhere, stopped run
-  finished, `--overwrite`, lock file, second run): Task 11. Footer row and CCLI line row:
-  Tasks 4, 7, 8. Combined file names: `combined_file_names`, already built.
+  Tasks 4, 5, 10, 11. Service sections, readings, `text:`, `paragraphs` and the hash
+  check, `lyrics-heading`: Tasks 6, 8, 11. `lyrics-file: none` and `skip last N`: Task 11
+  through `Service.lyrics_file` and `lyrics_songs()`. Title with a hymnal number: Task 4.
+  Section 7.2: Tasks 2, 12. Section 12.4 `service` rows (differs, shortcut elsewhere,
+  stopped run finished, `--overwrite`, lock file, second run): Task 12. Footer row and
+  CCLI line row: Tasks 4, 7, 8. Combined file names: `combined_file_names`, already built.
+- **The hymnal setting** (decision 4, the user's request of 2026-12-17): the order is
+  coded and tested in Task 10 (`TestChoose`, seven cases, one per row and override),
+  carried through the command in Tasks 11 and 12 (four tests in `TestPlanService`, three
+  in `TestRunServiceHymnal`), documented in the spec, the README and the command's help in
+  Task 13, and the three documents are held to the same order by Task 13 Step 9a.
 - **Not covered, on purpose:** the fitting passes and their 12.4 rows, the large print
   file, the "adds a blank line before each reading" second pass of the lyrics file, and
   the column-start rows for the 2026-11-22 and 2026-12-06 services. All are `fit` or large
   print.
-- **Types.** `SectionPart`, `SongPart` (Task 7) are used by Tasks 8 and 10 with the same
-  fields. `Planned`, `Plan` (Task 10) are used by Task 11. `Written`, `judge_written`,
-  `record_written` (Task 2) by Task 11. `document_difference` returns `Difference(same,
-  lines)` (Task 9), read by `judge` in Task 11. `packet_chart`'s keyword names (`skip`,
-  `hymnal`, `cues`) match its call in Task 10.
+- **Types.** `SectionPart`, `SongPart` (Task 7) are used by Tasks 8 and 11 with the same
+  fields. `Choice`, `choose`, `song_number`, `HymnalError` (Task 10) are used by Task 11;
+  `Plan.hymnal` (Task 11) is read by Task 12. `Planned`, `Plan` (Task 11) are used by
+  Task 12. `Written`, `judge_written`, `record_written` (Task 2) by Task 12.
+  `document_difference` returns `Difference(same, lines)` (Task 9), read by `judge` in
+  Task 12. `packet_chart`'s keyword names (`skip`, `hymnal`, `cues`) match its call in
+  Task 11. `Hymn`, `find`, `index_path`, `read_index` (Task 14) are used only by Task 14's
+  own change to `commands/service.py`.
 
 ## Resume State
 
@@ -3718,5 +5030,8 @@ git commit -m "docs: record sheets service and the 2026-12-20 findings in the sp
   - Task 4's two width tests need their titles tuned to Arial's real widths before the
     implementation is written.
   - Decisions 2, 3, 4 and 7 under "Decisions this plan makes" go beyond the spec as
-    written. The user asked for the hand-edit safeguard and the OnlyOffice page count on
-    2026-12-17; decisions 2 and 4 are this plan's own and are worth a look at review.
+    written. The user asked for the hand-edit safeguard, the OnlyOffice page count and the
+    hymnal setting (decision 4, with its order of precedence) on 2026-12-17; decision 2 is
+    this plan's own and is worth a look at review.
+  - Task 14 (the hymnal index) starts by reading hymnary.org's terms. It is last, and the
+    command works without it.

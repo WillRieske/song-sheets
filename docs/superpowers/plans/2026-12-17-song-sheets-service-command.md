@@ -9491,30 +9491,22 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 
 ## Resume State
 
-- **Last task done:** none. The plan is written and not started.
-- **Written against:** `main` at `62cb0e4`.
-- **Checkboxes:** all open.
-- **Next:** the plan was reviewed on 2026-12-18 and the findings applied; start with Task 1.
-- **Caveats:**
-  - The code blocks were written from public signatures, not run. The places most likely
-    to need a small correction are named in each task ("Check ... against the code").
-  - Task 1 overlaps the `sheets meta` and `sheets build` plans, neither written yet: all
-    three want the `SONGSHEETS_SONGS` reader. Build only one of them at a time.
-  - Task 4's width tests carry self-checks of the measured widths in their Arrange section,
-    so a wrong title fails there with a clear message, not as a guess to tune.
-  - Decisions 2, 3, 4 and 7 under "Decisions this plan makes" go beyond the spec as
-    written. The user asked for the hand-edit safeguard, the OnlyOffice page count and the
-    hymnal setting (decision 4, with its order of precedence) on 2026-12-17; decision 2 is
-    this plan's own and is worth a look at review.
-  - Task 14 (the hymnal index) starts by reading hymnary.org's terms. It is last, and the
-    command works without it. A person must read the terms and `robots.txt` and save a real
-    listing page from the browser; an unattended run that cannot read the pages writes
-    "terms not checked (<date>)" in the docstring and reports DONE_WITH_CONCERNS. The
-    parser was written from a description of the table, never run against a real page, so
-    the saved-page check in "After the last task" is pending until that page exists.
-  - Task 13 includes the spec edits of review finding 34 (the spec contradicted itself in
-    about ten places, listed in that task's steps), and the new spec text for decisions 5,
-    8, 9, 10, 11 and 12.
-  - "After the last task" needs the user's service folder path for the real-service check;
-    the scheduled run makes its own scratch copy and does that check itself. If the path is
-    unknown, the check stays pending here.
+- **Last task done:** Task 14 (`3e96549`). All 14 tasks are ticked, each with its as-built
+  notes.
+- **Checkboxes:** 14 of 14 tasks. Of the five "After the last task" boxes, three are ticked:
+  the whole suite, lint, and the real-service check (done in a scratch copy of the
+  2026-12-20 service). Open: the saved-page parser check, and moving this plan to
+  `Implemented/`.
+- **Branch review and fixes:** the review-will fleet's findings are in
+  `reviews/2026-12-17-service-command-code-review/SUMMARY.md`. Fix pass A is done
+  (`9ea08e9..4f55601`), fix pass B is done (`4f55601..3faf8ca`), and fix pass C (the docs)
+  is committed as `9d99222`. One new Minor from the pass-A re-review is left to fix:
+  `resolve._resolve_song` catches every `SongLookupError` for a `chart:` song, so an
+  ambiguous or missing arrangement becomes `source=None`; narrow it to the no-source case.
+- **Next:** open the pull request for the `sheets service` branch.
+- **Pending for the user:**
+  - Read hymnary.org's terms (the module docstring says "terms not checked, 2026-12-18") and
+    save a real listing page of `TWC` from the browser, then run the saved-page parser
+    check. The parser has been tested on Lorem pages only.
+  - Spec gaps the real-service check found (listed in `.superpowers/sdd/2026-12-17-song-sheets-service-command/progress.md`, the line starting "After: real-service scratch check done"): `.md` notes readings keep Markdown markers and lose the bold `All:` and the line split; minor keys must be given as the relative major; `chart:` cannot skip verses; the road map cannot repeat a verse; a song used twice prints twice in the lyrics file; the header and footer distances are 720/720 where the hand-made file has 0/288.
+- **Caveats:** re-check the spec's section 14 "Built and merged" paragraph at the merge.

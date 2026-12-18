@@ -2187,7 +2187,7 @@ moved to the footer (spec section 4.4).
   caller owns the first paragraph's column break and the page setup: `pasted_chart` leaves
   both as the chart has them.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports of `tests/unit/test_compose_packet.py`: `pasted_chart` (beside
 `packet_chart`), and
@@ -2356,12 +2356,12 @@ class TestPastedChart:
 
 Also add `from dataclasses import replace` at the top of the test file, above `import pytest`.
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_packet.py -q --no-testmon`
 Expected: FAIL, `cannot import name 'pasted_chart'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Add to `src/songsheets/compose/packet.py` (`re`, `dataclasses.replace`, and `Document`,
 `Line`, `Paragraph`, `Run` from `songsheets.docx_io`):
@@ -2425,11 +2425,11 @@ def pasted_chart(document: Document, name: str) -> Built:
 
 Export `pasted_chart` from `src/songsheets/compose/__init__.py`.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: the Step 2 command. Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compose/packet.py src/songsheets/compose/__init__.py tests/unit/test_compose_packet.py
@@ -2440,6 +2440,8 @@ git commit -m "feat(compose): paste an existing chart with its license number re
 ```
 
 ---
+
+> **As built (`465a1af`):** matches plan.
 
 ### Task 6: Service sections and reading text
 

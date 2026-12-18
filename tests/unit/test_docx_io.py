@@ -1612,6 +1612,42 @@ class TestReadDocxFooter:
         assert document.left_behind == {"footers": 1}
         assert document.paragraphs[0].lines[0].runs[0].text == "Lorem"
 
+    def test_when_a_section_names_a_page_header_read_docx_should_count_it(
+        self, tmp_path: Path
+    ) -> None:
+        """When a section names a page header, read_docx should count it under ``headers``.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        package = "http://schemas.openxmlformats.org/package/2006/relationships"
+        document = (
+            f'<w:document {NAMESPACE} xmlns:r="{office}"><w:body>{para(run("Lorem"))}'
+            '<w:sectPr><w:headerReference w:type="default" r:id="rId1"/></w:sectPr>'
+            "</w:body></w:document>"
+        )
+        rels = (
+            f'<Relationships xmlns="{package}"><Relationship Id="rId1" Type="header" '
+            'Target="header1.xml"/></Relationships>'
+        )
+        header = f"<w:hdr {NAMESPACE}>{para(run('Lorem Header'))}</w:hdr>"
+        path = make_zip(
+            tmp_path / "Lorem Header.docx",
+            {
+                "word/document.xml": document,
+                "word/_rels/document.xml.rels": rels,
+                "word/header1.xml": header,
+            },
+        )
+
+        # Act
+        result = read_docx(path)
+
+        # Assert
+        assert result.left_behind == {"headers": 1}
+        assert result.paragraphs[0].lines[0].runs[0].text == "Lorem"
+
     @pytest.mark.parametrize(
         ("content", "key"),
         [

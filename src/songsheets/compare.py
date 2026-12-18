@@ -554,11 +554,7 @@ def document_difference(existing: Document, built: Document) -> Difference:
     ``Document.left_behind`` is left out of equality, so a file with something the model
     drops (a picture added by hand) reads as the same.
     """
-    if (
-        existing.paragraphs == built.paragraphs
-        and existing.page == built.page
-        and existing.footer == built.footer
-    ):
+    if existing == built:
         return Difference(True)
     comparison = compare_rows(text_rows(built), text_rows(existing))
     # ``lines`` always ends with the summary (``the same`` or ``N lines changed``): leave it off.

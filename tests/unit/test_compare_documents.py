@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -146,7 +148,7 @@ class TestDocumentDifference:
         # Assert
         assert not difference.same
         assert difference.lines == ("the page footer differs",)
-        assert "the same" not in difference.lines
+        assert all("the same" not in line for line in difference.lines)
 
     def test_changed_words_and_a_different_footer_are_both_listed(self) -> None:
         """When the words and the footer differ, document_difference should list both.
@@ -181,6 +183,79 @@ class TestDocumentDifference:
         assert not difference.same
         assert difference.lines == ("the page footer differs",)
 
+    def test_a_change_of_page_setup_alone_is_said_in_words(self) -> None:
+        """When only the page setup differs, document_difference should say so, not call it same.
+
+        Function under test: :func:`songsheets.compare.document_difference`
+        """
+        # Arrange
+        built = document("Lorem ipsum")
+        existing = replace(built, page=PageSetup(column_gap=200))
+
+        # Act
+        difference = document_difference(existing, built)
+
+        # Assert
+        assert not difference.same
+        assert difference.lines == (
+            "the words are the same; the formatting or the page setup differs",
+        )
+
+    def test_a_change_of_spacing_between_words_alone_is_said_in_words(self) -> None:
+        """When only white space in a line differs, document_difference should not say same.
+
+        Function under test: :func:`songsheets.compare.document_difference`
+        """
+        # Arrange
+        existing = document("Lorem  ipsum")
+        built = document("Lorem ipsum")
+
+        # Act
+        difference = document_difference(existing, built)
+
+        # Assert
+        assert not difference.same
+        assert difference.lines == (
+            "the words are the same; the formatting or the page setup differs",
+        )
+
+    def test_a_page_header_added_by_hand_is_counted_as_left_behind(self) -> None:
+        """When a file has a page header the model drops, it should show in ``left_behind``.
+
+        ``left_behind`` is left out of equality, so document_difference still reads the file
+        as the same; Task 12 reads ``left_behind`` to avoid calling such a file untouched.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        built = document("Lorem ipsum")
+        source = zipfile.ZipFile(io.BytesIO(to_bytes(built)))
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as target:
+            for item in source.infolist():
+                data = source.read(item.filename).decode("utf-8")
+                if item.filename == "word/document.xml":
+                    data = data.replace(
+                        "<w:sectPr>",
+                        '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/>',
+                        1,
+                    )
+                elif item.filename == "word/_rels/document.xml.rels":
+                    data = data.replace(
+                        "</Relationships>",
+                        '<Relationship Id="rIdHeader" Type="header" Target="header1.xml"/>'
+                        "</Relationships>",
+                    )
+                target.writestr(item.filename, data)
+            target.writestr("word/header1.xml", "<w:hdr/>")
+
+        # Act
+        existing = from_bytes(buffer.getvalue())
+
+        # Assert
+        assert existing.left_behind == {"headers": 1}
+        assert document_difference(existing, built).same
+
     def test_a_picture_left_behind_does_not_make_a_difference(self) -> None:
         """When a file holds something the model drops, document_difference should not see it.
 
@@ -200,12 +275,12 @@ class TestDocumentDifference:
         assert difference.same
 
 
-class TestRealCombinedFiles:
+class TestFromBytes:
     @pytest.mark.parametrize("name", list(REAL_FILES))
     def test_a_real_combined_file_is_unchanged_by_a_write_and_a_read(self, name: str) -> None:
-        """When a built combined file is written and read back, it should be the same document.
+        """When a built combined file is written and read back, from_bytes should equal it.
 
-        Function under test: :func:`songsheets.compare.document_difference`
+        Function under test: :func:`songsheets.docx_io.from_bytes`
         """
         # Arrange
         built = REAL_FILES[name]()
@@ -216,6 +291,8 @@ class TestRealCombinedFiles:
         # Assert
         assert existing == built
 
+
+class TestRealCombinedFiles:
     @pytest.mark.parametrize("name", list(REAL_FILES))
     def test_a_real_combined_file_read_back_is_the_same_as_its_build(self, name: str) -> None:
         """When a combined file is read back, document_difference should judge it the same.

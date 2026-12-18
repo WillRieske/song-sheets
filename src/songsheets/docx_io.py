@@ -14,7 +14,8 @@ cannot carry (a count is also the sign that a size or format may have been read 
 - Paragraphs: ``alignment``, ``indents``, ``space before``, ``lists``, ``fixed line heights``,
   ``section breaks``, ``page breaks`` (a page break, or a break-before setting).
 - Whole file: ``tables``, ``content controls`` (in the body; the footer's is not counted, since
-  the model footer has one), ``footers`` (a footer the file names but does not hold).
+  the model footer has one), ``footers`` (a footer the file names but does not hold),
+  ``headers`` (each page header the section names; the model has none).
 - Named styles: ``styles`` (text that gets its size from a style, directly or through a style
   it is based on, which is read at the file's default size) and ``style formatting`` (bold,
   italic, superscript or a font given by a style, which is read from the run only).
@@ -1007,6 +1008,9 @@ def _read_archive(archive: zipfile.ZipFile, name: str, *, tab_text: str = "") ->
         raise DocxError(f"{name}: word/document.xml has no body")
     paragraphs: list[Paragraph] = []
     sect = _read_blocks(body, context, paragraphs)
+    headers = len(sect.findall(_W + "headerReference")) if sect is not None else 0
+    if headers:
+        context.left["headers"] += headers
     footer_root = _footer_part(archive, sect, name, context)
     return Document(
         paragraphs=tuple(paragraphs),

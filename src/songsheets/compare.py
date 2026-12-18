@@ -521,6 +521,55 @@ def compare_rows(reference: Sequence[Row], sheet: Sequence[Row]) -> Comparison:
     )
 
 
+@dataclass(frozen=True)
+class Difference:
+    """Whether an existing file is the document about to be written, and how it differs.
+
+    ``lines`` holds only differing lines, never a summary such as ``the same``, and is empty
+    only when ``same`` is true.
+    """
+
+    same: bool
+    lines: tuple[str, ...] = ()
+
+
+_FORMAT_ONLY = "the words are the same; the formatting or the page setup differs"
+_FOOTER = "the page footer differs"
+
+
+def document_difference(existing: Document, built: Document) -> Difference:
+    """Say whether ``existing`` is ``built``, from the files' content and with no rendering.
+
+    This is how a combined file, which has a page footer, is judged "there and the same"
+    (spec section 4.3). The two are the same when their paragraphs, page setup and footer
+    are equal. Otherwise the lines whose words changed are listed; a difference in
+    formatting or page setup alone is said in words, and a differing footer is named.
+    A file an editor has opened and saved may read as different though it looks the same:
+    that errs toward keeping the user's file.
+
+    Line numbers: ``N`` in ``line N`` counts the lines of the existing file for a changed or
+    added line, and the lines of the new build for a removed line. A line the existing file
+    has and the build does not is ``added``; a line only the build has is ``removed``.
+
+    ``Document.left_behind`` is left out of equality, so a file with something the model
+    drops (a picture added by hand) reads as the same.
+    """
+    if (
+        existing.paragraphs == built.paragraphs
+        and existing.page == built.page
+        and existing.footer == built.footer
+    ):
+        return Difference(True)
+    comparison = compare_rows(text_rows(built), text_rows(existing))
+    # ``lines`` always ends with the summary (``the same`` or ``N lines changed``): leave it off.
+    lines = [] if comparison.same else list(comparison.lines(show_all=True))[:-1]
+    if existing.footer != built.footer:
+        lines.append(_FOOTER)
+    if not lines:
+        lines.append(_FORMAT_ONLY)
+    return Difference(False, tuple(lines))
+
+
 def _read(path: Path) -> tuple[bytes, Document]:
     """Read one file and return its bytes and the Word document they hold.
 

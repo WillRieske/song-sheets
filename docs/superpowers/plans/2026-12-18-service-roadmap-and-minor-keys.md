@@ -1380,7 +1380,7 @@ git commit -m "feat(compose): list the sections a service road map leaves out"
   (Task 5); `dropped_notes`, `section_names` (`compose.sections`, existing).
 - Produces: nothing later tasks use.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_command_service_build.py` add
 `from tests.service_tree import write_source` directly after the `tests.service_folder`
@@ -1767,14 +1767,14 @@ class TestPlanServiceRoadmapAndMinorKeys:
 `;` and `#` are plain), so they are used as they are; wrap a message in `re.escape` if one
 ever holds `(`, `.` or `?`.
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_build.py -q --no-testmon -k TestPlanServiceRoadmapAndMinorKeys`
 Expected: the road map tests, the pasted-chart notes tests, the minor cue cases other than
 `key D,E | capo 2`, and the major-key-given tests FAIL (the road map is ignored and
 no minor cue is printed); the rest may pass already.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `commands/service.py` add the imports (ruff `I` rejects a wrong order, and Step 5 runs
 `ruff check` without `--fix`):
@@ -1883,12 +1883,12 @@ that spells the prefix out, stays as it was (use `label` where the function alre
 that prefix); if a line you find differs from the one shown in an unmarked place, keep the
 existing line.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_build.py tests/unit/test_command_service_write.py -q --no-testmon`
 Expected: all pass.
 
-- [ ] **Step 5: Lint, type-check and commit**
+- [x] **Step 5: Lint, type-check and commit**
 
 ```bash
 uv run ruff format src/songsheets/commands/service.py tests/unit/test_command_service_build.py
@@ -1901,6 +1901,8 @@ git add src/songsheets/commands/service.py tests/unit/test_command_service_build
 ```bash
 git commit -m "feat(service): build a song to its service road map and minor key"
 ```
+
+> **As built (`974ca88`):** matches plan.
 
 ### Task 7: The specs and the README
 

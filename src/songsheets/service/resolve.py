@@ -14,6 +14,7 @@ from pathlib import Path
 from songsheets.service.model import Service, ServiceError, ServiceSection, SongEntry
 from songsheets.service.shortcuts import shortcut_name
 from songsheets.service.songs import (
+    NoSongSourceError,
     SongLookupError,
     find_song_folder,
     find_variant_chart,
@@ -114,7 +115,8 @@ def _resolve_song(entry: SongEntry, songs_root: Path) -> ResolvedSong:
 
     A ``chart:`` song needs no song source to be pasted, so a source that cannot be found for
     it is left as ``None`` (the command asks for one only when the lyrics file must print the
-    song's words).
+    song's words). Only a folder with no song source at all qualifies; an ambiguous or missing
+    arrangement, or an unreadable ``.cho``, still raises.
     """
     folder = find_song_folder(songs_root, entry.name)
     if entry.chart is None:
@@ -122,7 +124,7 @@ def _resolve_song(entry: SongEntry, songs_root: Path) -> ResolvedSong:
     chart = find_variant_chart(folder, entry.chart)
     try:
         source: Path | None = song_source(folder, entry.arrangement)
-    except SongLookupError:
+    except NoSongSourceError:
         source = None
     return ResolvedSong(entry, folder, source, chart)
 

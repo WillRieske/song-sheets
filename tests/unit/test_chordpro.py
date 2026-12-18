@@ -153,7 +153,7 @@ class TestRead:
         )
 
     def test_other_meta_names_are_unknown_directives(self) -> None:
-        """When ``{meta}`` names something other than ccli, read should keep it as unknown.
+        """When the meta directive names something other than ccli or mode, read keeps it unknown.
 
         Function under test: :func:`songsheets.chordpro.read`
         """
@@ -199,6 +199,14 @@ class TestRead:
                 "line 1: directive name must be followed by",
             ),
             (_cho("{title: Lorem}", "{meta: ccli}"), "line 2: .*ccli.* has no number"),
+            (
+                _cho("{title: Lorem}", "{meta: mode minor}", "{meta: mode major}"),
+                "line 3: .*appears twice",
+            ),
+            (
+                _cho("{start_of_verse}", "{meta: mode minor}", "{end_of_verse}"),
+                "line 2: .*not allowed inside a section",
+            ),
         ],
     )
     def test_bad_header_names_the_line(self, text: str, message: str) -> None:
@@ -1479,6 +1487,9 @@ class TestRoundTrip:
             pytest.param(_cho("{ccli: 5}"), _cho("{meta: ccli 5}"), id="ccli directive"),
             pytest.param(_cho("{meta: CCLI 5}"), _cho("{meta: ccli 5}"), id="ccli in capitals"),
             pytest.param(
+                _cho("{meta: MODE Minor}"), _cho("{meta: mode Minor}"), id="mode in capitals"
+            ),
+            pytest.param(
                 _cho("{tempo: 60}", "{key: G}", "{title: Lorem}"),
                 _cho("{title: Lorem}", "{key: G}", "{tempo: 60}"),
                 id="header order",
@@ -1687,6 +1698,7 @@ def _songs(draw: st.DrawFn) -> Song:
         composer=draw(optional),
         copyright=draw(optional),
         ccli=draw(st.none() | st.sampled_from(["0000000", "1234567"])),
+        mode=draw(st.none() | st.sampled_from(["minor", "Minor", "major"])),
         key=draw(st.sampled_from(_KEYS)),
         tempo=draw(st.none() | st.sampled_from(["60", "72"])),
         time=draw(st.none() | st.sampled_from(["4/4", "3/4"])),
@@ -1935,13 +1947,13 @@ _GOOD_TOKENS = ("G", "|", "Em", "*cresc.")
 _BAD_TOKENS = ("", "*", "a]b", "G\n", "[G")
 _GOOD_DIRECTIVE_LINES = ("{new_page}", "{ x_other : 1 }", "{column_break}")
 _BAD_DIRECTIVE_LINES = (
-    "{title: Lorem}", "{meta: ccli 1}", "{capo: 2} x", " {new_page}", "new_page",
-    "{start_of_verse}", "{c: Lorem}", "{new_page}\n",
+    "{title: Lorem}", "{meta: ccli 1}", "{meta: mode minor}", "{capo: 2} x", " {new_page}",
+    "new_page", "{start_of_verse}", "{c: Lorem}", "{new_page}\n",
 )  # fmt: skip
 _GOOD_EXTRAS = ("{capo: 2}", "{x_other: 1}", "{album: Lorem}")
 _BAD_EXTRAS = (
-    "{title: Lorem}", "{meta: ccli 1}", "{c: x}", "{capo: 2} x", " {capo: 2}", "capo",
-    "{key: G}", "{start_of_verse}",
+    "{title: Lorem}", "{meta: ccli 1}", "{meta: mode minor}", "{c: x}", "{capo: 2} x",
+    " {capo: 2}", "capo", "{key: G}", "{start_of_verse}",
 )  # fmt: skip
 _GOOD_LABELS = ("Verse 1", "Verse", "Chorus", "Bridge", "Refrain 2", "Reading 1", "Lorem")
 _BAD_LABELS = (
@@ -2030,6 +2042,7 @@ def _awkward_songs(draw: st.DrawFn) -> Song:
         composer=values[1],
         copyright=values[2],
         ccli=picker.pick((None, "1"), ("", " 1", "1 ", "1\n")),
+        mode=picker.pick((None, "minor", "Major"), ("", "dorian", " minor", "minor ", "mi\nnor")),
         key=picker.pick(("G", None), (" G", "G}")),
         tempo=values[3],
         time=values[4],
@@ -2307,6 +2320,19 @@ class TestWriteUnreadableSongs:
                 ),
                 id="ccli directive line in a section",
             ),
+            pytest.param(Song(extras=(Extra("{meta: mode minor}", 0),)), id="mode extra"),
+            pytest.param(
+                Song(
+                    body=(
+                        Section(
+                            SectionKind.VERSE,
+                            "Verse",
+                            (Line(LineKind.DIRECTIVE, text="{meta: mode minor}"),),
+                        ),
+                    ),
+                ),
+                id="mode directive line in a section",
+            ),
             pytest.param(
                 Song(body=(Line(kind=LineKind.LYRIC, lyric="Lorem", lead_in=ChordMark(5, "C")),)),
                 id="lead-in with an index",
@@ -2481,3 +2507,106 @@ class TestWriteUnreadableSongs:
 
         # Assert
         assert read(text) == song
+
+
+class TestReadModeMarker:
+    """Tests of the mode marker in :func:`songsheets.chordpro.read`."""
+
+    @pytest.mark.parametrize(
+        ("value", "is_minor"), [("minor", True), ("Minor", True), ("major", False)]
+    )
+    def test_read_keeps_the_mode(self, value: str, is_minor: bool) -> None:
+        """When a source has a mode marker, read should keep its value and no unknown directive.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{title: Lorem}", f"{{meta: mode {value}}}", "{key: G}")
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert (song.mode, song.is_minor, song.extras) == (value, is_minor, ())
+
+    def test_no_marker_is_not_minor(self) -> None:
+        """When a source has no mode marker, read should give no mode.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange & Act
+        song = read(_cho("{title: Lorem}", "{key: G}"))
+
+        # Assert
+        assert (song.mode, song.is_minor) == (None, False)
+
+    @pytest.mark.parametrize(
+        ("line", "shown"), [("{meta: mode dorian}", "dorian"), ("{meta: mode}", "")]
+    )
+    def test_another_mode_is_refused(self, line: str, shown: str) -> None:
+        """When a mode marker is neither minor nor major, read should name the line.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{title: Lorem}", line)
+
+        # Act & Assert
+        with pytest.raises(ChordProError) as caught:
+            read(text)
+        assert str(caught.value) == f"line 2: {{meta: mode}} takes minor or major, not {shown!r}"
+
+
+class TestWriteModeMarker:
+    """Tests of the mode marker in :func:`songsheets.chordpro.write`."""
+
+    def test_write_puts_the_marker_after_the_ccli_line(self) -> None:
+        """When a song has a mode, write should put its marker right after the ccli line.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = read(
+            _cho("{title: Lorem}", "{key: G}", "{meta: mode minor}", "{meta: ccli 0000000}")
+        )
+
+        # Act
+        written = write(song)
+
+        # Assert
+        assert written.splitlines()[:4] == [
+            "{title: Lorem}",
+            "{meta: ccli 0000000}",
+            "{meta: mode minor}",
+            "{key: G}",
+        ]
+        assert read(written) == song
+
+    @pytest.mark.parametrize("value", ["minor", "Minor", "major"])
+    def test_write_gives_the_mode_back(self, value: str) -> None:
+        """When a song has a mode, write then read should give the same mode.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(title="Lorem", mode=value)
+
+        # Act
+        written = write(song)
+
+        # Assert
+        assert written == f"{{title: Lorem}}\n{{meta: mode {value}}}\n"
+        assert read(written) == song
+
+    @pytest.mark.parametrize("mode", ["dorian", "", " minor", "minor "])
+    def test_write_refuses_another_mode(self, mode: str) -> None:
+        """When a song's mode is neither minor nor major, write should raise.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(title="Lorem", mode=mode)
+
+        # Act & Assert
+        with pytest.raises(ChordProError, match=r"the mode value .* is not minor or major"):
+            write(song)

@@ -112,6 +112,7 @@ class Song:
     composer: str | None = None
     copyright: str | None = None
     ccli: str | None = None
+    mode: str | None = None
     key: str | None = None
     tempo: str | None = None
     time: str | None = None
@@ -119,6 +120,11 @@ class Song:
     arrangement: str | None = None
     body: tuple[Section | Line, ...] = ()
     extras: tuple[Extra, ...] = ()
+
+    @property
+    def is_minor(self) -> bool:
+        """Whether ``{meta: mode minor}`` marks the song minor (service spec section 2)."""
+        return self.mode is not None and self.mode.lower() == "minor"
 
 
 _DIRECTIVE_HEAD = re.compile(r"\{\s*([A-Za-z_][A-Za-z_0-9]*)(?:\s*:\s*|\s+|(?=\}))")
@@ -143,6 +149,8 @@ _FIELDS = {
     "x_roadmap": "roadmap",
     "x_arrangement": "arrangement",
 }
+_MODES = ("minor", "major")
+"""The values ``{meta: mode ...}`` takes, in any case."""
 
 
 def _closing_brace(stripped: str, start: int) -> int:
@@ -396,6 +404,13 @@ class _Parser:
                 if len(parts) < 2:
                     raise ChordProError(f"line {number}: {{meta: ccli}} has no number")
                 field, value = "ccli", parts[1]
+            elif parts and parts[0].lower() == "mode":
+                mode = parts[1].strip() if len(parts) > 1 else ""
+                if mode.lower() not in _MODES:
+                    raise ChordProError(
+                        f"line {number}: {{meta: mode}} takes minor or major, not {mode!r}"
+                    )
+                field, value = "mode", mode
         if field is None and self.open is not None:
             self.open.lines.append(Line(kind=LineKind.DIRECTIVE, text=stripped))
         elif self.open is not None:
@@ -470,8 +485,8 @@ def _is_known_directive(name: str, value: str) -> bool:
     if name.startswith(("start_of_", "end_of_")) and word in _DIRECTIVE_WORDS:
         return True
     parts = value.split(None, 1)
-    is_ccli = name == "meta" and bool(parts) and parts[0].lower() == "ccli"
-    return name in _FIELDS or name in ("comment", "comment_italic", "key") or is_ccli
+    is_meta = name == "meta" and bool(parts) and parts[0].lower() in ("ccli", "mode")
+    return name in _FIELDS or name in ("comment", "comment_italic", "key") or is_meta
 
 
 def _check_unknown_directive(what: str, text: str) -> None:
@@ -636,9 +651,9 @@ def write(song: Song) -> str:
     refuse or change:
 
     - a header value, section key, comment or section label with a line break, leading or
-      trailing spaces, or a ``}`` outside square brackets; an empty ``ccli``; a label that looks
-      like ``label=...``, or that would be read as another kind of section; a section key with no
-      song key;
+      trailing spaces, or a ``}`` outside square brackets; an empty ``ccli``; a ``mode`` other
+      than minor or major; a label that looks like ``label=...``, or that would be read as
+      another kind of section; a section key with no song key;
     - an unknown directive that is not a readable ``{...}`` or that ``read`` knows, or a directive
       line outside a section; a negative ``Extra`` position;
     - a mark whose text is empty (a chord), holds a bracket or a line break, or is a chord whose
@@ -663,6 +678,7 @@ def write(song: Song) -> str:
         ("composer", song.composer),
         ("copyright", song.copyright),
         ("meta", None if song.ccli is None else f"ccli {song.ccli}".rstrip()),
+        ("meta", None if song.mode is None else f"mode {song.mode}".rstrip()),
         ("key", song.key),
         ("tempo", song.tempo),
         ("time", song.time),
@@ -674,6 +690,8 @@ def write(song: Song) -> str:
             _check_value(f"the {name} value", name, value)
     if song.ccli is not None and (song.ccli == "" or song.ccli != song.ccli.strip()):
         raise ChordProError(f"the ccli value {song.ccli!r} is empty or has padding spaces")
+    if song.mode is not None and song.mode.lower() not in _MODES:
+        raise ChordProError(f"the mode value {song.mode!r} is not minor or major")
     out = [_directive_text(name, value) for name, value in pairs if value is not None]
     extras: dict[int, list[str]] = {}
     for extra in song.extras:

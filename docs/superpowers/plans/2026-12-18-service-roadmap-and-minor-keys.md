@@ -1913,7 +1913,7 @@ git commit -m "feat(service): build a song to its service road map and minor key
   (section 2: add `parallel_minor`; section 4: first sentence)
 - Modify: `README.md` (the Service paragraph and the `sheets service` row)
 
-- [ ] **Step 1: Amend the parent spec** (the table in this feature's spec, section 4):
+- [x] **Step 1: Amend the parent spec** (the table in this feature's spec, section 4):
   - **4.1 metadata table** (the table that lists `{meta: ccli}`, near line 217): add the row
     `| Mode | {meta: mode minor} | Marks a song in a minor mode. {key} stays the relative major. A service line that gives the song a major key stops the run and names the two minor keys it may mean (2026-12-18 service spec, section 2). |`
     (match the table's own column layout and code formatting).
@@ -1952,7 +1952,7 @@ git commit -m "feat(service): build a song to its service road map and minor key
     | A song marked `{meta: mode minor}` given `key E`, `key Db`, `key Em,G`, `key Em` | the first three stop and name the minor keys meant; `key Em` builds. An unmarked song given `key Em` builds (`TestPlanServiceRoadmapAndMinorKeys`, `TestMinorKeyProblem`, `TestMinor`) |
     ```
 
-- [ ] **Step 2: Edit this feature's spec** (`2026-12-18-service-roadmap-and-minor-keys-design.md`);
+- [x] **Step 2: Edit this feature's spec** (`2026-12-18-service-roadmap-and-minor-keys-design.md`);
   leave its Status line as it is (``**Status:** plan written (`2026-12-18-service-roadmap-and-minor-keys.md`)``):
   - In section 4, change `Applied to the parent spec in the same commit as this feature's plan.`
     to `Applied to the parent spec by Task 7 of this feature's plan.`
@@ -1960,13 +1960,13 @@ git commit -m "feat(service): build a song to its service road map and minor key
     (new, in `chords.py`): the `MINOR_KEYS` member on the same tonic: E→Em, Db→C#m,
     Gb→F#m, Eb→Ebm. The mode check uses it for its first suggestion."
   - The completion step in "After the last task" changes the Status line.
-- [ ] **Step 3: README.** At the end of the **Service** bullet add a sentence: "A song line
+- [x] **Step 3: README.** At the end of the **Service** bullet add a sentence: "A song line
   can give the song a road map for that Sunday (`roadmap V1-V1-C`) and a minor key
   (`key Em`); a song source marked `{meta: mode minor}` must be given a minor key." At the
   end of the `sheets service` table row, after "Exit status 0 when it wrote or found
   everything the same, 1 when it stopped", add "A song line may set the song's road map for
   the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`)."
-- [ ] **Step 4: Lint and commit**
+- [x] **Step 4: Lint and commit**
 
 ```bash
 uv run pre-commit run markdownlint-cli2 --files README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-18-service-roadmap-and-minor-keys-design.md
@@ -1976,6 +1976,8 @@ git add README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md
 ```bash
 git commit -m "docs: record the service road map and minor keys in the specs and README"
 ```
+
+> **As built (`e465472`):** diverged — the 4.1 Mode row is two columns, not three; reason: the 4.1 metadata table has two columns.
 
 ## After the last task
 
@@ -2027,6 +2029,7 @@ git commit -m "docs: record the service road map and minor keys in the specs and
 |---|---|---|
 | 2 | `a12ee2a` | one test docstring reworded and two lists re-wrapped to fit 100 columns, a `match=` pattern made a raw string; reason: line length and ruff. |
 | 3 | `d4015af` | the option-list message literal in two tests is split into two adjacent strings (same text); reason: line length. |
+| 7 | `e465472` | the 4.1 Mode row is two columns, not three; reason: the 4.1 metadata table has two columns. |
 
 ## Resume State
 

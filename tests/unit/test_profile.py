@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import pytest
 
@@ -470,3 +471,69 @@ class TestCcliLicense:
 
         # Assert
         assert "must hold only digits" in str(raised.value)
+
+
+class TestSongsRoot:
+    """Tests for :func:`songsheets.profile.songs_root`."""
+
+    def test_returns_the_folder_the_variable_names(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the variable names an existing folder, songs_root should return it.
+
+        Function under test: :func:`songsheets.profile.songs_root`
+        """
+        # Arrange
+        monkeypatch.setenv(profile.SONGS_ENV, f"  {tmp_path}  ")
+
+        # Act
+        root = profile.songs_root()
+
+        # Assert
+        assert root == tmp_path
+
+    @pytest.mark.parametrize("value", [None, "", "   "], ids=["unset", "empty", "blank"])
+    def test_an_unset_variable_says_how_to_set_it(
+        self, value: str | None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the variable is unset, empty or blank, songs_root should raise naming it.
+
+        Function under test: :func:`songsheets.profile.songs_root`
+        """
+        # Arrange
+        if value is None:
+            monkeypatch.delenv(profile.SONGS_ENV, raising=False)
+        else:
+            monkeypatch.setenv(profile.SONGS_ENV, value)
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="SONGSHEETS_SONGS"):
+            profile.songs_root()
+
+    def test_a_folder_that_is_not_there_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the variable names no folder, songs_root should raise ValueError.
+
+        Function under test: :func:`songsheets.profile.songs_root`
+        """
+        # Arrange
+        monkeypatch.setenv(profile.SONGS_ENV, str(tmp_path / "missing"))
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="is not a folder"):
+            profile.songs_root()
+
+    def test_a_file_is_refused(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the variable names a file, songs_root should raise ValueError.
+
+        Function under test: :func:`songsheets.profile.songs_root`
+        """
+        # Arrange
+        file = tmp_path / "a.txt"
+        file.write_text("lorem", encoding="utf-8")
+        monkeypatch.setenv(profile.SONGS_ENV, str(file))
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="is not a folder"):
+            profile.songs_root()

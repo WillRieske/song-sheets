@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .errors import ProgramMissingError
 
-__all__ = ["GHOSTSCRIPT", "LIBREOFFICE", "POWERSHELL", "Program", "find_program"]
+__all__ = ["GHOSTSCRIPT", "LIBREOFFICE", "ONLYOFFICE", "POWERSHELL", "Program", "find_program"]
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,17 @@ GHOSTSCRIPT = Program(
         "Install Ghostscript from ghostscript.com, or set SONGSHEETS_GHOSTSCRIPT to the full "
         "path of gswin64c.exe."
     ),
+)
+
+ONLYOFFICE = Program(
+    name="OnlyOffice",
+    env_var="SONGSHEETS_X2T",
+    path_names=("x2t.exe",),
+    install_folders=(
+        (Path("C:/Program Files/ONLYOFFICE/DesktopEditors/converter"), "x2t.exe"),
+        (Path("C:/Program Files (x86)/ONLYOFFICE/DesktopEditors/converter"), "x2t.exe"),
+    ),
+    hint="Install OnlyOffice Desktop Editors, or set SONGSHEETS_X2T to its x2t.exe.",
 )
 
 POWERSHELL = Program(

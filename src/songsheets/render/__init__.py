@@ -1,11 +1,11 @@
-"""Run LibreOffice, Ghostscript and (when asked) Word on a ``.docx``.
+"""Run LibreOffice, Ghostscript and (when asked) Word or OnlyOffice on a ``.docx``.
 
 The results are a PDF, a page count, page images and the position of every character
 (spec section 4.2). Every program runs in its own process, inside a Windows job object
 that ends it and everything it started when its time limit passes or this process ends,
 and works in a temporary folder that is removed afterward. Nothing is written next to the
 input file, and no existing file is replaced. LibreOffice is the reference renderer
-(decision D4); Word is an optional second opinion.
+(decision D4); Word and OnlyOffice are optional second opinions.
 """
 
 from __future__ import annotations
@@ -30,8 +30,16 @@ from .ghostscript import (
     page_images,
 )
 from .libreoffice import LIBREOFFICE_TIMEOUT_S, LibreOfficeProfile, convert, libreoffice_profile
+from .onlyoffice import ONLYOFFICE_TIMEOUT_S, onlyoffice_to_pdf
 from .positions import Char, Page
-from .programs import GHOSTSCRIPT, LIBREOFFICE, POWERSHELL, Program, find_program
+from .programs import (
+    GHOSTSCRIPT,
+    LIBREOFFICE,
+    ONLYOFFICE,
+    POWERSHELL,
+    Program,
+    find_program,
+)
 from .word import WORD_TIMEOUT_S, WordHost, default_word_host, word_to_pdf
 
 _log = logging.getLogger("songsheets.render")
@@ -41,6 +49,8 @@ __all__ = [
     "GHOSTSCRIPT_TIMEOUT_S",
     "LIBREOFFICE",
     "LIBREOFFICE_TIMEOUT_S",
+    "ONLYOFFICE",
+    "ONLYOFFICE_TIMEOUT_S",
     "POWERSHELL",
     "WORD_TIMEOUT_S",
     "Char",
@@ -60,6 +70,7 @@ __all__ = [
     "default_word_host",
     "find_program",
     "libreoffice_profile",
+    "onlyoffice_to_pdf",
     "page_count",
     "page_images",
     "render",
@@ -68,9 +79,10 @@ __all__ = [
 
 
 class Engine(enum.Enum):
-    """Which program turns the ``.docx`` into a PDF (decision D4)."""
+    """Which program turns the ``.docx`` into a PDF (decision D4): LibreOffice, OnlyOffice, Word."""
 
     LIBREOFFICE = "LibreOffice"
+    ONLYOFFICE = "OnlyOffice"
     WORD = "Microsoft Word"
 
 
@@ -107,6 +119,8 @@ def render(
         check_image_dpi(image_dpi)
     if engine is Engine.LIBREOFFICE:
         pdf = convert(docx, out_dir, "pdf", profile=profile)
+    elif engine is Engine.ONLYOFFICE:
+        pdf = onlyoffice_to_pdf(docx, out_dir)
     else:
         pdf = word_to_pdf(docx, out_dir, host=word_host)
     try:

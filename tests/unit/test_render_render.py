@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import songsheets.render as render_package
-from songsheets.render import RenderFailedError, render
+from songsheets.render import Engine, RenderFailedError, render
 
 SOURCE = Path("lorem.docx")
 
@@ -78,3 +78,36 @@ class TestRenderCleanup:
         assert pdf.exists()
         [record] = [r for r in caplog.records if r.message == "pdf-left"]
         assert getattr(record, "pdf", None) == str(pdf)
+
+
+class TestRenderEngines:
+    """Tests of which converter render calls for each engine."""
+
+    def test_the_onlyoffice_engine_converts_with_onlyoffice(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the engine is ONLYOFFICE, render should convert with onlyoffice_to_pdf.
+
+        Function under test: :func:`songsheets.render.render`
+        """
+        # Arrange
+        pdf = tmp_path / "lorem.pdf"
+        pdf.write_bytes(b"%PDF-lorem")
+        calls: list[tuple[Path, Path]] = []
+
+        def fake_convert(docx: Path, out_dir: Path) -> Path:
+            calls.append((docx, out_dir))
+            return pdf
+
+        monkeypatch.setattr(render_package, "onlyoffice_to_pdf", fake_convert)
+        monkeypatch.setattr(render_package, "convert", _no_program)
+        monkeypatch.setattr(render_package, "page_count", lambda _pdf, **_k: 1)
+        monkeypatch.setattr(render_package, "characters", lambda _pdf, **_k: ("page",))
+
+        # Act
+        rendering = render(SOURCE, tmp_path, engine=Engine.ONLYOFFICE)
+
+        # Assert
+        assert calls == [(SOURCE, tmp_path)]
+        assert rendering.pdf == pdf
+        assert rendering.page_count == 1

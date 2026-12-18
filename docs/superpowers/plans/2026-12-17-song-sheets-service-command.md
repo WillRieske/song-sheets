@@ -4352,7 +4352,7 @@ number in the chosen hymnal is not in it.
   - `service.hymnal.choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Path) -> Choice`
   - `service.hymnal.song_number(song: Song, code: str) -> str | None`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 """Tests for choosing a service's hymnal and finding a song's number in it."""
@@ -4824,14 +4824,14 @@ starts. Change its expected text to
 `"line 3: 'hymn' is not a kind of line; a line starts with date:, readings-from:, hymnal:, "`
 followed by `"song, item, reading or lyrics-file:"`.
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_hymnal.py tests/unit/test_service_description.py -q --no-testmon`
 Expected: FAIL. `test_service_hymnal.py` fails at import, `No module named
 'songsheets.service.hymnal'`; in `test_service_description.py` the new hymnal tests and the
 unknown-kind case fail.
 
-- [ ] **Step 3: Write `src/songsheets/service/hymnal.py`**
+- [x] **Step 3: Write `src/songsheets/service/hymnal.py`**
 
 ```python
 """Which hymnal a service uses, and a song's number in it (design section 4.4).
@@ -5007,7 +5007,7 @@ def song_number(song: Song, code: str) -> str | None:
 `Line(kind=LineKind.DIRECTIVE)` and is not found (see
 `test_a_hymnal_line_inside_a_verse_is_not_found`).
 
-- [ ] **Step 4: Read the `hymnal:` line of a service description**
+- [x] **Step 4: Read the `hymnal:` line of a service description**
 
 In `src/songsheets/service/model.py` add to `Service`, after `skip_last`:
 
@@ -5046,12 +5046,12 @@ docstring ("Record a ``date:``, ``readings-from:``, ``lyrics-file:`` or ``hymnal
 (d) Update the expected unknown-kind text in
 `tests/unit/test_service_description.py` as set out in Step 1.
 
-- [ ] **Step 5: Run the tests to see them pass**
+- [x] **Step 5: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_hymnal.py tests/unit/test_service_description.py -q --no-testmon`
 Expected: all pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/service tests/unit/test_service_hymnal.py tests/unit/test_service_description.py
@@ -5062,6 +5062,8 @@ git commit -m "feat(service): choose a service's hymnal by flag, description or 
 ```
 
 ---
+
+> **As built (`f1feac6`):** matches plan.
 
 ### Task 11: Read a service folder and build its files in memory
 

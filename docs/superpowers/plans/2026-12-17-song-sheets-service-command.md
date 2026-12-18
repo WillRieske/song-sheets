@@ -9435,7 +9435,7 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
   file using a scratch script (outside the repository). List for the user what differs. A
   difference may quote song words (rules document 7.1): the report quotes no more than two
   words of any line. Do not run it in the real folder.
-- [ ] Check the hymnal index parser against a real page (Task 14). The user saves page 0 of
+- [x] Check the hymnal index parser against a real page (Task 14). The user saves page 0 of
   `TWC` from the browser into a scratch folder (the terms of hymnary.org read by a person,
   not by the run). Run `uv run sheets hymnal-index TWC --from <page>` there, check the
   count and the skipped-row count the command reports, spot-check two rows, and fix the
@@ -9492,26 +9492,27 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 ## Resume State
 
 - **Last task done:** Task 14 (`3e96549`). All 14 tasks are ticked, each with its as-built
-  note. Checkboxes: 98/100 ticked.
-- **After the last task:** three of five boxes ticked: the whole suite (4,503 passed at
-  `22e596a`), lint (ruff, format, mypy, import contracts clean), and the real-service check
-  (done in a scratch copy of the 2026-12-20 service; nothing in the user's folders was
-  changed). Open: the saved-page parser check (needs the user), and moving this plan to
-  `Implemented/` (after that check).
+  note. Checkboxes: 99/100 ticked.
+- **After the last task:** four of five boxes ticked: the whole suite (4,503 passed at
+  `22e596a`), lint, the real-service check (a scratch copy of the 2026-12-20 service; nothing
+  in the user's folders was changed), and the real-page parser check (2026-12-18: three TWC
+  pages saved from hymnary.org, all 300 hymns read, none skipped). Open: moving this plan to
+  `Implemented/`.
 - **Branch review and fixes:** the review-will fleet's findings are in
   `reviews/2026-12-17-service-command-code-review/SUMMARY.md` (2 Important, 29 Minor, no
   Critical). All are fixed: pass A `9ea08e9..4f55601`, pass B `4f55601..3faf8ca`, pass C
   (docs) `9d99222`, and the pass-A re-review's one new Minor (`resolve._resolve_song`
   catching every lookup error for a `chart:` song) in `22e596a`. Each pass had a scoped
   re-review with nothing left open.
-- **Next:** the pull request for the `sheets service` branch (draft).
+- **Next:** the pull request for the `sheets service` branch (draft); version 0.4.0 is in
+  `pyproject.toml`, tag `v0.4.0` once the branch is settled.
 - **Pending for the user:**
-  - Read hymnary.org's terms (the module docstring says "terms not checked, 2026-12-18") and
-    save a real listing page of `TWC` from the browser, then run the saved-page parser
-    check. The parser has been tested on Lorem pages only.
+  - Save the TWC listing pages from a browser (hymnary.org's security check refuses pages
+    fetched by a script) and run `sheets hymnal-index TWC --from <pages>`; three of the nine
+    pages were fetched for the parser check and are not in the Songs folder.
   - Spec gaps the real-service check found: `.md` notes readings keep Markdown markers and
     lose the bold `All:` and the line split; minor keys must be given as the relative major;
-    `chart:` cannot skip verses; the road map cannot repeat a verse; a song used twice
+    `chart:` cannot skip verses; a service line cannot change a song's road map (only skip); a song used twice
     prints twice in the lyrics file; the header and footer distances are 720/720 where the
     hand-made file has 0/288.
 - **Caveats:** re-check the spec's section 14 "Built and merged" paragraph at the merge.

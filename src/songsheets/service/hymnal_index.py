@@ -3,7 +3,10 @@
 The index is made from listing pages the user saved from hymnary.org in a browser; this
 module never requests a page itself.
 
-Terms: not checked (2026-12-18).
+Terms (read 2026-12-18): hymnary.org's robots.txt allows the ``/hymnal/`` listing pages and
+asks for 5 seconds between requests; the site has no terms-of-use page and no export. A
+security check (JavaScript) refuses pages fetched by a script, so pages are saved from a
+browser. The parser was checked against real TWC pages the same day.
 """
 
 from __future__ import annotations

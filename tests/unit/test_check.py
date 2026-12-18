@@ -759,6 +759,26 @@ class TestCheckLeftBehind:
         # Assert
         assert findings == []
 
+    @pytest.mark.parametrize("key", ["headers", "footers"])
+    def test_a_page_header_or_extra_footer_is_a_finding_under_the_catch_all_item(
+        self, key: str
+    ) -> None:
+        """When docx_io counted a header or an extra footer, check_left_behind reports it.
+
+        Neither is a house-format item of its own, so both fall to 1.2 item 3, as ``footers``
+        always did. A chart with a page header is no longer clean.
+
+        Function under test: :func:`songsheets.check.check_left_behind`
+        """
+        # Arrange
+        doc = document(chart_lines(), left_behind={key: 2})
+
+        # Act
+        findings = check_left_behind(doc)
+
+        # Assert
+        assert findings == [Finding("1.2 item 3", "file", f"{key}: 2 in the file")]
+
     def test_each_key_once_with_its_rule(self) -> None:
         """When docx_io counted several things, each should be reported once with its rule.
 

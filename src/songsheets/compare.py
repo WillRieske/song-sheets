@@ -402,12 +402,22 @@ class Comparison:
         return ", ".join(parts) or "the same"
 
     def lines(self, *, show_all: bool = False) -> list[str]:
-        """Return the comparison as printed lines.
+        """Return the comparison as printed lines: :meth:`notes`, then the summary."""
+        return [*self.notes(show_all=show_all), self.summary()]
+
+    def notes(
+        self,
+        *,
+        show_all: bool = False,
+        changed: str = "the line changed; any chords on it were not compared",
+    ) -> list[str]:
+        """Return the lines that say what differs, without the summary.
 
         Each chord that moved more than the allowance, then the largest move, then the count
         of smaller moves, then the chords only one sheet has (removed ones before added ones),
-        then the lines that changed or only one sheet has, then the summary. ``show_all``
-        lists the smaller moves too, which the summary does not count.
+        then the lines that changed or only one sheet has. ``show_all`` lists the smaller
+        moves too, which the summary does not count. ``changed`` is what is said of a line
+        whose text changed.
         """
         over = self.over()
         listed = self.moved if show_all else over
@@ -426,13 +436,9 @@ class Comparison:
             )
         printed.extend(f"  {note.place}: {note.name} removed" for note in self.removed)
         printed.extend(f"  {note.place}: {note.name} added" for note in self.added)
-        printed.extend(
-            f"  {note.place}: the line changed; any chords on it were not compared"
-            for note in self.lines_changed
-        )
+        printed.extend(f"  {note.place}: {changed}" for note in self.lines_changed)
         printed.extend(f"  {note.place}: line added" for note in self.lines_added)
         printed.extend(f"  {note.place}: line removed" for note in self.lines_removed)
-        printed.append(self.summary())
         return printed
 
 
@@ -557,8 +563,8 @@ def document_difference(existing: Document, built: Document) -> Difference:
     if existing == built:
         return Difference(True)
     comparison = compare_rows(text_rows(built), text_rows(existing))
-    # ``lines`` always ends with the summary (``the same`` or ``N lines changed``): leave it off.
-    lines = [] if comparison.same else list(comparison.lines(show_all=True))[:-1]
+    # A combined chords file holds its chords as text, so a changed line is the chord edit too.
+    lines = [] if comparison.same else comparison.notes(show_all=True, changed="the line changed")
     if existing.footer != built.footer:
         lines.append(_FOOTER)
     if not lines:

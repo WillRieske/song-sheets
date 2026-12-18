@@ -51,6 +51,8 @@ def document(*texts: str, bold: bool = False, license_number: str = "00000") -> 
 
 
 class TestDocumentDifference:
+    """Tests of :func:`songsheets.compare.document_difference`."""
+
     def test_a_file_written_from_the_same_document_is_the_same(self) -> None:
         """When the existing file was written from this document, the two should be the same.
 
@@ -81,9 +83,7 @@ class TestDocumentDifference:
 
         # Assert
         assert not difference.same
-        assert difference.lines == (
-            "  line 2 (Dolor sit): the line changed; any chords on it were not compared",
-        )
+        assert difference.lines == ("  line 2 (Dolor sit): the line changed",)
 
     def test_a_line_only_the_existing_file_has_is_added_by_its_own_number(self) -> None:
         """When the existing file has an extra line, document_difference should call it added.
@@ -219,11 +219,84 @@ class TestDocumentDifference:
             "the words are the same; the formatting or the page setup differs",
         )
 
+    def test_a_picture_left_behind_does_not_make_a_difference(self) -> None:
+        """When a file holds something the model drops, document_difference should not see it.
+
+        ``Document.left_behind`` is left out of equality, so a file with a picture added by
+        hand reads as the same. The service command does not report such a file as untouched.
+
+        Function under test: :func:`songsheets.compare.document_difference`
+        """
+        # Arrange
+        built = document("Lorem ipsum")
+        existing = replace(built, left_behind={"drawing": 1})
+
+        # Act
+        difference = document_difference(existing, built)
+
+        # Assert
+        assert difference.same
+
+    @pytest.mark.parametrize("name", list(REAL_FILES))
+    def test_a_real_combined_file_read_back_is_the_same_as_its_build(self, name: str) -> None:
+        """When a combined file is read back, document_difference should judge it the same.
+
+        Function under test: :func:`songsheets.compare.document_difference`
+        """
+        # Arrange
+        built = REAL_FILES[name]()
+        existing = from_bytes(to_bytes(built))
+
+        # Act
+        difference = document_difference(existing, built)
+
+        # Assert
+        assert difference.same
+        assert difference.lines == ()
+
+    def test_a_changed_chord_line_is_said_without_a_chords_not_compared_caution(self) -> None:
+        """When a chord line of a combined chords file changes, the difference says only that.
+
+        The chord line is the text there, so "any chords on it were not compared" would be
+        untrue.
+
+        Function under test: :func:`songsheets.compare.document_difference`
+        """
+        # Arrange
+        built = document("Lorem ipsum", "G   C")
+        existing = document("Lorem ipsum", "G   D")
+
+        # Act
+        difference = document_difference(existing, built)
+
+        # Assert
+        assert not difference.same
+        assert difference.lines == ("  line 2 (G D): the line changed",)
+
+
+class TestFromBytes:
+    """Tests of :func:`songsheets.docx_io.from_bytes` on the files a service run writes."""
+
+    @pytest.mark.parametrize("name", list(REAL_FILES))
+    def test_a_real_combined_file_is_unchanged_by_a_write_and_a_read(self, name: str) -> None:
+        """When a built combined file is written and read back, from_bytes should equal it.
+
+        Function under test: :func:`songsheets.docx_io.from_bytes`
+        """
+        # Arrange
+        built = REAL_FILES[name]()
+
+        # Act
+        existing = from_bytes(to_bytes(built))
+
+        # Assert
+        assert existing == built
+
     def test_a_page_header_added_by_hand_is_counted_as_left_behind(self) -> None:
         """When a file has a page header the model drops, it should show in ``left_behind``.
 
-        ``left_behind`` is left out of equality, so document_difference still reads the file
-        as the same; Task 12 reads ``left_behind`` to avoid calling such a file untouched.
+        ``left_behind`` is left out of equality, so the file still equals its build; the service
+        command reads ``left_behind`` to avoid calling such a file untouched.
 
         Function under test: :func:`songsheets.docx_io.from_bytes`
         """
@@ -254,58 +327,4 @@ class TestDocumentDifference:
 
         # Assert
         assert existing.left_behind == {"headers": 1}
-        assert document_difference(existing, built).same
-
-    def test_a_picture_left_behind_does_not_make_a_difference(self) -> None:
-        """When a file holds something the model drops, document_difference should not see it.
-
-        ``Document.left_behind`` is left out of equality, so a file with a picture added by
-        hand reads as the same. Task 12 does not report such a file as untouched.
-
-        Function under test: :func:`songsheets.compare.document_difference`
-        """
-        # Arrange
-        built = document("Lorem ipsum")
-        existing = replace(built, left_behind={"drawing": 1})
-
-        # Act
-        difference = document_difference(existing, built)
-
-        # Assert
-        assert difference.same
-
-
-class TestFromBytes:
-    @pytest.mark.parametrize("name", list(REAL_FILES))
-    def test_a_real_combined_file_is_unchanged_by_a_write_and_a_read(self, name: str) -> None:
-        """When a built combined file is written and read back, from_bytes should equal it.
-
-        Function under test: :func:`songsheets.docx_io.from_bytes`
-        """
-        # Arrange
-        built = REAL_FILES[name]()
-
-        # Act
-        existing = from_bytes(to_bytes(built))
-
-        # Assert
         assert existing == built
-
-
-class TestRealCombinedFiles:
-    @pytest.mark.parametrize("name", list(REAL_FILES))
-    def test_a_real_combined_file_read_back_is_the_same_as_its_build(self, name: str) -> None:
-        """When a combined file is read back, document_difference should judge it the same.
-
-        Function under test: :func:`songsheets.compare.document_difference`
-        """
-        # Arrange
-        built = REAL_FILES[name]()
-        existing = from_bytes(to_bytes(built))
-
-        # Act
-        difference = document_difference(existing, built)
-
-        # Assert
-        assert difference.same
-        assert difference.lines == ()

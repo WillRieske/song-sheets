@@ -14,7 +14,8 @@ cannot carry (a count is also the sign that a size or format may have been read 
 - Paragraphs: ``alignment``, ``indents``, ``space before``, ``lists``, ``fixed line heights``,
   ``section breaks``, ``page breaks`` (a page break, or a break-before setting).
 - Whole file: ``tables``, ``content controls`` (in the body; the footer's is not counted, since
-  the model footer has one), ``footers`` (a footer the file names but does not hold),
+  the model footer has one), ``footers`` (a footer the file names but does not hold, and each
+  footer beyond the one default footer: first-page, even-page or a second default),
   ``headers`` (each page header the section names; the model has none).
 - Named styles: ``styles`` (text that gets its size from a style, directly or through a style
   it is based on, which is read at the file's default size) and ``style formatting`` (bold,
@@ -906,14 +907,16 @@ def _footer_part(
 
     A footer the section names but the file does not hold (no relationship, an external or
     outside target, a missing part) is counted under ``footers`` and the chart is read without it.
+    Every other footer reference (a first-page or even-page footer, or a second default one) is
+    counted under ``footers`` too: the model has one footer, so those are left as they are.
     """
     if sect is None:
         return None
-    refs = [
-        r
-        for r in sect.findall(_W + "footerReference")
-        if r.get(_W + "type", "default") == "default"
-    ]
+    every = sect.findall(_W + "footerReference")
+    refs = [r for r in every if r.get(_W + "type", "default") == "default"]
+    unused = len(every) - min(len(refs), 1)
+    if unused:
+        context.left["footers"] += unused
     if not refs:
         return None
     names = set(archive.namelist())

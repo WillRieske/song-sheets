@@ -825,7 +825,7 @@ program is run directly, not through Python), so the failure paths are tested wi
 `run_limited` replaced by a function that reads the parameter file and writes (or does not
 write) the PDF it names.
 
-- [ ] **Step 1: Write the failing unit tests**
+- [x] **Step 1: Write the failing unit tests**
 
 ```python
 """Unit tests for songsheets.render.onlyoffice, with the converter's process stubbed out."""
@@ -1147,12 +1147,12 @@ class TestOnlyofficeToPdf:
             onlyoffice_to_pdf(installed, tmp_path / "missing")
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_onlyoffice.py -q --no-testmon`
 Expected: FAIL at import, `cannot import name 'onlyoffice' from 'songsheets.render'`.
 
-- [ ] **Step 3: Add the program**
+- [x] **Step 3: Add the program**
 
 In `src/songsheets/render/programs.py`, beside `LIBREOFFICE`, and add `"ONLYOFFICE"` to
 `__all__`, between `"LIBREOFFICE"` and `"POWERSHELL"` (RUF022 keeps `__all__` sorted):
@@ -1170,7 +1170,7 @@ ONLYOFFICE = Program(
 )
 ```
 
-- [ ] **Step 4: Write `src/songsheets/render/onlyoffice.py`**
+- [x] **Step 4: Write `src/songsheets/render/onlyoffice.py`**
 
 ```python
 """Convert a ``.docx`` to PDF with OnlyOffice's converter, ``x2t.exe``.
@@ -1287,7 +1287,7 @@ def onlyoffice_to_pdf(
 for exit zero with no PDF, as in `render/libreoffice.py`. `copy_to_new_file` opens the target
 with mode `xb`, so a file that appeared since the `exists()` check is never overwritten.
 
-- [ ] **Step 5: Add the engine**
+- [x] **Step 5: Add the engine**
 
 In `src/songsheets/render/__init__.py`:
 
@@ -1353,7 +1353,7 @@ class TestRenderEngines:
         assert rendering.page_count == 1
 ```
 
-- [ ] **Step 6: Write the integration test**
+- [x] **Step 6: Write the integration test**
 
 `tests/integration/test_render_onlyoffice.py`. The user's machine has OnlyOffice, so a
 missing install is a failure to see, not a skip: the module is marked `local` (see
@@ -1422,13 +1422,13 @@ class TestRenderWithOnlyOffice:
         assert list(out_dir.iterdir()) == [pdf]
 ```
 
-- [ ] **Step 7: Run the test files**
+- [x] **Step 7: Run the test files**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_render_onlyoffice.py tests/unit/test_render_render.py tests/unit/test_render_programs.py tests/integration/test_render_onlyoffice.py -q --no-testmon`
 Expected: all pass. The integration tests run on this machine (they fail, not skip, if
 OnlyOffice or its font index is missing).
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 Run `uv run ruff format` and `uv run ruff check` on the changed files first, so the hook
 does not rewrite staged files.
@@ -1442,6 +1442,8 @@ git commit -m "feat(render): draw a sheet with OnlyOffice, the editor the user p
 ```
 
 ---
+
+> **As built (`77e0702`):** matches plan.
 
 ### Task 4: The packet chart
 

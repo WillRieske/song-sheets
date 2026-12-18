@@ -734,7 +734,7 @@ git commit -m "feat(chordpro): read and write the {meta: mode minor} marker"
   `SongEntry.capo_cue -> str | None` (written names); `SongEntry.minor -> tuple[bool, ...]`;
   `minor_key_problem(keys: tuple[Key, ...]) -> str | None`.
 
-- [ ] **Step 1: Move the existing tests to `Key` values**
+- [x] **Step 1: Move the existing tests to `Key` values**
 
 - `tests/compose_helpers.py` `entry`: `keys=(parse_key("G"),)`; import `parse_key` from
   `songsheets.chords`.
@@ -778,7 +778,7 @@ git commit -m "feat(chordpro): read and write the {meta: mode minor} marker"
   - both option lists (near lines 312 and 919) read
     `"line 3: song lines take key, arrangement, capo, note:, chart:, skip, roadmap, hymnal; "`.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 In `tests/unit/test_service_model.py`, import `minor_key_problem` from
 `songsheets.service.model`, and add the minor cases to the existing classes rather than a
@@ -902,14 +902,14 @@ Add to `TestParseDescription` in `tests/unit/test_service_description.py`:
 given 3, as the existing `line 3:` tests show; its own song is `songs[0]`, which is why the
 test slices it off.)
 
-- [ ] **Step 3: Run the tests to see them fail**
+- [x] **Step 3: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py tests/unit/test_service_description.py -q --no-testmon`
 Expected: FAIL. `test_service_model.py` stops at collection with
 `cannot import name 'minor_key_problem'`, which is the expected failure, not a broken
 environment.
 
-- [ ] **Step 4: Implement**
+- [x] **Step 4: Implement**
 
 `src/songsheets/service/model.py`:
 
@@ -998,12 +998,12 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
     return tuple(keys)
 ```
 
-- [ ] **Step 5: Run the tests to see them pass**
+- [x] **Step 5: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py tests/unit/test_service_description.py tests/unit/test_service_resolve.py tests/unit/test_service_songs.py tests/unit/test_command_service_build.py tests/unit/test_command_service_write.py tests/unit/test_compose_combined_chords.py tests/unit/test_compose_combined_lyrics.py -q --no-testmon`
 Expected: all pass (the others use `entry` and read real descriptions through `_keys` and `_song`).
 
-- [ ] **Step 6: Lint, type-check and commit**
+- [x] **Step 6: Lint, type-check and commit**
 
 ```bash
 uv run ruff format src/songsheets/service tests/compose_helpers.py tests/unit/test_service_model.py tests/unit/test_service_description.py
@@ -1015,6 +1015,8 @@ git add src/songsheets/service/model.py src/songsheets/service/description.py te
 ```bash
 git commit -m "feat(service): read roadmap and minor keys on a song line"
 ```
+
+> **As built (`d4015af`):** diverged — the option-list message literal in two tests is split into two adjacent strings (same text); reason: line length.
 
 ### Task 4: The key-change cue in minor form
 
@@ -2018,6 +2020,7 @@ git commit -m "docs: record the service road map and minor keys in the specs and
 | Task | SHA | Divergence |
 |---|---|---|
 | 2 | `a12ee2a` | one test docstring reworded and two lists re-wrapped to fit 100 columns, a `match=` pattern made a raw string; reason: line length and ruff. |
+| 3 | `d4015af` | the option-list message literal in two tests is split into two adjacent strings (same text); reason: line length. |
 
 ## Resume State
 

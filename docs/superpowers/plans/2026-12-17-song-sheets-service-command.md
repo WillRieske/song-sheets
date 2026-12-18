@@ -8164,7 +8164,7 @@ against a real saved page in "After the last task":
     `_parts(resolved, choice, hymns, notes)`
   - `tests/hymnal_pages.py`: `LOREM_ROWS`, `listing_page(rows) -> str`
 
-- [ ] **Step 1: The terms of hymnary.org (a step for a person)**
+- [x] **Step 1: The terms of hymnary.org (a step for a person)**
 
 This step reads a web site, so it is the user's, and it is recorded under Resume State
 before the task starts. The person opens `https://hymnary.org/robots.txt` and the site's
@@ -8179,7 +8179,7 @@ When this task runs with no one to ask, or the pages cannot be read: write `Term
 checked (<today's date>).` on that line, finish the task, and report DONE_WITH_CONCERNS
 naming this step.
 
-- [ ] **Step 2: Make the page helper**
+- [x] **Step 2: Make the page helper**
 
 `tests/hymnal_pages.py`:
 
@@ -8218,7 +8218,7 @@ def listing_page(rows: Sequence[tuple[str, str, str]], code: str = "LOR") -> str
     )
 ```
 
-- [ ] **Step 3: Write the failing tests**
+- [x] **Step 3: Write the failing tests**
 
 ```python
 """Tests for a hymnal's index: reading a saved listing, the index file, matching a title."""
@@ -8458,12 +8458,12 @@ class TestOpening:
         assert words == "Consectetur adipiscing"
 ```
 
-- [ ] **Step 4: Run them to see them fail**
+- [x] **Step 4: Run them to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_hymnal_index.py -q --no-testmon`
 Expected: FAIL at import, `No module named 'songsheets.service.hymnal_index'`.
 
-- [ ] **Step 5: Write `src/songsheets/service/hymnal_index.py`**
+- [x] **Step 5: Write `src/songsheets/service/hymnal_index.py`**
 
 ```python
 """A hymnal's index: each hymn's number, first line and tune, kept in the user's Songs folder.
@@ -8644,11 +8644,11 @@ def find(title: str, hymns: Sequence[Hymn]) -> Match:
     return Match(None)
 ```
 
-- [ ] **Step 6: Run the tests to see them pass**
+- [x] **Step 6: Run the tests to see them pass**
 
 Run: the Step 4 command. Expected: all pass.
 
-- [ ] **Step 7: The `sheets hymnal-index` command**
+- [x] **Step 7: The `sheets hymnal-index` command**
 
 Write `tests/unit/test_command_hymnal_index.py` first, with these tests of
 `songsheets.commands.hymnal_index.run_index(code, pages, songs_root, *, overwrite, echo,
@@ -9072,7 +9072,7 @@ and `files.FileSafetyError` are the names `files.py` defines; and `lock_path` is
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_hymnal_index.py tests/unit/test_cli.py -q --no-testmon`
 Expected: all pass.
 
-- [ ] **Step 8: Use the index in `sheets service`**
+- [x] **Step 8: Use the index in `sheets service`**
 
 The index is read once per run, so Task 11's `_number_for(entry, source, choice, notes)`,
 `_song_part(song, in_lyrics_file, choice, notes)` and `_parts(resolved, choice, notes)` each
@@ -9373,7 +9373,7 @@ class TestPlanServiceIndex:
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_build.py -q --no-testmon`
 Expected: all pass.
 
-- [ ] **Step 9: Document it and commit**
+- [x] **Step 9: Document it and commit**
 
 1. Spec section 4.4, in the hymnal subsection (Task 13 Step 4 item 3): replace the
    sentence "A hymnal index file, when Task 14 is built." with "The hymnal's index,
@@ -9412,6 +9412,8 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 ```
 
 ---
+
+> **As built (`3e96549`):** diverged — Step 1 (hymnary.org's terms) not done, recorded as 'terms not checked (2026-12-18)'; the parser is tested on Lorem pages only; reason: unattended run, a person's step (plan default).
 
 ## After the last task
 
@@ -9485,6 +9487,7 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 | 9 | `217b744` | docx_io's reader now counts page headers under left_behind['headers'], and document_difference compares whole documents (existing == built); reason: Task 9 opus review found a hand-added page header read as 'the same' (controller ruling: fix in docx_io). |
 | 12 | `50a1c04` | a target that cannot be read is State.UNREADABLE and always stops the run, whatever the flags; replace_with_backup takes expected= and refuses a file changed since it was judged; the shortcut replace test compares targets, not bytes (shortcut bytes are not stable); reason: Task 12 opus review (controller ruling: the plan's 'a stop writes nothing' governs). |
 | 13 | `c00ec4a` | the spec also records the three rules the reviews added (an unreadable target stops the run; a file changed after judging is refused; page headers count as left behind), the 12.4 hymnal rows are one per source, and the precedence test bounds each text to its hymnal section; reason: Task 12 and Task 13 reviews. |
+| 14 | `3e96549` | Step 1 (hymnary.org's terms) not done, recorded as 'terms not checked (2026-12-18)'; the parser is tested on Lorem pages only; reason: unattended run, a person's step (plan default). |
 
 ## Resume State
 

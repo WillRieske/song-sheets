@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-18
 
-**Status:** approved
+**Status:** plan written (`2026-12-18-service-roadmap-and-minor-keys.md`)
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.4, 12.4)
 
@@ -118,12 +118,13 @@ key on a service line stops the run and asks which minor key was meant.
   - `capo_cue` prints the written names: `capo 2 (Em)`, `capo 1 (Em,F#m)`. For major keys
     it prints what it prints today.
 - **Key-change cue:** a keyed chart's cue names the chart key, as today, but in the minor
-  form when the written key is minor. The chart builder takes an optional tuple of printed
-  names, one per target key (the same length as `_targets`' result); without it (every
-  caller but the service command) it prints the target key as today. The service command
-  builds the tuple from the targets: each target is printed as `relative_minor(target)`
-  when its written key is minor, else as the target. With one written key on a two-key
-  source, that key's mode applies to both targets.
+  form when the written key is minor. The packet chart builder takes an optional tuple of
+  minor flags, one per written key (`SongEntry.minor`); without it (every caller but the
+  service command) it prints the target key as today. With the flags, each target key is
+  printed as `relative_minor(target)` when its written key is minor, else as the target.
+  With one written key on a two-key source, that key's flag applies to both targets. The
+  builder applies the flags to the targets it works out itself, so the service command
+  never repeats that work.
   - `key Em,F#m` (targets G, A) prints `modulate to F#m`.
   - `key Em` on a source in G then A prints `modulate to F#m`.
   - `key Em,F#m | capo 2` (targets F, G) prints `modulate to Em`: the chart key in minor

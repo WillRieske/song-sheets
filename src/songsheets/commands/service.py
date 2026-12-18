@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import argparse
+import enum
+import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from songsheets import chordpro
-from songsheets.commands import CommandError
+from songsheets import chordpro, files, profile, render
+from songsheets.commands import Command, CommandError
+from songsheets.compare import document_difference
 from songsheets.compose import ComposeError, slide_lyrics
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
-from songsheets.docx_io import Document, DocxError, read_docx, to_bytes
+from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
+from songsheets.render.process import work_folder
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
 from songsheets.service.model import Reading, ServiceError, ServiceSection, SongEntry
@@ -22,7 +28,7 @@ from songsheets.service.resolve import (
     planned_shortcuts,
     resolve,
 )
-from songsheets.service.shortcuts import shortcut_bytes
+from songsheets.service.shortcuts import ShortcutState, judge_shortcut, shortcut_bytes
 from songsheets.service.songs import SongLookupError
 
 
@@ -213,3 +219,373 @@ def plan_service(
             raise CommandError(f"the shortcut to {shortcut.target.name}: {error}") from error
         planned.append(Planned(shortcut.path, data, None, shortcut.target))
     return Plan(tuple(planned), tuple(notes), choice)
+
+
+_MAX_DIFFERENCES = 12
+"""How many lines of difference are printed for one file before the rest are counted."""
+
+_LEGEND = "added: in your file only; removed: in the new build only"
+"""Says which way the difference lines read; printed once per stopped, compared file."""
+
+
+class State(enum.Enum):
+    """How a file a run would write stands against what is already there."""
+
+    MISSING = "missing"
+    SAME = "the same as this build"
+    STALE = "an older build"
+    EDITED = "edited by hand"
+    ELSEWHERE = "a shortcut that points somewhere else"
+
+
+@dataclass(frozen=True)
+class Judged:
+    """A planned file, its state, and why it is in that state.
+
+    ``differences`` hold, for a Word file that was compared, only the lines that differ
+    (never a summary), and ``compared`` is then True. Otherwise they hold at most one
+    sentence: where a shortcut points, why a file cannot be read, or what a file that is
+    "the same" by content holds that the comparison cannot see.
+    """
+
+    planned: Planned
+    state: State
+    differences: tuple[str, ...] = ()
+    compared: bool = False
+
+
+def judge(planned: Planned) -> Judged:
+    """Judge a planned file against the file already at its target.
+
+    A Word file that differs from the build is an older build when it still holds what a
+    command last wrote there, and edited by hand otherwise: when it was changed since, or
+    was never written by a command, or cannot be read as a Word file. A shortcut that
+    points elsewhere says where.
+
+    A file that is the same by content but has other bytes (an editor re-saved it) is the
+    same; if it holds what the comparison cannot see (``Document.left_behind``, which
+    equality leaves out), the sentence says so, so it is not reported as untouched.
+
+    Returns:
+        The judgment. A file or folder that cannot be read is EDITED (a Word file) or
+        ELSEWHERE (a shortcut), with the reason as its one sentence: it never raises
+        ``OSError``, so a locked file stops the run with a message and not a traceback.
+
+    """
+    try:
+        return _judge(planned)
+    except OSError as error:
+        state = State.ELSEWHERE if planned.document is None else State.EDITED
+        return Judged(planned, state, (f"it cannot be read: {error}",))
+
+
+def _judge(planned: Planned) -> Judged:
+    """Judge ``planned``; :func:`judge` turns an ``OSError`` into a state."""
+    target = planned.target
+    if not target.exists():
+        return Judged(planned, State.MISSING)
+    if planned.shortcut_target is not None:
+        judgment = judge_shortcut(target, planned.shortcut_target)
+        if judgment.state is ShortcutState.SAME:
+            return Judged(planned, State.SAME)
+        where = judgment.points_at or "a place that cannot be read"
+        return Judged(planned, State.ELSEWHERE, (f"it points at {where}",))
+    built = planned.document
+    assert built is not None  # a planned file with no shortcut target is a Word file
+    existing_bytes = target.read_bytes()
+    if existing_bytes == planned.data:
+        return Judged(planned, State.SAME)
+    try:
+        existing = from_bytes(existing_bytes, target.name)
+    except DocxError as error:
+        return Judged(planned, State.EDITED, (f"it cannot be read as a Word file: {error}",))
+    difference = document_difference(existing, built)
+    if difference.same:
+        if existing.left_behind:
+            held = sorted(existing.left_behind.items())
+            what = ", ".join(f"{count} {kind}" for kind, count in held)
+            hidden = f"it holds things this tool cannot compare ({what}), left as they are"
+            return Judged(planned, State.SAME, (hidden,))
+        return Judged(planned, State.SAME)
+    recorded = files.judge_written(target) is files.Written.UNCHANGED
+    state = State.STALE if recorded else State.EDITED
+    return Judged(planned, state, difference.lines, compared=True)
+
+
+def _blocked(judged: Judged, overwrite: bool, discard_edits: bool) -> str | None:
+    """Return why this file stops the run, or None when it does not.
+
+    One message covers a file edited since it was written and a file no command wrote.
+    """
+    name = judged.planned.target.name
+    if judged.state is State.ELSEWHERE and not overwrite:
+        return (
+            f"{name}: a shortcut of this name is already here and {judged.differences[0]}. "
+            "Run again with --overwrite to back it up and replace it."
+        )
+    if judged.state is State.STALE and not overwrite:
+        return (
+            f"{name}: an older build is here and differs from this one. "
+            "Rerun with --overwrite to back it up and replace it."
+        )
+    if judged.state is State.EDITED and not (overwrite and discard_edits):
+        return (
+            f"{name}: this file was edited by hand since it was built, or was not built by "
+            "this command. Carry the edits into the service description or the songs, then "
+            "rerun with --overwrite --discard-edits to back it up and replace it."
+        )
+    return None
+
+
+def _difference_lines(judged: Judged) -> list[str]:
+    """Return how a stopped Word file differs, each line indented.
+
+    A compared file gets the legend once, then at most ``_MAX_DIFFERENCES`` difference lines
+    and, when there are more, "and N more". The cap counts difference lines only, so the
+    legend and the "and N more" line do not use it up. A file that could not be compared
+    gets its one sentence. A shortcut gets nothing: its stop message already says where
+    it points.
+    """
+    if judged.state is State.ELSEWHERE or not judged.differences:
+        return []
+    if not judged.compared:
+        return [f"    {judged.differences[0]}"]
+    shown = [f"    {line.strip()}" for line in judged.differences[:_MAX_DIFFERENCES]]
+    more = len(judged.differences) - len(shown)
+    if more > 0:
+        shown.append(f"    and {more} more")
+    return [f"    {_LEGEND}", *shown]
+
+
+def _same_line(judged: Judged) -> str:
+    """Return what is said of a file that is the same as the build."""
+    line = f"{judged.planned.target.name}: the same as this build"
+    return f"{line}, but {judged.differences[0]}" if judged.differences else line
+
+
+def _should_record(judged: Judged) -> bool:
+    """Return whether the file now holds bytes the tool produced that are not yet recorded.
+
+    A written file does. A file that is the same only when its bytes are exactly the
+    build's, and only when the record does not already say so; a file that is the same by
+    content with other bytes is not recorded (decision 13).
+    """
+    if judged.planned.document is None:
+        return False
+    if judged.state is not State.SAME:
+        return True
+    target = judged.planned.target
+    try:
+        exact = target.read_bytes() == judged.planned.data
+        return exact and files.judge_written(target) is not files.Written.UNCHANGED
+    except OSError:
+        return False
+
+
+def _say_written(warn: Callable[[str], None], written: list[str]) -> None:
+    """Say what a stopped run did write, so a person knows what a rerun will find."""
+    if written:
+        warn(f"already written in this run: {', '.join(written)}")
+
+
+def run_service(
+    description: Path,
+    songs_root: Path,
+    *,
+    overwrite: bool,
+    discard_edits: bool,
+    echo: Callable[[str], None],
+    warn: Callable[[str], None],
+    count_pages: Callable[[Path], str | None],
+    hymnal: str | None = None,
+    no_hymnal: bool = False,
+) -> int:
+    """Build a service's files and write the ones that are missing or may be replaced.
+
+    ``echo`` gets the results: the hymnal line, ``wrote ...``, "the same as this build" and
+    the page counts. ``warn`` gets the notes, the stops and the errors. The first line
+    echoed is the hymnal used and where that choice came from, so a number that appears or
+    is missing is never a surprise.
+
+    Every file is built and judged before anything is written; a file that may not be
+    replaced, a lock file or an unreadable file stops the run with nothing written. A
+    shortcut that points elsewhere stops it without ``overwrite`` and is replaced, after a
+    backup, with it. After each write the Word file is recorded (decision 13 says which
+    files). Returns 0 when every file was written or was already the same, 1 on a stop.
+
+    Raises:
+        CommandError: The service cannot be read or built (from :func:`plan_service`).
+
+    """
+    plan = plan_service(description, songs_root, hymnal=hymnal, no_hymnal=no_hymnal)
+    echo(f"hymnal: {plan.hymnal.code or 'none'} ({plan.hymnal.source})")
+    for note in plan.notes:
+        warn(f"note: {note}")
+    judged = [judge(planned) for planned in plan.files]
+    stops = [
+        (item, reason) for item in judged if (reason := _blocked(item, overwrite, discard_edits))
+    ]
+    if stops:
+        for item, reason in stops:
+            warn(reason)
+            for line in _difference_lines(item):
+                warn(line)
+        warn("nothing was written")
+        return 1
+    to_write = [item for item in judged if item.state is not State.SAME]
+    try:
+        files.ensure_unlocked([item.planned.target for item in to_write])
+    except files.FileSafetyError as error:
+        warn(str(error))
+        warn("nothing was written")
+        return 1
+    written: list[str] = []
+    for item in judged:
+        target, data = item.planned.target, item.planned.data
+        try:
+            if item.state is State.SAME:
+                echo(_same_line(item))
+            elif item.state is State.MISSING:
+                files.write_new(target, data)
+                echo(f"wrote {target.name}")
+                written.append(target.name)
+            else:
+                backup = files.replace_with_backup(target, data)
+                kept = f" (the old one is _backups/{backup.name})" if backup else ""
+                echo(f"wrote {target.name}{kept}")
+                written.append(target.name)
+        except files.FileSafetyError as error:
+            warn(f"stopped at {target.name}: {error}")
+            _say_written(warn, written)
+            return 1
+        if _should_record(item):
+            try:
+                files.record_written(target, data)
+            except files.FileSafetyError as error:
+                warn(f"wrote {target.name}, but could not record it: {error}")
+                _say_written(warn, written)
+                return 1
+    for item in judged:
+        if item.planned.document is not None:
+            counted = count_pages(item.planned.target)
+            if counted:
+                echo(f"{item.planned.target.name}: {counted}")
+    return 0
+
+
+def _pages_by(engine: render.Engine, docx: Path) -> int:
+    """Return how many pages ``engine`` makes of ``docx``, drawn in a work folder.
+
+    Only the conversion and Ghostscript's page count run: no characters are read.
+
+    Raises:
+        render.RenderError: The program is missing, timed out or failed.
+        OSError: The work folder or the file could not be used.
+
+    """
+    with work_folder(quiet_removal=True) as work:
+        if engine is render.Engine.ONLYOFFICE:
+            pdf = render.onlyoffice_to_pdf(docx, work)
+        else:
+            pdf = render.convert(docx, work, "pdf")
+        return render.page_count(pdf)
+
+
+def page_counts(docx: Path) -> str | None:
+    """Return a file's page count as the user will see it, or None when nothing can draw it.
+
+    OnlyOffice's count is given when OnlyOffice is installed, because that is where the
+    file is opened and printed. LibreOffice's is given beside it when the two disagree, and
+    alone, with a note, when OnlyOffice is missing. An engine that is missing, fails or
+    cannot use the disk is skipped; this never raises, because it runs after the files were
+    written.
+    """
+    counts: dict[render.Engine, int] = {}
+    for engine in (render.Engine.ONLYOFFICE, render.Engine.LIBREOFFICE):
+        try:
+            counts[engine] = _pages_by(engine, docx)
+        except (render.RenderError, OSError):
+            continue
+    only, libre = counts.get(render.Engine.ONLYOFFICE), counts.get(render.Engine.LIBREOFFICE)
+    if only is None and libre is None:
+        return None
+    if only is None:
+        return (
+            f"{libre} pages in LibreOffice (OnlyOffice gave no count, so this may differ "
+            "from what you print)"
+        )
+    if libre is not None and libre != only:
+        return f"{only} pages in OnlyOffice ({libre} in LibreOffice)"
+    return f"{only} pages in OnlyOffice"
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the service command's arguments to its parser."""
+    parser.add_argument(
+        "description", type=Path, metavar="<service.txt>", help="the service description"
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace an older build of a file, after copying it into _backups",
+    )
+    parser.add_argument(
+        "--discard-edits",
+        action="store_true",
+        help="with --overwrite: also replace a file edited by hand (it is backed up first)",
+    )
+    parser.add_argument(
+        "--hymnal",
+        metavar="<code>",
+        help="print hymnal numbers for this hymnal, such as TWC (overrides the service "
+        "description and the church's service-defaults.txt)",
+    )
+    parser.add_argument(
+        "--no-hymnal",
+        action="store_true",
+        help="print no hymnal numbers, whatever the service description or defaults file says",
+    )
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Check the flags, find the Songs folder, and run the service command.
+
+    Results go to standard output; stops, notes and errors go to standard error.
+    """
+    if args.discard_edits and not args.overwrite:
+        raise CommandError("--discard-edits needs --overwrite")
+    try:
+        root = profile.songs_root()
+    except ValueError as error:
+        raise CommandError(str(error)) from error
+    return run_service(
+        args.description,
+        root,
+        overwrite=args.overwrite,
+        discard_edits=args.discard_edits,
+        echo=print,
+        warn=lambda text: print(text, file=sys.stderr),
+        count_pages=page_counts,
+        hymnal=args.hymnal,
+        no_hymnal=args.no_hymnal,
+    )
+
+
+COMMAND = Command(
+    name="service",
+    summary="build a Sunday's combined chords file, lyrics file and song shortcuts",
+    description=(
+        "Read a service description and write, in its folder, the combined chords file, the "
+        "combined lyrics file and one shortcut per song. It never imports a song: a song "
+        "with no song source stops it. Nothing is replaced without --overwrite, and a file "
+        "edited by hand is not replaced even with --overwrite alone: that needs "
+        "--discard-edits too. Every replaced file, a shortcut that points elsewhere "
+        "included, is first copied into _backups. Hymnal numbers are printed only "
+        "when a hymnal is chosen, by the first of: --hymnal <code> or --no-hymnal; a "
+        "'hymnal: <code>' line in the service description; a 'hymnal: <code>' line in a "
+        "service-defaults.txt file in the service folder or the nearest folder above it; "
+        "otherwise none. 'hymnal: none' turns numbers off at that level."
+    ),
+    add_arguments=_add_arguments,
+    run=_run,
+)

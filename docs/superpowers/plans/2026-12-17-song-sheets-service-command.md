@@ -9441,7 +9441,7 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
   count and the skipped-row count the command reports, spot-check two rows, and fix the
   parser if they are wrong. If no saved page is available, record this check as pending
   under Resume State.
-- [ ] Move this plan to `docs/superpowers/plans/Implemented/` (the `/organize-docs` skill).
+- [x] Move this plan to `docs/superpowers/plans/Implemented/` (the `/organize-docs` skill).
 
 ## Self-review notes
 
@@ -9492,12 +9492,12 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 ## Resume State
 
 - **Last task done:** Task 14 (`3e96549`). All 14 tasks are ticked, each with its as-built
-  note. Checkboxes: 99/100 ticked.
-- **After the last task:** four of five boxes ticked: the whole suite (4,503 passed at
+  note. Checkboxes: 100/100 ticked.
+- **After the last task:** all five boxes ticked: the whole suite (4,503 passed at
   `22e596a`), lint, the real-service check (a scratch copy of the 2026-12-20 service; nothing
   in the user's folders was changed), and the real-page parser check (2026-12-18: three TWC
-  pages saved from hymnary.org, all 300 hymns read, none skipped). Open: moving this plan to
-  `Implemented/`.
+  pages saved from hymnary.org, all 300 hymns read, none skipped). This plan is filed under
+  `plans/Implemented/`.
 - **Branch review and fixes:** the review-will fleet's findings are in
   `reviews/2026-12-17-service-command-code-review/SUMMARY.md` (2 Important, 29 Minor, no
   Critical). All are fixed: pass A `9ea08e9..4f55601`, pass B `4f55601..3faf8ca`, pass C

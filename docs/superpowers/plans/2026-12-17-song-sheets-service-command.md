@@ -6087,7 +6087,7 @@ Rules (spec section 12.4, the `service` rows; decisions 3, 11 and 13):
   - `commands.service.page_counts(docx: Path) -> str | None`
   - `commands.service.COMMAND: Command`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add `pytestmark = pytest.mark.usefixtures("lorem_license")` after the imports: every run
 builds a footer, which needs the Lorem CCLI license (`tests/unit/conftest.py` offers the
@@ -7228,14 +7228,14 @@ class TestMain:
         assert (description.parent / CHORDS).is_file()
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_write.py -q --no-testmon`
 Expected: FAIL, `cannot import name 'State'`. These tests rely on two strings in
 Task 11's `default_lines` (`reading Lorem 1:2, 6 ESV` and `item Prayer Time`); a change to
 them there needs the same change in `change_the_inputs` and `change_the_chords_only`.
 
-- [ ] **Step 3: Write the second half of `src/songsheets/commands/service.py`**
+- [x] **Step 3: Write the second half of `src/songsheets/commands/service.py`**
 
 Task 11 already imports `dataclass`, `Planned`, `read_docx`, `DocxError`, `CommandError`
 and `from songsheets import chordpro`; add (ruff's isort fixes the order): `argparse`, `enum`,
@@ -7628,20 +7628,20 @@ The command's own help text keeps `--hymnal` out of its first sentences on purpo
 precedence test cuts every document at its first `--hymnal` and then expects "service
 description" and "service-defaults.txt" after it, in that order.
 
-- [ ] **Step 4: Register the command**
+- [x] **Step 4: Register the command**
 
 In `src/songsheets/cli.py`: import `service` beside `check` and `paragraphs` and add
 `service.COMMAND` to `COMMANDS`, after `paragraphs.COMMAND`. `tests/unit/test_cli.py` does
 not list command names, so it needs no change (`TestMain.test_the_service_command_is_registered`
 covers the registration).
 
-- [ ] **Step 5: Run the unit tests to see them pass**
+- [x] **Step 5: Run the unit tests to see them pass**
 
 Run: the Step 2 command, and the CLI's own tests:
 `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_write.py tests/unit/test_cli.py -q --no-testmon`
 Expected: all pass (the CLI tests are only run to see that a new command breaks nothing).
 
-- [ ] **Step 6: Write the rendered end-to-end test**
+- [x] **Step 6: Write the rendered end-to-end test**
 
 `tests/integration/test_command_service_rendered.py`:
 
@@ -7700,13 +7700,13 @@ class TestSheetsService:
 `Report.findings` is a tuple (`songsheets.check.Report`), so it is compared with `()`;
 `count_pages` is `songsheets.commands.check.count_pages`, which returns an `int`.
 
-- [ ] **Step 7: Run it**
+- [x] **Step 7: Run it**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_command_service_rendered.py -q --no-testmon`
 Expected: all pass. A rule the checker reports here is a real fault in Task 7 or Task 8:
 fix the builder, not the test.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/songsheets/commands/service.py src/songsheets/cli.py tests/unit/test_command_service_write.py tests/integration/test_command_service_rendered.py
@@ -7717,6 +7717,8 @@ git commit -m "feat(service): add sheets service, which never replaces a hand ed
 ```
 
 ---
+
+> **As built (`50a1c04`):** diverged — a target that cannot be read is State.UNREADABLE and always stops the run, whatever the flags; replace_with_backup takes expected= and refuses a file changed since it was judged; the shortcut replace test compares targets, not bytes (shortcut bytes are not stable); reason: Task 12 opus review (controller ruling: the plan's 'a stop writes nothing' governs).
 
 ### Task 13: The spec and the README
 
@@ -9479,6 +9481,7 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 |---|---|---|
 | 2 | `ff7e963` | record_written uses BACKUPS_FOLDER, raises WriteError instead of rewriting when an existing written.json cannot be read (a missing or corrupt one is still replaced), and has three more tests; reason: Minor findings of the Task 2 review, controller ruling (fix minors now). |
 | 9 | `217b744` | docx_io's reader now counts page headers under left_behind['headers'], and document_difference compares whole documents (existing == built); reason: Task 9 opus review found a hand-added page header read as 'the same' (controller ruling: fix in docx_io). |
+| 12 | `50a1c04` | a target that cannot be read is State.UNREADABLE and always stops the run, whatever the flags; replace_with_backup takes expected= and refuses a file changed since it was judged; the shortcut replace test compares targets, not bytes (shortcut bytes are not stable); reason: Task 12 opus review (controller ruling: the plan's 'a stop writes nothing' governs). |
 
 ## Resume State
 

@@ -3972,7 +3972,7 @@ A combined file is compared from its content instead.
     the build has). Task 12 prints a legend saying so.
   - `compare.document_difference(existing: Document, built: Document) -> Difference`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 """Tests for telling whether an existing file is the document about to be written."""
@@ -4211,12 +4211,12 @@ class TestRealCombinedFiles:
         assert difference.lines == ()
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compare_documents.py -q --no-testmon`
 Expected: FAIL, `cannot import name 'document_difference'`.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 Add to `src/songsheets/compare.py`:
 
@@ -4276,7 +4276,7 @@ build is the reference and the existing file is the sheet, so `lines_added` and
 `lines_removed` are lines only the build has, numbered in the build (`Comparison`'s own
 docstring says the same). Text rows have no chords, so only the line notes appear.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: the Step 2 command. Expected: all pass. The first test also proves the round trip
 `from_bytes(to_bytes(document)) == document` for a document with a footer, and
@@ -4285,7 +4285,7 @@ breaks, empty spacer lines, superscript verse numbers, a 6 pt footer, 160/240 sp
 one fails, the fault is in `docx_io` and is fixed there, with a test in
 `tests/unit/test_docx_io.py`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compare.py tests/unit/test_compare_documents.py
@@ -4296,6 +4296,8 @@ git commit -m "feat(compare): judge a combined file the same from its content"
 ```
 
 ---
+
+> **As built (`217b744`):** diverged — docx_io's reader now counts page headers under left_behind['headers'], and document_difference compares whole documents (existing == built); reason: Task 9 opus review found a hand-added page header read as 'the same' (controller ruling: fix in docx_io).
 
 ### Task 10: The hymnal setting
 
@@ -9472,6 +9474,7 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 | Task | SHA | Divergence |
 |---|---|---|
 | 2 | `ff7e963` | record_written uses BACKUPS_FOLDER, raises WriteError instead of rewriting when an existing written.json cannot be read (a missing or corrupt one is still replaced), and has three more tests; reason: Minor findings of the Task 2 review, controller ruling (fix minors now). |
+| 9 | `217b744` | docx_io's reader now counts page headers under left_behind['headers'], and document_difference compares whole documents (existing == built); reason: Task 9 opus review found a hand-added page header read as 'the same' (controller ruling: fix in docx_io). |
 
 ## Resume State
 

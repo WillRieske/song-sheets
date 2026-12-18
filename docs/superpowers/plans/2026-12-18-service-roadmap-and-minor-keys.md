@@ -1178,7 +1178,7 @@ git commit -m "feat(compose): print a minor key-change cue for minor service key
 - Produces: `RoadmapDrop(names: tuple[str, ...], notes: tuple[str, ...])` (frozen);
   `unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> RoadmapDrop`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In the module's import from `songsheets.compose.roadmap`, add `RoadmapDrop` after
 `Resolver` and `unnamed_sections` after `split_blocks`. Put these constants directly after
@@ -1283,12 +1283,12 @@ first chorus is skipped, so the first chorus is the one no token names. Without
 `skipped=` in the `Resolver` call the result would be `("Chorus#2",)`: the row is what
 keeps decision D27 (a bare `Chorus` still means the first written chorus) tested.
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: collection error, `cannot import name 'RoadmapDrop'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `compose/roadmap.py`, the import from `songsheets.compose.sections` becomes
 `check_repeated_labels, groups, removed_groups, section_names, sections, skipped_sections,
@@ -1344,12 +1344,12 @@ def unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> Ro
 (`Found.group` is the group's first section, as `groups(song)[index]` is, so the two
 compare directly; `_note_unnamed` relies on the same.)
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_roadmap.py -q --no-testmon`
 Expected: all pass.
 
-- [ ] **Step 5: Lint and commit**
+- [x] **Step 5: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
@@ -1362,6 +1362,8 @@ git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
 ```bash
 git commit -m "feat(compose): list the sections a service road map leaves out"
 ```
+
+> **As built (`d7bb9bc`):** matches plan.
 
 ### Task 6: The service command uses the road map, minor keys and the marker
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+import stat
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -14,6 +16,7 @@ from songsheets import cli, files, render
 from songsheets.commands import CommandError
 from songsheets.commands import service as service_module
 from songsheets.commands.service import (
+    Judged,
     Planned,
     State,
     judge,
@@ -107,6 +110,16 @@ def backups_in(description: Path) -> list[str]:
     """Return the sorted names in the service folder's ``_backups`` folder."""
     folder = description.parent / "_backups"
     return sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
+
+
+@contextmanager
+def read_only(path: Path) -> Iterator[None]:
+    """Make ``path`` Read-only for the block, and writable again after it."""
+    path.chmod(stat.S_IREAD)
+    try:
+        yield
+    finally:
+        path.chmod(stat.S_IWRITE)
 
 
 def a_shortcut(description: Path, root: Path) -> Planned:
@@ -338,7 +351,7 @@ class TestRunService:
     def test_a_readable_file_the_tool_never_wrote_counts_as_hand_edited(
         self, tmp_path: Path
     ) -> None:
-        """When a differing Word file has no record, run_service with --overwrite keeps it.
+        """When a differing file has no record, run_service with --overwrite should keep it.
 
         Function under test: :func:`songsheets.commands.service.run_service`
         """
@@ -720,6 +733,132 @@ class TestRunService:
         assert (description.parent / LYRICS).is_file()
         assert files.judge_written(description.parent / CHORDS) is files.Written.UNCHANGED
 
+    def test_a_read_only_file_stops_the_run_before_any_file_is_replaced(
+        self, tmp_path: Path
+    ) -> None:
+        """When the second of two stale files is Read-only, run_service should write nothing.
+
+        The first file must not be replaced and then the run stop at the second: the folder
+        would hold a new chords file beside an old lyrics file (spec section 4.3).
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        run(description, tmp_path)
+        change_the_inputs(description)
+        chords, lyrics = description.parent / CHORDS, description.parent / LYRICS
+        before = (chords.read_bytes(), lyrics.read_bytes())
+        backups = backups_in(description)
+
+        # Act
+        with read_only(lyrics):
+            code, said = run(description, tmp_path, overwrite=True)
+
+        # Assert
+        assert code == 1
+        assert (chords.read_bytes(), lyrics.read_bytes()) == before
+        assert backups_in(description) == backups
+        assert any(LYRICS in line and "read-only" in line for line in said)
+        assert said[-1] == "nothing was written"
+
+    def test_a_read_only_file_is_reported_by_the_flag_rule_first_without_overwrite(
+        self, tmp_path: Path
+    ) -> None:
+        """When a stale file is Read-only and --overwrite is not given, the stop asks for it.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        run(description, tmp_path)
+        change_the_inputs(description)
+
+        # Act
+        with read_only(description.parent / LYRICS):
+            code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 1
+        assert any("--overwrite" in line for line in said)
+        assert not any("read-only" in line for line in said)
+
+    def test_a_folder_that_cannot_be_listed_stops_the_run_without_a_traceback(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the lock check cannot list the folder, run_service should write nothing.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        real_iterdir = Path.iterdir
+
+        def unreadable(self: Path) -> Iterator[Path]:
+            if self == description.parent:
+                raise PermissionError("lorem folder gone")
+            return real_iterdir(self)
+
+        monkeypatch.setattr(Path, "iterdir", unreadable)
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 1
+        assert not (description.parent / CHORDS).exists()
+        assert any("lorem folder gone" in line for line in said)
+        assert said[-1] == "nothing was written"
+
+    def test_a_folder_that_stops_listing_mid_run_says_what_was_written(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When listing fails during the writes, run_service should stop and say what was done.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        real = files.ensure_unlocked
+        calls: list[object] = []
+
+        def fails_on_the_third_call(targets: object) -> None:
+            calls.append(targets)
+            if len(calls) == 3:
+                raise OSError("lorem folder gone")
+            real(targets)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(files, "ensure_unlocked", fails_on_the_third_call)
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 1
+        assert (description.parent / CHORDS).is_file()
+        assert f"stopped at {LYRICS}: lorem folder gone" in said
+        assert said[-1] == f"already written in this run: {CHORDS}"
+
+    def test_a_run_that_cannot_count_pages_says_so(self, tmp_path: Path) -> None:
+        """When no engine gives a page count, run_service should say so for each Word file.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        code, said = run(description, tmp_path, count_pages=lambda docx: None)
+
+        # Assert
+        assert code == 0
+        expected = "no page count (OnlyOffice and LibreOffice gave none)"
+        assert [line for line in said if "no page count" in line] == [
+            f"{CHORDS}: {expected}",
+            f"{LYRICS}: {expected}",
+        ]
+
     def test_a_stop_names_each_file_and_prints_a_legend_and_differences(
         self, tmp_path: Path
     ) -> None:
@@ -944,6 +1083,45 @@ class TestJudge:
         assert judged.state is State.STALE
         assert judged.compared
         assert judged.differences
+
+    def test_a_stale_read_only_file_says_why_a_replace_would_be_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """When a file to replace is Read-only, judge should keep its state and give the reason.
+
+        Function under test: :func:`songsheets.commands.service.judge`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        run(description, tmp_path)
+        change_the_inputs(description)
+        planned = plan_service(description, tmp_path / "Songs").files[0]
+
+        # Act
+        with read_only(planned.target):
+            judged = judge(planned)
+
+        # Assert
+        assert judged.state is State.STALE
+        assert judged.refused is not None
+        assert "read-only" in judged.refused
+
+    @pytest.mark.parametrize("state", [State.STALE, State.EDITED, State.ELSEWHERE])
+    def test_a_replaceable_judgment_without_its_bytes_is_refused(
+        self, tmp_path: Path, state: State
+    ) -> None:
+        """When a replaceable Judged has no ``existing`` bytes, constructing it should fail.
+
+        Without them the replace could not refuse a file that changed after it was judged.
+
+        Function under test: :class:`songsheets.commands.service.Judged`
+        """
+        # Arrange
+        planned = Planned(tmp_path / "lorem.docx", b"", None)
+
+        # Act & Assert
+        with pytest.raises(ValueError, match="needs its bytes"):
+            Judged(planned, state)
 
     def test_a_readable_file_that_was_edited_is_hand_edited(self, tmp_path: Path) -> None:
         """When a recorded file was changed after it was written, judge should say EDITED.

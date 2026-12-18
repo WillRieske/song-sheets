@@ -7,6 +7,7 @@ the test's own temp folder, so a real file on the machine cannot change a result
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -98,6 +99,16 @@ def write_chart(description: Path, document: Document) -> None:
     """Save ``document`` in the first song's folder as the chart that ``chart: alt`` finds."""
     folder = songs_of(description) / FIRST_SONG
     (folder / f"{FIRST_SONG} - G alt.docx").write_bytes(to_bytes(document))
+
+
+def chart_song_lines(option: str) -> list[str]:
+    """Return a description of one song with ``chart: alt`` and ``option`` after it."""
+    return ["date: 2026-01-04", "", f"song {FIRST_SONG} | key G | chart: alt {option}".rstrip()]
+
+
+def remove_source(description: Path) -> None:
+    """Delete the first song's song source, as for a song that was never imported."""
+    (songs_of(description) / FIRST_SONG / f"{FIRST_SONG}.cho").unlink()
 
 
 class TestPlanService:
@@ -230,7 +241,9 @@ class TestPlanService:
             plan_of(description)
 
     def test_the_printed_title_comes_from_the_song_source(self, tmp_path: Path) -> None:
-        """When a source's {title} differs from its folder name, both files print the title.
+        """When a source's {title} differs from its folder name, plan_service should print it.
+
+        Both combined files print the title, never the folder name.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -466,6 +479,106 @@ class TestPlanService:
             for note in plan.notes
         )
 
+    def test_a_chart_song_with_no_source_and_a_hymnal_number_builds(self, tmp_path: Path) -> None:
+        """When a chart: song has no song source and a number, plan_service should still build.
+
+        The chart is pasted, and the lyrics file's title-and-number line takes its title from
+        the song folder's name.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| hymnal 133"))
+        write_chart(description, lorem_chart())
+        remove_source(description)
+
+        # Act
+        plan = plan_of(description, hymnal="TWC")
+
+        # Assert
+        assert any(text.startswith("Pasted Lorem") for text in printed_of(plan, 0))
+        assert f"{FIRST_SONG}  #133" in printed_of(plan, 1)
+        assert plan.files[-1].shortcut_target == songs_of(description) / FIRST_SONG
+
+    def test_a_chart_song_with_no_source_whose_words_are_needed_names_the_song(
+        self, tmp_path: Path
+    ) -> None:
+        """When a chart: song with no source must print its words, plan_service should say so.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines(""))
+        write_chart(description, lorem_chart())
+        remove_source(description)
+
+        # Act & Assert
+        with pytest.raises(
+            CommandError, match=r"song 1, .*needs a song source for its words in the lyrics file"
+        ):
+            plan_of(description)
+
+    @pytest.mark.parametrize(
+        "lyrics_line",
+        [
+            pytest.param("lyrics-file: none", id="no lyrics file"),
+            pytest.param("lyrics-file: skip last 1 song", id="in the skipped tail"),
+        ],
+    )
+    def test_a_chart_song_with_no_source_that_is_not_in_the_lyrics_file_builds(
+        self, tmp_path: Path, lyrics_line: str
+    ) -> None:
+        """When a chart: song with no source is not in the lyrics file, plan_service builds.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(
+            tmp_path,
+            lines=[
+                "date: 2026-01-04",
+                lyrics_line,
+                "",
+                f"song {SECOND_SONG} | key G",
+                f"song {FIRST_SONG} | key G | chart: alt",
+            ],
+        )
+        write_chart(description, lorem_chart())
+        remove_source(description)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert any(text.startswith("Pasted Lorem") for text in printed_of(plan, 0))
+
+    @pytest.mark.parametrize(
+        ("make_bad", "name"),
+        [
+            pytest.param(lambda path: path.write_text("{title: Lorem", encoding="utf-8"), ".cho"),
+            pytest.param(lambda path: path.write_bytes(b"not a word file"), ".docx"),
+        ],
+        ids=["an unparseable song source", "a chart that is not a Word file"],
+    )
+    def test_a_song_file_that_cannot_be_read_names_the_song(
+        self, tmp_path: Path, make_bad: Callable[[Path], object], name: str
+    ) -> None:
+        """When a song's source or pasted chart cannot be read, plan_service names its line.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| hymnal 133"))
+        write_chart(description, lorem_chart())
+        folder = songs_of(description) / FIRST_SONG
+        make_bad(
+            folder / f"{FIRST_SONG}.cho" if name == ".cho" else folder / "Dolor Sit - G alt.docx"
+        )
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"song 1, "):
+            plan_of(description)
+
     @pytest.mark.parametrize(
         ("option", "with_chart", "expected"),
         [
@@ -585,6 +698,10 @@ class TestPlanServiceIndex:
         assert not any(text.endswith("  #2") for text in texts(from_bytes(plan.files[1].data)))
         assert any("might be hymn 2" in note for note in plan.notes)
         assert any("{meta: hymnal TWC 2}" in note for note in plan.notes)
+        # Only the first two words of the first line may be quoted (rule 7.1).
+        note = next(note for note in plan.notes if "might be hymn 2" in note)
+        assert "Consectetur adipiscing..." in note
+        assert "adipiscing elit" not in note
 
     def test_a_title_that_starts_two_first_lines_gets_a_note_listing_them(
         self, tmp_path: Path
@@ -606,7 +723,27 @@ class TestPlanServiceIndex:
         plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
 
         # Assert
-        assert any("more than one hymn" in note for note in plan.notes)
+        note = next(note for note in plan.notes if "more than one hymn" in note)
+        assert "1 (Lorem ipsum...)" in note
+        assert "3 (Lorem ipsum...)" in note
+        assert "dolor sit" not in note
+
+    def test_a_title_in_no_index_row_adds_no_note(self, tmp_path: Path) -> None:
+        """When a title matches no index row, plan_service should print no number and say nothing.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[0], "Sed Do Eiusmod Tempor")
+        write_index(tmp_path, "TWC", "7\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert not any("hymn" in note for note in plan.notes)
+        assert not any(text.endswith("  (7)") for text in texts(from_bytes(plan.files[0].data)))
 
     def test_a_number_on_the_service_line_wins_over_the_index(self, tmp_path: Path) -> None:
         """When the service line has a number, plan_service should keep it and say nothing.

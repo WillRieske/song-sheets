@@ -515,6 +515,45 @@ def _keep_attributes(target: Path, old_attributes: int) -> None:
         )
 
 
+def _read_only_reason(target: Path) -> str | None:
+    """Return why ``target`` is refused for being read-only, or None when it is not."""
+    try:
+        attributes = target.stat().st_file_attributes
+    except OSError:
+        return None
+    if attributes & stat.FILE_ATTRIBUTE_READONLY:
+        return (
+            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
+            "file's Properties to replace it"
+        )
+    return None
+
+
+def _backups_reason(target: Path) -> str | None:
+    """Return why no backup of ``target`` can go in ``_backups``, or None when one can."""
+    backups = target.parent / BACKUPS_FOLDER
+    try:
+        unusable = backups.exists() and not backups.is_dir()
+    except OSError:
+        return None
+    if unusable:
+        return _backup_failed(target, f"{BACKUPS_FOLDER} is here but is not a folder")
+    return None
+
+
+def refusal(target: Path) -> str | None:
+    """Return why replacing ``target`` would be refused before anything is written, or None.
+
+    These are the refusals :func:`replace_with_backup` makes from the file's state alone, so
+    a command can find them for every file before it replaces the first: ``target`` is
+    read-only (set on purpose to protect a finished copy), or the ``_backups`` folder beside it
+    is a file. A lock file, a change since the file was judged and a failure while writing can
+    only be found at the write. A missing or unreadable ``target`` gives None;
+    :func:`replace_with_backup` reports that itself.
+    """
+    return _read_only_reason(target) or _backups_reason(target)
+
+
 def replace_with_backup(
     target: Path,
     data: bytes,
@@ -529,7 +568,8 @@ def replace_with_backup(
        and None is returned. (A command that compares Word sheets by rendering them does
        that before calling this.) If ``expected`` is given and ``target`` holds other bytes,
        it changed since the caller judged it: that is refused, before any backup or write.
-       A read-only ``target`` is refused here, before any backup.
+       A read-only ``target``, or a ``_backups`` that is a file, is refused here (:func:`refusal`),
+       before any backup.
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
@@ -556,13 +596,18 @@ def replace_with_backup(
         FileLockedError: a lock file sits beside ``target``; no backup is made.
         FileSafetyError: ``target`` does not exist (a missing file is written with
             :func:`write_new`).
-        BackupError: the backup could not be made; nothing is written.
-        WriteError: ``expected`` was given and ``target`` no longer holds those bytes
-            (nothing is written and no backup is made). Or ``target`` is read-only, or could
-            not be read or replaced (it may be open in an editor); it is unchanged and no
-            backup is left. Or ``target`` changed while
-            it was being read (no backup is made) or while it was being replaced (the backup
-            is kept); either way it is as the other program left it.
+        BackupError: the backup could not be made, or ``_backups`` is a file
+            (:func:`refusal`); nothing is written.
+        WriteError: Nothing was written, for one of these causes:
+
+            - ``expected`` was given and ``target`` no longer holds those bytes (no backup is
+              made).
+            - ``target`` is read-only (:func:`refusal`; no backup is made).
+            - ``target`` could not be read or replaced (it may be open in an editor); it is
+              unchanged and no backup is left.
+            - ``target`` changed while it was being read (no backup is made) or while it was
+              being replaced (the backup is kept); either way it is as the other program left
+              it.
 
     """
     ensure_unlocked([target])
@@ -570,7 +615,6 @@ def replace_with_backup(
         # Stat before reading: a change during the read then shows up as a mismatch later.
         info = target.stat()
         existing = target.read_bytes()
-        read_only = bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
         # Stat again: bytes read while the file was changing may not be the earlier version.
         _unchanged_check(target, _stat_signature(info))()
     except _TargetChangedError as error:
@@ -593,11 +637,10 @@ def replace_with_backup(
             f"{target.name} changed after it was checked; nothing was written. "
             "Run the command again."
         )
-    if read_only:
-        raise WriteError(
-            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
-            "file's Properties to replace it"
-        )
+    if (reason := _read_only_reason(target)) is not None:
+        raise WriteError(reason)
+    if (reason := _backups_reason(target)) is not None:
+        raise BackupError(reason)
     backup = _store_backup(target, existing, datetime.now() if now is None else now)
     try:
         temp = _write_temp(target.parent, data)
@@ -798,7 +841,13 @@ def _read_record(target: Path) -> dict[str, str]:
     """Return the record covering ``target``; empty when there is none or it cannot be read."""
     try:
         return _load_record(target)
-    except OSError:
+    except OSError as error:
+        _log.warning(
+            "the record of written files beside %s cannot be read, so it is treated as "
+            "edited by hand: %s",
+            target.name,
+            error,
+        )
         return {}
 
 

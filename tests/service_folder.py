@@ -1,6 +1,6 @@
 """A Lorem service folder for tests: a description, a notes file and a Songs tree.
 
-Tasks 12 and 14 edit the ``default_lines`` strings (the readings, the sections, the
+The tests edit the ``default_lines`` strings (the readings, the sections, the
 ``hymnal 133`` option): change them there, not in a copy.
 """
 

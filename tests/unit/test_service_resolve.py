@@ -152,6 +152,29 @@ class TestResolve:
             "line 6: Lorem Ipsum: no chart's name carries the note 'alt. 9'",
         )
 
+    def test_a_chart_song_with_no_source_resolves_without_one(
+        self, songs: Path, service_folder: Path
+    ) -> None:
+        """When a chart: song has no song source, resolve should leave its source None.
+
+        Its chart is pasted, so the source is not needed to find the song. Its shortcut
+        opens the song folder.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        folder = songs / "Christmas songs" / "Amet Consectetur"
+        (folder / "Amet Consectetur.cho").unlink()
+
+        # Act
+        resolved = resolved_service(songs, service_folder)
+
+        # Assert
+        amet = resolved.songs[3]
+        assert amet.source is None
+        assert amet.chart == folder / "Amet - C alt. 2.docx"
+        assert planned_shortcuts(resolved)[3].target == folder
+
     def test_notes_file_missing(self, songs: Path, service_folder: Path) -> None:
         """When a bare notes file name is not found, resolve should say it looked in the folder.
 

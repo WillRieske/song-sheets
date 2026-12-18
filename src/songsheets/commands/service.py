@@ -11,13 +11,13 @@ from pathlib import Path
 
 from songsheets import chordpro, files, profile, render
 from songsheets.commands import Command, CommandError
+from songsheets.commands.check import count_pages as count_pages_with
 from songsheets.compare import document_difference
 from songsheets.compose import ComposeError, slide_lyrics
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
-from songsheets.render.process import work_folder
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
 from songsheets.service.hymnal_index import Hymn, find, index_path, opening, read_index
@@ -74,7 +74,7 @@ def _read_hymns(songs_root: Path, choice: Choice, notes: list[str]) -> tuple[Hym
 
 def _number_from_index(
     entry: SongEntry,
-    source: chordpro.Song,
+    source: chordpro.Song | None,
     code: str,
     hymns: tuple[Hymn, ...],
     notes: list[str],
@@ -84,7 +84,8 @@ def _number_from_index(
     The run proposes and never writes: a number taken from the index comes with the line to
     add to the song source, and a title that only starts a first line comes with a guess.
     """
-    match = find((source.title or "").strip() or entry.name, hymns)
+    title = (source.title or "").strip() if source is not None else ""
+    match = find(title or entry.name, hymns)
     where = f"song {entry.number}, {entry.name}"
     if match.number is not None:
         notes.append(
@@ -104,7 +105,7 @@ def _number_from_index(
 
 def _number_for(
     entry: SongEntry,
-    source: chordpro.Song,
+    source: chordpro.Song | None,
     choice: Choice,
     hymns: tuple[Hymn, ...],
     notes: list[str],
@@ -115,7 +116,8 @@ def _number_for(
     reported, not used. With one chosen, the service line's number comes first, then the
     song source's ``{meta: hymnal <CODE> <n>}`` line, then the hymnal's index, by an exact
     match of the song's title to a hymn's first line. A song with none of these is not in the
-    hymnal.
+    hymnal. A song with no source (a ``chart:`` song) has no ``{meta: hymnal ...}`` line and
+    is looked up in the index by its name.
     """
     if choice.code is None:
         if entry.hymnal is not None:
@@ -126,10 +128,12 @@ def _number_for(
         return None
     if entry.hymnal is not None:
         return entry.hymnal
-    try:
-        number = song_number(source, choice.code)
-    except HymnalError as error:
-        raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
+    number = None
+    if source is not None:
+        try:
+            number = song_number(source, choice.code)
+        except HymnalError as error:
+            raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
     if number is not None or not hymns:
         return number
     return _number_from_index(entry, source, choice.code, hymns, notes)
@@ -177,12 +181,21 @@ def _song_part(
     number, so that title-and-number line is printed even for a hymn in the skipped tail
     of ``lyrics-file: skip last N songs``: only the words follow ``skip last N``. A pasted
     chart is pasted as it is and is not given the number; a note says so.
+
+    A ``chart:`` song may have no song source: its chart is pasted, and the song folder's name
+    gives the title of its title-and-number line. The lyrics file needs the source only when
+    it must print the song's words.
     """
     entry = song.entry
     try:
-        source = chordpro.read_file(song.source)
+        source = None if song.source is None else chordpro.read_file(song.source)
         number = _number_for(entry, source, choice, hymns, notes)
         print_words = in_lyrics_file and number is None
+        if print_words and source is None:
+            raise CommandError(
+                f"song {entry.number}, {entry.name}: needs a song source for its words in the "
+                "lyrics file; import one first"
+            )
         if song.chart is not None:
             built = pasted_chart(read_docx(song.chart), song.chart.name)
             if number is not None:
@@ -192,16 +205,19 @@ def _song_part(
                 )
         else:
             cues = tuple(cue for cue in (entry.capo_cue, entry.note) if cue)
+            assert source is not None  # only a ``chart:`` song may have no source
             built = packet_chart(
                 source, entry.chart_keys, skip=entry.skip, hymnal=number, cues=cues
             )
         lyrics = None
         if print_words:
+            assert source is not None  # checked above
             lyrics = slide_lyrics(source, skip=entry.skip, with_license=False).document
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
         raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
     notes.extend(f"song {entry.number}, {entry.name}: {note}" for note in built.notes)
-    title = (source.title or "").strip() or entry.name
+    title = (source.title or "").strip() if source is not None else ""
+    title = title or (entry.name if source is not None else song.folder.name)
     return SongPart(replace(entry, name=title, hymnal=number), built.document, lyrics)
 
 
@@ -215,7 +231,8 @@ def _parts(
             numbered = read_notes(resolved.readings_from).paragraphs
         except NotesError as error:
             raise CommandError(str(error)) from error
-    with_words = {id(song) for song in resolved.lyrics_songs}
+    words_for = len(resolved.lyrics_songs)
+    seen = 0
     parts: list[SectionPart | SongPart] = []
     for item in resolved.items:
         if isinstance(item, ServiceSection):
@@ -223,7 +240,8 @@ def _parts(
             texts = _reading_paragraphs(reading, numbered) if reading is not None else ()
             parts.append(SectionPart(item, texts))
         else:
-            parts.append(_song_part(item, id(item) in with_words, choice, hymns, notes))
+            parts.append(_song_part(item, seen < words_for, choice, hymns, notes))
+            seen += 1
     return parts
 
 
@@ -302,6 +320,10 @@ class State(enum.Enum):
     UNREADABLE = "there, but it cannot be read"
 
 
+_REPLACEABLE = frozenset({State.STALE, State.EDITED, State.ELSEWHERE})
+"""The states a run replaces, when the flags allow it; each keeps the bytes it judged."""
+
+
 @dataclass(frozen=True)
 class Judged:
     """A planned file, its state, and why it is in that state.
@@ -311,7 +333,14 @@ class Judged:
     sentence: where a shortcut points, why a file cannot be read, or what a file that is
     "the same" by content holds that the comparison cannot see. ``existing`` holds the bytes
     that were judged, for a file that may be replaced (STALE, EDITED, ELSEWHERE), so the
-    replacement can refuse if the file changed since.
+    replacement can refuse if the file changed since; a judgment in one of those states
+    without it is a programming error and is refused. ``refused`` is why a replace would be
+    refused before any write (:func:`songsheets.files.refusal`, such as a Read-only file), so
+    the run can stop before it writes anything.
+
+    Raises:
+        ValueError: The state is STALE, EDITED or ELSEWHERE and ``existing`` is None.
+
     """
 
     planned: Planned
@@ -319,6 +348,12 @@ class Judged:
     differences: tuple[str, ...] = ()
     compared: bool = False
     existing: bytes | None = None
+    refused: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a replaceable judgment that does not hold the bytes that were judged."""
+        if self.state in _REPLACEABLE and self.existing is None:
+            raise ValueError(f"{self.planned.target.name}: a file to replace needs its bytes")
 
 
 def judge(planned: Planned) -> Judged:
@@ -336,13 +371,17 @@ def judge(planned: Planned) -> Judged:
     Returns:
         The judgment. A file or folder that cannot be read is UNREADABLE, with the reason
         as its one sentence: it never raises ``OSError``, and :func:`run_service` stops on
-        it whatever the flags, so nothing is written around it and no traceback is shown.
+        it whatever the flags, so nothing is written around it and no traceback is shown. A
+        file that would be replaced but would be refused (``refused``) stops the run too.
 
     """
     try:
-        return _judge(planned)
+        judged = _judge(planned)
     except OSError as error:
         return Judged(planned, State.UNREADABLE, (f"it cannot be read: {error}",))
+    if judged.state in _REPLACEABLE:
+        return replace(judged, refused=files.refusal(planned.target))
+    return judged
 
 
 def _judge(planned: Planned) -> Judged:
@@ -388,7 +427,9 @@ def _blocked(judged: Judged, overwrite: bool, discard_edits: bool) -> str | None
 
     One message covers a file edited since it was written and a file no command wrote.
     A file that cannot be read stops the run whatever the flags: it cannot be compared or
-    backed up, so writing around it would break "a stop writes nothing".
+    backed up, so writing around it would break "a stop writes nothing". So does a file that
+    the flags allow replacing but that would be refused (Read-only): found here, it stops the
+    run before the first file is replaced.
     """
     name = judged.planned.target.name
     if judged.state is State.UNREADABLE:
@@ -412,6 +453,8 @@ def _blocked(judged: Judged, overwrite: bool, discard_edits: bool) -> str | None
             "this command. Carry the edits into the service description or the songs, then "
             "rerun with --overwrite --discard-edits to back it up and replace it."
         )
+    if judged.refused is not None:
+        return judged.refused
     return None
 
 
@@ -446,7 +489,7 @@ def _should_record(judged: Judged) -> bool:
 
     A written file does. A file that is the same only when its bytes are exactly the
     build's, and only when the record does not already say so; a file that is the same by
-    content with other bytes is not recorded (decision 13).
+    content with other bytes is not recorded (spec section 7.2).
     """
     if judged.planned.document is None:
         return False
@@ -485,13 +528,14 @@ def run_service(
     echoed is the hymnal used and where that choice came from, so a number that appears or
     is missing is never a surprise.
 
-    Every file is built and judged before anything is written; a file that may not be
-    replaced, a lock file or an unreadable file (a folder, a locked file; whatever the flags)
-    stops the run with nothing written. A
+    Every file is built and judged before anything is written. A file that may not be
+    replaced, a file that would be refused (Read-only), a lock file, and an unreadable file
+    (a folder, a locked file; whatever the flags) each stop the run with nothing written. A
     shortcut that points elsewhere stops it without ``overwrite`` and is replaced, after a
     backup, with it. A file is replaced only if it still holds the bytes that were judged.
-    After each write the Word file is recorded (decision 13 says which
-    files). Returns 0 when every file was written or was already the same, 1 on a stop.
+    After each write a Word file is recorded (spec section 7.2 says which files). A folder
+    that cannot be listed stops the run like a lock file. Returns 0 when every file was
+    written or was already the same, 1 on a stop.
 
     Raises:
         CommandError: The service cannot be read or built (from :func:`plan_service`).
@@ -519,6 +563,10 @@ def run_service(
         warn(str(error))
         warn("nothing was written")
         return 1
+    except OSError as error:
+        warn(f"could not look for lock files in the service folder: {error}")
+        warn("nothing was written")
+        return 1
     written: list[str] = []
     for item in judged:
         target, data = item.planned.target, item.planned.data
@@ -534,7 +582,7 @@ def run_service(
                 kept = f" (the old one is _backups/{backup.name})" if backup else ""
                 echo(f"wrote {target.name}{kept}")
                 written.append(target.name)
-        except files.FileSafetyError as error:
+        except (files.FileSafetyError, OSError) as error:
             warn(f"stopped at {target.name}: {error}")
             _say_written(warn, written)
             return 1
@@ -547,28 +595,13 @@ def run_service(
                 return 1
     for item in judged:
         if item.planned.document is not None:
+            name = item.planned.target.name
             counted = count_pages(item.planned.target)
-            if counted:
-                echo(f"{item.planned.target.name}: {counted}")
+            if counted is None:
+                warn(f"{name}: no page count (OnlyOffice and LibreOffice gave none)")
+            elif counted:
+                echo(f"{name}: {counted}")
     return 0
-
-
-def _pages_by(engine: render.Engine, docx: Path) -> int:
-    """Return how many pages ``engine`` makes of ``docx``, drawn in a work folder.
-
-    Only the conversion and Ghostscript's page count run: no characters are read.
-
-    Raises:
-        render.RenderError: The program is missing, timed out or failed.
-        OSError: The work folder or the file could not be used.
-
-    """
-    with work_folder(quiet_removal=True) as work:
-        if engine is render.Engine.ONLYOFFICE:
-            pdf = render.onlyoffice_to_pdf(docx, work)
-        else:
-            pdf = render.convert(docx, work, "pdf")
-        return render.page_count(pdf)
 
 
 def page_counts(docx: Path) -> str | None:
@@ -583,7 +616,7 @@ def page_counts(docx: Path) -> str | None:
     counts: dict[render.Engine, int] = {}
     for engine in (render.Engine.ONLYOFFICE, render.Engine.LIBREOFFICE):
         try:
-            counts[engine] = _pages_by(engine, docx)
+            counts[engine] = count_pages_with(docx, engine, quiet_removal=True)
         except (render.RenderError, OSError):
             continue
     only, libre = counts.get(render.Engine.ONLYOFFICE), counts.get(render.Engine.LIBREOFFICE)

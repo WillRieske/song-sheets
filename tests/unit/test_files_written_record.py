@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -51,21 +52,36 @@ class TestRecordWritten:
         # Assert
         assert judge_written(first) is Written.UNCHANGED
 
-    def test_a_second_record_replaces_the_first(self, tmp_path: Path) -> None:
-        """When a file is recorded again, record_written should keep only the newer bytes.
+    def test_a_second_record_covers_the_newer_bytes(self, tmp_path: Path) -> None:
+        """When a file is recorded again, record_written should record the newer bytes.
 
         Function under test: :func:`songsheets.files.record_written`
         """
         # Arrange
         target = written_file(tmp_path)
+        target.write_bytes(b"dolor sit")
 
         # Act
-        written_file(tmp_path, data=b"dolor sit")
+        record_written(target, b"dolor sit")
 
         # Assert
         assert judge_written(target) is Written.UNCHANGED
+
+    def test_a_second_record_forgets_the_older_bytes(self, tmp_path: Path) -> None:
+        """When a file is recorded again, record_written should no longer cover the old bytes.
+
+        Function under test: :func:`songsheets.files.record_written`
+        """
+        # Arrange
+        target = written_file(tmp_path)
+        record_written(target, b"dolor sit")
         target.write_bytes(DATA)
-        assert judge_written(target) is Written.EDITED
+
+        # Act
+        judged = judge_written(target)
+
+        # Assert
+        assert judged is Written.EDITED
 
     def test_a_corrupt_record_is_replaced_by_the_next_record(self, tmp_path: Path) -> None:
         """When the record cannot be read, record_written should write a good one.
@@ -236,6 +252,32 @@ class TestJudgeWritten:
 
         # Assert
         assert judged is Written.NEVER
+
+    def test_a_record_that_cannot_be_opened_counts_as_no_record_and_is_logged(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """When the record cannot be read, judge_written should say NEVER and log why.
+
+        Function under test: :func:`songsheets.files.judge_written`
+        """
+        # Arrange
+        target = written_file(tmp_path)
+        real_read_text = Path.read_text
+
+        def refuse(self: Path, *args: object, **kwargs: object) -> str:
+            if self.name == RECORD_NAME:
+                raise PermissionError("lorem held")
+            return real_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", refuse)
+
+        # Act
+        with caplog.at_level(logging.WARNING, logger="songsheets.files"):
+            judged = judge_written(target)
+
+        # Assert
+        assert judged is Written.NEVER
+        assert any("lorem held" in record.getMessage() for record in caplog.records)
 
     def test_a_missing_file_raises_oserror(self, tmp_path: Path) -> None:
         """When a recorded file is gone, judge_written should raise OSError.

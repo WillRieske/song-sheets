@@ -7738,7 +7738,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
 - Consumes: Task 12's `commands.service.COMMAND` (its `description`); Task 10's table and
   the three sentences under it.
 
-- [ ] **Step 1: Spec section 4.1 and section 6, the song source.**
+- [x] **Step 1: Spec section 4.1 and section 6, the song source.**
   1. Line 349, "**What the file must not hold:** hymnal numbers and service keys (they
      belong to a church or a Sunday, in the service description), and anything ...": change
      the start to "**What the file must not hold:** service keys (they belong to a Sunday,
@@ -7753,7 +7753,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
   3. In the table "How each part of the house format is written", add after the CCLI line
      row: "| Hymnal number | `{meta: hymnal CODE n}`, one line per hymnal the song is in (`CODE` is the hymnal's short code, compared without regard to capital letters); read only when that hymnal is chosen (section 4.4) |".
 
-- [ ] **Step 2: Section 4.3, the `service` row and the paragraph under the table.**
+- [x] **Step 2: Section 4.3, the `service` row and the paragraph under the table.**
   1. Make the row's first cell `sheets service <service.txt> [--overwrite]
      [--discard-edits] [--hymnal <code> | --no-hymnal]` and replace its text with: "Build the
      combined chords file, the combined lyrics file and the shortcuts. (The large print file
@@ -7770,7 +7770,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
      but is not recorded (section 7.2)." Under "there and different", add: "(for a Word
      file, only the lines that differ, with a legend of which side each is from)".
 
-- [ ] **Step 3: Section 7.2.** Add a bullet after the `--overwrite` steps: "**A hand edit
+- [x] **Step 3: Section 7.2.** Add a bullet after the `--overwrite` steps: "**A hand edit
   is recognized (added 2026-12-17).** Each command that writes a combined file records the
   SHA-256 of what it wrote in `_backups/written.json`. A file that differs from a new build
   is an *older build* when it still matches that record, and *edited by hand* when it does
@@ -7784,7 +7784,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
   rebuild was copied over a file the user had edited seconds before, twice; a backup
   existed both times and did not help, because nothing said an edit was there."
 
-- [ ] **Step 4: Section 4.4, the hymnal setting.** Replace the "Open point for the
+- [x] **Step 4: Section 4.4, the hymnal setting.** Replace the "Open point for the
   `service` plan" paragraph (the last paragraph of 4.4) with a `####` subsection headed
   exactly `#### Which hymnal, and when numbers print (decided 2026-12-17)` (Step 12's test
   finds it by those words), holding, in this order:
@@ -7817,7 +7817,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
   shows; the hymnal number is not added"; and add `hymnal:` to the grammar's list of line
   kinds and to the example description.
 
-- [ ] **Step 5: Section 4.4, readings and the combined files.**
+- [x] **Step 5: Section 4.4, readings and the combined files.**
   1. Add, after "What the combined lyrics file prints besides songs": "Every heading
      there is a paragraph of one line: a reading is its heading (reference and
      translation, bold) with no space after it, then its text as the next paragraph; with
@@ -7834,7 +7834,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
      paragraph, as the 2026-12-17 prototype made it; rules document 3A item 2 reads as two
      paragraphs. The rules document is final (decision D15), so the user settles which."
 
-- [ ] **Step 6: Section 4.4, "Fitting in two passes".** Add after the paragraph "The column
+- [x] **Step 6: Section 4.4, "Fitting in two passes".** Add after the paragraph "The column
   starts expected of the 2026-11-22 and 2026-12-06 files ..." (the last one before
   "Laying out the combined lyrics file"), as a new paragraph: "**Findings from the 2026-12-20 service, for the `fit` and large print
   plans.** (1) A last page holding one column of text that cannot reasonably be compacted
@@ -7847,7 +7847,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
   section may be set one point smaller to pull two hanging lines back. (6) A repeat cue
   joined to the chord line under it comes first on the line and may drop the word 'then'."
 
-- [ ] **Step 7: Sections 6, 9, 10 and 12.5: OnlyOffice, the Songs folder, and the
+- [x] **Step 7: Sections 6, 9, 10 and 12.5: OnlyOffice, the Songs folder, and the
   record.** Each of these says something this plan makes untrue; correct it in place.
   1. Section 10, the External programs bullet: add "OnlyOffice Desktop Editors
      (`x2t.exe`, found under `C:\Program Files\ONLYOFFICE\DesktopEditors\converter` or
@@ -7876,7 +7876,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
      unreliable and OnlyOffice's converter did not run (section 6).": replace the second
      sentence with "OnlyOffice's converter runs, but only the page count uses it."
 
-- [ ] **Step 8: Section 11's table, and the child-plans marker.**
+- [x] **Step 8: Section 11's table, and the child-plans marker.**
   1. The row "The combined chords file, the combined lyrics file and `sheets service` (no
      large print, no render-and-adjust fitting)" already names this plan with the state
      "Planned". Change the state to "Built" (this step runs after Task 12). Leave `fit`
@@ -7885,7 +7885,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
      `, 2026-12-17-song-sheets-service-command.md` before the closing `-->` (if it is not
      already there; it is bookkeeping and may have been done earlier).
 
-- [ ] **Step 9: Section 12.4.**
+- [x] **Step 9: Section 12.4.**
   1. Replace the three `hymnal` rows (`hymnal 140`, `hymnal 130` fits, `hymnal 130` too
      long) with: "Lorem service: a song with `hymnal 140` and no hymnal chosen | no number
      in either file; the run says the number was not printed"; "The same with `--hymnal
@@ -7918,7 +7918,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
        one line and a text paragraph; a hymnal song is a line of title and number; the
        footer holds the license line"
 
-- [ ] **Step 10: Key terms and section 14.**
+- [x] **Step 10: Key terms and section 14.**
   1. Key terms: add rows **Written record** (`_backups/written.json`: the SHA-256 of each
      combined file the tool last wrote), **Hand-edited file** (its bytes no longer match
      the record, or it has none), **Stale build** (it matches the record but differs from
@@ -7946,7 +7946,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
      from the findings at the end of section 4.4's 'Fitting in two passes'." Set "Last
      updated" to the day this task is done.
 
-- [ ] **Step 11: `README.md`.** Against the file as it is:
+- [x] **Step 11: `README.md`.** Against the file as it is:
   1. Status table, the "2–10" row: after "Built as commands: `sheets check` (...) and
      `sheets paragraphs` (a piece of step 5)" write "and `sheets service` (the rest of step
      5 that needs no column fitting: the combined chords and lyrics files and the
@@ -7982,7 +7982,7 @@ plan adds to. Each edit is in place and short. Line numbers below are the spec's
      the table "OnlyOffice is optional: `sheets service` takes each file's page count from
      it when it is installed."
 
-- [ ] **Step 12: One test that the three written orders agree.** Add
+- [x] **Step 12: One test that the three written orders agree.** Add
   `tests/unit/test_hymnal_precedence_documented.py`: it reads the hymnal part of the spec
   and of `README.md`, and the `service` command's `description`; it cuts each at its first
   `--hymnal` and asserts that each then names `--hymnal`, `service description` and
@@ -8053,7 +8053,7 @@ Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_
 Expected: 3 passed (the spec and README steps above must be done first; the README
 section and the spec subsection carry the words the test looks for).
 
-- [ ] **Step 13: Check the documents and commit**
+- [x] **Step 13: Check the documents and commit**
 
 Run: `uv run pre-commit run --files docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md README.md tests/unit/test_hymnal_precedence_documented.py`
 Expected: every hook passes (markdownlint, the song-words check, the private-terms check,
@@ -8079,6 +8079,8 @@ git commit -m "test: hold the hymnal setting's written order to the code's"
 ```
 
 ---
+
+> **As built (`c00ec4a`):** diverged — the spec also records the three rules the reviews added (an unreadable target stops the run; a file changed after judging is refused; page headers count as left behind), the 12.4 hymnal rows are one per source, and the precedence test bounds each text to its hymnal section; reason: Task 12 and Task 13 reviews.
 
 ### Task 14: A hymnal's index from hymnary.org
 
@@ -9482,6 +9484,7 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 | 2 | `ff7e963` | record_written uses BACKUPS_FOLDER, raises WriteError instead of rewriting when an existing written.json cannot be read (a missing or corrupt one is still replaced), and has three more tests; reason: Minor findings of the Task 2 review, controller ruling (fix minors now). |
 | 9 | `217b744` | docx_io's reader now counts page headers under left_behind['headers'], and document_difference compares whole documents (existing == built); reason: Task 9 opus review found a hand-added page header read as 'the same' (controller ruling: fix in docx_io). |
 | 12 | `50a1c04` | a target that cannot be read is State.UNREADABLE and always stops the run, whatever the flags; replace_with_backup takes expected= and refuses a file changed since it was judged; the shortcut replace test compares targets, not bytes (shortcut bytes are not stable); reason: Task 12 opus review (controller ruling: the plan's 'a stop writes nothing' governs). |
+| 13 | `c00ec4a` | the spec also records the three rules the reviews added (an unreadable target stops the run; a file changed after judging is refused; page headers count as left behind), the 12.4 hymnal rows are one per source, and the precedence test bounds each text to its hymnal section; reason: Task 12 and Task 13 reviews. |
 
 ## Resume State
 

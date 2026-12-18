@@ -1,11 +1,13 @@
 """Tests for a song's chart as it prints inside a combined chords file."""
 
+from dataclasses import replace
+
 import pytest
 
 from songsheets.compose import ComposeError, keyed_chart
 from songsheets.compose.header import page_setup
-from songsheets.compose.packet import packet_chart
-from songsheets.docx_io import Line
+from songsheets.compose.packet import packet_chart, pasted_chart
+from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
 from songsheets.metrics import Face, text_width
 from songsheets.profile import CHART, PACKET
 from tests.compose_helpers import (
@@ -307,3 +309,162 @@ class TestPacketChart:
         # Assert
         assert with_format(packet.document)[:-2] == with_format(keyed.document)[:-2]
         assert packet.notes == keyed.notes
+
+
+CCLI = "CCLI Song # 0000000 \u00a9 0000 Lorem Ipsum Publishing"
+CHART_NAME = "Lorem Ipsum - C alt. 2.docx"
+FOOTER = Footer((Run("CCLI License # 00000", 6),), 12)
+
+
+def chart_with(*last: Run) -> Document:
+    """Return a one-paragraph chart whose last line with text is made of the runs ``last``."""
+    lines = (
+        Line((Run("Lorem Ipsum", 16, bold=True),), 14, break_bold=True),
+        Line((Run("Lorem ipsum dolor", 12),), 12),
+        Line((), 7),
+        Line(last, 6),
+        Line((), 7),
+    )
+    paragraph = Paragraph(lines, column_break_before=True, spacing_after=160, line_spacing=259)
+    return Document((paragraph,), PageSetup(margin_right=720), FOOTER, default_size=12.0)
+
+
+class TestPastedChart:
+    """Tests of :func:`songsheets.compose.packet.pasted_chart`."""
+
+    def test_takes_the_license_number_off_the_ccli_line(self) -> None:
+        """When the chart's CCLI line ends in the license, pasted_chart should cut it there.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI} CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert built.document.paragraphs[0].lines[3] == Line((Run(CCLI, 6),), 6)
+        assert texts(built.document)[-2] == CCLI
+
+    def test_takes_off_a_separator_left_before_the_license(self) -> None:
+        """When a semicolon stands before the license, pasted_chart should take it off too.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI}; CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert texts(built.document)[-2] == CCLI
+
+    @pytest.mark.parametrize("license_text", ["CCLI LICENSE # 00000", "ccli license # 00000"])
+    def test_finds_the_license_in_any_capitals(self, license_text: str) -> None:
+        """When the license words are in other capitals, pasted_chart should still cut there.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI} {license_text}", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert texts(built.document)[-2] == CCLI
+
+    def test_cuts_a_license_split_across_two_runs(self) -> None:
+        """When the license words start in a second run, pasted_chart should cut inside it.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI} CCLI", 6), Run(" License # 00000", 6, bold=True))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert built.document.paragraphs[0].lines[3].runs == (Run(CCLI, 6),)
+
+    def test_a_cut_on_a_run_boundary_drops_the_empty_run(self) -> None:
+        """When the license is a run of its own, pasted_chart should keep only the runs before.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(CCLI, 6), Run(" CCLI License # 00000", 6, bold=True))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert built.document.paragraphs[0].lines[3].runs == (Run(CCLI, 6),)
+
+    def test_a_last_line_of_only_the_license_is_dropped(self) -> None:
+        """When the last line holds only the license, pasted_chart should drop the line.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run("CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert len(built.document.paragraphs[0].lines) == 4
+        assert texts(built.document)[-1] == ""
+
+    def test_keeps_every_other_line_and_the_page_as_they_are(self) -> None:
+        """When a chart is pasted, pasted_chart should change only its CCLI line.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run(f"{CCLI} CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        paragraph = built.document.paragraphs[0]
+        assert paragraph.lines[:3] == chart.paragraphs[0].lines[:3]
+        assert paragraph.lines[4] == chart.paragraphs[0].lines[4]
+        assert paragraph.lines[3].break_size == 6
+        assert replace(paragraph, lines=()) == replace(chart.paragraphs[0], lines=())
+        assert (built.document.page, built.document.footer) == (chart.page, FOOTER)
+        assert built.document.default_size == 12.0
+        assert built.notes == ()
+
+    def test_a_chart_with_no_license_number_is_noted(self) -> None:
+        """When the chart has no license on its last line, pasted_chart should say so in a note.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run("Public domain", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert built.document == chart
+        assert built.notes == (
+            "Lorem Ipsum - C alt. 2.docx: no license number on its last line; pasted as it is",
+        )
+
+    def test_a_chart_with_no_text_is_refused(self) -> None:
+        """When the chart has no line with text, pasted_chart should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        empty = Document((Paragraph((Line((), 7),)),), PageSetup())
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="has no text"):
+            pasted_chart(empty, CHART_NAME)

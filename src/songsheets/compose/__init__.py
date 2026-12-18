@@ -11,7 +11,7 @@ from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.header import ccli_line
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import Built, ComposeError, FolderChart, PacketOptions
-from songsheets.compose.packet import packet_chart
+from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.sections import section_names
 
 __all__ = [
@@ -24,6 +24,7 @@ __all__ = [
     "keyed_chart",
     "numbers_chart",
     "packet_chart",
+    "pasted_chart",
     "section_names",
     "slide_lyrics",
 ]

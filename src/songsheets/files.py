@@ -515,13 +515,21 @@ def _keep_attributes(target: Path, old_attributes: int) -> None:
         )
 
 
-def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None:
+def replace_with_backup(
+    target: Path,
+    data: bytes,
+    *,
+    now: datetime | None = None,
+    expected: bytes | None = None,
+) -> Path | None:
     """Replace ``target`` with ``data`` after a dated backup, in the order of spec section 7.2.
 
     1. A lock file beside ``target`` stops it.
     2. If ``target`` already holds exactly ``data``, nothing is written, no backup is made,
        and None is returned. (A command that compares Word sheets by rendering them does
-       that before calling this.) A read-only ``target`` is refused here, before any backup.
+       that before calling this.) If ``expected`` is given and ``target`` holds other bytes,
+       it changed since the caller judged it: that is refused, before any backup or write.
+       A read-only ``target`` is refused here, before any backup.
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
@@ -549,8 +557,10 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         FileSafetyError: ``target`` does not exist (a missing file is written with
             :func:`write_new`).
         BackupError: the backup could not be made; nothing is written.
-        WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
-            in an editor); it is unchanged and no backup is left. Or ``target`` changed while
+        WriteError: ``expected`` was given and ``target`` no longer holds those bytes
+            (nothing is written and no backup is made). Or ``target`` is read-only, or could
+            not be read or replaced (it may be open in an editor); it is unchanged and no
+            backup is left. Or ``target`` changed while
             it was being read (no backup is made) or while it was being replaced (the backup
             is kept); either way it is as the other program left it.
 
@@ -578,6 +588,11 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         ) from error
     if existing == data:
         return None
+    if expected is not None and existing != expected:
+        raise WriteError(
+            f"{target.name} changed after it was checked; nothing was written. "
+            "Run the command again."
+        )
     if read_only:
         raise WriteError(
             f"{target.name} is read-only, so nothing was written; clear Read-only in the "

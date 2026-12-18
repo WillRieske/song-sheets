@@ -510,6 +510,93 @@ class TestRunService:
         backup = description.parent / "_backups" / backups[0]
         assert backup.read_bytes() == elsewhere
 
+    def test_a_folder_where_a_shortcut_belongs_stops_the_run_even_with_overwrite(
+        self, tmp_path: Path
+    ) -> None:
+        """When a shortcut's place cannot be read, run_service should write nothing, flags or not.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        shortcut = a_shortcut(description, tmp_path)
+        shortcut.target.mkdir()
+
+        # Act
+        code, said = run(description, tmp_path, overwrite=True, discard=True)
+
+        # Assert
+        assert code == 1
+        assert not (description.parent / CHORDS).exists()
+        assert not (description.parent / LYRICS).exists()
+        assert backups_in(description) == []
+        assert any(shortcut.target.name in line and "cannot be read" in line for line in said)
+        assert not any("--discard-edits" in line for line in said)
+        assert said[-1] == "nothing was written"
+
+    def test_a_word_file_the_disk_refuses_to_read_stops_the_run_even_with_both_flags(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a Word file cannot be read, run_service should write nothing, even with both flags.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        run(description, tmp_path)
+        before = {path.name: path.read_bytes() for path in description.parent.glob("*.docx")}
+        real = Path.read_bytes
+
+        def refuse(self: Path) -> bytes:
+            if self.name == CHORDS:
+                raise PermissionError("lorem denied")
+            return real(self)
+
+        monkeypatch.setattr(Path, "read_bytes", refuse)
+        change_the_inputs(description)
+
+        # Act
+        code, said = run(description, tmp_path, overwrite=True, discard=True)
+
+        # Assert
+        monkeypatch.undo()
+        assert code == 1
+        assert {
+            path.name: path.read_bytes() for path in description.parent.glob("*.docx")
+        } == before
+        assert backups_in(description) == [files.RECORD_NAME]
+        assert any(CHORDS in line and "lorem denied" in line for line in said)
+        assert said[-1] == "nothing was written"
+
+    def test_a_file_changed_after_it_was_judged_is_not_replaced(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a file changes between judging and replacing, run_service should keep the change.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        run(description, tmp_path)
+        change_the_inputs(description)
+        real = files.ensure_unlocked
+        changed: list[bytes] = []
+
+        def edit_then_check(targets: object) -> None:
+            real(targets)  # type: ignore[arg-type]
+            if not changed:
+                changed.append(edit_by_hand(description.parent / CHORDS))
+
+        monkeypatch.setattr(files, "ensure_unlocked", edit_then_check)
+
+        # Act
+        code, said = run(description, tmp_path, overwrite=True)
+
+        # Assert
+        assert code == 1
+        assert (description.parent / CHORDS).read_bytes() == changed[0]
+        assert any(line.startswith(f"stopped at {CHORDS}: ") for line in said)
+
     def test_a_deleted_record_does_not_block_the_next_replace(self, tmp_path: Path) -> None:
         """When the record is gone, run_service should record the same files and replace later.
 
@@ -591,7 +678,7 @@ class TestRunService:
         run(description, tmp_path)
         change_the_inputs(description)
 
-        def refuse(target: Path, data: bytes) -> Path | None:
+        def refuse(target: Path, data: bytes, **options: object) -> Path | None:
             raise files.WriteError("lorem refused")
 
         monkeypatch.setattr(files, "replace_with_backup", refuse)
@@ -895,8 +982,8 @@ class TestJudge:
         assert judged.differences
         assert not judged.compared
 
-    def test_a_file_that_cannot_be_read_is_hand_edited_not_an_error(self, tmp_path: Path) -> None:
-        """When the disk refuses to read the target, judge should say EDITED, not raise.
+    def test_a_file_that_cannot_be_read_is_unreadable_not_an_error(self, tmp_path: Path) -> None:
+        """When the disk refuses to read the target, judge should say UNREADABLE, not raise.
 
         Function under test: :func:`songsheets.commands.service.judge`
         """
@@ -909,7 +996,7 @@ class TestJudge:
         judged = judge(planned)
 
         # Assert
-        assert judged.state is State.EDITED
+        assert judged.state is State.UNREADABLE
         assert "cannot be read" in judged.differences[0]
 
     def test_a_shortcut_is_missing_the_same_or_elsewhere(self, tmp_path: Path) -> None:
@@ -932,10 +1019,10 @@ class TestJudge:
         assert (missing, same, elsewhere.state) == (State.MISSING, State.SAME, State.ELSEWHERE)
         assert elsewhere.differences[0].startswith("it points at ")
 
-    def test_a_folder_where_a_shortcut_belongs_is_elsewhere_not_an_error(
+    def test_a_folder_where_a_shortcut_belongs_is_unreadable_not_an_error(
         self, tmp_path: Path
     ) -> None:
-        """When a folder sits where a shortcut belongs, judge should say ELSEWHERE, not raise.
+        """When a folder sits where a shortcut belongs, judge should say UNREADABLE, not raise.
 
         Function under test: :func:`songsheets.commands.service.judge`
         """
@@ -948,7 +1035,7 @@ class TestJudge:
         judged = judge(shortcut)
 
         # Assert
-        assert judged.state is State.ELSEWHERE
+        assert judged.state is State.UNREADABLE
 
 
 class TestPageCounts:

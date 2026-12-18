@@ -1113,6 +1113,39 @@ class TestReplaceWithBackup:
         assert backup is None
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_a_file_that_changed_since_it_was_checked_is_refused_before_any_backup(
+        self, tmp_path: Path
+    ) -> None:
+        """When the file no longer holds the expected bytes, replace_with_backup should refuse.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        with pytest.raises(WriteError, match="changed after it was checked"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW, expected=b"older lorem")
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_file_that_still_holds_the_expected_bytes_is_replaced(self, tmp_path: Path) -> None:
+        """When the file holds the expected bytes, replace_with_backup should back up and write.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        backup = replace_with_backup(target, b"dolor sit amet", now=_NOW, expected=b"lorem ipsum")
+
+        # Assert
+        assert backup is not None
+        assert target.read_bytes() == b"dolor sit amet"
+
     def test_a_locked_file_is_refused_before_any_backup(self, tmp_path: Path) -> None:
         """When a lock sits beside the file, replace_with_backup should refuse, no backup.
 

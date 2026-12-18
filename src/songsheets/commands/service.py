@@ -236,6 +236,7 @@ class State(enum.Enum):
     STALE = "an older build"
     EDITED = "edited by hand"
     ELSEWHERE = "a shortcut that points somewhere else"
+    UNREADABLE = "there, but it cannot be read"
 
 
 @dataclass(frozen=True)
@@ -245,13 +246,16 @@ class Judged:
     ``differences`` hold, for a Word file that was compared, only the lines that differ
     (never a summary), and ``compared`` is then True. Otherwise they hold at most one
     sentence: where a shortcut points, why a file cannot be read, or what a file that is
-    "the same" by content holds that the comparison cannot see.
+    "the same" by content holds that the comparison cannot see. ``existing`` holds the bytes
+    that were judged, for a file that may be replaced (STALE, EDITED, ELSEWHERE), so the
+    replacement can refuse if the file changed since.
     """
 
     planned: Planned
     state: State
     differences: tuple[str, ...] = ()
     compared: bool = False
+    existing: bytes | None = None
 
 
 def judge(planned: Planned) -> Judged:
@@ -267,16 +271,15 @@ def judge(planned: Planned) -> Judged:
     equality leaves out), the sentence says so, so it is not reported as untouched.
 
     Returns:
-        The judgment. A file or folder that cannot be read is EDITED (a Word file) or
-        ELSEWHERE (a shortcut), with the reason as its one sentence: it never raises
-        ``OSError``, so a locked file stops the run with a message and not a traceback.
+        The judgment. A file or folder that cannot be read is UNREADABLE, with the reason
+        as its one sentence: it never raises ``OSError``, and :func:`run_service` stops on
+        it whatever the flags, so nothing is written around it and no traceback is shown.
 
     """
     try:
         return _judge(planned)
     except OSError as error:
-        state = State.ELSEWHERE if planned.document is None else State.EDITED
-        return Judged(planned, state, (f"it cannot be read: {error}",))
+        return Judged(planned, State.UNREADABLE, (f"it cannot be read: {error}",))
 
 
 def _judge(planned: Planned) -> Judged:
@@ -284,21 +287,26 @@ def _judge(planned: Planned) -> Judged:
     target = planned.target
     if not target.exists():
         return Judged(planned, State.MISSING)
+    existing_bytes = target.read_bytes()
     if planned.shortcut_target is not None:
         judgment = judge_shortcut(target, planned.shortcut_target)
         if judgment.state is ShortcutState.SAME:
             return Judged(planned, State.SAME)
         where = judgment.points_at or "a place that cannot be read"
-        return Judged(planned, State.ELSEWHERE, (f"it points at {where}",))
+        return Judged(planned, State.ELSEWHERE, (f"it points at {where}",), existing=existing_bytes)
     built = planned.document
     assert built is not None  # a planned file with no shortcut target is a Word file
-    existing_bytes = target.read_bytes()
     if existing_bytes == planned.data:
         return Judged(planned, State.SAME)
     try:
         existing = from_bytes(existing_bytes, target.name)
     except DocxError as error:
-        return Judged(planned, State.EDITED, (f"it cannot be read as a Word file: {error}",))
+        return Judged(
+            planned,
+            State.EDITED,
+            (f"it cannot be read as a Word file: {error}",),
+            existing=existing_bytes,
+        )
     difference = document_difference(existing, built)
     if difference.same:
         if existing.left_behind:
@@ -309,15 +317,22 @@ def _judge(planned: Planned) -> Judged:
         return Judged(planned, State.SAME)
     recorded = files.judge_written(target) is files.Written.UNCHANGED
     state = State.STALE if recorded else State.EDITED
-    return Judged(planned, state, difference.lines, compared=True)
+    return Judged(planned, state, difference.lines, compared=True, existing=existing_bytes)
 
 
 def _blocked(judged: Judged, overwrite: bool, discard_edits: bool) -> str | None:
     """Return why this file stops the run, or None when it does not.
 
     One message covers a file edited since it was written and a file no command wrote.
+    A file that cannot be read stops the run whatever the flags: it cannot be compared or
+    backed up, so writing around it would break "a stop writes nothing".
     """
     name = judged.planned.target.name
+    if judged.state is State.UNREADABLE:
+        return (
+            f"{name}: {judged.differences[0]}. It is not replaced, and nothing is "
+            "written until it can be read."
+        )
     if judged.state is State.ELSEWHERE and not overwrite:
         return (
             f"{name}: a shortcut of this name is already here and {judged.differences[0]}. "
@@ -346,7 +361,7 @@ def _difference_lines(judged: Judged) -> list[str]:
     gets its one sentence. A shortcut gets nothing: its stop message already says where
     it points.
     """
-    if judged.state is State.ELSEWHERE or not judged.differences:
+    if judged.state in (State.ELSEWHERE, State.UNREADABLE) or not judged.differences:
         return []
     if not judged.compared:
         return [f"    {judged.differences[0]}"]
@@ -408,9 +423,11 @@ def run_service(
     is missing is never a surprise.
 
     Every file is built and judged before anything is written; a file that may not be
-    replaced, a lock file or an unreadable file stops the run with nothing written. A
+    replaced, a lock file or an unreadable file (a folder, a locked file; whatever the flags)
+    stops the run with nothing written. A
     shortcut that points elsewhere stops it without ``overwrite`` and is replaced, after a
-    backup, with it. After each write the Word file is recorded (decision 13 says which
+    backup, with it. A file is replaced only if it still holds the bytes that were judged.
+    After each write the Word file is recorded (decision 13 says which
     files). Returns 0 when every file was written or was already the same, 1 on a stop.
 
     Raises:
@@ -450,7 +467,7 @@ def run_service(
                 echo(f"wrote {target.name}")
                 written.append(target.name)
             else:
-                backup = files.replace_with_backup(target, data)
+                backup = files.replace_with_backup(target, data, expected=item.existing)
                 kept = f" (the old one is _backups/{backup.name})" if backup else ""
                 echo(f"wrote {target.name}{kept}")
                 written.append(target.name)

@@ -107,6 +107,9 @@ key on a service line stops the run and asks which minor key was meant.
   `'Hm' is not a key; use a major key (C, Db, …) or a minor one (Cm, C#m, …)`.
 - **`relative_minor(major) -> str`** (new, in `chords.py`): the `MINOR_KEYS` member whose
   relative major is `major`: C→Am, Db→Bbm, E→C#m, F#→D#m, Gb→Ebm, B→G#m.
+- **`parallel_minor(major) -> str`** (new, in `chords.py`): the `MINOR_KEYS` member on the
+  same tonic: E→Em, Db→C#m, Gb→F#m, Eb→Ebm. The mode check uses it for its first
+  suggestion.
 - **The `Key` value** (new, in `chords.py`): a frozen dataclass holding `name` (the written
   key, `Em`), `major` (the relative major, `G`, from the existing `relative_major`; for a
   major key, the key itself) and `minor: bool`. `parse_key(text) -> Key` accepts `KEYS` and
@@ -167,7 +170,7 @@ These places hard-code today's set and must gain the new member:
 
 ## 4. Changes to the parent spec
 
-Applied to the parent spec in the same commit as this feature's plan.
+Applied to the parent spec by Task 7 of this feature's plan.
 
 | Parent section | Change |
 |---|---|

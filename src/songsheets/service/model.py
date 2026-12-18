@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from songsheets.chords import KEYS, key_pitch
+from songsheets.chords import KEYS, Key, key_pitch, parallel_minor, relative_minor
 
 
 class ServiceError(ValueError):
@@ -72,43 +72,69 @@ class SongEntry:
     """One ``song`` line: the song folder's name as written, and its options.
 
     ``number`` is the song's place among the service's songs, from 1. ``keys`` holds the
-    service key, or two keys for a song that changes key.
+    service key, or two keys for a song that changes key, as written (a minor key such as
+    ``Em`` included). ``roadmap`` replaces the song source's road map for this service.
     """
 
     line: int
     number: int
     name: str
-    keys: tuple[str, ...]
+    keys: tuple[Key, ...]
     arrangement: str | None = None
     capo: int | None = None
     note: str | None = None
     chart: str | None = None
     skip: tuple[str, ...] = ()
+    roadmap: str | None = None
     hymnal: str | None = None
 
     @property
     def chart_keys(self) -> tuple[str, ...]:
-        """The keys the chart is written in: the service keys, ``capo`` half steps lower.
+        """The keys the chart is written in: each key's major, ``capo`` half steps lower.
 
-        ``key Bb | capo 3`` gives a G chart. Of the two spellings of one pitch, the one that
-        comes first in :data:`songsheets.chords.KEYS` is used (``F#``, not ``Gb``).
+        ``key Bb | capo 3`` gives a G chart and ``key Em`` a G chart. Of the two spellings of
+        one pitch, the one that comes first in :data:`songsheets.chords.KEYS` is used.
         """
+        majors = tuple(key.major for key in self.keys)
         if self.capo is None:
-            return self.keys
-        return tuple(_key_below(key, self.capo) for key in self.keys)
+            return majors
+        return tuple(_key_below(major, self.capo) for major in majors)
 
     @property
     def capo_cue(self) -> str | None:
-        """The cue for the road map line, ``capo 3 (Bb)``, or ``None`` with no capo."""
+        """The cue for the road map line, ``capo 3 (Bb)`` or ``capo 2 (Em)``, else None."""
         if self.capo is None:
             return None
-        return f"capo {self.capo} ({','.join(self.keys)})"
+        return f"capo {self.capo} ({','.join(key.name for key in self.keys)})"
+
+    @property
+    def minor(self) -> tuple[bool, ...]:
+        """For each key, whether the service line wrote it minor."""
+        return tuple(key.minor for key in self.keys)
 
 
 def _key_below(key: str, half_steps: int) -> str:
     """Return the key ``half_steps`` below ``key``, spelled as the first match in ``KEYS``."""
     pitch = (key_pitch(key) - half_steps) % 12
     return next(name for name in KEYS if key_pitch(name) == pitch)
+
+
+def minor_key_problem(keys: tuple[Key, ...]) -> str | None:
+    """Return what is wrong with ``keys`` for a song marked minor, or None when all are minor.
+
+    The message offers the two minor keys the first major key may have meant: the one on its
+    tonic and its relative minor (``key E``: ``Em`` or ``C#m``).
+    """
+    major = next((key for key in keys if not key.minor), None)
+    if major is None:
+        return None
+    same, relative = parallel_minor(major.name), relative_minor(major.name)
+    if len(keys) == 1:
+        return f"this song is minor; write key {same} or key {relative}"
+    return (
+        f"this song is minor, and {major.name} is a major key; "
+        f"write {same} or {relative} in its place"
+    )
 
 
 @dataclass(frozen=True)

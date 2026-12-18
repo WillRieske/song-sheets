@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from songsheets.chords import KEYS, MINOR_KEYS, parse_key
 from songsheets.service.description import parse_description, read_description
 from songsheets.service.model import (
     Paragraphs,
@@ -100,8 +101,8 @@ class TestParseDescription:
         songs = parse_description(FIVE_SONGS).songs
 
         # Assert
-        assert songs[0] == SongEntry(line=5, number=1, name="Lorem Ipsum", keys=("D",))
-        assert songs[1].keys == ("D", "E")
+        assert songs[0] == SongEntry(line=5, number=1, name="Lorem Ipsum", keys=(parse_key("D"),))
+        assert [key.name for key in songs[1].keys] == ["D", "E"]
         assert songs[2].name == "Consectetur (Adipiscing Elit)"
         assert songs[2].arrangement == "blues"
         assert (songs[3].note, songs[3].capo, songs[3].chart_keys) == ("capo 2", None, ("G", "A"))
@@ -109,7 +110,7 @@ class TestParseDescription:
             line=11,
             number=5,
             name="Tempor Incididunt",
-            keys=("C",),
+            keys=(parse_key("C"),),
             chart="alt. 2",
             skip=("Bridge", "Chorus#2"),
             hymnal="140",
@@ -161,7 +162,48 @@ class TestParseDescription:
         (entry,) = parse_description(text).songs
 
         # Assert
-        assert (entry.name, entry.keys) == ("Lorem's Ipsum (Dolor)", ("D",))
+        assert (entry.name, entry.keys) == ("Lorem's Ipsum (Dolor)", (parse_key("D"),))
+
+    def test_minor_keys_and_a_road_map(self) -> None:
+        """When song lines give minor keys and a road map, parse_description should keep them.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(
+            "song Lorem | key Em | roadmap V1-V1-C",
+            "song Ipsum | key C#m,G",
+            "song Dolor | key Bm",
+        )
+
+        # Act
+        songs = parse_description(text).songs[1:]  # [0] is with_lines's own song
+
+        # Assert
+        assert (songs[0].keys, songs[0].roadmap) == ((parse_key("Em"),), "V1-V1-C")
+        assert songs[1].keys == (parse_key("C#m"), parse_key("G"))
+        assert songs[2].chart_keys == ("D",)
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            ("song Lorem | key Dbm", "line 3: key: 'Dbm' is spelled C#m here; use one of "),
+            ("song Lorem | key G | roadmap", "line 3: roadmap has no value"),
+        ],
+    )
+    def test_a_wrong_minor_key_or_an_empty_road_map_is_a_fault(
+        self, line: str, expected: str
+    ) -> None:
+        """When a key is misspelled or a road map is empty, parse_description should say so.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange & Act
+        problems = problems_of(with_lines(line))
+
+        # Assert
+        assert len(problems) == 1
+        assert problems[0].startswith(expected)
 
     def test_capo_note_warns(self) -> None:
         """When a note mentions a capo, parse_description should warn and leave the key alone.
@@ -228,7 +270,7 @@ class TestParseDescription:
         service = parse_description(text)
 
         # Assert
-        assert service.songs == (SongEntry(line=4, number=1, name="Lorem", keys=("G",)),)
+        assert service.songs == (SongEntry(line=4, number=1, name="Lorem", keys=(parse_key("G"),)),)
 
     @pytest.mark.parametrize(
         ("lines", "expected"),
@@ -268,14 +310,16 @@ class TestParseDescription:
             ),
             pytest.param(
                 ["song Ipsum | key H"],
-                "line 3: key: 'H' is not a major key; use one of C, Db, D, Eb, E, F, F#, Gb, "
-                "G, Ab, A, Bb, B",
+                "line 3: key: 'H' is not a key; use a major key (C, Db, D, Eb, E, F, F#, Gb, "
+                "G, Ab, A, Bb, B) or a minor one (Cm, C#m, Dm, D#m, Ebm, Em, Fm, F#m, Gm, "
+                "G#m, Am, Bbm, Bm)",
                 id="not a key",
             ),
             pytest.param(
-                ["song Ipsum | key Bm"],
-                "line 3: key: 'Bm' is a minor key; write its relative major D instead",
-                id="minor key",
+                ["song Ipsum | key Hm"],
+                f"line 3: key: 'Hm' is not a key; use a major key ({', '.join(KEYS)}) "
+                f"or a minor one ({', '.join(MINOR_KEYS)})",
+                id="not a minor key",
             ),
             pytest.param(
                 ["song Ipsum | key G,A,B"],
@@ -309,7 +353,8 @@ class TestParseDescription:
             ),
             pytest.param(
                 ["song Ipsum | key G | tempo 120"],
-                "line 3: song lines take key, arrangement, capo, note:, chart:, skip, hymnal; "
+                "line 3: song lines take key, arrangement, capo, note:, chart:, skip, "
+                "roadmap, hymnal; "
                 "not 'tempo'",
                 id="an option songs do not take",
             ),
@@ -916,7 +961,8 @@ class TestParseDescription:
 
         # Assert
         assert problems == (
-            "line 3: song lines take key, arrangement, capo, note:, chart:, skip, hymnal; "
+            "line 3: song lines take key, arrangement, capo, note:, chart:, skip, "
+            "roadmap, hymnal; "
             "not 'text:'",
         )
 

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from songsheets.chords import ChordError, check_key
+from songsheets.chords import ChordError, Key, parse_key
 from songsheets.service.hymnal import NONE, HymnalError, check_code
 from songsheets.service.model import (
     Paragraphs,
@@ -28,7 +28,7 @@ from songsheets.service.model import (
 _HEADERS = ("date:", "readings-from:", "lyrics-file:", "hymnal:")
 _KINDS = ("song", "item", "reading")
 _COLON_OPTIONS = ("note:", "chart:", "text:")
-_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "hymnal")
+_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "roadmap", "hymnal")
 _ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
 _READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
 # CRLF, CR and LF each end one line; a lone CR must, or the next line is read as an option.
@@ -272,27 +272,29 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
             note=note,
             chart=options.get("chart:"),
             skip=skip,
+            roadmap=options.get("roadmap"),
             hymnal=hymnal,
         )
     )
 
 
-def _keys(reader: _Reader, number: int, value: str | None) -> tuple[str, ...]:
+def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
     """Return the keys of a ``key`` option, recording a fault for a missing or wrong one."""
     if value is None:
         reader.fail(number, "song has no key option (key D, or key D,E for a key change)")
         return ()
-    keys = tuple(part.strip() for part in value.split(","))
-    if len(keys) > 2:
+    texts = tuple(part.strip() for part in value.split(","))
+    if len(texts) > 2:
         reader.fail(number, f"key takes one key or two, not {_shown(value)!r}")
         return ()
-    for key in keys:
+    keys: list[Key] = []
+    for text in texts:
         try:
             # The message quotes the key, so a key of several words is checked as shown.
-            check_key(key if len(key.split()) <= 2 else _shown(key))
+            keys.append(parse_key(text if len(text.split()) <= 2 else _shown(text)))
         except ChordError as error:
             reader.fail(number, f"key: {error}")
-    return keys
+    return tuple(keys)
 
 
 def _capo(reader: _Reader, number: int, value: str | None) -> int | None:

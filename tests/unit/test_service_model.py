@@ -6,19 +6,27 @@ from datetime import date
 
 import pytest
 
-from songsheets.chords import KEYS
+from songsheets.chords import KEYS, Key, parse_key
 from songsheets.service.model import (
     Reading,
     Service,
     ServiceError,
     ServiceSection,
     SongEntry,
+    minor_key_problem,
 )
+
+
+def keys_of(*texts: str) -> tuple[Key, ...]:
+    """Return the keys a service line writes as ``texts``."""
+    return tuple(parse_key(text) for text in texts)
 
 
 def song(number: int, keys: tuple[str, ...] = ("G",), capo: int | None = None) -> SongEntry:
     """Return song ``number`` of a service, on line ``number``, in ``keys``."""
-    return SongEntry(line=number, number=number, name=f"Lorem {number}", keys=keys, capo=capo)
+    return SongEntry(
+        line=number, number=number, name=f"Lorem {number}", keys=keys_of(*keys), capo=capo
+    )
 
 
 class TestServiceError:
@@ -71,6 +79,9 @@ class TestChartKeys:
             pytest.param(("A",), 3, ("F#",), id="F# before Gb, the KEYS order"),
             pytest.param(("Bb", "C"), 3, ("G", "A"), id="a key change moves both keys"),
             pytest.param(("Eb",), 1, ("D",), id="Eb, capo 1: D"),
+            pytest.param(("Em",), None, ("G",), id="a minor key: its relative major"),
+            pytest.param(("Em",), 2, ("F",), id="key Em, capo 2: an F chart"),
+            pytest.param(("Em", "F#m"), 2, ("F", "G"), id="a minor key change with a capo"),
         ],
     )
     def test_chart_keys(
@@ -115,6 +126,8 @@ class TestCapoCue:
             pytest.param(("Bb",), 3, "capo 3 (Bb)", id="one key"),
             pytest.param(("Bb", "C"), 3, "capo 3 (Bb,C)", id="a key change"),
             pytest.param(("Bb",), None, None, id="no capo, no cue"),
+            pytest.param(("Em",), 2, "capo 2 (Em)", id="a minor key"),
+            pytest.param(("Em", "F#m"), 1, "capo 1 (Em,F#m)", id="a minor key change"),
         ],
     )
     def test_capo_cue(self, keys: tuple[str, ...], capo: int | None, expected: str | None) -> None:
@@ -130,6 +143,57 @@ class TestCapoCue:
 
         # Assert
         assert cue == expected
+
+
+class TestMinor:
+    """Tests of :attr:`songsheets.service.model.SongEntry.minor`."""
+
+    @pytest.mark.parametrize(
+        ("texts", "expected"),
+        [
+            (("Em",), (True,)),
+            (("G",), (False,)),
+            (("Em", "G"), (True, False)),
+        ],
+    )
+    def test_flags_each_key_written_minor(
+        self, texts: tuple[str, ...], expected: tuple[bool, ...]
+    ) -> None:
+        """When a song line writes keys, SongEntry.minor should flag each minor one.
+
+        Function under test: :attr:`songsheets.service.model.SongEntry.minor`
+        """
+        # Arrange & Act
+        flags = song(1, keys=texts).minor
+
+        # Assert
+        assert flags == expected
+
+
+class TestMinorKeyProblem:
+    """Tests of :func:`songsheets.service.model.minor_key_problem`."""
+
+    @pytest.mark.parametrize(
+        ("texts", "expected"),
+        [
+            (("Em",), None),
+            (("Em", "F#m"), None),
+            (("E",), "this song is minor; write key Em or key C#m"),
+            (("Db",), "this song is minor; write key C#m or key Bbm"),
+            (("Em", "G"), "this song is minor, and G is a major key; write Gm or Em in its place"),
+            (("D", "E"), "this song is minor, and D is a major key; write Dm or Bm in its place"),
+        ],
+    )
+    def test_names_the_minor_keys_meant(self, texts: tuple[str, ...], expected: str | None) -> None:
+        """When a minor song is given keys, minor_key_problem should flag the first major one.
+
+        Function under test: :func:`songsheets.service.model.minor_key_problem`
+        """
+        # Arrange & Act
+        problem = minor_key_problem(keys_of(*texts))
+
+        # Assert
+        assert problem == expected
 
 
 class TestServiceSongs:

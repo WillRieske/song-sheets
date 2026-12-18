@@ -48,6 +48,10 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 | **Congregation lyrics sheet** | Words only, every section once with choruses bold, for the congregation to read from (rules document 3.2). |
 | **Combined chords file** | One document for a service: readings and every song's chart in order (`11-22-26 chords.docx`). |
 | **Combined lyrics file** | The same for the slides: readings and every song's words, no chords. |
+| **Written record** | `_backups/written.json`: the SHA-256 of each combined file the tool last wrote (section 7.2). |
+| **Hand-edited file** | A combined file whose bytes no longer match the written record, or that has none. |
+| **Stale build** | A combined file that matches the written record but differs from what the tool would write now. |
+| **Hymnal setting** | Which hymnal a service uses, by short code; hymnal numbers print only when one is chosen (section 4.4). |
 | **Large print** | The same chart or combined file at 14 pt instead of 12 pt. |
 | **Rules document** | `Songs/__About, Other/Template/Song Sheet Formatting Rules.md`, the written house format. |
 | **ChordPro file** | A plain text song file (`.cho`) with chords in square brackets inside the words, `[G]Amazing [C]grace`, and directives in braces, `{title: ...}`. An open standard read by many apps. |
@@ -175,7 +179,9 @@ details with no standard directive use `x_` directives, which the format reserve
 programs' own extensions; other programs ignore them without a warning (confirmed for the
 ChordPro program, probe P2). `ccli` is not one of that program's known metadata names:
 anyone who runs our files through it in strict mode needs the config line
-`metadata.keys : [ append ccli ]` (probe P2). The toolkit does not run the program, so it
+`metadata.keys : [ append ccli ]` (probe P2). `hymnal` is not a known name either (not
+probed, but the same list applies), so the line becomes
+`metadata.keys : [ append ccli, append hymnal ]`. The toolkit does not run the program, so it
 carries no config file.
 
 ```text
@@ -207,6 +213,7 @@ How each part of the house format is written:
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
 | CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`, exactly as `CCLI Song # <ccli> © <copyright as written> CCLI License # <license>` (rules document 1.5). With only one of the CCLI number and the copyright in the source, the line prints the part that is there and leaves the other out (`CCLI Song # <ccli> CCLI License # <license>`, or `© <copyright> CCLI License # <license>`); with neither, the whole CCLI line is left out. A public-domain song has no CCLI number, so its line is the second form with the credit as its copyright (`© <label>: Public Domain CCLI License # <license>`, rules document 1.5 item 5); `sheets check` accepts it as the last line (rule 6.6). A missing road map or tempo is left out the same way. Nothing is printed in their place. The build's output names each thing left out, and the skill tells the user in chat (decision D10). Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. `{copyright}` holds no `©` sign: import removes it and the build adds it. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of the 652 `.docx` files in the Songs folder, counted in the 2026-12-05 review) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
+| Hymnal number | `{meta: hymnal CODE n}`, one line per hymnal the song is in (`CODE` is the hymnal's short code, compared without regard to capital letters); read only when that hymnal is chosen (section 4.4) |
 | Road map | `{x_roadmap}` (no standard directive exists). It also sets the order of the slide lyrics sheet (below) |
 | Tempo, time | `{tempo}`, `{time}` |
 | Capo | Not in the source: a capo belongs to a Sunday, so it is the `capo N` option of the service description (section 4.4). A `{capo}` already in a file is kept for other apps and changes no build |
@@ -346,9 +353,10 @@ how to show crowded chords (decision D24): a chord sheet gets spaced hyphens whe
 need them; a lyrics sheet, either kind, and the combined lyrics file always print the whole
 word, `Israel`, since they are projected and have no chords to make room for.
 
-**What the file must not hold:** hymnal numbers and service keys (they belong to a church or
-a Sunday, in the service description), and anything only one program understands except as an
-`x_` directive.
+**What the file must not hold:** service keys (they belong to a Sunday, in the service
+description); a hymnal number, except as `{meta: hymnal CODE n}` naming the hymnal it belongs
+to (one line per hymnal the song is in); and anything only one program understands except as
+an `x_` directive.
 
 The file holds the user's own licensed words. It lives beside the user's charts, never in the
 code repository.
@@ -415,7 +423,7 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 | `sheets import <file> [--words <lyrics.docx>] [--as <file name>]` | Make a song source (`.cho`) from a house chart, a loose Word chart, a lyrics sheet, or a chords-over-words text file. With `--words`, the words come from that sheet and the chords from the file (the Emmanuel case). Prints anything it guessed and a count of anything it left behind (section 4.1). Where the folder already has a source (a file named `<folder name>.cho`; words only, say), import refuses unless `--as` names a second `.cho` to write, for a person to merge by hand; that file is not a source or an arrangement until it is renamed or marked. `--as` takes a bare file name ending in `.cho`, written in the folder of `<file>`; a name with a path or another ending, a name that already exists, and `--as` in a folder that has no source yet are each refused. A `<file>` that is not inside a song folder is an error. With `--words`, lines whose words do not match are reported by section and line number, without printing the words. |
 | `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge] [--as <file name>] [--overwrite]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` of that song that holds `{x_arrangement: blues}`, in the song folder or a version subfolder; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once, in the order each is first sung, choruses bold, no slide-sized blocks and no repeat markers (section 4.1). `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. `--as` names the file to write when the usual name is taken (below). In a folder with no source it says "no song source; import one first". With none of `--key`, `--numbers`, `--lyrics` or `--congregation` it lists the sheets it could build and writes nothing. A `--skip` that leaves no section is an error. A chart build from a words-only source stops and says the source has no chords. |
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, write an arrangement for each version subfolder and each variant chart whose chords differ, and write a report. |
-| `sheets service <service.txt> [--overwrite]` | Build the combined chords file, the large print file, the combined lyrics file and the shortcuts. It never imports: a song with no source stops it, and the `service-files` skill imports that song first. |
+| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Build the combined chords file, the combined lyrics file and the shortcuts. (The large print file joins when large print is built, section 11 step 7.) It never imports: a song with no source stops it, and the `service-files` skill imports that song first. `--overwrite` replaces an older build of a file, and a shortcut that points elsewhere, after a backup; a file edited by hand since it was built is replaced only with `--overwrite --discard-edits` (section 7.2). `--hymnal <code>` or `--no-hymnal` overrides the hymnal setting (section 4.4). It prints each Word file's page count as OnlyOffice draws it. |
 | `sheets paragraphs <notes file>` | List the paragraphs of a service's notes file for the `service-files` skill to copy from: each paragraph's number, its first two words and its hash, and nothing more of its text (rule 7.1). With a range, `sheets paragraphs <notes file> 4-6`, it prints the one hash for those paragraphs together, in the form a service description takes, `paragraphs 4-6 @3f9a` (section 4.4). It reads the file and writes nothing. |
 | `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Report rule breaks and the page count; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look, into a new temporary folder whose path it prints, never into a song or service folder. The rule set depends on the kind of sheet, which is taken from the file name (section 6); the output says which kind was assumed. Exit status: 0 the sheet passes and, with `--against`, is the same as the other file; 1 rule breaks were found or, with `--against`, the two files differ, so a script can test "is it the same" from the status alone; 2 the file could not be checked or compared (decided 2026-12-08; the `--against` part decided 2026-12-11). |
 | `sheets meta <song> [--arrangement blues] --ccli ... --copyright ... --composer ...` | Set copyright details in the song source, after copying the source into `_backups` (section 7.2). Without `--arrangement` it changes the song's own source and every arrangement file in the folder that holds the directives named, so an arrangement does not keep an old copyright line; with it, only that arrangement. It changes only the directives named and does not touch built Word files: build again to get sheets with the new line. A source the change would leave the same is not written and not backed up. In a folder with no source it says "no song source; import one first". |
@@ -520,9 +528,12 @@ each one against what is already in the service folder:
 - **there and the same**: left alone, and said to be the same. A Word file is the same
   when the comparison above finds no difference; a shortcut is the same when it already
   points at the right folder (the song folder, or the version subfolder that holds the
-  arrangement's song source);
+  arrangement's song source). A Word file the tool wrote is the same when its content
+  matches; one that matches in content but holds other bytes (an editor saved it again) is
+  the same too, but is not recorded (section 7.2);
 - **there and different**: the whole run stops before anything is written. It names each
-  such file and says how it differs from the new build (for a shortcut, where it points).
+  such file and says how it differs from the new build (for a shortcut, where it points; for
+  a Word file, only the lines that differ, with a legend of which side each is from).
 
 So a run that was stopped after two of its three files can be finished by running it
 again, and a second run with nothing changed writes nothing. When a file differs, the
@@ -571,11 +582,12 @@ item Communion / Offering / Sermon
 song Ut Labore | key E
 item Benediction | reading Romans 5:8, 11 NIV | paragraphs 14-15 @d2b8
 
+hymnal: TWC
 lyrics-file: skip last 3 songs
 ```
 
-The grammar. Each line is a kind (`date:`, `readings-from:`, `song`, `item`, `reading`,
-`lyrics-file:`), then its value, then options separated by ` | `.
+The grammar. Each line is a kind (`date:`, `readings-from:`, `hymnal:`, `song`, `item`,
+`reading`, `lyrics-file:`), then its value, then options separated by ` | `.
 
 **Service sections (`item`).** Prayer, Communion, Sermon, CTW (call to worship) and
 Benediction are all service sections. An `item` line is the section's heading, printed
@@ -587,7 +599,7 @@ bold, and it can carry:
 | `reading <reference> <translation>` | A Scripture reading that goes with the section. Printed as the rules document's reading heading (3A item 4): `Benediction:` then the reference, then the translation. The last word must be a known translation code (`ESV`, `CSB`, `NIV` and others), in any letter case; a line that does not end with one is an error (decided 2026-12-08). |
 | `paragraphs 4-6 @3f9a` | Where the reading's text is in the `readings-from` file (decision D18), with a short hash of that text. |
 | `text: <text>` | The reading's text given directly, for a reading that is not in the notes file (the 2026-12-06 benediction was given in chat). This is the one place Scripture text sits in a service description, which is a user file in the service folder and never in the repository. |
-| `lyrics-heading` | Print this section's heading in the combined lyrics file too (below). No value. `item Responsive Reading \| reading Psalm 100 ESV \| paragraphs 7 @91c2 \| lyrics-heading`. |
+| `lyrics-heading` | Print this section's heading in the combined lyrics file too (below), as a bold paragraph of one line, above the reference's paragraph. No value. `item Responsive Reading \| reading Psalm 100 ESV \| paragraphs 7 @91c2 \| lyrics-heading`. |
 
 A bare `reading` line is a reading with no section of its own; it prints under the heading
 `Reading:` and takes the same `paragraphs`, `text:` and `lyrics-heading` options.
@@ -601,6 +613,20 @@ as `Responsive Reading`. This follows the user's practice: of 130 past service l
 files looked at on 2026-12-06, 100 hold a reading, 59 of those have no section heading at
 all, and the one heading used often is `Responsive Reading`, in 29 files. The combined
 chords file is not changed by this: it prints every heading, as before.
+
+Every heading there is a paragraph of one line: a reading is its heading (reference and
+translation, bold) with no space after it, then its text as the next paragraph; with
+`lyrics-heading`, the section heading is its own bold one-line paragraph above the
+reference's. The bulletin command (a separate project) tells a reading from a song by that
+shape (an all-bold first line with more lines after it is a song), and stops when the file
+has song words and no license line in its footer, so the lyrics file carries the same
+footer as the chords file. A line the congregation reads starts with a bold `All:`; its
+text is regular type when the leader reads one part and everyone the next (rules document
+3A item 5, amended 2026-12-17).
+
+In the combined chords file a reading's heading and its text share one paragraph, as the
+2026-12-17 prototype made it; rules document 3A item 2 reads as two paragraphs. The rules
+document is final (decision D15), so the user settles which.
 
 `paragraphs 4-6 @3f9a` says which paragraphs of the `readings-from` file hold the text, and
 carries a short hash of that text as it was when the line was written. `service` checks the
@@ -636,9 +662,9 @@ line is a paragraph of its own.
 | `arrangement blues` | Which song source, as `build --arrangement`. |
 | `capo 3` | The one way to set a capo: builds the chart in the key three half steps below the service key, with the cue `capo 3 (Bb)` on the road map line. `key Bb \| capo 3` gives a G chart. |
 | `note: <text>` | A cue printed as written on the road map line. It changes nothing else. A note with the word "capo" in it, like `note: capo 2` above, prints the words, leaves the key alone, and makes `service` warn that `capo 2` is the option that changes the chart. |
-| `chart: <variant>` | Do not build this song. Paste the existing chart in its folder whose name carries that variant note (`- C alt. 2.docx`), with its license number moved to the footer. |
+| `chart: <variant>` | Do not build this song. Paste the existing chart in its folder whose name carries that variant note (`- C alt. 2.docx`), with its license number moved to the footer. Its number is whatever it already shows; the hymnal number is not added. |
 | `skip Bridge` | Drops sections, as `build --skip` does. |
-| `hymnal 140` | The hymnal number, printed after the title in the combined chords file: `Emmanuel  (140)`. Used when the congregation sings from a hymnal; the service then has no combined lyrics file (`lyrics-file: none`). Details below. |
+| `hymnal 140` | A one-off hymnal number for the chosen hymnal, printed after the title in the combined chords file: `Emmanuel  (140)`, and only when a hymnal is chosen. Used when the congregation sings from a hymnal; the combined lyrics file then holds a title-and-number line for the song in place of its words. Details below. |
 
 `lyrics-file:` takes `none`, or `skip last N songs` for songs the congregation sings from
 memory. An `N` larger than the number of songs is an error naming the line.
@@ -688,6 +714,17 @@ The column starts expected of the 2026-11-22 and 2026-12-06 files in section 12 
 measured before there was a second pass. Whether the second pass would change any of them
 is not yet known; it is measured when `fit` is planned, and those rows are corrected then.
 
+**Findings from the 2026-12-20 service, for the `fit` and large print plans.** (1) A last
+page holding one column of text that cannot reasonably be compacted into the page before
+goes in the right-hand column, with one more column break in front of it (rules document 3A
+item 9e). (2) `fit` renders with OnlyOffice, where the user prints: LibreOffice drew the
+2026-12-20 large print file on five pages and OnlyOffice on six. (3) After every change that
+moves text (a footer line, a column break, a size), look again at the last page for a few
+stray lines. (4) A header note line too wide for its column at 14 pt is set at 12 pt (rules
+document 2.7 item 1). (5) A spacer above a section may be set one point smaller to pull two
+hanging lines back. (6) A repeat cue joined to the chord line under it comes first on the
+line and may drop the word 'then'.
+
 **Laying out the combined lyrics file** (rules document 3A items 11a to 11c; from the
 user's hand edits to the 2026-12-13 lyrics file, added 2026-12-09).
 
@@ -703,9 +740,41 @@ user's hand edits to the 2026-12-13 lyrics file, added 2026-12-09).
    (section 4.1); where a person has added it to a song's slide lyrics, the combined
    lyrics file leaves it out and the song's own slide lyrics sheet keeps it.
 
-Open point for the `service` plan: the 2026-12-13 lyrics file also lists each hymnal song
-as a line of its own, title and number, between the readings. The service description has
-no way to ask for that yet: `hymnal` assumes the service has no combined lyrics file.
+#### Which hymnal, and when numbers print (decided 2026-12-17)
+
+Hymnal numbers are printed, in either combined file, only when a hymnal is chosen, by its
+short code (`TWC`). Which hymnal a service uses is decided by the first of these that says
+anything:
+
+| Order | Where | Written as | Turns numbers off with |
+|---|---|---|---|
+| 1 | The command line | `--hymnal TWC` | `--no-hymnal` |
+| 2 | The service description | a line `hymnal: TWC` | `hymnal: none` |
+| 3 | The church's defaults file | `service-defaults.txt` in the service folder or any folder above it, holding `hymnal: TWC` | `hymnal: none` |
+| 4 | Nothing says | | no numbers are printed |
+
+The nearest defaults file wins: the one in the service folder before one in its parent.
+Only one is read. `--hymnal` and `--no-hymnal` together are refused.
+
+A song's number in the chosen hymnal is the first of, in this order: the service line's
+`hymnal <n>`; the song source's `{meta: hymnal <CODE> <n>}`, one line per hymnal (the code
+is compared without regard to capital letters); and third, a hymnal index file, when Task
+14 is built.
+
+What prints: with a hymnal chosen, a song with a number prints it after its title in the
+chords file (`Lorem Ipsum  (140)`) and is a title-and-number line in the lyrics file in
+place of its words; a song with no number is not in the hymnal. With no hymnal chosen, a
+service line's `hymnal <n>` prints nothing and the run says so. A hymnal song that
+`lyrics-file: skip last N` leaves out keeps its title-and-number line in the lyrics file
+(the option governs words, not the line; the bulletin command takes a hymn's printed title
+from that line, matched by number). A pasted `chart:` is pasted as it is: it is not given
+the hymnal number, and the run notes that.
+
+The defaults file is plain text, UTF-8, `name: value` lines, `#` comments, and `hymnal` is
+the one name known. It is kept in the church's own folder, so another church's services are
+not given its hymnal, and never in the repository.
+
+Every run's first line says which hymnal was used and where the choice came from.
 
 ### 4.5 Catalog conversion
 
@@ -1006,7 +1075,7 @@ These were worked out and confirmed during the session.
 | Follows the rules | Read runs, compare each to the profile | Not built; the rules document's section 6 lists the tests. `check` picks its rule set by the kind of sheet, taken from the file name: section 6's "exactly one paragraph" and "no column or page breaks" hold for a single chart or lyrics sheet, but not for a chart that changes key (one column break, rules 2.4 item 1b), a chart with one column break directly before a section label to keep that section together (rules 2.8 item 3, added 2026-12-17; allowed only while the chart still fits one page), or a combined file (many paragraphs, rules 3A item 2). A chart with more than one column break, or one inside a section, is reported. For a kept-together break `check` tests only the one-page condition; that column two holds everything after the break, and that no spacing elsewhere had to change (rules 2.8 item 3), are left to a person. A chord line need not have a lyric line under it: a chord-only line is allowed before a lyric line (an intro) and directly after one (chords that ran past the column, section 5 rule 6). Paragraph spacing is checked on combined files only, where 8 pt after each paragraph separates the items (rules 3A item 2); on a single sheet the one paragraph's spacing has no visible effect (decided 2026-12-08). The combined lyrics file is checked against its own page setup, 3A item 11 |
 | Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned. The second pass of section 4.4 uses the same loop: trim one step, render, read the page count |
 | Round trip | Import a chart, build it again, compare chord positions of the two rendered files | The comparison is built (`songsheets.compare`); the import-and-build round trip itself comes with `sheets import` |
-| Valid ChordPro, apart from `ccli` | A unit test, not a command: our `chordpro` module reads every file it writes, and writes only directive forms that the ChordPro program accepted in strict mode in probes P2 and P7. `{meta: ccli N}` is the one exception: strict mode warns about it unless the config line of section 4.1 is used. Chord names are not limited to the list probe P3 tried; that list is the tested subset, and a quality outside it is written as our `chords` module spells it. The program itself is not run (decision D22) | Not built. The probes were one-time; their results are in section 10.1 |
+| Valid ChordPro, apart from `ccli` | A unit test, not a command: our `chordpro` module reads every file it writes, and writes only directive forms that the ChordPro program accepted in strict mode in probes P2 and P7. `{meta: ccli N}` is the one exception (`{meta: hymnal CODE n}` is the same kind of exception, added 2026-12-17): strict mode warns about it unless the config line of section 4.1 is used. Chord names are not limited to the list probe P3 tried; that list is the tested subset, and a quality outside it is written as our `chords` module spells it. The program itself is not run (decision D22) | Not built. The probes were one-time; their results are in section 10.1 |
 | Unit tests | Lorem Ipsum sources as fixtures; expected run lists stored as text | Not built |
 
 Renderers, from this session's experience:
@@ -1017,8 +1086,10 @@ Renderers, from this session's experience:
   each song started at the top of its column.
 - **Word** through automation rendered accurately but hung three times and had to be stopped,
   which can leave a recovery prompt. It must run with a time limit, in its own process.
-- **OnlyOffice** is what the user edits in. Its command-line converter failed without extra
-  font setup; not yet usable for checks.
+- **OnlyOffice** is what the user edits in. Its converter (`x2t.exe`) runs when given a font
+  index and its own parameter file (`render.onlyoffice_to_pdf`); `sheets service` uses it for
+  the page count the user sees (amended 2026-12-18). LibreOffice stays the checker
+  (decision D4).
 
 ## 7. Rules that protect the user
 
@@ -1067,6 +1138,29 @@ Renderers, from this session's experience:
   in an editor, and removes the backup it just made, so failed runs leave nothing behind.
   This holds for every command that replaces a file, `sheets meta` included (decided
   2026-12-08).
+- **A hand edit is recognized (added 2026-12-17).** Each command that writes a combined file
+  records the SHA-256 of what it wrote in `_backups/written.json`. A file that differs from a
+  new build is an *older build* when it still matches that record, and *edited by hand* when
+  it does not or has no record. `--overwrite` replaces an older build. It stops at a file
+  edited by hand, listing how the file differs, unless `--discard-edits` is given too; the
+  edited file is then backed up and replaced. A shortcut is not in the record: one that
+  points elsewhere is replaced under `--overwrite` alone, after a backup. Only bytes the tool
+  produced are recorded: a file that is the same by content but holds other bytes (an editor
+  saved it again, or edited it in a way the comparison cannot see) is left alone and not
+  recorded, so a later difference reads as edited by hand. Reason: on 2026-12-17 a rebuild
+  was copied over a file the user had edited seconds before, twice; a backup existed both
+  times and did not help, because nothing said an edit was there.
+- **A target that cannot be read stops the run (added 2026-12-18).** A folder where a
+  shortcut belongs, or a file another program holds, cannot be judged. That always stops the
+  run, whatever the flags (`--overwrite` and `--discard-edits` included), and nothing is
+  written.
+- **A file is checked again just before it is replaced (added 2026-12-18).** The command
+  judged a file by its bytes; before replacing it, it checks that the file still holds those
+  bytes. A file changed after it was judged is refused and left as it is, because the
+  backup and the replacement would be of something the user never saw.
+- **What counts as a hand edit in a Word file (added 2026-12-18).** The `.docx` reader counts
+  page headers as left-behind content, so a file with a page header added by hand is not
+  treated as untouched.
 - `_backups` is on `profile`'s list of folders never read (section 4.3), so a backup is
   never mistaken for a chart or a version of the song.
 - `build --as` and `import --as` write only a name that does not exist yet. Neither can
@@ -1146,8 +1240,12 @@ lost hand edits turn out to be a real problem.
 | Option | Leads to |
 |---|---|
 | **A. LibreOffice, with Word as an optional second opinion (chosen)** | Reliable today. Small differences from OnlyOffice in line breaks stay unmeasured. |
-| B. Make OnlyOffice's converter work | Checks match what the user sees. Unknown effort; it failed once. |
+| B. Make OnlyOffice's converter work | Checks match what the user sees. Unknown effort; it failed once, then worked with a font index (2026-12-18). |
 | C. Word only | Most faithful to the original files, but it hung three times. |
+
+**Amended 2026-12-18:** option B was done for the page count only. `sheets service` renders
+with OnlyOffice when it is installed and says when it and LibreOffice disagree; every check
+still runs on LibreOffice.
 
 ### D5. How are songs pushed to the top of a column? (decided 2026-12-05: A)
 
@@ -1420,6 +1518,11 @@ what OnlyOffice does to a hidden property on save, which was never tested.
 | B. A hash stored inside each built file, and a `stale` command that lists files whose content no longer matches | One command lists every edited chart. The holes above. |
 | C. File times only | Simplest. Lists every folder after every build, so the list is noise. |
 
+**Amended 2026-12-18:** combined files keep a written record (`_backups/written.json`,
+section 7.2), because on 2026-12-17 a hand edit was overwritten without being noticed. Single
+charts still store nothing. A combined file is also checked again just before it is replaced,
+and one that cannot be read stops the run (section 7.2).
+
 ### D26. Folders inside a song folder (decided 2026-12-05: B)
 
 29 song folders hold a subfolder (counted 2026-12-06): `__MACOSX`, `thumbnail`,
@@ -1517,16 +1620,19 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 - The Songs folder's path is a local setting too, the user environment variable
   `SONGSHEETS_SONGS` (decided 2026-12-11). `build <song>`, `meta <song>`, `service` and
   `catalog` look a song up by its folder's name under it. The path names the user, so it is
-  never written into the repository. No code reads it yet: the first of the `sheets meta`
-  and `sheets build` plans to be built adds the function that does, and a clear message
-  when it is not set.
+  never written into the repository. `profile.songs_root()` reads it and says how to set it
+  when it is not (built with `sheets service`).
 - Windows only as designed: font widths are read from `C:\Windows\Fonts\arial*.ttf`, and
   shortcuts are `.lnk` files.
 - External programs, reported clearly when missing. LibreOffice (rendering, and converting
   `.doc` copies in the catalog conversion) and Ghostscript (page images and character
   positions) are hard requirements of the commands that use them. Word is optional: no
   command needs it, and `render` can use it, with a time limit, for a second look at a
-  layout (decision D4). The ChordPro program is not used (decision D22).
+  layout (decision D4). OnlyOffice Desktop Editors (`x2t.exe`, found under
+  `C:\Program Files\ONLYOFFICE\DesktopEditors\converter` or named by `SONGSHEETS_X2T`), for
+  the page count `sheets service` prints: it is the editor the user reads and prints from. It
+  is optional; without it the count comes from LibreOffice and says so. The ChordPro program
+  is not used (decision D22).
 - The flat sign in numbers charts uses Segoe UI Symbol, which Arial does not cover. Before a
   root or bass number it is full size, not superscript (decision D6, amended 2026-12-07).
 - The skills live in `~/.claude/skills/`, are written and tested with the
@@ -1650,7 +1756,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | none yet | Not planned |
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
 | `sheets catalog --dry-run` | 4 | none yet | Not planned |
-| The combined chords file, the combined lyrics file and `sheets service` (no large print, no render-and-adjust fitting) | 5 | `2026-12-17-song-sheets-service-command.md` | Planned |
+| The combined chords file, the combined lyrics file and `sheets service` (no large print, no render-and-adjust fitting) | 5 | `2026-12-17-song-sheets-service-command.md` | Built |
 | `fit` (column fitting) | 6 | none yet | Not planned |
 | Large print | 7 | none yet | Not planned |
 | The three skills | 9 | none yet | Not planned |
@@ -1908,8 +2014,8 @@ mistakes made on 2026-12-05.
 | 2026-11-22 combined lyrics file | 1 page; three songs and four readings, each reading under its reference and translation with no section heading (no `CTW:`, `Benediction:` or `Reading:`); Prayer and the other sections with no reading are not printed; no chord symbols |
 | Lorem service whose combined lyrics file fits one page with room to spare: several readings, then one song printed in full | the song starts at the top of a column after a column break and stays in that column; one blank line at the text size stands before each reading's reference line; still one page; the output gives the number of blank lines added |
 | The same, where the blank lines would push the file onto another page | only as many are added as keep the page count; none if one more would add a page |
-| A song whose slide lyrics hold a `[instrumental: blank slide]` line, in a combined lyrics file | the line is not printed and no empty block is left where it was; the song's own slide lyrics sheet still has it |
-| Lorem service: an `item` with a reading, a bare `reading`, an `item` with no reading, and an `item` with a reading and `lyrics-heading` | combined lyrics file: the first two print the reference line and the text, with no heading; the third prints nothing; the fourth prints its heading, then the reference and text. Combined chords file: all four headings print |
+| A song whose slide lyrics hold a `[instrumental: blank slide]` line, in a combined lyrics file | the line is not printed and no empty block is left where it was; the song's own slide lyrics sheet still has it (tested on a slide-lyrics document handed to the combined lyrics builder; the build itself never writes that line) |
+| Lorem service: an `item` with a reading, a bare `reading`, an `item` with no reading, and an `item` with a reading and `lyrics-heading` | combined lyrics file: the first two print the reference line and the text, with no heading; the third prints nothing; the fourth prints its heading, the reference and the text, each as its own paragraph of one line. Combined chords file: all four headings print |
 | `item Sermon \| note: Lorem Ipsum` and `item Benediction \| reading <ref> NIV \| text: lorem ipsum` (fixture text) | the heading bold, the note after it in regular type; the reading printed as a reading heading with the given text under it |
 | A combined file one line too long for its column, with a section heading and its reading text on separate lines | `fit` starts the reading text on the heading's line and reports it; no song moves column |
 | The same, still too long after that | the spacer after a song's header lines and the one before its CCLI line are removed, and reported; no line inside a section is removed |
@@ -1966,7 +2072,14 @@ mistakes made on 2026-12-05.
 | A stand-in program named `chordpro` on the path that records every call, during the whole test run | it is never called |
 | Whole catalog, after the real run (local test group) | every song folder has a `.cho` or is listed in the report with the reason it has none; every imported chart's round trip is in the report; no source was read from a large print or partial chart where the folder had another chart with chords; every variant and subfolder is listed with what was done |
 | `service` where one of its output files already exists and differs (a hand-edited combined chords file) | that file is not written over: it is named, and how it differs from the new build is printed; its bytes are unchanged; none of the run's other files is written either |
-| `service` where a shortcut of the same name already points at the right folder; and one that points somewhere else | the first counts as the same and does not stop the run; the second stops the run before anything is written and is named with where it points |
+| `service` where a shortcut of the same name already points at the right folder; and one that points somewhere else | the first counts as the same and does not stop the run; the second stops the run before anything is written and is named with where it points; with `--overwrite` it is backed up and replaced |
+| `service --overwrite` where the combined chords file was edited by hand since it was built | the run stops and writes nothing; the file is named as edited by hand and its differences are listed; its bytes are unchanged |
+| The same with `--overwrite --discard-edits` | the edited file is copied into `_backups`, then replaced |
+| A combined file re-saved by an editor with the same content, then the inputs change and `--overwrite` is given | the file is blocked as edited by hand (it was never recorded) |
+| A combined file that has a page header added by hand, and `--overwrite` | the file is not treated as untouched: it is blocked as edited by hand |
+| `service` where a target cannot be read (a folder where a shortcut belongs, or a file another program holds), with or without `--overwrite` and `--discard-edits` | the run stops and names the target; nothing is written |
+| `service --overwrite` where a combined file is changed by another program after the command judged it | that file is refused and left as the other program wrote it, and the run stops |
+| Lorem service: the combined lyrics file | each reading is a heading paragraph of one line and a text paragraph; a hymnal song is a line of title and number; the footer holds the license line |
 | `service` run again after an earlier run was stopped with two of its three files written | the two files are found to be the same and left alone; the missing file and any missing shortcuts are written |
 | `service --overwrite` where the combined chords file already exists and differs | the old file is copied into `_backups` first; then every missing or differing file of the run is written; files that are the same are left alone and not backed up |
 | `service` where a `.~lock.` file sits beside one of the files it would write | stops before anything is written and names the lock file |
@@ -2008,9 +2121,16 @@ mistakes made on 2026-12-05.
 | Song folders named `Lorem, Ipsum`, `Lorem's Ipsum` and `Lörem (Ipsum)` | each is found by its exact name; its `.cho`, charts and shortcut are named from it |
 | Service line `song Lorem's Ipsum (Dolor) \| key D` | read as the song `Lorem's Ipsum (Dolor)` in D |
 | Lorem service: `key Bb \| capo 3` on a source whose reference key is G | the chart is in G; the road map line carries `capo 3 (Bb)`; every chord within 0.8 pt of its syllable |
-| Lorem service: `hymnal 140` | the title line is the title, two spaces, `(140)` |
-| Lorem service: `hymnal 130` on a title that fits at bold 16 pt only without the number | `(130)` starts the authors line in regular 12 pt; the title stays 16 pt, on one line |
-| Lorem service: `hymnal 130` on a title too long for one line even at 16 pt alone | `(130)` starts the authors line; the title is bold 14 pt, on one line |
+| Lorem service: a song with `hymnal 140` and no hymnal chosen | no number in either file; the run says the number was not printed |
+| The same with `--hymnal TWC` | the title line is the title, two spaces, `(140)`; in the lyrics file a line of title and `#140` in place of the words |
+| Lorem service with `--hymnal TWC`: `hymnal 130` on a title that fits at bold 16 pt only without the number | `(130)` starts the authors line in regular 12 pt; the title stays 16 pt, on one line |
+| Lorem service with `--hymnal TWC`: `hymnal 130` on a title too long for one line even at 16 pt alone | `(130)` starts the authors line; the title is bold 14 pt, on one line |
+| A number from the song source's `{meta: hymnal TWC 27}`, with a line for another hymnal in the same source | the TWC number prints; the other hymnal's line is ignored |
+| A hymnal chosen by `--hymnal`; by the description's `hymnal:`; by `service-defaults.txt` in a parent folder (found when the command is run from inside the service folder with a relative path); and by none | each prints numbers for that hymnal, in that order of precedence; the last prints none; the first line of the run names the hymnal and where the choice came from |
+| `--no-hymnal`, and `hymnal: none` in the description or the defaults file | numbers are off, whatever a lower place says |
+| `--hymnal TWC` and `--no-hymnal` together | refused; nothing is written |
+| A hymnal song in the `lyrics-file: skip last N` tail | its title-and-number line stays in the lyrics file; its words do not |
+| A `chart:` song with a hymnal chosen | pasted as it is, not given the number; the run says so |
 | Lorem service: `arrangement blues`; `note: lorem ipsum` | built from the file holding `{x_arrangement: blues}`; the note printed on the road map line with no warning |
 | Lorem service with a song that changes key | the song runs straight down its column with the `modulate to` cue, and no column break inside it (decision D12) |
 | Lorem service naming a song that has no source | stops and names the song; no combined file is written |
@@ -2078,7 +2198,7 @@ Notes on these:
 ### 12.5 What is not tested, and why
 
 - How Word and OnlyOffice lay out the files. Word automation was unreliable and OnlyOffice's
-  converter did not run (section 6). Until one of them works, layout is checked in
+  converter runs, but only the page count uses it. Layout is checked in
   LibreOffice and by eye in OnlyOffice.
 - Whether a line cut reads well when sung. That needs a person; decision D11 covers it.
 - Chord correctness. The tools move chords; they do not know if a chord is right.
@@ -2126,15 +2246,16 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-11. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-18. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
-`service`, `paragraphs` with the `sheets` entry point, the rule checker, and the chart
-comparison (`songsheets.compare`). Two commands run today:
-`sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` and
-`sheets paragraphs <notes file>`.
+`service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
+comparison (`songsheets.compare`), and `sheets service`. Three commands run today:
+`sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
+`sheets paragraphs <notes file>` and
+`sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]`.
 
 **What to do next**, in this order:
 
@@ -2153,29 +2274,20 @@ comparison (`songsheets.compare`). Two commands run today:
      section 12.4).
 3. Plan the congregation sheet change below, before or together with `sheets build`.
 4. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
+5. Plan `fit` and large print, starting from the findings at the end of section 4.4's
+   "Fitting in two passes".
 
-**Planned ahead of that order (2026-12-17).** `sheets service` has its plan,
-`2026-12-17-song-sheets-service-command.md`, written after the 2026-12-20 service was made
-with one-off scripts and two of the user's hand edits were overwritten. It can be built
-before `meta` and `build`: it adds the `SONGSHEETS_SONGS` reader itself (its Task 1), so
-build only one of the three at a time. It also records what that service taught about
-column fitting and large print, for the `fit` and large print plans.
-
-The same plan gates hymnal numbers behind a hymnal setting (decided with the user on
-2026-12-17): a hymnal's short code, taken from `--hymnal`, then a `hymnal:` line in the
-service description, then the church's `service-defaults.txt`, and otherwise none. A song's
-number moves into its song source, `{meta: hymnal <CODE> <n>}`. The plan's last task writes
-this into section 4.4; until then the `hymnal 140` option there describes the old way.
-
-Write and build the `sheets meta` and `sheets build` plans one at a time, not side by side:
-both add the function that reads `SONGSHEETS_SONGS` (section 10), and sessions working in
-one checkout would overwrite each other.
+**Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.
+It added the `SONGSHEETS_SONGS` reader, `profile.songs_root()`; `sheets meta` and `sheets
+build` use it and do not add another. It records what the 2026-12-20 service taught about
+column fitting and large print (section 4.4, "Fitting in two passes"), for the `fit` and large
+print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
 
 **Found on 2026-12-10 and not yet settled.** Each needs an answer or a plan before the
 piece that depends on it:
 
 - **Settled 2026-12-11: where the Songs folder is.** It is the user environment variable
-  `SONGSHEETS_SONGS` (section 10). No code reads it yet.
+  `SONGSHEETS_SONGS` (section 10). Read by `profile.songs_root()`.
 - **The congregation lyrics sheet's chorus is no longer bold.** The rules document changed
   on 2026-12-10 (3.2 rule 2, and 3A item 11 for the combined lyrics file): only the slide
   lyrics sheet bolds a chorus, and sheets made before that date still have a bold one. The
@@ -2189,6 +2301,5 @@ piece that depends on it:
   a congregation sheet to look like. Telling an old congregation sheet from a slide sheet
   by its content (decision D7) needs a rule that does not rest on a bold chorus alone,
   since new congregation sheets have none.
-- **Combined files cannot be compared yet.** The comparison plan refuses a file with a
-  page footer. The `sheets service` plan needs "there and the same" for combined files
-  (section 4.3) and adds that.
+- **Combined files are compared (2026-12-18).** `compare.document_difference` reads two
+  combined files, footer included; `sheets service` uses it.

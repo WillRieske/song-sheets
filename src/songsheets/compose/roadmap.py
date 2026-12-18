@@ -13,7 +13,9 @@ from songsheets.compose.sections import (
     check_repeated_labels,
     groups,
     removed_groups,
+    section_names,
     sections,
+    skipped_sections,
     word_lines,
 )
 from songsheets.profile import ROADMAP_TOKENS
@@ -216,6 +218,52 @@ def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
         if found is None or found.group not in removed:
             kept.append(token.text)
     return "-".join(kept) or None
+
+
+NOTHING_LEFT = "the road map and skip leave no section"
+"""The error when a service line's road map and ``skip`` together drop every section."""
+
+
+@dataclass(frozen=True)
+class RoadmapDrop:
+    """What a service line's road map leaves out of a song (service spec section 1)."""
+
+    names: tuple[str, ...]
+    """The sections no token names, as ``--skip`` names them (``Chorus#2``), in written order."""
+    notes: tuple[str, ...]
+    """The resolver's notes: tokens matched by a guess, ``I``/``E``/``O`` with no section."""
+
+
+def unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> RoadmapDrop:
+    """Return the sections a service line's ``roadmap`` never names, and the notes it makes.
+
+    A section counts as named when a token names any section of its group, so a chorus
+    written out again after a key change stays when the road map names ``C``. ``skip`` (the
+    service line's own) is applied first, so a token picks a section it leaves in. Unlike a
+    source's own road map, a token that names no section is an error here.
+
+    Raises:
+        ComposeError: a token names no section or two (from :meth:`Resolver.resolve`), a
+            ``skip`` name matches no section, ``skip`` and the road map leave no section, or
+            two sections would get one name (from
+            :func:`~songsheets.compose.sections.section_names`).
+
+    """
+    names = section_names(song)
+    # skipped_sections would refuse this with its own --skip message; say the same thing as below.
+    if names and set(skip) >= set(names):
+        raise ComposeError(NOTHING_LEFT)
+    resolver = Resolver(song, skipped=skipped_sections(song, skip))
+    named: set[int] = set()
+    for token in parse_roadmap(roadmap):
+        found = resolver.resolve(token)
+        if found is not None:
+            named.add(found.group)
+    found_groups = groups(song)
+    dropped = tuple(name for index, name in enumerate(names) if found_groups[index] not in named)
+    if names and set(skip) | set(dropped) >= set(names):
+        raise ComposeError(NOTHING_LEFT)
+    return RoadmapDrop(dropped, tuple(resolver.notes))
 
 
 def _walk(

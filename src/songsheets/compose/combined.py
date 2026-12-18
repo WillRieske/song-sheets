@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 
 from songsheets.compose.header import page_setup
 from songsheets.compose.model import Built, ComposeError
-from songsheets.compose.readings import section_lines
-from songsheets.compose.text import line_of
+from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
+from songsheets.compose.text import check_text, line_of
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
-from songsheets.profile import PACKET, SheetProfile, ccli_license
+from songsheets.profile import PACKET, PACKET_LYRICS, SheetProfile, ccli_license
 from songsheets.service.model import ServiceSection, SongEntry
 
 PARAGRAPH_AFTER = 160
@@ -109,5 +110,91 @@ def combined_chords(
         page_setup(sheet),
         footer=license_footer(sheet),
         default_size=sheet.cue_pt or sheet.body_pt,
+    )
+    return Built(document, ())
+
+
+_SLIDE_NOTE = re.compile(r"^\[.*\]$")
+"""A note meant for whoever builds the slides, such as ``[instrumental: blank slide]``."""
+
+
+def lyrics_block(document: Document) -> Document:
+    """Return a slide lyrics sheet made ready for a combined lyrics file (rules 3A item 11).
+
+    ``document`` is a sheet built with ``slide_lyrics(..., with_license=False)``, so its CCLI
+    line already stops before the license number. Only the title, its first line, stays
+    bold: a chorus is set like a verse there (rule changed 2026-12-10). A note for the slide
+    builder is dropped with the spacer after it, so no empty block is left. The command's own
+    build never makes such a note; the filter guards a sheet another caller built.
+    """
+    lines = [line for paragraph in document.paragraphs for line in paragraph.lines]
+    kept: list[Line] = []
+    skip_blank = False
+    for number, line in enumerate(lines):
+        text = "".join(run.text for run in line.runs).strip()
+        if skip_blank and not text:
+            skip_blank = False
+            continue
+        skip_blank = False
+        if _SLIDE_NOTE.match(text):
+            skip_blank = True
+            continue
+        if number > 0:
+            line = replace(
+                line,
+                runs=tuple(replace(run, bold=False) for run in line.runs),
+                break_bold=False,
+            )
+        kept.append(line)
+    return replace(document, paragraphs=(Paragraph(tuple(kept)),))
+
+
+def combined_lyrics(
+    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET_LYRICS
+) -> Built:
+    """Build the combined lyrics file: the readings, the hymnal songs' titles, the songs' words.
+
+    A reading is paragraphs of its own: with ``lyrics-heading``, the section's heading (bold,
+    one line, no space after it); then its reference and translation (bold, one line, no
+    space after it); then its text. Every heading is a one-line paragraph, because the
+    bulletin command reads a paragraph whose first line is all bold and that has more
+    lines after it as a song. A section with no reading is not printed.
+
+    A song with a hymnal number is always one line of title and number, **whether or not
+    it is in the skipped tail of ``lyrics-file: skip last N songs``**: only a song's words
+    are governed by that setting, and the bulletin command takes a hymnal song's printed
+    title from this line. A hymnal song's words are never printed. Any other song with
+    ``lyrics`` is printed whole, starting a column. ``lyrics`` must be a slide lyrics sheet
+    built with ``with_license=False``.
+
+    Raises:
+        ComposeError: The license number is not set, or a part holds text a Word file
+            cannot hold.
+
+    """
+    size = sheet.body_pt
+    paragraphs = [_paragraph([line_of([Run(long_date(day), 12.0)], 12.0)])]
+    for part in parts:
+        if isinstance(part, SectionPart):
+            reading = part.section.reading
+            if reading is None:
+                continue
+            check_text(reading.translation, "a reading's translation")
+            if part.section.lyrics_heading:
+                check_text(part.section.heading, "a section heading")
+                heading = line_of([Run(part.section.heading, size, bold=True)], size)
+                paragraphs.append(replace(_paragraph([heading]), spacing_after=0))
+            reference = lyrics_heading(reading, sheet)
+            paragraphs.append(replace(_paragraph([reference]), spacing_after=0))
+            paragraphs.append(_paragraph(text_lines(part.paragraphs, sheet)))
+        elif part.entry.hymnal is not None:
+            check_text(part.entry.name, "a song's title")
+            runs = [Run(part.entry.name, size, bold=True), Run(f"  #{part.entry.hymnal}", size)]
+            paragraphs.append(_paragraph([line_of(runs, size)]))
+        elif part.lyrics is not None:
+            block = lyrics_block(part.lyrics).paragraphs[0]
+            paragraphs.append(_paragraph(block.lines, column_break=True))
+    document = Document(
+        tuple(paragraphs), page_setup(sheet), footer=license_footer(sheet), default_size=size
     )
     return Built(document, ())

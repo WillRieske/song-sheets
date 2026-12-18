@@ -16,12 +16,20 @@ from songsheets.compare import document_difference
 from songsheets.compose import ComposeError, slide_lyrics
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
+from songsheets.compose.roadmap import unnamed_sections
+from songsheets.compose.sections import dropped_notes, section_names
 from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
 from songsheets.service.hymnal_index import Hymn, find, index_path, opening, read_index
-from songsheets.service.model import Reading, ServiceError, ServiceSection, SongEntry
+from songsheets.service.model import (
+    Reading,
+    ServiceError,
+    ServiceSection,
+    SongEntry,
+    minor_key_problem,
+)
 from songsheets.service.resolve import (
     ResolvedService,
     ResolvedSong,
@@ -176,6 +184,35 @@ def _reading_paragraphs(reading: Reading, numbered: tuple[str, ...] | None) -> t
     return texts
 
 
+def _with_roadmap(
+    source: chordpro.Song, entry: SongEntry, notes: list[str], *, pasted: bool
+) -> tuple[chordpro.Song, tuple[str, ...], frozenset[str]]:
+    """Apply a service line's road map: the song to build, its skip list, the notes it hides.
+
+    The sections the road map leaves out join ``skip`` once each and get one note each,
+    ``the road map leaves out Verse 2``, in place of the chart's own ``dropped ...`` note
+    for them, which the caller leaves out (service spec section 1). ``pasted`` is for a
+    ``chart:`` song: the road map is still checked and still orders the lyrics, but the
+    ``leaves out`` notes and the hidden notes are left out, because the pasted chart is
+    not rebuilt and still shows every section.
+
+    Raises:
+        ComposeError: as :func:`songsheets.compose.roadmap.unnamed_sections`.
+
+    """
+    assert entry.roadmap is not None  # only called for a line with a road map
+    drop = unnamed_sections(source, entry.roadmap, entry.skip)
+    skip = entry.skip + tuple(name for name in drop.names if name not in entry.skip)
+    label = f"song {entry.number}, {entry.name}"
+    notes.extend(f"{label}: {note}" for note in drop.notes)
+    changed = replace(source, roadmap=entry.roadmap)
+    if pasted:
+        return changed, skip, frozenset()
+    positions = frozenset(section_names(source).index(name) for name in drop.names)
+    notes.extend(f"{label}: the road map leaves out {name}" for name in drop.names)
+    return changed, skip, frozenset(dropped_notes(source, positions))
+
+
 def _song_part(
     song: ResolvedSong,
     in_lyrics_file: bool,
@@ -194,10 +231,29 @@ def _song_part(
     A ``chart:`` song may have no song source: its chart is pasted, and the song folder's name
     gives the title of its title-and-number line. The lyrics file needs the source only when
     it must print the song's words.
+
+    A road map on the service line replaces the source's for this service
+    (:func:`_with_roadmap`); a pasted chart keeps its own, and only its words in the lyrics
+    file follow the road map. A song marked ``{meta: mode minor}`` stops the run when the
+    line gives it a major key, whether or not the chart is pasted.
     """
     entry = song.entry
+    label = f"song {entry.number}, {entry.name}"
+    skip = entry.skip
+    hidden: frozenset[str] = frozenset()
     try:
         source = None if song.source is None else chordpro.read_file(song.source)
+        if source is not None and source.is_minor:
+            problem = minor_key_problem(entry.keys)
+            if problem is not None:
+                raise CommandError(f"{label}: {problem}")
+        if entry.roadmap is not None:
+            if song.chart is not None:
+                notes.append(f"{label}: the pasted chart keeps its own road map")
+            if source is not None:
+                source, skip, hidden = _with_roadmap(
+                    source, entry, notes, pasted=song.chart is not None
+                )
         number = _number_for(entry, source, choice, hymns, notes)
         print_words = in_lyrics_file and number is None
         if print_words and source is None:
@@ -216,15 +272,20 @@ def _song_part(
             cues = tuple(cue for cue in (entry.capo_cue, entry.note) if cue)
             assert source is not None  # only a ``chart:`` song may have no source
             built = packet_chart(
-                source, entry.chart_keys, skip=entry.skip, hymnal=number, cues=cues
+                source,
+                entry.chart_keys,
+                skip=skip,
+                hymnal=number,
+                cues=cues,
+                minor=entry.minor,
             )
         lyrics = None
         if print_words:
             assert source is not None  # checked above
-            lyrics = slide_lyrics(source, skip=entry.skip, with_license=False).document
+            lyrics = slide_lyrics(source, skip=skip, with_license=False).document
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
         raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
-    notes.extend(f"song {entry.number}, {entry.name}: {note}" for note in built.notes)
+    notes.extend(f"{label}: {note}" for note in built.notes if note not in hidden)
     title = (source.title or "").strip() if source is not None else ""
     title = title or (entry.name if source is not None else song.folder.name)
     return SongPart(replace(entry, name=title, hymnal=number), built.document, lyrics)

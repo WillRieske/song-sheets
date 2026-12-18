@@ -31,6 +31,7 @@ from tests.service_folder import (
     TITLES,
     make_service,
 )
+from tests.service_tree import write_source
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -856,3 +857,373 @@ class TestPlanServiceIndex:
 
         # Assert
         assert not any("cannot be read" in note for note in plan.notes)
+
+
+ROADMAP_BODY = (
+    "{key: G}",
+    "{x_roadmap: V1-C-V2-C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Quis nostrud exercitation",
+    "{end_of_verse}",
+    "{start_of_verse: Verse 2}",
+    "[G]Ullamco laboris nisi",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Duis aute irure",
+    "{end_of_chorus}",
+)
+"""A first song with two verses, a chorus and a road map of its own; its words appear
+nowhere else in the Lorem service (the reading text holds ``Lorem ipsum dolor``)."""
+
+KEY_CHANGE_BODY = (
+    "{key: G}",
+    "{start_of_chorus}",
+    "[C]Velit esse [D]cillum",
+    "{end_of_chorus}",
+    "{key: A}",
+    "{start_of_chorus}",
+    "[D]Velit esse [E]cillum",
+    "{end_of_chorus}",
+)
+"""A first song whose chorus is written again after a key change to A."""
+
+KEY_CHANGE_ROADMAP_BODY = (
+    "{key: G}",
+    "{start_of_verse: Verse 1}",
+    "[G]Quis nostrud exercitation",
+    "{end_of_verse}",
+    "{start_of_verse: Verse 2}",
+    "[G]Ullamco laboris nisi",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Duis aute irure",
+    "{end_of_chorus}",
+    "{key: A}",
+    "{start_of_chorus}",
+    "[D]Duis aute irure",
+    "{end_of_chorus}",
+)
+"""A first song with two verses and a chorus that is written again after a key change."""
+
+TWO_CHORUS_BODY = (
+    "{key: G}",
+    "{start_of_verse: Verse 1}",
+    "[G]Quis nostrud exercitation",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Duis aute irure",
+    "{end_of_chorus}",
+    "{start_of_chorus}",
+    "[C]Dolor in reprehenderit",
+    "{end_of_chorus}",
+)
+"""A first song with a verse and two choruses that differ in words."""
+
+FIRST = f"song 1, {FIRST_SONG}: "
+"""How a run's message about the first song begins."""
+
+
+def with_first_song(tmp_path: Path, option: str, *body: str) -> Path:
+    """Make the Lorem service with the first song's source ``body`` and ``option`` on its line."""
+    description = make_service(tmp_path)
+    write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=body)
+    edit_description(description, "| key G\n", f"| {option}\n")
+    return description
+
+
+class TestPlanServiceRoadmapAndMinorKeys:
+    """Tests of :func:`songsheets.commands.service.plan_service`: road map and minor keys."""
+
+    def test_a_road_map_repeats_a_verse_and_drops_the_rest(self, tmp_path: Path) -> None:
+        """When a song line has a road map, plan_service should build the song to it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | roadmap V1-V1-C", *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        chords, lyrics = printed_of(plan, 0), printed_of(plan, 1)
+        assert any(text.startswith("V1-V1-C") for text in chords)
+        assert not any("Ullamco laboris" in text for text in chords + lyrics)
+        assert sum("Quis nostrud" in text for text in lyrics) == 1
+        assert any("(Verse 1)" in text for text in lyrics)
+        assert [note for note in plan.notes if "Verse 2" in note] == [
+            f"{FIRST}the road map leaves out Verse 2"
+        ]
+
+    def test_skip_applies_after_the_road_map(self, tmp_path: Path) -> None:
+        """When a song line has a road map and skip, plan_service should drop both, noted once.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | roadmap V1-C | skip Verse 2"
+        description = with_first_song(tmp_path, option, *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert [note for note in plan.notes if "Verse 2" in note] == [
+            f"{FIRST}the road map leaves out Verse 2"
+        ]
+        assert not any("Ullamco laboris" in text for text in printed_of(plan, 0))
+
+    def test_a_road_map_supplies_a_missing_one(self, tmp_path: Path) -> None:
+        """When the source has no road map, plan_service should print the line's, no note.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        body = tuple(line for line in ROADMAP_BODY if not line.startswith("{x_roadmap"))
+        description = with_first_song(tmp_path, "key G | roadmap V1-C-V2-C", *body)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert any(text.startswith("V1-C-V2-C") for text in printed_of(plan, 0))
+        assert not any(note.startswith(FIRST) and "x_roadmap" in note for note in plan.notes)
+
+    @pytest.mark.parametrize(
+        ("roadmap", "left_out"),
+        [("V1-C-V2-C", []), ("V1-C", ["Verse 2"])],
+    )
+    def test_a_chorus_written_again_in_a_new_key_stays(
+        self, tmp_path: Path, roadmap: str, left_out: list[str]
+    ) -> None:
+        """When a road map names a chorus written again in a new key, plan_service keeps both.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = f"key G,A | roadmap {roadmap}"
+        description = with_first_song(tmp_path, option, *KEY_CHANGE_ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert "Chorus  modulate to A" in printed_of(plan, 0)
+        assert [n for n in plan.notes if "road map leaves out" in n] == [
+            f"{FIRST}the road map leaves out {name}" for name in left_out
+        ]
+
+    @pytest.mark.parametrize(
+        ("roadmap", "note"),
+        [
+            ("V1-V2-Chor", "road map token Chor is taken to mean Chorus"),
+            ("V1-V2-C-I", "road map token I has no section, so it makes no slide"),
+        ],
+    )
+    def test_a_guessed_or_missing_token_is_noted(
+        self, tmp_path: Path, roadmap: str, note: str
+    ) -> None:
+        """When a road map token is guessed or names no instrumental, plan_service notes it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, f"key G | roadmap {roadmap}", *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert plan.notes.count(f"{FIRST}{note}") == 1
+
+    def test_skip_that_names_a_section_the_road_map_leaves_out_is_noted_once(
+        self, tmp_path: Path
+    ) -> None:
+        """When skip names the chorus a road map leaves out, plan_service keeps the other one.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | roadmap V1-C | skip Chorus"
+        description = with_first_song(tmp_path, option, *TWO_CHORUS_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        lyrics = printed_of(plan, 1)
+        assert [n for n in plan.notes if "road map leaves out" in n] == [
+            f"{FIRST}the road map leaves out Chorus"
+        ]
+        assert sum("Dolor in reprehenderit" in text for text in lyrics) == 1
+        assert not any("Duis aute irure" in text for text in lyrics)
+
+    @pytest.mark.parametrize(
+        ("option", "message"),
+        [
+            ("key G | roadmap V1-V5-C", "road map token V5 names no section"),
+            ("key G | roadmap V1 | skip Verse 1", "the road map and skip leave no section"),
+        ],
+    )
+    def test_a_road_map_that_cannot_be_used_stops_the_run(
+        self, tmp_path: Path, option: str, message: str
+    ) -> None:
+        """When a road map names nothing or leaves nothing, plan_service should name the song.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *ROADMAP_BODY)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}{message}"):
+            plan_of(description)
+
+    def test_a_pasted_chart_keeps_its_road_map(self, tmp_path: Path) -> None:
+        """When a chart: song has a road map, plan_service should say the chart keeps its own.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
+        write_chart(description, lorem_chart())
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert f"{FIRST}the pasted chart keeps its own road map" in plan.notes
+
+    def test_a_pasted_chart_with_a_source_notes_no_left_out_section(self, tmp_path: Path) -> None:
+        """When a chart: song has a road map, plan_service should not note left-out sections.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
+        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=ROADMAP_BODY)
+        write_chart(description, lorem_chart())
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert f"{FIRST}the pasted chart keeps its own road map" in plan.notes
+        assert not any("road map leaves out" in note for note in plan.notes)
+
+    def test_a_pasted_chart_song_prints_its_words_in_road_map_order(self, tmp_path: Path) -> None:
+        """When a chart: song has a road map, plan_service should order its words by it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1-V1-C"))
+        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=ROADMAP_BODY)
+        write_chart(description, lorem_chart())
+
+        # Act
+        lyrics = printed_of(plan_of(description), 1)
+
+        # Assert
+        assert sum("Quis nostrud" in text for text in lyrics) == 1
+        assert "(Verse 1)" in lyrics
+        assert not any("Ullamco laboris" in text for text in lyrics)
+
+    def test_a_pasted_chart_with_no_source_and_a_road_map_builds(self, tmp_path: Path) -> None:
+        """When a chart: song with no source has a road map, plan_service should only note it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1-V5 | hymnal 133"))
+        write_chart(description, lorem_chart())
+        remove_source(description)
+
+        # Act
+        plan = plan_of(description, hymnal="TWC")
+
+        # Assert
+        assert f"{FIRST}the pasted chart keeps its own road map" in plan.notes
+
+    @pytest.mark.parametrize(
+        ("option", "cue"),
+        [
+            ("key Em | capo 2", "capo 2 (Em)"),
+            ("key Em,F#m", "Chorus  modulate to F#m"),
+            ("key Em", "Chorus  modulate to F#m"),
+            ("key Em,F#m | capo 2", "Chorus  modulate to Em"),
+            ("key D,E | capo 2", "Chorus  modulate to D"),
+        ],
+    )
+    def test_minor_keys_print_minor_cues(self, tmp_path: Path, option: str, cue: str) -> None:
+        """When a song line gives minor keys, plan_service should print minor cues.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *KEY_CHANGE_BODY)
+
+        # Act
+        printed = printed_of(plan_of(description), 0)
+
+        # Assert
+        assert cue in printed
+
+    @pytest.mark.parametrize(
+        ("option", "message"),
+        [
+            ("key G", "this song is minor; write key Gm or key Em"),
+            ("key Db", "this song is minor; write key C#m or key Bbm"),
+            ("key Em,A", "this song is minor, and A is a major key; write Am or F#m in its place"),
+        ],
+    )
+    def test_a_minor_song_given_a_major_key_stops_the_run(
+        self, tmp_path: Path, option: str, message: str
+    ) -> None:
+        """When a song marked minor gets a major key, plan_service should ask which was meant.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        body = ("{meta: mode minor}", *KEY_CHANGE_BODY)
+        description = with_first_song(tmp_path, option, *body)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}{message}$"):
+            plan_of(description)
+
+    def test_a_minor_song_with_a_pasted_chart_given_a_major_key_stops_the_run(
+        self, tmp_path: Path
+    ) -> None:
+        """When a song marked minor with a pasted chart gets a major key, plan_service stops.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
+        body = ("{meta: mode minor}", *KEY_CHANGE_BODY)
+        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=body)
+        write_chart(description, lorem_chart())
+        message = "this song is minor; write key Gm or key Em"
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}{message}$"):
+            plan_of(description)
+
+    @pytest.mark.parametrize("marker", [("{meta: mode minor}",), ()])
+    def test_a_minor_key_builds_marked_or_not(
+        self, tmp_path: Path, marker: tuple[str, ...]
+    ) -> None:
+        """When a song line gives a minor key, plan_service should build it, marked or not.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key Em,F#m", *marker, *KEY_CHANGE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert any("Velit esse" in text for text in printed_of(plan, 0))
+        assert "Chorus  modulate to F#m" in printed_of(plan, 0)

@@ -2890,7 +2890,7 @@ Layout rules built here (rules document 3A items 2, 3, 6, 9a; decision D5):
   own break.
 - The footer is the license line.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 The `pytestmark = pytest.mark.usefixtures("lorem_license")` line after the imports sets the
 CCLI license variable for every test here (the fixture is opt-in, not automatic);
@@ -3218,12 +3218,12 @@ class TestLicenseFooter:
             license_footer(CHART)
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_compose_combined_chords.py -q --no-testmon`
 Expected: FAIL at import, `No module named 'songsheets.compose.combined'`.
 
-- [ ] **Step 3: Write `src/songsheets/compose/combined.py`**
+- [x] **Step 3: Write `src/songsheets/compose/combined.py`**
 
 ```python
 """A service's combined chords file and combined lyrics file (rules document 3A)."""
@@ -3348,7 +3348,7 @@ combined chords file is built here (`combined_chords`). Not here yet: the combin
 file, large print and cutting lines wider than the column." (Task 8 changes "the combined
 lyrics file" when it adds `combined_lyrics`.)
 
-- [ ] **Step 4: Run the tests, and the rule checker on the result**
+- [x] **Step 4: Run the tests, and the rule checker on the result**
 
 Run: the Step 2 command. Expected: all pass.
 
@@ -3363,7 +3363,7 @@ side disagrees with it.
 is left to Task 9's own tests, because `document_difference` is created in Task 9, after this
 task.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compose tests/unit/test_compose_combined_chords.py
@@ -3374,6 +3374,8 @@ git commit -m "feat(compose): build a service's combined chords file"
 ```
 
 ---
+
+> **As built (`b63bf5f`):** matches plan.
 
 ### Task 8: The combined lyrics file
 

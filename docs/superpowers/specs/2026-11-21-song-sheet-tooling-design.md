@@ -2,6 +2,8 @@
 
 **Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The chart comparison and `sheets check --against`, `--all` and `--pages` are built (2026-12-10). Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
 
+<!-- organize-docs: pinned -->
+
 <!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md -->
 
 ## Summary

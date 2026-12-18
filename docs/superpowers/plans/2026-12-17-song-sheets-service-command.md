@@ -5117,7 +5117,7 @@ Rules this task fixes (each has a test below):
   shows, so it is not given the chosen hymnal number; the plan says so in a note. The
   lyrics file still prints the number.
 
-- [ ] **Step 1: Write the test helpers**
+- [x] **Step 1: Write the test helpers**
 
 `tests/service_tree.py` writes a song source holding only a title, so no chart or slide
 lyrics can be built from it. Give `write_source` two optional keyword-only arguments, a
@@ -5218,7 +5218,7 @@ folder's name matches either one exactly, so the song lookup finds each. Check
 `ParagraphRange(1, 2)` prints as `1-2` (it does at HEAD: `service_option` builds
 `paragraphs 1-2 @<hash>`).
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```python
 """Tests for reading a service folder and building its files in memory.
@@ -5748,7 +5748,7 @@ class TestPlanService:
             plan_of(description)
 ```
 
-- [ ] **Step 3: Run the tests to see them fail**
+- [x] **Step 3: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_build.py -q --no-testmon`
 Expected: FAIL at import, `No module named 'songsheets.commands.service'`.
@@ -5759,7 +5759,7 @@ set". The autouse fixture `defaults_only_inside_the_temp_folder` replaces
 `songsheets.service.hymnal.find_defaults` with a wrapper that ignores a defaults file
 outside `tmp_path`; the defaults-file tests still work because they write theirs inside it.
 
-- [ ] **Step 4: Write the first half of `src/songsheets/commands/service.py`**
+- [x] **Step 4: Write the first half of `src/songsheets/commands/service.py`**
 
 ```python
 """`sheets service`: build a Sunday's combined files and shortcuts from its description."""
@@ -5995,12 +5995,12 @@ Facts the code relies on (checked at HEAD):
   list of 64 KiB or more) and `OSError` (no such folder); the loop turns both into
   `CommandError`.
 
-- [ ] **Step 5: Run the tests to see them pass**
+- [x] **Step 5: Run the tests to see them pass**
 
 Run: the Step 3 command. Expected: all pass (the file's own tests, plus the parametrized
 cases).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 Run `uv run ruff format` and `uv run ruff check` on the four files first, so the commit hook
 does not rewrite staged files.
@@ -6014,6 +6014,8 @@ git commit -m "feat(service): read a service folder and build its files in memor
 ```
 
 ---
+
+> **As built (`b232b04`):** matches plan.
 
 ### Task 12: Judge every file, then write
 

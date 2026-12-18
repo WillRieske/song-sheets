@@ -8,6 +8,8 @@
 `worktree-service-command` at `3e36dc3` (plus the spec's minor-flags wording fix committed
 with this plan). Run `/review-plan` on it before the first task.
 
+**Reviewed 2026-12-18** (/review-plan, scatter review, `reviews/2026-12-18-service-roadmap-and-minor-keys/synthesis.md`); all findings applied.
+
 **Goal:** Let a service line set a song's road map for one Sunday (`roadmap V1-V1-C`) and
 ask for a minor key (`key Em`, `key C#m`), with an opt-in `{meta: mode minor}` marker that
 catches a major key given to a minor song.
@@ -120,7 +122,7 @@ touching the song sources. Seven tasks: minor keys in `chords` (1), the mode mar
 **Files:**
 
 - Modify: `src/songsheets/chords.py` (module docstring; after `KEYS`; after `check_key`;
-  after `relative_major`)
+  after `_relative_major`, before `to_numbers`)
 - Create: `tests/unit/test_chords_minor_keys.py`
 
 **Interfaces:**
@@ -267,8 +269,21 @@ class TestRelativeMinor:
         Function under test: :func:`songsheets.chords.relative_minor`
         """
         # Arrange & Act & Assert
-        with pytest.raises(ChordError):
+        with pytest.raises(ChordError, match="is a minor key"):
             relative_minor("Em")
+
+    @pytest.mark.parametrize("major", KEYS)
+    def test_is_undone_by_the_relative_major_of_the_minor_key(self, major: str) -> None:
+        """When given any major key, relative_minor should give a minor key that names it back.
+
+        Function under test: :func:`songsheets.chords.relative_minor`
+        """
+        # Arrange & Act
+        minor = relative_minor(major)
+
+        # Assert
+        assert minor in MINOR_KEYS
+        assert parse_key(minor).major == major
 
 
 class TestParallelMinor:
@@ -276,7 +291,16 @@ class TestParallelMinor:
 
     @pytest.mark.parametrize(
         ("major", "minor"),
-        [("E", "Em"), ("Db", "C#m"), ("Gb", "F#m"), ("Ab", "G#m"), ("Eb", "Ebm"), ("F#", "F#m")],
+        [
+            ("C", "Cm"),
+            ("E", "Em"),
+            ("Db", "C#m"),
+            ("Gb", "F#m"),
+            ("Ab", "G#m"),
+            ("Eb", "Ebm"),
+            ("Bb", "Bbm"),
+            ("F#", "F#m"),
+        ],
     )
     def test_names_the_minor_key_on_the_same_tonic(self, major: str, minor: str) -> None:
         """When given a major key, parallel_minor should name the minor key on its tonic.
@@ -288,6 +312,15 @@ class TestParallelMinor:
 
         # Assert
         assert found == minor
+
+    def test_a_key_that_is_not_major_is_refused(self) -> None:
+        """When given a minor key, parallel_minor should raise.
+
+        Function under test: :func:`songsheets.chords.parallel_minor`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ChordError, match="is a minor key"):
+            parallel_minor("Em")
 ```
 
 - [ ] **Step 2: Run the tests to see them fail**
@@ -309,7 +342,19 @@ After the `KEYS` docstring add:
 
 ```python
 MINOR_KEYS: tuple[str, ...] = (
-    "Cm", "C#m", "Dm", "D#m", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"
+    "Cm",
+    "C#m",
+    "Dm",
+    "D#m",
+    "Ebm",
+    "Em",
+    "Fm",
+    "F#m",
+    "Gm",
+    "G#m",
+    "Am",
+    "Bbm",
+    "Bm",
 )
 """The minor key names a service line accepts, with D#m and Ebm both accepted."""
 ```
@@ -345,18 +390,16 @@ def parse_key(text: str) -> Key:
     tonic = text[:-1]
     if text.endswith("m") and _LETTER_NOTE.fullmatch(tonic) is not None:
         spelled = next(name for name in MINOR_KEYS if _pitch(name[:-1]) == _pitch(tonic))
-        raise ChordError(
-            f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}"
-        )
+        raise ChordError(f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}")
     if _LETTER_NOTE.fullmatch(text) is not None:
-        check_key(text)  # another spelling of a major key: check_key names the one to use
+        check_key(text)  # always raises here: a letter note outside KEYS; it names the spelling to use
     raise ChordError(
         f"{text!r} is not a key; use a major key ({', '.join(KEYS)}) "
         f"or a minor one ({', '.join(MINOR_KEYS)})"
     )
 ```
 
-After `relative_major` add:
+After `_relative_major` (before `to_numbers`) add:
 
 ```python
 def relative_minor(key: str) -> str:
@@ -398,6 +441,7 @@ Expected: all pass.
 ```bash
 uv run ruff format src/songsheets/chords.py tests/unit/test_chords_minor_keys.py
 uv run ruff check src/songsheets/chords.py tests/unit/test_chords_minor_keys.py
+uv run mypy src tests
 git add src/songsheets/chords.py tests/unit/test_chords_minor_keys.py
 ```
 
@@ -411,7 +455,9 @@ git commit -m "feat(chords): read minor keys for service lines"
 
 - Modify: `src/songsheets/chordpro.py` (`Song`; `ChordProReader._metadata` near line 390;
   `_is_known_directive` near line 466; `write` near line 630)
-- Test: `tests/unit/test_chordpro.py` (new class `TestModeMarker` at the end)
+- Test: `tests/unit/test_chordpro.py` (new classes `TestReadModeMarker` and
+  `TestWriteModeMarker` at the end; new rows in `TestRead`, `TestRoundTrip`,
+  `TestWriteUnreadableSongs` and the property-test strategies)
 
 **Interfaces:**
 
@@ -423,14 +469,14 @@ git commit -m "feat(chords): read minor keys for service lines"
 Append to `tests/unit/test_chordpro.py`:
 
 ```python
-class TestModeMarker:
-    """Tests of ``{meta: mode ...}`` in :func:`songsheets.chordpro.read` and ``write``."""
+class TestReadModeMarker:
+    """Tests of the mode marker in :func:`songsheets.chordpro.read`."""
 
     @pytest.mark.parametrize(
         ("value", "is_minor"), [("minor", True), ("Minor", True), ("major", False)]
     )
     def test_read_keeps_the_mode(self, value: str, is_minor: bool) -> None:
-        """When a source has a mode marker, read should keep its value and not an extra.
+        """When a source has a mode marker, read should keep its value and no unknown directive.
 
         Function under test: :func:`songsheets.chordpro.read`
         """
@@ -454,7 +500,9 @@ class TestModeMarker:
         # Assert
         assert (song.mode, song.is_minor) == (None, False)
 
-    @pytest.mark.parametrize(("line", "shown"), [("{meta: mode dorian}", "dorian"), ("{meta: mode}", "")])
+    @pytest.mark.parametrize(
+        ("line", "shown"), [("{meta: mode dorian}", "dorian"), ("{meta: mode}", "")]
+    )
     def test_another_mode_is_refused(self, line: str, shown: str) -> None:
         """When a mode marker is neither minor nor major, read should name the line.
 
@@ -468,13 +516,19 @@ class TestModeMarker:
             read(text)
         assert str(caught.value) == f"line 2: {{meta: mode}} takes minor or major, not {shown!r}"
 
+
+class TestWriteModeMarker:
+    """Tests of the mode marker in :func:`songsheets.chordpro.write`."""
+
     def test_write_puts_the_marker_after_the_ccli_line(self) -> None:
         """When a song has a mode, write should put its marker right after the ccli line.
 
         Function under test: :func:`songsheets.chordpro.write`
         """
         # Arrange
-        song = read(_cho("{title: Lorem}", "{key: G}", "{meta: mode minor}", "{meta: ccli 0000000}"))
+        song = read(
+            _cho("{title: Lorem}", "{key: G}", "{meta: mode minor}", "{meta: ccli 0000000}")
+        )
 
         # Act
         written = write(song)
@@ -488,22 +542,99 @@ class TestModeMarker:
         ]
         assert read(written) == song
 
-    def test_write_refuses_another_mode(self) -> None:
+    @pytest.mark.parametrize("value", ["minor", "Minor", "major"])
+    def test_write_gives_the_mode_back(self, value: str) -> None:
+        """When a song has a mode, write then read should give the same mode.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(title="Lorem", mode=value)
+
+        # Act
+        written = write(song)
+
+        # Assert
+        assert written == f"{{title: Lorem}}\n{{meta: mode {value}}}\n"
+        assert read(written) == song
+
+    @pytest.mark.parametrize("mode", ["dorian", "", " minor", "minor "])
+    def test_write_refuses_another_mode(self, mode: str) -> None:
         """When a song's mode is neither minor nor major, write should raise.
 
         Function under test: :func:`songsheets.chordpro.write`
         """
         # Arrange
-        song = Song(title="Lorem", mode="dorian")
+        song = Song(title="Lorem", mode=mode)
 
         # Act & Assert
-        with pytest.raises(ChordProError, match="the mode value 'dorian' is not minor or major"):
+        with pytest.raises(ChordProError, match="the mode value .* is not minor or major"):
             write(song)
+```
+
+Also change these existing tests and tables in `tests/unit/test_chordpro.py` (every row
+below was run against a scratch copy):
+
+- `TestRead.test_other_meta_names_are_unknown_directives`: change its docstring to
+  the summary line "When the meta directive names something other than ccli or mode, read
+  should keep it as unknown." (one line in the file, within 100 columns)
+- `TestRead.test_bad_header_names_the_line`, after the `{meta: ccli}` row:
+
+```python
+        (
+            _cho("{title: Lorem}", "{meta: mode minor}", "{meta: mode major}"),
+            "line 3: .*appears twice",
+        ),
+        (
+            _cho("{start_of_verse}", "{meta: mode minor}", "{end_of_verse}"),
+            "line 2: .*not allowed inside a section",
+        ),
+```
+
+- `TestRoundTrip`'s `("typed", "written")` table, after the `ccli in capitals` row:
+
+```python
+        pytest.param(
+            _cho("{meta: MODE Minor}"), _cho("{meta: mode Minor}"), id="mode in capitals"
+        ),
+```
+
+- `TestWriteUnreadableSongs`'s parametrize list, after the `ccli directive line in a
+  section` row:
+
+```python
+        pytest.param(Song(extras=(Extra("{meta: mode minor}", 0),)), id="mode extra"),
+        pytest.param(
+            Song(
+                body=(
+                    Section(
+                        SectionKind.VERSE,
+                        "Verse",
+                        (Line(LineKind.DIRECTIVE, text="{meta: mode minor}"),),
+                    ),
+                ),
+            ),
+            id="mode directive line in a section",
+        ),
+```
+
+- Add `"{meta: mode minor}"` to `_BAD_DIRECTIVE_LINES` and to `_BAD_EXTRAS`, beside
+  `"{meta: ccli 1}"`; keep each entry on one line where `# fmt: skip` protects the layout.
+- In the `_songs()` strategy, after the `ccli=` line:
+
+```python
+    mode=draw(st.none() | st.sampled_from(["minor", "Minor", "major"])),
+```
+
+- In the `_awkward_songs()` strategy, after the `ccli=` line:
+
+```python
+    mode=picker.pick((None, "minor", "Major"), ("", "dorian", " minor", "minor ", "mi\nnor")),
 ```
 
 - [ ] **Step 2: Run the tests to see them fail**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q --no-testmon -k TestModeMarker`
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q --no-testmon -k ModeMarker`
 Expected: FAIL (`Song` has no `mode`).
 
 - [ ] **Step 3: Implement**
@@ -548,26 +679,33 @@ In `chordpro.py`:
 ```
 
 - In `write`, add after the ccli pair:
-   `("meta", None if song.mode is None else f"mode {song.mode}"),`
-   and after the existing ccli padding check:
+   `("meta", None if song.mode is None else f"mode {song.mode}".rstrip()),`
+   (the `.rstrip()` matches the ccli pair, so an empty or trailing-space mode reaches the
+   check below instead of the generic ``would not read back unchanged`` message), and after
+   the existing ccli padding check:
 
 ```python
     if song.mode is not None and song.mode.lower() not in _MODES:
         raise ChordProError(f"the mode value {song.mode!r} is not minor or major")
 ```
 
-   Add "a mode other than minor or major" to `write`'s `Raises:` list.
+   In the first bullet of `write`'s docstring, after `an empty ``ccli``;`, add
+   `a ``mode`` other than minor or major;` (keep each line within 100 characters when
+   rewrapping).
 
 - [ ] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro.py -q --no-testmon`
-Expected: all pass, the property tests included.
+Expected: all pass. The `_songs()` and `_awkward_songs()` strategies now draw `mode`, so
+"the property tests included" means the mode round-trips; the `mode extra` and
+`mode directive line in a section` rows fail if the `_is_known_directive` edit is dropped.
 
 - [ ] **Step 5: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/chordpro.py tests/unit/test_chordpro.py
 uv run ruff check src/songsheets/chordpro.py tests/unit/test_chordpro.py
+uv run mypy src tests
 git add src/songsheets/chordpro.py tests/unit/test_chordpro.py
 ```
 
@@ -588,7 +726,7 @@ git commit -m "feat(chordpro): read and write the {meta: mode minor} marker"
 
 - Consumes: Task 1's `Key`, `parse_key`, `parallel_minor`, `relative_minor`.
 - Produces: `SongEntry.keys: tuple[Key, ...]`; `SongEntry.roadmap: str | None = None`
-  (after `skip`); `SongEntry.chart_keys -> tuple[str, ...]` (major keys, as before);
+  (after `skip`, before `hymnal`); `SongEntry.chart_keys -> tuple[str, ...]` (major keys, as before);
   `SongEntry.capo_cue -> str | None` (written names); `SongEntry.minor -> tuple[bool, ...]`;
   `minor_key_problem(keys: tuple[Key, ...]) -> str | None`.
 
@@ -596,67 +734,93 @@ git commit -m "feat(chordpro): read and write the {meta: mode minor} marker"
 
 - `tests/compose_helpers.py` `entry`: `keys=(parse_key("G"),)`; import `parse_key` from
   `songsheets.chords`.
-- `tests/unit/test_service_model.py`: the `song` helper keeps its `keys: tuple[str, ...]`
-  parameter and builds `keys=tuple(parse_key(key) for key in keys)`; import `parse_key`.
+- `tests/unit/test_service_model.py`: import `Key`, `parse_key` from `songsheets.chords`.
+  Define `keys_of` once, directly above the `song` helper, and have `song` use it (its
+  `keys: tuple[str, ...]` parameter stays): `keys=keys_of(*keys)`.
+
+  ```python
+  def keys_of(*texts: str) -> tuple[Key, ...]:
+      """Return the keys a service line writes as ``texts``."""
+      return tuple(parse_key(text) for text in texts)
+  ```
+
 - `tests/unit/test_service_description.py`:
+  - import `KEYS`, `MINOR_KEYS` and `parse_key` from `songsheets.chords` (after the
+    `datetime` and `pathlib` imports, before the `songsheets.service` imports);
   - in `test_songs`: `keys=(parse_key("D"),)` and `keys=(parse_key("C"),)` in the two
     `SongEntry(...)`, and `assert [key.name for key in songs[1].keys] == ["D", "E"]`;
   - the `(entry.name, entry.keys)` assertion near line 164 compares with
     `(parse_key("D"),)`; the `SongEntry(... keys=("G",))` near line 231 uses
     `(parse_key("G"),)`;
-  - the `not a key` parameter (`key H`) expects
-    `"line 3: key: 'H' is not a key; use a major key (C, Db, D, Eb, E, F, F#, Gb, G, Ab, A, "
-    "Bb, B) or a minor one (Cm, C#m, Dm, D#m, Ebm, Em, Fm, F#m, Gm, G#m, Am, Bbm, Bm)"`;
+  - the `not a key` parameter (`key H`) expects these three literals (at the parameter's
+    indent they are 95, 94 and 36 columns):
+
+    ```python
+                "line 3: key: 'H' is not a key; use a major key (C, Db, D, Eb, E, F, F#, Gb, "
+                "G, Ab, A, Bb, B) or a minor one (Cm, C#m, Dm, D#m, Ebm, Em, Fm, F#m, Gm, "
+                "G#m, Am, Bbm, Bm)",
+    ```
+
+  - add a sibling parameter of the same shape for the line `song Ipsum | key Hm`, expecting
+    the same message with `'Hm'`, built from the imported lists so no second long literal
+    is needed:
+
+    ```python
+                f"line 3: key: 'Hm' is not a key; use a major key ({', '.join(KEYS)}) "
+                f"or a minor one ({', '.join(MINOR_KEYS)})",
+    ```
+
   - delete the `minor key` parameter (`key Bm`; it is accepted now, Step 2);
   - both option lists (near lines 312 and 919) read
     `"line 3: song lines take key, arrangement, capo, note:, chart:, skip, roadmap, hymnal; "`.
 
 - [ ] **Step 2: Write the failing tests**
 
-Add to `tests/unit/test_service_model.py` (import `Key`, `parse_key` from
-`songsheets.chords` and `minor_key_problem` from `songsheets.service.model`):
+In `tests/unit/test_service_model.py`, import `minor_key_problem` from
+`songsheets.service.model`, and add the minor cases to the existing classes rather than a
+new class per attribute (the `song` helper takes strings, so minor keys work unchanged):
+
+- In `TestChartKeys.test_chart_keys`, add the parameters:
+
+  ```python
+  pytest.param(("Em",), None, ("G",), id="a minor key: its relative major"),
+  pytest.param(("Em",), 2, ("F",), id="key Em, capo 2: an F chart"),
+  pytest.param(("Em", "F#m"), 2, ("F", "G"), id="a minor key change with a capo"),
+  ```
+
+- In `TestCapoCue.test_capo_cue`, add the parameters:
+
+  ```python
+  pytest.param(("Em",), 2, "capo 2 (Em)", id="a minor key"),
+  pytest.param(("Em", "F#m"), 1, "capo 1 (Em,F#m)", id="a minor key change"),
+  ```
+
+Then add these classes (`TestMinor` and `TestMinorKeyProblem`):
 
 ```python
-def keys_of(*texts: str) -> tuple[Key, ...]:
-    """Return the keys a service line writes as ``texts``."""
-    return tuple(parse_key(text) for text in texts)
+class TestMinor:
+    """Tests of :attr:`songsheets.service.model.SongEntry.minor`."""
 
+    @pytest.mark.parametrize(
+        ("texts", "expected"),
+        [
+            (("Em",), (True,)),
+            (("G",), (False,)),
+            (("Em", "G"), (True, False)),
+        ],
+    )
+    def test_flags_each_key_written_minor(
+        self, texts: tuple[str, ...], expected: tuple[bool, ...]
+    ) -> None:
+        """When a song line writes keys, SongEntry.minor should flag each minor one.
 
-class TestSongEntryMinorKeys:
-    """Tests of :class:`songsheets.service.model.SongEntry` with minor keys."""
-
-    def test_a_minor_key_is_charted_in_its_relative_major(self) -> None:
-        """When a song is in Em, SongEntry should chart it in G and mark it minor.
-
-        Function under test: :attr:`songsheets.service.model.SongEntry.chart_keys`
+        Function under test: :attr:`songsheets.service.model.SongEntry.minor`
         """
         # Arrange & Act
-        entry = song(1, keys=("Em",))
+        flags = song(1, keys=texts).minor
 
         # Assert
-        assert (entry.chart_keys, entry.capo_cue, entry.minor) == (("G",), None, (True,))
-
-    def test_a_capo_moves_the_major_and_the_cue_names_the_written_key(self) -> None:
-        """When a minor song has a capo, SongEntry should lower the chart and cue the minor.
-
-        Function under test: :attr:`songsheets.service.model.SongEntry.capo_cue`
-        """
-        # Arrange & Act
-        entry = song(1, keys=("Em", "F#m"), capo=2)
-
-        # Assert
-        assert (entry.chart_keys, entry.capo_cue) == (("F", "G"), "capo 2 (Em,F#m)")
-
-    def test_a_major_key_is_unchanged(self) -> None:
-        """When a song is in a major key with a capo, SongEntry should act as before.
-
-        Function under test: :attr:`songsheets.service.model.SongEntry.chart_keys`
-        """
-        # Arrange & Act
-        entry = song(1, keys=("Bb",), capo=3)
-
-        # Assert
-        assert (entry.chart_keys, entry.capo_cue, entry.minor) == (("G",), "capo 3 (Bb)", (False,))
+        assert flags == expected
 
 
 class TestMinorKeyProblem:
@@ -670,6 +834,7 @@ class TestMinorKeyProblem:
             (("E",), "this song is minor; write key Em or key C#m"),
             (("Db",), "this song is minor; write key C#m or key Bbm"),
             (("Em", "G"), "this song is minor, and G is a major key; write Gm or Em in its place"),
+            (("D", "E"), "this song is minor, and D is a major key; write Dm or Bm in its place"),
         ],
     )
     def test_names_the_minor_keys_meant(self, texts: tuple[str, ...], expected: str | None) -> None:
@@ -700,7 +865,7 @@ Add to `TestParseDescription` in `tests/unit/test_service_description.py`:
         )
 
         # Act
-        songs = parse_description(text).songs
+        songs = parse_description(text).songs[1:]  # [0] is with_lines's own song
 
         # Assert
         assert (songs[0].keys, songs[0].roadmap) == ((parse_key("Em"),), "V1-V1-C")
@@ -729,13 +894,16 @@ Add to `TestParseDescription` in `tests/unit/test_service_description.py`:
         assert problems[0].startswith(expected)
 ```
 
-(Check `with_lines` numbers its first line 3, as the existing `line 3:` tests show; if it
-does not, use the number those tests use.)
+(`with_lines` puts its own `song Lorem | key G` on line 2 and numbers the first line it is
+given 3, as the existing `line 3:` tests show; its own song is `songs[0]`, which is why the
+test slices it off.)
 
 - [ ] **Step 3: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py tests/unit/test_service_description.py -q --no-testmon`
-Expected: FAIL.
+Expected: FAIL. `test_service_model.py` stops at collection with
+`cannot import name 'minor_key_problem'`, which is the expected failure, not a broken
+environment.
 
 - [ ] **Step 4: Implement**
 
@@ -748,7 +916,7 @@ from songsheets.chords import KEYS, Key, key_pitch, parallel_minor, relative_min
 In `SongEntry`: the docstring's second sentence becomes "``keys`` holds the service key, or
 two keys for a song that changes key, as written (a minor key such as ``Em`` included).
 ``roadmap`` replaces the song source's road map for this service."; `keys: tuple[Key, ...]`;
-after `skip`, `roadmap: str | None = None`. Then:
+after `skip`, before `hymnal`, `roadmap: str | None = None`. Then:
 
 ```python
     @property
@@ -799,8 +967,8 @@ def minor_key_problem(keys: tuple[Key, ...]) -> str | None:
 
 `src/songsheets/service/description.py`:
 
-- import `parse_key` and `Key` from `songsheets.chords` (drop `check_key` if nothing else
-  uses it);
+- change the import to `from songsheets.chords import ChordError, Key, parse_key`
+  (`check_key` has no other use in this file);
 - `_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "roadmap",
   "hymnal")`;
 - in `_song`, pass `roadmap=options.get("roadmap")` to `SongEntry`;
@@ -826,12 +994,10 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
     return tuple(keys)
 ```
 
-Update the module docstring of `service/model.py` only if it lists `SongEntry`'s fields.
-
 - [ ] **Step 5: Run the tests to see them pass**
 
-Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py tests/unit/test_service_description.py tests/unit/test_command_service_build.py tests/unit/test_compose_combined_chords.py -q --no-testmon`
-Expected: all pass (the last two use `entry` and service lines).
+Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_model.py tests/unit/test_service_description.py tests/unit/test_service_resolve.py tests/unit/test_service_songs.py tests/unit/test_command_service_build.py tests/unit/test_command_service_write.py tests/unit/test_compose_combined_chords.py tests/unit/test_compose_combined_lyrics.py -q --no-testmon`
+Expected: all pass (the others use `entry` and read real descriptions through `_keys` and `_song`).
 
 - [ ] **Step 6: Lint, type-check and commit**
 
@@ -870,11 +1036,11 @@ Add to `TestPacketChart` (the module's `KEY_CHANGE` source is a chorus in G, the
     @pytest.mark.parametrize(
         ("keys", "minor", "cue"),
         [
-            (("G", "A"), (True, True), "Chorus  modulate to F#m"),
-            (("G",), (True,), "Chorus  modulate to F#m"),
-            (("F", "G"), (True, True), "Chorus  modulate to Em"),
-            (("G", "A"), (), "Chorus  modulate to A"),
-            (("G", "A"), (False, False), "Chorus  modulate to A"),
+            pytest.param(("G", "A"), (True, True), "Chorus  modulate to F#m", id="both minor"),
+            pytest.param(("G",), (True,), "Chorus  modulate to F#m", id="one flag for one key"),
+            pytest.param(("F", "G"), (True, True), "Chorus  modulate to Em", id="a lower chart"),
+            pytest.param(("G", "A"), (True, False), "Chorus  modulate to A", id="first only"),
+            pytest.param(("G", "A"), (False, True), "Chorus  modulate to F#m", id="second only"),
         ],
     )
     def test_the_key_change_cue_names_a_minor_key_when_told(
@@ -889,6 +1055,20 @@ Add to `TestPacketChart` (the module's `KEY_CHANGE` source is a chorus in G, the
 
         # Assert
         assert cue in texts(built.document)
+
+    @pytest.mark.parametrize("minor", [(), (False, False)])
+    def test_the_key_change_cue_names_the_chart_key_unless_told(
+        self, minor: tuple[bool, ...]
+    ) -> None:
+        """When no key is written minor, packet_chart should cue the chart key.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange & Act
+        built = packet_chart(song_of(*KEY_CHANGE), ("G", "A"), minor=minor)
+
+        # Assert
+        assert "Chorus  modulate to A" in texts(built.document)
 
     def test_a_minor_flag_for_each_key_or_none(self) -> None:
         """When the minor flags do not match the keys, packet_chart should raise.
@@ -915,14 +1095,16 @@ Expected: FAIL (`unexpected keyword argument 'minor'`).
     minor of the chart key (``modulate to F#m``). Empty prints the chart key."""
 ```
 
-`compose/chart.py`: import `relative_minor` from `songsheets.chords`. Add:
+`compose/chart.py`: import `relative_minor` from `songsheets.chords`. Add `_cue_keys` just
+above `_modulate_cue`:
 
 ```python
 def _cue_keys(targets: tuple[str | None, ...], minor: tuple[bool, ...]) -> tuple[str | None, ...]:
     """Return the key each key-change cue names: the target, or its relative minor.
 
-    ``minor`` holds one flag per key the caller asked for; a single flag applies to every
-    target (one key moving a two-key source). Empty, or a numbers chart, keeps the targets.
+    ``minor`` holds one flag per key the caller asked for (the caller has checked the
+    count); a single flag applies to every target (one key moving a two-key source).
+    Empty, or a numbers chart, keeps the targets.
     """
     if not minor:
         return targets
@@ -964,8 +1146,9 @@ Expected: all pass; the keyed and numbers chart tests are unchanged.
 - [ ] **Step 5: Lint and commit**
 
 ```bash
-uv run ruff format src/songsheets/compose tests/unit/test_compose_packet.py
-uv run ruff check src/songsheets/compose tests/unit/test_compose_packet.py
+uv run ruff format src/songsheets/compose/model.py src/songsheets/compose/chart.py src/songsheets/compose/packet.py tests/unit/test_compose_packet.py
+uv run ruff check src/songsheets/compose/model.py src/songsheets/compose/chart.py src/songsheets/compose/packet.py tests/unit/test_compose_packet.py
+uv run mypy src tests
 git add src/songsheets/compose/model.py src/songsheets/compose/chart.py src/songsheets/compose/packet.py tests/unit/test_compose_packet.py
 ```
 
@@ -989,14 +1172,26 @@ git commit -m "feat(compose): print a minor key-change cue for minor service key
 
 - [ ] **Step 1: Write the failing tests**
 
-Add `RoadmapDrop` and `unnamed_sections` to the module's import from
-`songsheets.compose.roadmap`, then add:
+In the module's import from `songsheets.compose.roadmap`, add `RoadmapDrop` after
+`Resolver` and `unnamed_sections` after `split_blocks`. Put these constants directly after
+`CHORUS_IN_TWO_KEYS`, with the other source constants:
 
 ```python
 THREE_SECTIONS = song(None, VERSE_1, VERSE_2, CHORUS)
 """Verse 1, Verse 2 and a Chorus, with no road map of its own."""
 
+TWO_CHORUSES = song(
+    None,
+    VERSE_1,
+    section("chorus", "", "Dolor sit amet"),
+    section("chorus", "", "Amet dolor sit"),
+)
+"""Verse 1, then two Choruses with different words (named Chorus and Chorus#2)."""
+```
 
+Put `TestUnnamedSections` at the end of the file:
+
+```python
 class TestUnnamedSections:
     """Tests of :func:`songsheets.compose.roadmap.unnamed_sections`."""
 
@@ -1009,6 +1204,7 @@ class TestUnnamedSections:
             pytest.param(CHORUS_IN_TWO_KEYS, "V1-C", (), ("Verse 2",), id="the group stays"),
             pytest.param(THREE_SECTIONS, "V1-C-V2-C", ("Chorus",), (), id="skipped and named"),
             pytest.param(THREE_SECTIONS, "V1-V2", ("Chorus",), ("Chorus",), id="in both"),
+            pytest.param(TWO_CHORUSES, "V1-C", ("Chorus",), ("Chorus",), id="skip picks the copy"),
         ],
     )
     def test_names_the_sections_no_token_names(
@@ -1063,7 +1259,21 @@ class TestUnnamedSections:
         # Arrange & Act & Assert
         with pytest.raises(ComposeError, match="the road map and skip leave no section"):
             unnamed_sections(THREE_SECTIONS, roadmap, skip)
+
+    def test_a_skip_name_that_matches_nothing_is_an_error(self) -> None:
+        """When skip names no section, unnamed_sections should raise, naming the skip name.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="--skip Nope: the song has no section"):
+            unnamed_sections(THREE_SECTIONS, "V1", ("Nope",))
 ```
+
+In the `skip picks the copy` row, the token `C` resolves to `Chorus#2` only because the
+first chorus is skipped, so the first chorus is the one no token names. Without
+`skipped=` in the `Resolver` call the result would be `("Chorus#2",)`: the row is what
+keeps decision D27 (a bare `Chorus` still means the first written chorus) tested.
 
 - [ ] **Step 2: Run the tests to see them fail**
 
@@ -1072,8 +1282,9 @@ Expected: collection error, `cannot import name 'RoadmapDrop'`.
 
 - [ ] **Step 3: Implement**
 
-In `compose/roadmap.py`, add `section_names` and `skipped_sections` to the import from
-`songsheets.compose.sections`, then add after `kept_roadmap`:
+In `compose/roadmap.py`, the import from `songsheets.compose.sections` becomes
+`check_repeated_labels, groups, removed_groups, section_names, sections, skipped_sections,
+word_lines` (ruff wraps it). Then add after `kept_roadmap`:
 
 ```python
 NOTHING_LEFT = "the road map and skip leave no section"
@@ -1100,10 +1311,13 @@ def unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> Ro
 
     Raises:
         ComposeError: a token names no section or two (from :meth:`Resolver.resolve`), a
-            ``skip`` name matches no section, or ``skip`` and the road map leave no section.
+            ``skip`` name matches no section, ``skip`` and the road map leave no section, or
+            two sections would get one name (from
+            :func:`~songsheets.compose.sections.section_names`).
 
     """
     names = section_names(song)
+    # skipped_sections would refuse this with its own --skip message; say the same thing as below.
     if names and set(skip) >= set(names):
         raise ComposeError(NOTHING_LEFT)
     resolver = Resolver(song, skipped=skipped_sections(song, skip))
@@ -1132,6 +1346,7 @@ Expected: all pass.
 ```bash
 uv run ruff format src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
 uv run ruff check src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
+uv run mypy src tests
 uv run lint-imports
 git add src/songsheets/compose/roadmap.py tests/unit/test_compose_roadmap.py
 ```
@@ -1157,8 +1372,9 @@ git commit -m "feat(compose): list the sections a service road map leaves out"
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/unit/test_command_service_build.py` import `write_source` from
-`tests.service_tree`, then add:
+In `tests/unit/test_command_service_build.py` add
+`from tests.service_tree import write_source` directly after the `tests.service_folder`
+import block, then add:
 
 ```python
 ROADMAP_BODY = (
@@ -1188,6 +1404,38 @@ KEY_CHANGE_BODY = (
     "{end_of_chorus}",
 )
 """A first song whose chorus is written again after a key change to A."""
+
+KEY_CHANGE_ROADMAP_BODY = (
+    "{key: G}",
+    "{start_of_verse: Verse 1}",
+    "[G]Quis nostrud exercitation",
+    "{end_of_verse}",
+    "{start_of_verse: Verse 2}",
+    "[G]Ullamco laboris nisi",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Duis aute irure",
+    "{end_of_chorus}",
+    "{key: A}",
+    "{start_of_chorus}",
+    "[D]Duis aute irure",
+    "{end_of_chorus}",
+)
+"""A first song with two verses and a chorus that is written again after a key change."""
+
+TWO_CHORUS_BODY = (
+    "{key: G}",
+    "{start_of_verse: Verse 1}",
+    "[G]Quis nostrud exercitation",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Duis aute irure",
+    "{end_of_chorus}",
+    "{start_of_chorus}",
+    "[C]Dolor in reprehenderit",
+    "{end_of_chorus}",
+)
+"""A first song with a verse and two choruses that differ in words."""
 
 FIRST = f"song 1, {FIRST_SONG}: "
 """How a run's message about the first song begins."""
@@ -1260,6 +1508,75 @@ class TestPlanServiceRoadmapAndMinorKeys:
         assert not any(note.startswith(FIRST) and "x_roadmap" in note for note in plan.notes)
 
     @pytest.mark.parametrize(
+        ("roadmap", "left_out"),
+        [("V1-C-V2-C", []), ("V1-C", ["Verse 2"])],
+    )
+    def test_a_chorus_written_again_in_a_new_key_stays(
+        self, tmp_path: Path, roadmap: str, left_out: list[str]
+    ) -> None:
+        """When a road map names a chorus written again in a new key, plan_service keeps both.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = f"key G,A | roadmap {roadmap}"
+        description = with_first_song(tmp_path, option, *KEY_CHANGE_ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert "Chorus  modulate to A" in printed_of(plan, 0)
+        assert [n for n in plan.notes if "road map leaves out" in n] == [
+            f"{FIRST}the road map leaves out {name}" for name in left_out
+        ]
+
+    @pytest.mark.parametrize(
+        ("roadmap", "note"),
+        [
+            ("V1-V2-Chor", "road map token Chor is taken to mean Chorus"),
+            ("V1-V2-C-I", "road map token I has no section, so it makes no slide"),
+        ],
+    )
+    def test_a_guessed_or_missing_token_is_noted(
+        self, tmp_path: Path, roadmap: str, note: str
+    ) -> None:
+        """When a road map token is guessed or names no instrumental, plan_service notes it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, f"key G | roadmap {roadmap}", *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert plan.notes.count(f"{FIRST}{note}") == 1
+
+    def test_skip_that_names_a_section_the_road_map_leaves_out_is_noted_once(
+        self, tmp_path: Path
+    ) -> None:
+        """When skip names the chorus a road map leaves out, plan_service keeps the other one.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | roadmap V1-C | skip Chorus"
+        description = with_first_song(tmp_path, option, *TWO_CHORUS_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        lyrics = printed_of(plan, 1)
+        assert [n for n in plan.notes if "road map leaves out" in n] == [
+            f"{FIRST}the road map leaves out Chorus"
+        ]
+        assert sum("Dolor in reprehenderit" in text for text in lyrics) == 1
+        assert not any("Duis aute irure" in text for text in lyrics)
+
+    @pytest.mark.parametrize(
         ("option", "message"),
         [
             ("key G | roadmap V1-V5-C", "road map token V5 names no section"),
@@ -1294,6 +1611,45 @@ class TestPlanServiceRoadmapAndMinorKeys:
 
         # Assert
         assert f"{FIRST}the pasted chart keeps its own road map" in plan.notes
+
+    def test_a_pasted_chart_with_a_source_notes_no_left_out_section(
+        self, tmp_path: Path
+    ) -> None:
+        """When a chart: song has a road map, plan_service should not note left-out sections.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
+        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=ROADMAP_BODY)
+        write_chart(description, lorem_chart())
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert f"{FIRST}the pasted chart keeps its own road map" in plan.notes
+        assert not any("road map leaves out" in note for note in plan.notes)
+
+    def test_a_pasted_chart_song_prints_its_words_in_road_map_order(
+        self, tmp_path: Path
+    ) -> None:
+        """When a chart: song has a road map, plan_service should order its words by it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1-V1-C"))
+        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=ROADMAP_BODY)
+        write_chart(description, lorem_chart())
+
+        # Act
+        lyrics = printed_of(plan_of(description), 1)
+
+        # Assert
+        assert sum("Quis nostrud" in text for text in lyrics) == 1
+        assert "(Verse 1)" in lyrics
+        assert not any("Ullamco laboris" in text for text in lyrics)
 
     def test_a_pasted_chart_with_no_source_and_a_road_map_builds(self, tmp_path: Path) -> None:
         """When a chart: song with no source has a road map, plan_service should only note it.
@@ -1335,7 +1691,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
         printed = printed_of(plan_of(description), 0)
 
         # Assert
-        assert any(cue in text for text in printed)
+        assert cue in printed
 
     @pytest.mark.parametrize(
         ("option", "message"),
@@ -1360,6 +1716,24 @@ class TestPlanServiceRoadmapAndMinorKeys:
         with pytest.raises(CommandError, match=f"^{FIRST}{message}$"):
             plan_of(description)
 
+    def test_a_minor_song_with_a_pasted_chart_given_a_major_key_stops_the_run(
+        self, tmp_path: Path
+    ) -> None:
+        """When a song marked minor with a pasted chart gets a major key, plan_service stops.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| roadmap V1"))
+        body = ("{meta: mode minor}", *KEY_CHANGE_BODY)
+        write_source(songs_of(description) / FIRST_SONG, title=TITLES[0], body=body)
+        write_chart(description, lorem_chart())
+        message = "this song is minor; write key Gm or key Em"
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}{message}$"):
+            plan_of(description)
+
     @pytest.mark.parametrize("marker", [("{meta: mode minor}",), ()])
     def test_a_minor_key_builds_marked_or_not(
         self, tmp_path: Path, marker: tuple[str, ...]
@@ -1376,40 +1750,46 @@ class TestPlanServiceRoadmapAndMinorKeys:
 
         # Assert
         assert any("Velit esse" in text for text in printed_of(plan, 0))
+        assert "Chorus  modulate to F#m" in printed_of(plan, 0)
 ```
 
-`match` takes a regular expression: none of these messages holds a character that needs
-escaping except `,` and `#`, which do not. If a message ever holds `(` or `.`, wrap it in
-`re.escape`.
+`match` takes a regular expression. These messages hold no regex special character (`,`,
+`;` and `#` are plain), so they are used as they are; wrap a message in `re.escape` if one
+ever holds `(`, `.` or `?`.
 
 - [ ] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_service_build.py -q --no-testmon -k TestPlanServiceRoadmapAndMinorKeys`
-Expected: FAIL (the road map is ignored and no minor cue is printed).
+Expected: the road map tests, the pasted-chart notes tests, the minor cue cases other than
+`key D,E | capo 2`, and the major-key-given tests FAIL (the road map is ignored and
+no minor cue is printed); the rest may pass already.
 
 - [ ] **Step 3: Implement**
 
-In `commands/service.py` add the imports:
+In `commands/service.py` add the imports (ruff `I` rejects a wrong order, and Step 5 runs
+`ruff check` without `--fix`):
 
-```python
-from songsheets.compose.roadmap import unnamed_sections
-from songsheets.compose.sections import dropped_notes, section_names
-from songsheets.service.model import minor_key_problem
-```
-
-(merge `minor_key_problem` into the existing `songsheets.service.model` import).
+- `from songsheets.compose.roadmap import unnamed_sections` and
+  `from songsheets.compose.sections import dropped_notes, section_names`, in that order,
+  right after the `songsheets.compose.packet` import line;
+- the model import becomes the wrapped
+  `from songsheets.service.model import (Reading, ServiceError, ServiceSection, SongEntry, minor_key_problem)`
+  (classes before functions; `ruff format` wraps it).
 
 Add before `_song_part`:
 
 ```python
 def _with_roadmap(
-    source: chordpro.Song, entry: SongEntry, notes: list[str]
+    source: chordpro.Song, entry: SongEntry, notes: list[str], *, pasted: bool
 ) -> tuple[chordpro.Song, tuple[str, ...], frozenset[str]]:
     """Apply a service line's road map: the song to build, its skip list, the notes it hides.
 
     The sections the road map leaves out join ``skip`` once each and get one note each,
     ``the road map leaves out Verse 2``, in place of the chart's own ``dropped ...`` note
-    for them, which the caller leaves out (service spec section 1).
+    for them, which the caller leaves out (service spec section 1). ``pasted`` is for a
+    ``chart:`` song: the road map is still checked and still orders the lyrics, but the
+    ``leaves out`` notes and the hidden notes are left out, because the pasted chart is
+    not rebuilt and still shows every section.
 
     Raises:
         ComposeError: as :func:`songsheets.compose.roadmap.unnamed_sections`.
@@ -1418,37 +1798,55 @@ def _with_roadmap(
     assert entry.roadmap is not None  # only called for a line with a road map
     drop = unnamed_sections(source, entry.roadmap, entry.skip)
     skip = entry.skip + tuple(name for name in drop.names if name not in entry.skip)
-    names = section_names(source)
-    positions = frozenset(names.index(name) for name in drop.names)
     label = f"song {entry.number}, {entry.name}"
     notes.extend(f"{label}: {note}" for note in drop.notes)
+    changed = replace(source, roadmap=entry.roadmap)
+    if pasted:
+        return changed, skip, frozenset()
+    positions = frozenset(section_names(source).index(name) for name in drop.names)
     notes.extend(f"{label}: the road map leaves out {name}" for name in drop.names)
-    return replace(source, roadmap=entry.roadmap), skip, frozenset(dropped_notes(source, positions))
+    return changed, skip, frozenset(dropped_notes(source, positions))
 ```
 
 In `_song_part`, extend the docstring with: "A road map on the service line replaces the
-source's for this service (:func:`_with_roadmap`); a pasted chart keeps its own. A song
-marked ``{meta: mode minor}`` stops the run when the line gives it a major key." Then
-change the body inside `try`:
+source's for this service (:func:`_with_roadmap`); a pasted chart keeps its own, and only
+its words in the lyrics file follow the road map. A song marked ``{meta: mode minor}``
+stops the run when the line gives it a major key, whether or not the chart is pasted."
+Then the whole body after the docstring becomes (only the lines marked in the prose below
+the block are new):
 
 ```python
     entry = song.entry
-    hidden: frozenset[str] = frozenset()
     label = f"song {entry.number}, {entry.name}"
+    skip = entry.skip
+    hidden: frozenset[str] = frozenset()
     try:
         source = None if song.source is None else chordpro.read_file(song.source)
         if source is not None and source.is_minor:
             problem = minor_key_problem(entry.keys)
             if problem is not None:
                 raise CommandError(f"{label}: {problem}")
-        skip = entry.skip
         if entry.roadmap is not None:
             if song.chart is not None:
                 notes.append(f"{label}: the pasted chart keeps its own road map")
             if source is not None:
-                source, skip, hidden = _with_roadmap(source, entry, notes)
+                source, skip, hidden = _with_roadmap(
+                    source, entry, notes, pasted=song.chart is not None
+                )
         number = _number_for(entry, source, choice, hymns, notes)
-        # ... unchanged down to the built chart ...
+        print_words = in_lyrics_file and number is None
+        if print_words and source is None:
+            raise CommandError(
+                f"{label}: needs a song source for its words in the lyrics file; "
+                "import one first"
+            )
+        if song.chart is not None:
+            built = pasted_chart(read_docx(song.chart), song.chart.name)
+            if number is not None:
+                notes.append(f"{label}: the pasted chart is not given the hymnal number")
+        else:
+            cues = tuple(cue for cue in (entry.capo_cue, entry.note) if cue)
+            assert source is not None  # only a ``chart:`` song may have no source
             built = packet_chart(
                 source,
                 entry.chart_keys,
@@ -1464,11 +1862,16 @@ change the body inside `try`:
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
         raise CommandError(f"{label}: {error}") from error
     notes.extend(f"{label}: {note}" for note in built.notes if note not in hidden)
+    # the title lines and the return are unchanged
 ```
 
-Keep every other line of `_song_part` as it is; only the lines shown change (`skip` in
-place of `entry.skip`, `minor=entry.minor`, the `hidden` filter, and the `label` variable in
-place of the repeated f-string where the function already builds that prefix).
+Compare this body with the function as it stands before editing: the new lines are the
+`label`, `skip` and `hidden` assignments, the mode check, the whole `entry.roadmap` block,
+`skip=skip` and `minor=entry.minor` in `packet_chart`, `skip=skip` in `slide_lyrics`, and
+the `hidden` filter on the last `notes.extend`. Every other line, including any f-string
+that spells the prefix out, stays as it was (use `label` where the function already builds
+that prefix); if a line you find differs from the one shown in an unmarked place, keep the
+existing line.
 
 - [ ] **Step 4: Run the tests to see them pass**
 
@@ -1495,7 +1898,7 @@ git commit -m "feat(service): build a song to its service road map and minor key
 
 - Modify: `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` (4.1, 4.4, 12.4)
 - Modify: `docs/superpowers/specs/2026-12-18-service-roadmap-and-minor-keys-design.md`
-  (Status line)
+  (section 2: add `parallel_minor`; section 4: first sentence)
 - Modify: `README.md` (the Service paragraph and the `sheets service` row)
 
 - [ ] **Step 1: Amend the parent spec** (the table in this feature's spec, section 4):
@@ -1517,16 +1920,40 @@ git commit -m "feat(service): build a song to its service road map and minor key
     in the lyrics file; the run notes that the pasted chart keeps its own road map."; add
     after `skip`:
     `| roadmap V1-V1-C | The song's road map for this service, in place of its {x_roadmap}. Sections it never names (by group) are dropped from the chart and the lyrics file, each with a note; skip applies after it. A token that names no section stops the run. |`
-  - **12.4:** add rows for the cases in this feature's spec, section 6 (road map override,
-    minor cues, mode marker), each naming its test class from Tasks 1-6.
-- [ ] **Step 2: Check this feature's spec Status** still reads
-  ``**Status:** plan written (`2026-12-18-service-roadmap-and-minor-keys.md`)`` (set when the
-  plan was written; execution's completion step changes it).
-- [ ] **Step 3: README.** In the **Service** paragraph add a sentence: "A song line can
-  give the song a road map for that Sunday (`roadmap V1-V1-C`) and a minor key (`key Em`);
-  a song source marked `{meta: mode minor}` must be given a minor key." In the
-  `sheets service` table row add "A song line may set the song's road map for the service
-  (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`)."
+  - **12.4:** append these exact rows after the row that reads
+    `` | Lorem service: `key Bb \| capo 3` ... | `` (parent spec line about 2204). They use
+    the final class names from Tasks 1-5; run
+    `grep -n '^class Test' <file>` on `tests/unit/test_chords_minor_keys.py`,
+    `test_chordpro.py`, `test_service_model.py`, `test_service_description.py`,
+    `test_compose_packet.py` and `test_compose_roadmap.py` to confirm each, and replace
+    `TestPacketChart` with the real class Task 4's tests sit in.
+
+    ```text
+    | Lorem service: a song with `roadmap V1-V1-C` on a two-verse source | the chart's road map line reads `V1-V1-C`; Verse 2 is dropped from the chart and the lyrics file with one note, `the road map leaves out Verse 2`; the lyrics file prints Verse 1, then `(Verse 1)`, then the chorus (`TestPlanServiceRoadmapAndMinorKeys`, `TestUnnamedSections`) |
+    | The same with `skip Verse 2` also given; and with a source that has no `{x_roadmap}` | one note for Verse 2, not two; the service road map is used and no missing-road-map note is printed (`TestPlanServiceRoadmapAndMinorKeys`) |
+    | `roadmap V1-C-V2-C` on a source whose chorus is written again in A | both choruses stay and the second keeps its `modulate to A` cue (`TestPlanServiceRoadmapAndMinorKeys`, `TestUnnamedSections`) |
+    | A road map token `V5` with no such section; `Chor` for `Chorus`; `I` with no instrumental; a road map and `skip` that leave nothing | the first and last stop the run naming the song; the middle two build with a note (`TestPlanServiceRoadmapAndMinorKeys`, `TestUnnamedSections`) |
+    | `roadmap` on a `chart:` song, with and without a song source | the pasted chart is kept and the run says so; the lyrics file follows the road map (`TestPlanServiceRoadmapAndMinorKeys`) |
+    | Lorem service: `key Em`, `key C#m`, `key Em,F#m`, `key Bm` | read as minor keys; `key Hm` and `key Dbm` are refused naming a major key list and `C#m` (`TestParseDescription`, `TestParseKey`) |
+    | Lorem service: `key Em,F#m`; `key Em` on a G-then-A source; `key Em,F#m \| capo 2`; `key D,E \| capo 2` | the key-change cue reads `modulate to F#m`, `modulate to F#m`, `modulate to Em`, `modulate to D`; the capo cue reads `capo 2 (Em)` (`TestPlanServiceRoadmapAndMinorKeys`, `TestChartKeys`, `TestCapoCue`, `TestPacketChart`) |
+    | `{meta: mode minor}` and `{meta: mode major}` in a source; `{meta: mode dorian}`; `{meta: mode}` | the first two read and are written back unchanged; the last two stop with a message naming the line (`TestReadModeMarker`, `TestWriteModeMarker`) |
+    | A song marked `{meta: mode minor}` given `key E`, `key Db`, `key Em,G`, `key Em` | the first three stop and name the minor keys meant; `key Em` builds. An unmarked song given `key Em` builds (`TestPlanServiceRoadmapAndMinorKeys`, `TestMinorKeyProblem`, `TestMinor`) |
+    ```
+
+- [ ] **Step 2: Edit this feature's spec** (`2026-12-18-service-roadmap-and-minor-keys-design.md`);
+  leave its Status line as it is (``**Status:** plan written (`2026-12-18-service-roadmap-and-minor-keys.md`)``):
+  - In section 4, change `Applied to the parent spec in the same commit as this feature's plan.`
+    to `Applied to the parent spec by Task 7 of this feature's plan.`
+  - In section 2, after the `relative_minor` bullet, add: "**`parallel_minor(major) -> str`**
+    (new, in `chords.py`): the `MINOR_KEYS` member on the same tonic: E→Em, Db→C#m,
+    Gb→F#m, Eb→Ebm. The mode check uses it for its first suggestion."
+  - The completion step in "After the last task" changes the Status line.
+- [ ] **Step 3: README.** At the end of the **Service** bullet add a sentence: "A song line
+  can give the song a road map for that Sunday (`roadmap V1-V1-C`) and a minor key
+  (`key Em`); a song source marked `{meta: mode minor}` must be given a minor key." At the
+  end of the `sheets service` table row, after "Exit status 0 when it wrote or found
+  everything the same, 1 when it stopped", add "A song line may set the song's road map for
+  the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`)."
 - [ ] **Step 4: Lint and commit**
 
 ```bash
@@ -1547,15 +1974,27 @@ git commit -m "docs: record the service road map and minor keys in the specs and
   `uv run mypy src tests` and `uv run lint-imports`. Expected: clean.
 - [ ] Try it on a real service, in a scratch copy only. Copy a past service folder to a
   scratch folder outside the repository, and copy the song folders its description names
-  into a scratch Songs folder (point `SONGSHEETS_SONGS` at it for this run). In the copies
-  only: give one song line a `roadmap` that repeats a verse, give a minor song a minor key,
-  and add `{meta: mode minor}` to that song's copied source. Run
-  `uv run sheets service <copied description> --overwrite --discard-edits` and check, by
+  into a scratch Songs folder. Three guards for this run:
+  - Set the variable on the command itself so a forgotten `export` cannot point the run at
+    the real Songs folder:
+    `SONGSHEETS_SONGS="<scratch Songs>" uv run sheets service <copied description> --overwrite --discard-edits`.
+    Print `echo "$SONGSHEETS_SONGS"` first, to see what the shell has set; the value on the
+    command overrides it.
+  - The run also needs `SONGSHEETS_CCLI_LICENSE`. For hymn numbers it needs the hymnal
+    index (`<Songs>/__About, Other/Hymnals/<CODE>.tsv`) and any `service-defaults.txt` from
+    the service folder's parents. Copy those too, or expect no hymnal numbers.
+  - Delete the scratch copies afterwards: they hold the real song words.
+
+  In the copies only: give one song line a `roadmap` that repeats a verse, give a minor song
+  a minor key, and add `{meta: mode minor}` to that song's copied source. Run the command
+  above and check, by
   the run's notes and the printed text, that the road map line, the dropped-section notes,
   the lyrics order, and the minor capo and key-change cues are as this plan's tests expect;
   then give the same song a major key and check the run stops with the minor-song message.
   Report differences quoting no more than two words of any song line. Never write in the
   user's real service or Songs folders.
+- [ ] Change the feature spec's `**Status:**` line to `implemented` (`/organize-docs` files
+  it).
 - [ ] Move this plan to `docs/superpowers/plans/Implemented/` (the `/organize-docs` skill).
 
 ## Self-review notes
@@ -1563,7 +2002,8 @@ git commit -m "docs: record the service road map and minor keys in the specs and
 - Spec coverage: section 1 (road map) → Tasks 3, 5, 6; section 2 (minor keys, marker) →
   Tasks 1, 2, 3, 4, 6; section 3 (code that lists members) → Tasks 2, 3; section 4 (parent
   amendments) → Task 7; section 6 tests → Tasks 1-6.
-- Types: `Key` (Task 1) is used by Task 3 only; `SongEntry.minor` (Task 3) feeds
+- Types: `Key` (Task 1) is held by `SongEntry.keys` (Task 3) and read by Task 6 through
+  `minor_key_problem`; `SongEntry.minor` (Task 3) feeds
   `packet_chart(minor=...)` (Task 4) in Task 6; `RoadmapDrop`/`unnamed_sections` (Task 5)
   are used in Task 6.
 

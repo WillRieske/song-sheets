@@ -9417,13 +9417,13 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
 
 ## After the last task
 
-- [ ] Run the whole suite once:
+- [x] Run the whole suite once:
   `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -q --no-testmon`
   Expected: all pass; none of the earlier tests changed. This run includes the fitness
   tests (`tests/fitness/`), the hymnal precedence test and the render tests marked `local`.
-- [ ] Run `uv run ruff check src tests`, `uv run ruff format --check src tests`,
+- [x] Run `uv run ruff check src tests`, `uv run ruff format --check src tests`,
   `uv run mypy src tests` and `uv run lint-imports`. Expected: clean, contracts kept.
-- [ ] Try it on the real 2026-12-20 service, in a copy. This needs the user's service
+- [x] Try it on the real 2026-12-20 service, in a copy. This needs the user's service
   folder path (it is private and not in this plan). Unattended, the scheduled run does this
   check itself in a scratch copy it makes of the folder; if the path is not known, record
   the check under Resume State as pending and finish the rest. Copy the service folder to a

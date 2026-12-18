@@ -18,6 +18,7 @@ from songsheets.commands.service import Plan, plan_service
 from songsheets.compose import keyed_chart
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
 from songsheets.service import hymnal as hymnal_module
+from songsheets.service.hymnal_index import index_path
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import shortcut_name
 from tests.compose_helpers import license_words_in, song_of, texts
@@ -513,3 +514,184 @@ class TestPlanService:
         # Act & Assert
         with pytest.raises(CommandError, match=f"the shortcut to {FIRST_SONG}: "):
             plan_of(description)
+
+
+def song_names(description: Path) -> list[str]:
+    """Return the song folder names a service description lists, in order."""
+    return [
+        line[len("song ") :].split(" | ")[0]
+        for line in description.read_text(encoding="utf-8").splitlines()
+        if line.startswith("song ")
+    ]
+
+
+def retitle(root: Path, name: str, title: str, *, extra: str = "") -> None:
+    """Give the song source of folder ``name`` the title ``title``, with ``extra`` lines first."""
+    source = next((root / "Songs").rglob(f"{name}.cho"))
+    kept = [
+        line
+        for line in source.read_text(encoding="utf-8").splitlines()
+        if not line.startswith("{title:")
+    ]
+    source.write_text(f"{extra}{{title: {title}}}\n" + "\n".join(kept) + "\n", encoding="utf-8")
+
+
+def write_index(root: Path, code: str, content: str | bytes) -> None:
+    """Write hymnal ``code``'s index file into the Songs folder under ``root``."""
+    path = index_path(root / "Songs", code)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, str):
+        path.write_text(content, encoding="utf-8")
+    else:
+        path.write_bytes(content)
+
+
+class TestPlanServiceIndex:
+    def test_a_title_that_equals_a_first_line_takes_that_hymns_number(self, tmp_path: Path) -> None:
+        """When a title equals an index first line, plan_service should print its number.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[0], "Lorem Ipsum Dolor Sit Amet")
+        write_index(tmp_path, "TWC", "7\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert any(text.endswith("  (7)") for text in texts(from_bytes(plan.files[0].data)))
+        assert any(text.endswith("  #7") for text in texts(from_bytes(plan.files[1].data)))
+        assert any("{meta: hymnal TWC 7}" in note for note in plan.notes)
+
+    def test_a_title_that_only_starts_a_first_line_gets_a_note_and_no_number(
+        self, tmp_path: Path
+    ) -> None:
+        """When a title only starts a first line, plan_service should print no number.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[0], "Consectetur Adipiscing Elit")
+        write_index(tmp_path, "TWC", "2\tConsectetur adipiscing elit! Sed do\tELIT\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert not any(text.endswith("  (2)") for text in texts(from_bytes(plan.files[0].data)))
+        assert not any(text.endswith("  #2") for text in texts(from_bytes(plan.files[1].data)))
+        assert any("might be hymn 2" in note for note in plan.notes)
+        assert any("{meta: hymnal TWC 2}" in note for note in plan.notes)
+
+    def test_a_title_that_starts_two_first_lines_gets_a_note_listing_them(
+        self, tmp_path: Path
+    ) -> None:
+        """When a title starts two first lines, plan_service should list both in a note.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[0], "Lorem Ipsum Dolor Sit")
+        write_index(
+            tmp_path,
+            "TWC",
+            "1\tLorem ipsum dolor sit amet\tAMET\n3\tLorem ipsum dolor sit elit\tELIT\n",
+        )
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert any("more than one hymn" in note for note in plan.notes)
+
+    def test_a_number_on_the_service_line_wins_over_the_index(self, tmp_path: Path) -> None:
+        """When the service line has a number, plan_service should keep it and say nothing.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[1], "Lorem Ipsum Dolor Sit Amet")
+        write_index(tmp_path, "TWC", "99\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        printed = texts(from_bytes(plan.files[0].data))
+        assert any(text.endswith("  (133)") for text in printed)
+        assert not any("(99)" in text for text in printed)
+        assert not any("index" in note for note in plan.notes)
+
+    def test_a_number_in_the_song_source_wins_over_the_index(self, tmp_path: Path) -> None:
+        """When the song source has a number for the hymnal, plan_service should keep it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(
+            tmp_path,
+            song_names(description)[0],
+            "Lorem Ipsum Dolor Sit Amet",
+            extra="{meta: hymnal TWC 27}\n",
+        )
+        write_index(tmp_path, "TWC", "99\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        printed = texts(from_bytes(plan.files[0].data))
+        assert any(text.endswith("  (27)") for text in printed)
+        assert not any("(99)" in text for text in printed)
+
+    def test_another_hymnals_index_is_not_read(self, tmp_path: Path) -> None:
+        """When only another hymnal has an index, plan_service should give no number from it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        retitle(tmp_path, song_names(description)[0], "Lorem Ipsum Dolor Sit Amet")
+        write_index(tmp_path, "ABC", "7\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert not any("(7)" in text for text in texts(from_bytes(plan.files[0].data)))
+
+    def test_an_index_that_cannot_be_read_is_a_note_not_an_error(self, tmp_path: Path) -> None:
+        """When the index is not UTF-8 text, plan_service should note it and carry on.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        write_index(tmp_path, "TWC", "7\tLorem ipsum\tAMET\n".encode("utf-16"))
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs", hymnal="TWC")
+
+        # Assert
+        assert any("cannot be read" in note for note in plan.notes)
+
+    def test_no_hymnal_chosen_reads_no_index(self, tmp_path: Path) -> None:
+        """When no hymnal is chosen, plan_service should not read an index at all.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        write_index(tmp_path, "TWC", "7\tLorem ipsum\tAMET\n".encode("utf-16"))
+
+        # Act
+        plan = plan_service(description, tmp_path / "Songs")
+
+        # Assert
+        assert not any("cannot be read" in note for note in plan.notes)

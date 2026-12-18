@@ -424,6 +424,7 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 | `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge] [--as <file name>] [--overwrite]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` of that song that holds `{x_arrangement: blues}`, in the song folder or a version subfolder; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once, in the order each is first sung, choruses bold, no slide-sized blocks and no repeat markers (section 4.1). `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. `--as` names the file to write when the usual name is taken (below). In a folder with no source it says "no song source; import one first". With none of `--key`, `--numbers`, `--lyrics` or `--congregation` it lists the sheets it could build and writes nothing. A `--skip` that leaves no section is an error. A chart build from a words-only source stops and says the source has no chords. |
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, write an arrangement for each version subfolder and each variant chart whose chords differ, and write a report. |
 | `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Build the combined chords file, the combined lyrics file and the shortcuts. (The large print file joins when large print is built, section 11 step 7.) It never imports: a song with no source stops it, and the `service-files` skill imports that song first. `--overwrite` replaces an older build of a file, and a shortcut that points elsewhere, after a backup; a file edited by hand since it was built is replaced only with `--overwrite --discard-edits` (section 7.2); `--discard-edits` without `--overwrite` is refused. `--hymnal <code>` or `--no-hymnal` overrides the hymnal setting (section 4.4). It prints each Word file's page count as OnlyOffice draws it. |
+| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Make a hymnal's index from listing pages saved from hymnary.org in a browser (`https://hymnary.org/hymnal/<CODE>`, then each `?page=N`). Never goes on line itself. Writes `<Songs>/__About, Other/Hymnals/<CODE>.tsv`, sorted by number; replaces an index that differs only with `--overwrite`, after a backup. |
 | `sheets paragraphs <notes file>` | List the paragraphs of a service's notes file for the `service-files` skill to copy from: each paragraph's number, its first two words and its hash, and nothing more of its text (rule 7.1). With a range, `sheets paragraphs <notes file> 4-6`, it prints the one hash for those paragraphs together, in the form a service description takes, `paragraphs 4-6 @3f9a` (section 4.4). It reads the file and writes nothing. |
 | `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Report rule breaks and the page count; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look, into a new temporary folder whose path it prints, never into a song or service folder. The rule set depends on the kind of sheet, which is taken from the file name (section 6); the output says which kind was assumed. Exit status: 0 the sheet passes and, with `--against`, is the same as the other file; 1 rule breaks were found or, with `--against`, the two files differ, so a script can test "is it the same" from the status alone; 2 the file could not be checked or compared (decided 2026-12-08; the `--against` part decided 2026-12-11). |
 | `sheets meta <song> [--arrangement blues] --ccli ... --copyright ... --composer ...` | Set copyright details in the song source, after copying the source into `_backups` (section 7.2). Without `--arrangement` it changes the song's own source and every arrangement file in the folder that holds the directives named, so an arrangement does not keep an old copyright line; with it, only that arrangement. It changes only the directives named and does not touch built Word files: build again to get sheets with the new line. A source the change would leave the same is not written and not backed up. In a folder with no source it says "no song source; import one first". |
@@ -758,8 +759,13 @@ Only one is read. `--hymnal` and `--no-hymnal` together are refused.
 
 A song's number in the chosen hymnal is the first of, in this order: the service line's
 `hymnal <n>`; the song source's `{meta: hymnal <CODE> <n>}`, one line per hymnal (the code
-is compared without regard to capital letters); and third, a hymnal index file, when Task
-14 is built.
+is compared without regard to capital letters); and third, the hymnal's index,
+`<Songs>/__About, Other/Hymnals/<CODE>.tsv` (UTF-8, one hymn a line: number, first
+line and tune, tab-separated; made by `sheets hymnal-index` from listing pages saved
+from hymnary.org, and the user's own file, outside the repository). A song whose
+title equals a hymn's first line, letters and digits only, takes that hymn's number,
+and the run prints the `{meta: hymnal CODE n}` line to add to the song source. A title
+that only starts a first line gets a note with a guess, never a number.
 
 What prints: with a hymnal chosen, a song with a number prints it after its title in the
 chords file (`Lorem Ipsum  (140)`) and is a title-and-number line in the lyrics file in
@@ -1762,6 +1768,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
 | `sheets catalog --dry-run` | 4 | none yet | Not planned |
 | The combined chords file, the combined lyrics file and `sheets service` (no large print, no render-and-adjust fitting) | 5 | `2026-12-17-song-sheets-service-command.md` | Built |
+| `sheets hymnal-index` (a hymnal's index from saved hymnary.org pages) | 5 | `2026-12-17-song-sheets-service-command.md` | Built |
 | `fit` (column fitting) | 6 | none yet | Not planned |
 | Large print | 7 | none yet | Not planned |
 | The three skills | 9 | none yet | Not planned |
@@ -2262,10 +2269,11 @@ session can start from here without reading the plans.
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
 `service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
-comparison (`songsheets.compare`), and `sheets service`. Three commands run today:
+comparison (`songsheets.compare`), `sheets service` and `sheets hymnal-index`. Four commands run today:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
-`sheets paragraphs <notes file>` and
-`sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]`.
+`sheets paragraphs <notes file>`,
+`sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]` and
+`sheets hymnal-index <CODE> --from <page>... [--overwrite]`.
 
 **What to do next**, in this order:
 

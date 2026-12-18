@@ -20,6 +20,7 @@ from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, readi
 from songsheets.render.process import work_folder
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
+from songsheets.service.hymnal_index import Hymn, find, index_path, opening, read_index
 from songsheets.service.model import Reading, ServiceError, ServiceSection, SongEntry
 from songsheets.service.resolve import (
     ResolvedService,
@@ -51,14 +52,69 @@ class Plan:
     hymnal: Choice
 
 
+def _read_hymns(songs_root: Path, choice: Choice, notes: list[str]) -> tuple[Hymn, ...]:
+    """Return the chosen hymnal's index, or ``()`` when none is chosen or it has no file.
+
+    An index that cannot be read is a note, not an error: the service line and the song
+    sources still give numbers.
+    """
+    if choice.code is None:
+        return ()
+    path = index_path(songs_root, choice.code)
+    if not path.is_file():
+        return ()
+    try:
+        return read_index(path)
+    except (OSError, UnicodeDecodeError) as error:
+        notes.append(
+            f"the {choice.code} index, {path.name}, cannot be read and is not used: {error}"
+        )
+        return ()
+
+
+def _number_from_index(
+    entry: SongEntry,
+    source: chordpro.Song,
+    code: str,
+    hymns: tuple[Hymn, ...],
+    notes: list[str],
+) -> str | None:
+    """Look a song's title up in the hymnal's index; only an exact match gives a number.
+
+    The run proposes and never writes: a number taken from the index comes with the line to
+    add to the song source, and a title that only starts a first line comes with a guess.
+    """
+    match = find((source.title or "").strip() or entry.name, hymns)
+    where = f"song {entry.number}, {entry.name}"
+    if match.number is not None:
+        notes.append(
+            f"{where}: hymnal number {match.number} came from the {code} index. To settle it, "
+            f"add this line to the song source: {{meta: hymnal {code} {match.number}}}"
+        )
+    elif match.guess is not None:
+        guess = match.guess
+        notes.append(
+            f"{where}: might be hymn {guess.number} ({opening(guess.first_line)}...); add "
+            f"{{meta: hymnal {code} {guess.number}}} to the song source to use it"
+        )
+    elif match.note is not None:
+        notes.append(f"{where}: {match.note}")
+    return match.number
+
+
 def _number_for(
-    entry: SongEntry, source: chordpro.Song, choice: Choice, notes: list[str]
+    entry: SongEntry,
+    source: chordpro.Song,
+    choice: Choice,
+    hymns: tuple[Hymn, ...],
+    notes: list[str],
 ) -> str | None:
     """Return the hymnal number to print for a song, or None (design section 4.4).
 
     With no hymnal chosen, nothing is printed, and a number typed on the service line is
     reported, not used. With one chosen, the service line's number comes first, then the
-    song source's ``{meta: hymnal <CODE> <n>}`` line. A song with neither is not in the
+    song source's ``{meta: hymnal <CODE> <n>}`` line, then the hymnal's index, by an exact
+    match of the song's title to a hymn's first line. A song with none of these is not in the
     hymnal.
     """
     if choice.code is None:
@@ -74,7 +130,9 @@ def _number_for(
         number = song_number(source, choice.code)
     except HymnalError as error:
         raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
-    return number
+    if number is not None or not hymns:
+        return number
+    return _number_from_index(entry, source, choice.code, hymns, notes)
 
 
 def _reading_paragraphs(reading: Reading, numbered: tuple[str, ...] | None) -> tuple[str, ...]:
@@ -106,7 +164,11 @@ def _reading_paragraphs(reading: Reading, numbered: tuple[str, ...] | None) -> t
 
 
 def _song_part(
-    song: ResolvedSong, in_lyrics_file: bool, choice: Choice, notes: list[str]
+    song: ResolvedSong,
+    in_lyrics_file: bool,
+    choice: Choice,
+    hymns: tuple[Hymn, ...],
+    notes: list[str],
 ) -> SongPart:
     """Build one song's chart, and its slide lyrics when the lyrics file prints its words.
 
@@ -119,7 +181,7 @@ def _song_part(
     entry = song.entry
     try:
         source = chordpro.read_file(song.source)
-        number = _number_for(entry, source, choice, notes)
+        number = _number_for(entry, source, choice, hymns, notes)
         print_words = in_lyrics_file and number is None
         if song.chart is not None:
             built = pasted_chart(read_docx(song.chart), song.chart.name)
@@ -144,7 +206,7 @@ def _song_part(
 
 
 def _parts(
-    resolved: ResolvedService, choice: Choice, notes: list[str]
+    resolved: ResolvedService, choice: Choice, hymns: tuple[Hymn, ...], notes: list[str]
 ) -> list[SectionPart | SongPart]:
     """Return the service's sections and songs in order, each built."""
     numbered: tuple[str, ...] | None = None
@@ -161,7 +223,7 @@ def _parts(
             texts = _reading_paragraphs(reading, numbered) if reading is not None else ()
             parts.append(SectionPart(item, texts))
         else:
-            parts.append(_song_part(item, id(item) in with_words, choice, notes))
+            parts.append(_song_part(item, id(item) in with_words, choice, hymns, notes))
     return parts
 
 
@@ -202,7 +264,8 @@ def plan_service(
     except HymnalError as error:
         raise CommandError(str(error)) from error
     notes = list(service.warnings)
-    parts = _parts(resolved, choice, notes)
+    hymns = _read_hymns(songs_root, choice, notes)
+    parts = _parts(resolved, choice, hymns, notes)
     names = combined_file_names(service.date)
     try:
         chords = combined_chords(service.date, parts).document

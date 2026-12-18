@@ -14,6 +14,9 @@ Step 2 of section 7.2, comparing the existing file with the new one and printing
 differ, needs rendering, so the command does it before calling :func:`replace_with_backup`.
 This module treats only byte-for-byte equal contents as the same.
 
+A small record of SHA-256 hashes, kept in ``_backups``, says what a command last wrote, so
+a later run can tell a hand edit from an old build.
+
 Windows only, like the rest of the toolkit: :func:`write_new` relies on
 :meth:`pathlib.Path.rename` refusing a name that exists, which it does on Windows.
 """
@@ -22,7 +25,10 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import enum
+import hashlib
 import itertools
+import json
 import logging
 import os
 import re
@@ -732,3 +738,86 @@ def proposed_name(target: Path) -> ProposedName:
     raise FileSafetyError(
         f"no free name for a new copy of {target.name}: {MAX_NAME_TRIES} names are taken"
     )
+
+
+# ---------- the written record ----------
+
+RECORD_NAME = "written.json"
+"""The record's file name, inside the ``_backups`` folder beside the files it covers."""
+
+
+class Written(enum.Enum):
+    """How a file compares with what a command last wrote under its name."""
+
+    NEVER = "never written by a command"
+    UNCHANGED = "as it was written"
+    EDITED = "changed since it was written"
+
+
+def _record_path(target: Path) -> Path:
+    """Return where the record covering ``target`` is kept."""
+    return target.parent / "_backups" / RECORD_NAME
+
+
+def _read_record(target: Path) -> dict[str, str]:
+    """Return the record covering ``target``; empty when there is none or it cannot be read."""
+    try:
+        loaded = json.loads(_record_path(target).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return {str(name): str(digest) for name, digest in loaded.items()}
+
+
+def _record_not_saved(path: Path, error: OSError) -> str:
+    """Return the message for a record that could not be written."""
+    return f"{path}: the record of written files could not be saved: {error}"
+
+
+def record_written(target: Path, data: bytes) -> None:
+    """Note that ``target`` now holds ``data``, written by a command.
+
+    The record is the tool's own file and is rewritten freely (spec section 7.2 covers the
+    user's files, not this one). It is written under a temporary name and renamed.
+
+    Raises:
+        WriteError: The record could not be written; no temporary file is left. The command
+            treats this as "the file was written, but its record was not saved".
+
+    """
+    record = _read_record(target)
+    record[target.name] = hashlib.sha256(data).hexdigest()
+    path = _record_path(target)
+    text = json.dumps(record, indent=2, sort_keys=True) + "\n"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        temporary = _write_temp(path.parent, text.encode("utf-8"))
+    except OSError as error:
+        raise WriteError(_record_not_saved(path, error)) from error
+    try:
+        _rename_patiently(temporary.replace, path)
+    except OSError as error:
+        _remove_quietly(temporary)
+        raise WriteError(_record_not_saved(path, error)) from error
+    except BaseException:
+        _remove_quietly(temporary)
+        raise
+
+
+def judge_written(target: Path) -> Written:
+    """Say whether ``target`` still holds what a command last wrote under its name.
+
+    A file with no entry in the record, or whose record cannot be read, was never written by
+    a command as far as the tool can tell, so it is treated as the user's own.
+
+    Raises:
+        OSError: ``target`` cannot be read.
+
+    """
+    digest = _read_record(target).get(target.name)
+    if digest is None:
+        return Written.NEVER
+    if hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+        return Written.UNCHANGED
+    return Written.EDITED

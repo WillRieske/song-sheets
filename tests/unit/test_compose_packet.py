@@ -294,6 +294,52 @@ class TestPacketChart:
         assert not built.document.paragraphs[0].column_break_before
         assert "Chorus  modulate to A" in texts(built.document)
 
+    @pytest.mark.parametrize(
+        ("keys", "minor", "cue"),
+        [
+            pytest.param(("G", "A"), (True, True), "Chorus  modulate to F#m", id="both minor"),
+            pytest.param(("G",), (True,), "Chorus  modulate to F#m", id="one flag for one key"),
+            pytest.param(("F", "G"), (True, True), "Chorus  modulate to Em", id="a lower chart"),
+            pytest.param(("G", "A"), (True, False), "Chorus  modulate to A", id="first only"),
+            pytest.param(("G", "A"), (False, True), "Chorus  modulate to F#m", id="second only"),
+        ],
+    )
+    def test_the_key_change_cue_names_a_minor_key_when_told(
+        self, keys: tuple[str, ...], minor: tuple[bool, ...], cue: str
+    ) -> None:
+        """When the keys were written minor, packet_chart should cue the relative minor.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange & Act
+        built = packet_chart(song_of(*KEY_CHANGE), keys, minor=minor)
+
+        # Assert
+        assert cue in texts(built.document)
+
+    @pytest.mark.parametrize("minor", [(), (False, False)])
+    def test_the_key_change_cue_names_the_chart_key_unless_told(
+        self, minor: tuple[bool, ...]
+    ) -> None:
+        """When no key is written minor, packet_chart should cue the chart key.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange & Act
+        built = packet_chart(song_of(*KEY_CHANGE), ("G", "A"), minor=minor)
+
+        # Assert
+        assert "Chorus  modulate to A" in texts(built.document)
+
+    def test_a_minor_flag_for_each_key_or_none(self) -> None:
+        """When the minor flags do not match the keys, packet_chart should raise.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="one minor flag per key"):
+            packet_chart(song_of(*KEY_CHANGE), ("G",), minor=(True, True))
+
     def test_the_chart_is_otherwise_the_keyed_chart(self) -> None:
         """When no option is given, packet_chart should print the keyed chart's lines.
 

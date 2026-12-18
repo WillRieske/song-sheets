@@ -27,6 +27,7 @@ def packet_chart(
     skip: tuple[str, ...] = (),
     hymnal: str | None = None,
     cues: tuple[str, ...] = (),
+    minor: tuple[bool, ...] = (),
     sheet: SheetProfile = PACKET,
 ) -> Built:
     """Build the keyed chart of ``song`` for a combined chords file.
@@ -37,16 +38,21 @@ def packet_chart(
     is built as one paragraph, with no column break between the keys: where a song starts
     is the combined file's business.
 
+    ``minor`` (one flag per key, or none) prints a key-change cue in minor form:
+    ``modulate to F#m``.
+
     Raises:
-        ComposeError: as :func:`songsheets.compose.keyed_chart`, or a hymnal number that is
-            not a whole number.
+        ComposeError: as :func:`songsheets.compose.keyed_chart`, a hymnal number that is
+            not a whole number, or ``minor`` flags that are not one per key.
 
     """
     if len(keys) not in (1, 2):
         raise ComposeError(
             f"key {','.join(keys)}: give one key, or two for a song that changes key"
         )
-    return _chart(song, keys, skip, False, sheet, PacketOptions(hymnal, cues))
+    if minor and len(minor) != len(keys):
+        raise ComposeError(f"key {','.join(keys)}: give one minor flag per key")
+    return _chart(song, keys, skip, False, sheet, PacketOptions(hymnal, cues, minor))
 
 
 def _without_license(line: Line) -> Line | None:

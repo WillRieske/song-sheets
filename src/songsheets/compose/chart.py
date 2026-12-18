@@ -2,7 +2,7 @@
 
 from songsheets.chordpro import Line as SourceLine
 from songsheets.chordpro import LineKind, Section, SectionKind, Song
-from songsheets.chords import Chord, ChordError, check_key, to_letters, to_numbers
+from songsheets.chords import Chord, ChordError, check_key, relative_minor, to_letters, to_numbers
 from songsheets.compose.chordline import (
     Spelling,
     chords_only_line,
@@ -159,6 +159,22 @@ _STEPS = {
 """The distances a numbers chart's key-change cue names in words (decision 6)."""
 
 
+def _cue_keys(targets: tuple[str | None, ...], minor: tuple[bool, ...]) -> tuple[str | None, ...]:
+    """Return the key each key-change cue names: the target, or its relative minor.
+
+    ``minor`` holds one flag per key the caller asked for (the caller has checked the
+    count); a single flag applies to every target (one key moving a two-key source).
+    Empty, or a numbers chart, keeps the targets.
+    """
+    if not minor:
+        return targets
+    flags = minor if len(minor) == len(targets) else (minor[0],) * len(targets)
+    return tuple(
+        relative_minor(target) if flag and target is not None else target
+        for target, flag in zip(targets, flags, strict=True)
+    )
+
+
 def _modulate_cue(old: str, new: str, target: str | None) -> str:
     """Return the cue of the first section printed in a new key (rules 2.4; decision 6).
 
@@ -192,6 +208,7 @@ def _chart(
         )
     source_keys = _source_keys(song)
     targets = _targets(source_keys, keys)
+    cue_keys = _cue_keys(targets, packet.minor if packet is not None else ())
     skipped = skipped_sections(song, skip)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
@@ -209,7 +226,9 @@ def _chart(
     if top is not None:
         header.append(top)
     header.append(spacer(sheet))
-    first, second, lead = _body(song, source_keys, targets, skipped, columns, sheet, notes)
+    first, second, lead = _body(
+        song, source_keys, targets, cue_keys, skipped, columns, sheet, notes
+    )
     paragraphs = [header + first]
     if second:
         if not is_blank(paragraphs[0][-1]):
@@ -252,12 +271,15 @@ def _body(
     song: Song,
     source_keys: tuple[str, ...],
     targets: tuple[str | None, ...],
+    cue_keys: tuple[str | None, ...],
     skipped: frozenset[int],
     columns: bool,
     sheet: SheetProfile,
     notes: list[str],
 ) -> tuple[list[Line], list[Line], int]:
     """Return the lines of column one, of column two, and the count of lines before a label.
+
+    ``cue_keys`` is the key each key-change cue names (``targets``, or their minor form).
 
     Column two is empty unless a section printed is in another key than the one printed before
     it (a skipped section counts for nothing) and ``columns`` is True. The first section
@@ -291,7 +313,7 @@ def _body(
                 continue
             modulate: str | None = None
             if printed_key is not None and _PITCH[source_keys[key_number]] != _PITCH[printed_key]:
-                modulate = _modulate_cue(printed_key, source_keys[key_number], targets[key_number])
+                modulate = _modulate_cue(printed_key, source_keys[key_number], cue_keys[key_number])
                 if columns and current is first:
                     current = second
             printed_key = source_keys[key_number]

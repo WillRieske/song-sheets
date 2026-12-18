@@ -275,7 +275,7 @@ PACKET_LARGE_PRINT = SheetProfile(
     ccli_pt=7,
     footer_license_pt=6,
     footer_page_number_pt=12,
-    translation_pt=11,
+    translation_pt=10,
     date_pt=14,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
@@ -288,9 +288,9 @@ PACKET_LARGE_PRINT = SheetProfile(
 )
 """A large print packet (rules document 3A item 10): packet page, large print sizes.
 
-``translation_pt`` (the packet's 10 pt plus the 1 pt that large print adds to the small words
-and cues) and ``date_pt`` (the body size) are provisional: large print is not built yet, and
-the rules document does not give them."""
+``translation_pt`` stays at the packet's 10 pt and ``date_pt`` is the body size, 14 pt (rules
+document 2.6, the rows added 2026-12-18 from the large print packets of 2026-12-06 to
+2026-12-20)."""
 
 PACKET_LYRICS = SheetProfile(
     name="packet-lyrics",

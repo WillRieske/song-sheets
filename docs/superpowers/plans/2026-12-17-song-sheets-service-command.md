@@ -9514,6 +9514,4 @@ git commit -m "feat(service): take a hymn's number from a hymnal index made from
     `chart:` cannot skip verses; the road map cannot repeat a verse; a song used twice
     prints twice in the lyrics file; the header and footer distances are 720/720 where the
     hand-made file has 0/288.
-  - The large-print `translation_pt` (11) and `date_pt` (14) are provisional guesses; the
-    rules document does not give them.
 - **Caveats:** re-check the spec's section 14 "Built and merged" paragraph at the merge.

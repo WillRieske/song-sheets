@@ -90,8 +90,8 @@ that the copyright starts with is not doubled, and a `{year: YYYY}` the copyrigh
 in front of it. A whole CCLI line pasted into `{copyright}` is read apart: its number is used
 when there is no `{meta: ccli}`, and its `CCLI License #` part is left out of the song's line
 (the page footer holds the license). Sizes of a reading's translation and of the date line
-come from the sheet's profile; the large print ones (11 pt and 14 pt) are provisional, since
-the rules document does not give them.
+come from the sheet's profile: a large print packet keeps the 10 pt translation and sets the
+date at 14 pt (rules document 2.6).
 
 ## Rules the toolkit keeps
 

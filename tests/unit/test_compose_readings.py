@@ -258,7 +258,10 @@ class TestSectionLines:
             section_lines(section, [], PACKET)
 
     def test_the_translation_is_set_at_the_sheets_translation_size(self) -> None:
-        """When the sheet is large print, section_lines should set the translation at its size.
+        """When the sheet is large print, section_lines should keep the translation at 10 pt.
+
+        The reference grows to the 14 pt body; the translation stays at the packet's 10 pt
+        (rules document 2.6).
 
         Function under test: :func:`songsheets.compose.readings.section_lines`
         """
@@ -269,7 +272,9 @@ class TestSectionLines:
         (head,) = section_lines(section, [], PACKET_LARGE_PRINT)
 
         # Assert
-        assert [(run.text, run.size) for run in head.runs][-1] == ("ESV", 11)
+        sizes = [(run.text.strip(), run.size) for run in head.runs]
+        assert sizes[-1] == ("ESV", 10)
+        assert all(size == 14 for text, size in sizes[:-1] if text)
 
     def test_a_sheet_with_no_translation_size_is_refused(self) -> None:
         """When the sheet has no translation size, section_lines should raise ComposeError.

@@ -630,8 +630,8 @@ chords file is not changed by this: it prints every heading, as before.
 The size of a reading's translation code and of the date line that starts a combined file
 are part of the sheet's profile (`translation_pt` and `date_pt`), not constants: the packet
 is 10 pt and 12 pt, the packet lyrics sheet 11 pt and 12 pt, and the large print packet
-11 pt and 14 pt. The large print values are provisional: the rules document does not give
-them, and large print is not built yet. A profile with no such size cannot build a combined
+10 pt and 14 pt (rules document 2.6, rows added 2026-12-18 from the user's large print
+packets). A profile with no such size cannot build a combined
 file, and says so.
 
 **The CCLI line of every song** (amended 2026-12-18; section 4.1 has the row). It is

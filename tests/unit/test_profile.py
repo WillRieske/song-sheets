@@ -133,7 +133,7 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         "cue_pt": 12,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
-        "translation_pt": 11,
+        "translation_pt": 10,
         "date_pt": 14,
     },
     "packet-lyrics": {

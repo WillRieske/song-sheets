@@ -204,6 +204,8 @@ date at 14 pt (rules document 2.6).
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
 | `scripts/check_no_song_words.py` | The pre-commit check that keeps song words out of the repository |
 | `scripts/check_no_private_terms.py` | The pre-commit check that keeps personal details out of the repository |
+| `scripts/mutation_run.py` | On-demand mutation testing of the pure core (see *Mutation testing*) |
+| `docs/mutation/` | The known mutation survivors of each pure-core module |
 | `examples/` | Untracked reference images and documents |
 | `prototype/` | Untracked session scripts the toolkit replaces (decision D17) |
 
@@ -237,6 +239,39 @@ Some values stay on this machine and are never committed:
 
 Set the environment variables with `setx` from a normal terminal, not from inside the
 Claude desktop app.
+
+### Mutation testing
+
+Mutation testing runs on demand, not in the gate. `scripts/mutation_run.py` runs
+[pytest-gremlins](https://pypi.org/project/pytest-gremlins/) on the pure core only:
+`songsheets.chords`, `songsheets.chordpro`, `songsheets.compose.*`,
+`songsheets.service.model` and `songsheets.service.description`. On a machine that uses
+the shared test lock, wrap it like any other pytest run:
+
+```powershell
+python "$HOME/.claude/hooks/run_lock.py" -- uv run python scripts/mutation_run.py songsheets.chords
+```
+
+- With no module it runs the whole pure core; `"songsheets.compose.*"` runs one package.
+- `--tests "tests/unit/test_chords*.py"` (repeatable) replaces one module's default tests.
+- `--function transpose` (repeatable, or `Class.method`) narrows the verdict to those
+  functions. The whole file is still mutated.
+- `--list` shows each module's default tests.
+
+It exits 1 unless the module produced mutants and every one was killed or pardoned. A run
+with the default tests and no `--function` writes its counts and every mutant not killed to
+`docs/mutation/<module>.json`, the record of known survivors: commit it with the change it
+reflects. Mark a survivor that cannot be killed (an equivalent mutant) in the
+source with `# gremlin: pardon[reason]`.
+
+On Windows the script splits the test node IDs into chunks under the ~32K command-line
+limit. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`), so
+fixtures and parametrized tests really run, and it checks itself on a small known project
+first.
+
+Known gap: pytest-gremlins mutates comparisons, arithmetic, booleans, boundaries and return
+values. It does not delete statements or change string literals, so tests that miss those
+bugs go unnoticed.
 
 ### Rendering
 

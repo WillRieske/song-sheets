@@ -201,11 +201,15 @@ class TestRead:
             (_cho("{title: Lorem}", "{meta: ccli}"), "line 2: .*ccli.* has no number"),
             (
                 _cho("{title: Lorem}", "{meta: mode minor}", "{meta: mode major}"),
-                "line 3: .*appears twice",
+                r"line 3: \{meta: mode\} appears twice",
             ),
             (
                 _cho("{start_of_verse}", "{meta: mode minor}", "{end_of_verse}"),
-                "line 2: .*not allowed inside a section",
+                r"line 2: \{meta: mode\} is not allowed inside a section",
+            ),
+            (
+                _cho("{title: Lorem}", "{mode: minor}", "{meta: mode major}"),
+                r"line 3: \{meta: mode\} appears twice",
             ),
         ],
     )
@@ -1489,6 +1493,10 @@ class TestRoundTrip:
             pytest.param(
                 _cho("{meta: MODE Minor}"), _cho("{meta: mode Minor}"), id="mode in capitals"
             ),
+            pytest.param(_cho("{mode: minor}"), _cho("{meta: mode minor}"), id="mode directive"),
+            pytest.param(
+                _cho("{meta: mode: minor}"), _cho("{meta: mode minor}"), id="mode with a colon"
+            ),
             pytest.param(
                 _cho("{tempo: 60}", "{key: G}", "{title: Lorem}"),
                 _cho("{title: Lorem}", "{key: G}", "{tempo: 60}"),
@@ -1947,12 +1955,14 @@ _GOOD_TOKENS = ("G", "|", "Em", "*cresc.")
 _BAD_TOKENS = ("", "*", "a]b", "G\n", "[G")
 _GOOD_DIRECTIVE_LINES = ("{new_page}", "{ x_other : 1 }", "{column_break}")
 _BAD_DIRECTIVE_LINES = (
-    "{title: Lorem}", "{meta: ccli 1}", "{meta: mode minor}", "{capo: 2} x", " {new_page}",
+    "{title: Lorem}", "{meta: ccli 1}", "{meta: mode minor}", "{mode: minor}", "{capo: 2} x",
+    " {new_page}",
     "new_page", "{start_of_verse}", "{c: Lorem}", "{new_page}\n",
 )  # fmt: skip
 _GOOD_EXTRAS = ("{capo: 2}", "{x_other: 1}", "{album: Lorem}")
 _BAD_EXTRAS = (
-    "{title: Lorem}", "{meta: ccli 1}", "{meta: mode minor}", "{c: x}", "{capo: 2} x",
+    "{title: Lorem}", "{meta: ccli 1}", "{meta: mode minor}", "{mode: minor}", "{c: x}",
+    "{capo: 2} x",
     " {capo: 2}", "capo", "{key: G}", "{start_of_verse}",
 )  # fmt: skip
 _GOOD_LABELS = ("Verse 1", "Verse", "Chorus", "Bridge", "Refrain 2", "Reading 1", "Lorem")
@@ -2541,7 +2551,12 @@ class TestReadModeMarker:
         assert (song.mode, song.is_minor) == (None, False)
 
     @pytest.mark.parametrize(
-        ("line", "shown"), [("{meta: mode dorian}", "dorian"), ("{meta: mode}", "")]
+        ("line", "shown"),
+        [
+            ("{meta: mode dorian}", "dorian"),
+            ("{meta: mode}", ""),
+            ("{mode: dorian}", "dorian"),
+        ],
     )
     def test_another_mode_is_refused(self, line: str, shown: str) -> None:
         """When a mode marker is neither minor nor major, read should name the line.

@@ -144,6 +144,7 @@ _FIELDS = {
     "composer": "composer",
     "copyright": "copyright",
     "ccli": "ccli",
+    "mode": "mode",
     "tempo": "tempo",
     "time": "time",
     "x_roadmap": "roadmap",
@@ -404,21 +405,21 @@ class _Parser:
                 if len(parts) < 2:
                     raise ChordProError(f"line {number}: {{meta: ccli}} has no number")
                 field, value = "ccli", parts[1]
-            elif parts and parts[0].lower() == "mode":
-                mode = parts[1].strip() if len(parts) > 1 else ""
-                if mode.lower() not in _MODES:
-                    raise ChordProError(
-                        f"line {number}: {{meta: mode}} takes minor or major, not {mode!r}"
-                    )
-                field, value = "mode", mode
+            elif parts and parts[0].lower().rstrip(":") == "mode":
+                field, value = "mode", parts[1].strip() if len(parts) > 1 else ""
+        if field == "mode" and value.lower() not in _MODES:
+            raise ChordProError(
+                f"line {number}: {{meta: mode}} takes minor or major, not {value!r}"
+            )
+        shown = f"meta: {field}" if name == "meta" and field is not None else name
         if field is None and self.open is not None:
             self.open.lines.append(Line(kind=LineKind.DIRECTIVE, text=stripped))
         elif self.open is not None:
-            raise ChordProError(f"line {number}: {{{name}}} is not allowed inside a section")
+            raise ChordProError(f"line {number}: {{{shown}}} is not allowed inside a section")
         elif field is None:
             self.extras.append(Extra(text=stripped, position=len(self.body)))
         elif field in self.fields:
-            raise ChordProError(f"line {number}: {{{name}}} appears twice")
+            raise ChordProError(f"line {number}: {{{shown}}} appears twice")
         else:
             self.fields[field] = value
 
@@ -485,7 +486,8 @@ def _is_known_directive(name: str, value: str) -> bool:
     if name.startswith(("start_of_", "end_of_")) and word in _DIRECTIVE_WORDS:
         return True
     parts = value.split(None, 1)
-    is_meta = name == "meta" and bool(parts) and parts[0].lower() in ("ccli", "mode")
+    head = parts[0].lower() if parts else ""
+    is_meta = name == "meta" and (head == "ccli" or head.rstrip(":") == "mode")
     return name in _FIELDS or name in ("comment", "comment_italic", "key") or is_meta
 
 

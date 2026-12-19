@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from songsheets.chords import ChordError, Key, parse_key
+from songsheets.chords import ChordError, Key, key_pitch, parse_key
 from songsheets.service.hymnal import NONE, HymnalError, check_code
 from songsheets.service.model import (
     Paragraphs,
@@ -287,6 +287,9 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
     if len(texts) > 2:
         reader.fail(number, f"key takes one key or two, not {_shown(value)!r}")
         return ()
+    if "" in texts:
+        reader.fail(number, f"key {_shown(value)!r} has an empty key")
+        return ()
     keys: list[Key] = []
     for text in texts:
         try:
@@ -294,6 +297,13 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
             keys.append(parse_key(text if len(text.split()) <= 2 else _shown(text)))
         except ChordError as error:
             reader.fail(number, f"key: {error}")
+    if len(keys) == 2 and key_pitch(keys[0].major) == key_pitch(keys[1].major):
+        reader.fail(
+            number,
+            f"key {_shown(value)!r} names one key twice ({keys[0].name} and {keys[1].name} "
+            "share a chart key); a key change needs two different keys",
+        )
+        return ()
     return tuple(keys)
 
 

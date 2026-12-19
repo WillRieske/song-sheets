@@ -77,7 +77,10 @@ key on a service line stops the run and asks which minor key was meant.
   words in the lyrics file (as `skip` does today). The run notes:
   `song 4, Evening Hymn: the pasted chart keeps its own road map`. A `chart:` song with no
   source has nothing to check the road map against and no words to apply it to; only that
-  note is printed.
+  note is printed. A `chart:` song whose words are not printed (it has a hymnal number, or
+  falls in the `lyrics-file: skip last N songs` tail) gets a second note,
+  `its words are not printed, so the road map is not used`, and its road map is neither
+  checked nor applied.
 - **Errors:**
   - An empty `roadmap` is a description fault, gathered with the description's other
     problems (the existing `roadmap has no value` message).
@@ -136,6 +139,8 @@ key on a service line stops the run and asks which minor key was meant.
 - **Messages:** the builder's `--key …` errors, wrapped by `_song_part`, keep naming the
   chart key. No other service run message names a service key.
 - **Mode marker:** `{meta: mode minor}` in a source marks the song minor.
+  The short form `{mode: minor}` is read the same way (like `{key: G}` and `{ccli: 5}`);
+  `write` always writes the long form.
   - `Song` gains `mode: str | None`, holding the value as written. It is read where
     `{meta: ccli}` is read (`chordpro.py` `_metadata`), counted as a known directive where
     `ccli` is (`_is_known_directive`), and written back as `{meta: mode <value>}` right

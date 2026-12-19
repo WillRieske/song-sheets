@@ -59,6 +59,40 @@ class TestParseKey:
 
     @pytest.mark.parametrize(
         ("text", "spelled"),
+        [("em", "Em"), ("EM", "Em"), ("e", "E"), ("bb", "Bb")],
+    )
+    def test_a_key_in_the_wrong_case_is_refused(self, text: str, spelled: str) -> None:
+        """When a key is written in the wrong case, parse_key should name the spelling to use.
+
+        Function under test: :func:`songsheets.chords.parse_key`
+        """
+        # Arrange & Act
+        with pytest.raises(ChordError) as caught:
+            parse_key(text)
+
+        # Assert
+        assert str(caught.value) == f"{text!r} is spelled {spelled} here"
+
+    @pytest.mark.parametrize(
+        ("text", "spelled"),
+        [("Emin", "Em"), ("E minor", "Em"), ("Dbmin", "C#m"), ("ebmi", "D#m"), ("F# minor", "F#m")],
+    )
+    def test_a_minor_key_written_out_is_refused(self, text: str, spelled: str) -> None:
+        """When a minor key is written out (Emin, E minor), parse_key should name the spelling.
+
+        Function under test: :func:`songsheets.chords.parse_key`
+        """
+        # Arrange & Act
+        with pytest.raises(ChordError) as caught:
+            parse_key(text)
+
+        # Assert
+        assert str(caught.value) == (
+            f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}"
+        )
+
+    @pytest.mark.parametrize(
+        ("text", "spelled"),
         [
             ("Dbm", "C#m"),
             ("Gbm", "F#m"),
@@ -132,14 +166,22 @@ class TestRelativeMinor:
         # Assert
         assert found == minor
 
-    def test_a_key_that_is_not_major_is_refused(self) -> None:
-        """When given a minor key, relative_minor should raise.
+    @pytest.mark.parametrize(
+        ("key", "message"),
+        [
+            ("Em", "is a minor key"),
+            ("C#", "'C#' is spelled Db here"),
+            ("Cb", "'Cb' is spelled B here"),
+        ],
+    )
+    def test_a_key_that_is_not_major_is_refused(self, key: str, message: str) -> None:
+        """When given a key not in KEYS, relative_minor should raise naming the fix.
 
         Function under test: :func:`songsheets.chords.relative_minor`
         """
         # Arrange & Act & Assert
-        with pytest.raises(ChordError, match="is a minor key"):
-            relative_minor("Em")
+        with pytest.raises(ChordError, match=message):
+            relative_minor(key)
 
     @pytest.mark.parametrize("major", KEYS)
     def test_is_undone_by_the_relative_major_of_the_minor_key(self, major: str) -> None:
@@ -195,11 +237,19 @@ class TestParallelMinor:
         assert minor in MINOR_KEYS
         assert _pitch(minor[:-1]) == key_pitch(major)
 
-    def test_a_key_that_is_not_major_is_refused(self) -> None:
-        """When given a minor key, parallel_minor should raise.
+    @pytest.mark.parametrize(
+        ("key", "message"),
+        [
+            ("Em", "is a minor key"),
+            ("C#", "'C#' is spelled Db here"),
+            ("Cb", "'Cb' is spelled B here"),
+        ],
+    )
+    def test_a_key_that_is_not_major_is_refused(self, key: str, message: str) -> None:
+        """When given a key not in KEYS, parallel_minor should raise naming the fix.
 
         Function under test: :func:`songsheets.chords.parallel_minor`
         """
         # Arrange & Act & Assert
-        with pytest.raises(ChordError, match="is a minor key"):
-            parallel_minor("Em")
+        with pytest.raises(ChordError, match=message):
+            parallel_minor(key)

@@ -96,6 +96,8 @@ _ALIASES = {
     "+": "aug",
 }
 _LETTER_NOTE = re.compile(r"[A-G][#b]?")
+_LOOSE_MINOR = re.compile(r"([A-Ga-g][#b]?)\s*(?:m|mi|min|minor)")
+"""A minor key as a hand types it: ``em``, ``Emin``, ``E minor``."""
 _NUMBER_NOTE = re.compile(r"[#b]?[1-7]")
 _LETTER_NAME = re.compile(r"(?P<root>[A-G][#b]?)(?P<quality>[^/]*)(?:/(?P<bass>[A-G][#b]?))?")
 _NUMBER_NAME = re.compile(r"(?P<root>[#b]?[1-7])(?P<quality>[^/]*)(?:/(?P<bass>[#b]?[1-7]))?")
@@ -258,6 +260,14 @@ def parse_key(text: str) -> Key:
     if _LETTER_NOTE.fullmatch(text) is not None:
         # Always raises here: a letter note outside KEYS; the message names the spelling to use.
         check_key(text)
+    cased = text[:1].upper() + text[1:].replace("M", "m")
+    if cased != text and (cased in KEYS or cased in MINOR_KEYS):
+        raise ChordError(f"{text!r} is spelled {cased} here")
+    loose = _LOOSE_MINOR.fullmatch(text)
+    if loose is not None:
+        tonic = loose[1][0].upper() + loose[1][1:]
+        spelled = next(name for name in MINOR_KEYS if _pitch(name[:-1]) == _pitch(tonic))
+        raise ChordError(f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}")
     raise ChordError(
         f"{text!r} is not a key; use a major key ({', '.join(KEYS)}) "
         f"or a minor one ({', '.join(MINOR_KEYS)})"
@@ -309,8 +319,9 @@ def relative_minor(key: str) -> str:
     """
     pitch = (key_pitch(key) - 3) % 12
     letter = LETTERS[(LETTERS.index(key[0]) - 2) % 7]
-    matches = [name for name in MINOR_KEYS if _pitch(name[:-1]) == pitch]
-    return next((name for name in matches if name[0] == letter), matches[0])
+    # Every KEYS member has a MINOR_KEYS spelling on the letter two below (F# -> D#m,
+    # Gb -> Ebm), so this always finds one; a gap in MINOR_KEYS fails loudly here.
+    return next(name for name in MINOR_KEYS if name[0] == letter and _pitch(name[:-1]) == pitch)
 
 
 def parallel_minor(key: str) -> str:

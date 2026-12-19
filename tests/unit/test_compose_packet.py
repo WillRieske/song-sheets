@@ -350,14 +350,17 @@ class TestPacketChart:
         assert "Chorus  modulate to F#m" in minor
         assert [cue.sub("", line) for line in minor] == [cue.sub("", line) for line in major]
 
-    def test_a_minor_flag_for_each_key_or_none(self) -> None:
+    @pytest.mark.parametrize(("keys", "minor"), [(("G",), (True, True)), (("G", "A"), (True,))])
+    def test_a_minor_flag_for_each_key_or_none(
+        self, keys: tuple[str, ...], minor: tuple[bool, ...]
+    ) -> None:
         """When the minor flags do not match the keys, packet_chart should raise.
 
         Function under test: :func:`songsheets.compose.packet.packet_chart`
         """
         # Arrange & Act & Assert
         with pytest.raises(ComposeError, match="one minor flag per key"):
-            packet_chart(song_of(*KEY_CHANGE), ("G",), minor=(True, True))
+            packet_chart(song_of(*KEY_CHANGE), keys, minor=minor)
 
     def test_the_chart_is_otherwise_the_keyed_chart(self) -> None:
         """When no option is given, packet_chart should print the keyed chart's lines.

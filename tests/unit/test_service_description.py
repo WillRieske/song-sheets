@@ -188,6 +188,8 @@ class TestParseDescription:
         ("line", "expected"),
         [
             ("song Lorem | key Dbm", "line 3: key: 'Dbm' is spelled C#m here; use one of "),
+            ("song Lorem | key em", "line 3: key: 'em' is spelled Em here"),
+            ("song Lorem | key E minor", "line 3: key: 'E minor' is spelled Em here; use one of "),
             ("song Lorem | key G | roadmap", "line 3: roadmap has no value"),
         ],
     )
@@ -325,6 +327,23 @@ class TestParseDescription:
                 ["song Ipsum | key G,A,B"],
                 "line 3: key takes one key or two, not 'G,A,B'",
                 id="three keys",
+            ),
+            pytest.param(
+                ["song Ipsum | key Em,"],
+                "line 3: key 'Em,' has an empty key",
+                id="a stray comma in key",
+            ),
+            pytest.param(
+                ["song Ipsum | key Em,G"],
+                "line 3: key 'Em,G' names one key twice (Em and G share a chart key); "
+                "a key change needs two different keys",
+                id="a key change to the same chart key",
+            ),
+            pytest.param(
+                ["song Ipsum | key D,D"],
+                "line 3: key 'D,D' names one key twice (D and D share a chart key); "
+                "a key change needs two different keys",
+                id="the same key twice",
             ),
             pytest.param(
                 ["song Ipsum | key G | capo 0"],

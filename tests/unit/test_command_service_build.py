@@ -1087,6 +1087,82 @@ class TestPlanServiceRoadmapAndMinorKeys:
         with pytest.raises(CommandError, match=f"^{FIRST}{message}"):
             plan_of(description)
 
+    def test_skip_naming_a_section_the_road_map_names_keeps_the_dropped_note(
+        self, tmp_path: Path
+    ) -> None:
+        """When skip names a section the road map repeats, plan_service should note it as dropped.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | roadmap V1-C-V2-C | skip Chorus"
+        description = with_first_song(tmp_path, option, *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert f"{FIRST}dropped Chorus: Duis aute ..." in plan.notes
+        assert not any("road map leaves out" in note for note in plan.notes)
+        assert any(text.startswith("V1-V2") for text in printed_of(plan, 0))
+        assert not any("Duis aute irure" in text for text in printed_of(plan, 1))
+
+    def test_a_road_map_that_drops_a_second_chorus_with_other_words_builds(
+        self, tmp_path: Path
+    ) -> None:
+        """When a road map leaves out a second, different chorus, plan_service should build.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | roadmap V1-C", *TWO_CHORUS_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert f"{FIRST}the road map leaves out Chorus#2" in plan.notes
+        assert sum("Duis aute irure" in text for text in printed_of(plan, 1)) == 1
+        assert not any("Dolor in reprehenderit" in text for text in printed_of(plan, 1))
+
+    def test_the_road_map_note_stands_where_the_dropped_note_would(self, tmp_path: Path) -> None:
+        """When a road map drops a section, plan_service should note it where skip's note is.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        body = ("{tempo: 90}", "{meta: ccli 1234567}", *ROADMAP_BODY)
+        (tmp_path / "skip").mkdir()
+        (tmp_path / "map").mkdir()
+        by_skip = with_first_song(tmp_path / "skip", "key G | skip Verse 2", *body)
+        by_road_map = with_first_song(tmp_path / "map", "key G | roadmap V1-C", *body)
+
+        # Act
+        skipped = [n for n in plan_of(by_skip).notes if n.startswith(FIRST)]
+        mapped = [n for n in plan_of(by_road_map).notes if n.startswith(FIRST)]
+
+        # Assert
+        at = next(i for i, note in enumerate(skipped) if "dropped Verse 2" in note)
+        assert mapped[at] == f"{FIRST}the road map leaves out Verse 2"
+        assert len(mapped) == len(skipped)
+
+    def test_a_pasted_chart_whose_words_are_not_printed_ignores_its_road_map(
+        self, tmp_path: Path
+    ) -> None:
+        """When a chart: song's words are not printed, plan_service should not use its road map.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_pasted_chart(tmp_path, "| roadmap V1-V5 | hymnal 133", *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description, hymnal="TWC")
+
+        # Assert
+        assert f"{FIRST}the pasted chart keeps its own road map" in plan.notes
+        assert f"{FIRST}its words are not printed, so the road map is not used" in plan.notes
+
     def test_a_pasted_chart_keeps_its_road_map(self, tmp_path: Path) -> None:
         """When a chart: song has a road map, plan_service should say the chart keeps its own.
 
@@ -1217,7 +1293,7 @@ class TestPlanServiceRoadmapAndMinorKeys:
         """
         # Arrange
         body = ("{meta: mode minor}", *KEY_CHANGE_BODY)
-        description = with_pasted_chart(tmp_path, "| roadmap V1", *body)
+        description = with_pasted_chart(tmp_path, "", *body)
         message = "this song is minor; write key Gm or key Em"
 
         # Act & Assert

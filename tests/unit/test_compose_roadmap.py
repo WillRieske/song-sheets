@@ -54,6 +54,14 @@ CHORUS_IN_TWO_KEYS = song_of(
 THREE_SECTIONS = song(None, VERSE_1, VERSE_2, CHORUS)
 """Verse 1, Verse 2 and a Chorus, with no road map of its own."""
 
+TWO_READINGS = song(
+    None,
+    section("verse", "Reading", "Lorem ipsum dolor"),
+    VERSE_1,
+    section("verse", "Reading", "Amet sit lorem"),
+)
+"""A Reading, Verse 1, and a second Reading with other words."""
+
 TWO_CHORUSES = song(
     None,
     VERSE_1,
@@ -1068,6 +1076,10 @@ class TestUnnamedSections:
             pytest.param(THREE_SECTIONS, "V1-C-V2-C", ("Chorus",), (), id="skipped and named"),
             pytest.param(THREE_SECTIONS, "V1-V2", ("Chorus",), ("Chorus",), id="in both"),
             pytest.param(TWO_CHORUSES, "V1-C", ("Chorus",), ("Chorus",), id="skip picks the copy"),
+            pytest.param(TWO_READINGS, "R-V1", ("Reading",), ("Reading",), id="R takes a kept one"),
+            pytest.param(
+                THREE_SECTIONS, "V2", (), ("Verse 1", "Chorus"), id="two dropped, in written order"
+            ),
         ],
     )
     def test_names_the_sections_no_token_names(
@@ -1100,6 +1112,17 @@ class TestUnnamedSections:
 
         # Assert
         assert drop.notes == (note,)
+
+    def test_a_token_that_is_a_label_in_full_is_no_guess(self) -> None:
+        """When every token is a section's full label, unnamed_sections should note no guess.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act
+        drop = unnamed_sections(THREE_SECTIONS, "Verse 1-Chorus-Verse 2")
+
+        # Assert
+        assert drop == RoadmapDrop((), ())
 
     def test_a_drop_and_a_note_come_together(self) -> None:
         """When a road map drops a section and guesses a token, unnamed_sections should give both.

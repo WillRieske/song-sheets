@@ -163,7 +163,9 @@ class Resolver:
         """Return the next ``Reading`` section for an ``R`` token."""
         if not self._readings:
             raise ComposeError(f"road map token {token.text}: no Reading section is left for it")
-        index = self._readings.pop(0)
+        kept = [index for index in self._readings if index not in self._skipped]
+        index = (kept or self._readings)[0]
+        self._readings.remove(index)
         return Found(index, self._groups[index])
 
     def _look_up(self, token: Token) -> Found:
@@ -180,9 +182,10 @@ class Resolver:
         matches = sorted(first_of)
         if len(matches) == 1:
             index = first_of[matches[0]]
-            self._note(
-                f"road map token {token.text} is taken to mean {self._sections[index].label}"
-            )
+            if self._sections[index].label != token.base:
+                self._note(
+                    f"road map token {token.text} is taken to mean {self._sections[index].label}"
+                )
             return Found(index, matches[0])
         if matches:
             labels = ", ".join(self._sections[first_of[group]].label for group in matches)

@@ -101,7 +101,9 @@ key on a service line stops the run and asks which minor key was meant.
 ## 2. Minor keys
 
 - **Syntax:** a trailing `m` makes a key minor: `key Em`, `key C#m`. `key E` stays E major.
-  In a key change each key is read on its own: `key Em,F#m`, `key Em,G`.
+  In a key change each key is read on its own: `key Em,F#m`, `key Em,A`. The two keys must
+  have different chart keys: `key Em,G` and `key D,D` are refused, since both halves would be
+  charted in one key.
 - **Minor spellings:** a new tuple in `chords.py` beside `KEYS`:
   `MINOR_KEYS = ("Cm", "C#m", "Dm", "D#m", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am",
   "Bbm", "Bm")`. Like `F#` and `Gb` in `KEYS`, `D#m` and `Ebm` are both accepted. Any other
@@ -206,7 +208,8 @@ the plan. The pinned parent spec's child-plans marker is not changed.
 Unit and end-to-end tests, in the house test style:
 
 - **Description reading:** `roadmap V1-V1-C` is read; an empty `roadmap` is a fault;
-  `key Em`, `key C#m`, `key Em,F#m`, `key Em,G` read to the right `Key` values; `key Bm`,
+  `key Em`, `key C#m`, `key Em,F#m`, `key Em,A` read to the right `Key` values; `key Em,G`
+  and `key D,D` are refused as one key twice; `key Bm`,
   once refused, is accepted; `key Hm` gets the not-a-key message; `key Dbm` is refused
   naming `C#m`.
 - **`Key`, `relative_minor` and `SongEntry`:** `parse_key` gives major `G` for `Em`, `E`
@@ -235,7 +238,7 @@ Unit and end-to-end tests, in the house test style:
 - **Mode marker:** `{meta: mode minor}` and `{meta: mode major}` read and round-trip, and
   `major` changes nothing; `{meta: mode dorian}` and `{meta: mode}` are refused; a marked
   song given `key E` stops with `write key Em or key C#m`; given `key Db`, with
-  `write key C#m or key Bbm`; given `key Em` it builds; given `key Em,G` the message names
+  `write key C#m or key Bbm`; given `key Em` it builds; given `key Em,A` the message names
   `G`; an unmarked song given `key Em` builds.
 - **Unchanged rules:** `{key: Bm}` in a source and `build --key Bm` are still refused with
   the relative-major message.

@@ -1195,6 +1195,24 @@ class TestCollectSongLines:
             "sed do eiusmod tempor",
         }
 
+    def test_a_hymnal_index_is_read_not_counted(self, tmp_path: Path) -> None:
+        """When a folder holds a `.tsv` hymnal index, collect_song_lines should read its cells.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        songs = tmp_path / "songs"
+        songs.mkdir()
+        (songs / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+        (songs / "TWC.tsv").write_text("1\tLorem ipsum dolor sit amet\tLOREM\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([songs])
+
+        # Assert
+        assert "lorem ipsum dolor sit amet" in found.known
+        assert ".tsv" not in found.unsupported
+
     def test_a_file_that_is_not_a_zip_is_counted_not_fatal(self, tmp_path: Path) -> None:
         """When one `.docx` is not a zip, collect_song_lines should count it and go on.
 

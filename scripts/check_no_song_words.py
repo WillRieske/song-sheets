@@ -649,7 +649,8 @@ def read_lines(path: Path) -> list[str]:
     if suffix == ".cho":
         return [_cho_line(line) for line in lines]
     if suffix == ".tsv":
-        # A hymnal index row is number, first line and tune: each cell is its own line.
+        # A hymnal index row is number, first line and tune: each cell is its own line, so a
+        # reported line number in a `.tsv` counts cells, not rows.
         return [cell for line in lines for cell in line.split("\t")]
     return lines
 

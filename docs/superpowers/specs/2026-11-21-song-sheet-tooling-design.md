@@ -703,7 +703,7 @@ line is a paragraph of its own.
 
 | Option | Meaning |
 |---|---|
-| `key D`, `key D,E` | The service key, or the two keys of a song that changes key. `key Em` and `key C#m` are minor: the chart is built in the relative major (G, E) and its cues name the minor key. The minor spellings are Cm, C#m, Dm, D#m, Ebm, Em, Fm, F#m, Gm, G#m, Am, Bbm, Bm. |
+| `key D`, `key D,E` | The service key, or the two keys of a song that changes key. `key Em` and `key C#m` are minor: the chart is built in the relative major (G, E) and its cues name the minor key. The minor spellings are Cm, C#m, Dm, D#m, Ebm, Em, Fm, F#m, Gm, G#m, Am, Bbm, Bm. The two keys of a key change must have different chart keys: `key Em,G` and `key D,D` are refused. |
 | `arrangement blues` | Which song source, as `build --arrangement`. |
 | `capo 3` | The one way to set a capo: builds the chart in the key three half steps below the service key, with the cue `capo 3 (Bb)` on the road map line. `key Bb \| capo 3` gives a G chart. With a minor key the cue names it: `key Em \| capo 2` gives an F chart and `capo 2 (Em)`. |
 | `note: <text>` | A cue printed as written on the road map line. It changes nothing else. A note with the word "capo" in it, like `note: capo 2` above, prints the words, leaves the key alone, and makes `service` warn that `capo 2` is the option that changes the chart. |
@@ -2214,7 +2214,7 @@ mistakes made on 2026-12-05.
 | Lorem service: `key Em`, `key C#m`, `key Em,F#m`, `key Bm` | read as minor keys; `key Hm` is refused as not a key (naming the major and minor keys); `key Dbm` is refused and told to use `C#m` (`TestParseDescription`, `TestParseKey`) |
 | Lorem service: `key Em,F#m`; `key Em` on a G-then-A source; `key Em,F#m \| capo 2`; `key D,E \| capo 2` | the key-change cue reads `modulate to F#m`, `modulate to F#m`, `modulate to Em`, `modulate to D`; the capo cue reads `capo 2 (Em)` (`TestPlanServiceRoadmapAndMinorKeys`, `TestChartKeys`, `TestCapoCue`, `TestPacketChart`) |
 | `{meta: mode minor}` and `{meta: mode major}` in a source; `{meta: mode dorian}`; `{meta: mode}` | the first two read and are written back unchanged; the last two stop with a message naming the line (`TestReadModeMarker`, `TestWriteModeMarker`) |
-| A song marked `{meta: mode minor}` given `key E`, `key Db`, `key Em,G`, `key Em` | the first three stop and name the minor keys meant; `key Em` builds. An unmarked song given `key Em` builds (`TestPlanServiceRoadmapAndMinorKeys`, `TestMinorKeyProblem`, `TestMinor`) |
+| A song marked `{meta: mode minor}` given `key E`, `key Db`, `key Em,A`, `key Em` | the first three stop and name the minor keys meant; `key Em` builds. An unmarked song given `key Em` builds (`TestPlanServiceRoadmapAndMinorKeys`, `TestMinorKeyProblem`, `TestMinor`) |
 | Lorem service: a song with `hymnal 140` and no hymnal chosen | no number in either file; the run says the number was not printed |
 | The same with `--hymnal TWC` | the title line is the title, two spaces, `(140)`; in the lyrics file a line of title and `#140` in place of the words |
 | Lorem service with `--hymnal TWC`: `hymnal 130` on a title that fits at bold 16 pt only without the number | `(130)` starts the authors line in regular 12 pt; the title stays 16 pt, on one line |

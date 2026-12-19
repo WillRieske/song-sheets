@@ -266,7 +266,7 @@ def parse_key(text: str) -> Key:
     loose = _LOOSE_MINOR.fullmatch(text)
     if loose is not None:
         tonic = loose[1][0].upper() + loose[1][1:]
-        spelled = next(name for name in MINOR_KEYS if _pitch(name[:-1]) == _pitch(tonic))
+        spelled = tonic + "m" if tonic + "m" in MINOR_KEYS else _minor_on(_pitch(tonic))
         raise ChordError(f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}")
     raise ChordError(
         f"{text!r} is not a key; use a major key ({', '.join(KEYS)}) "
@@ -324,6 +324,11 @@ def relative_minor(key: str) -> str:
     return next(name for name in MINOR_KEYS if name[0] == letter and _pitch(name[:-1]) == pitch)
 
 
+def _minor_on(pitch: int) -> str:
+    """Return the first of :data:`MINOR_KEYS` whose tonic is ``pitch`` half steps above C."""
+    return next(name for name in MINOR_KEYS if _pitch(name[:-1]) == pitch)
+
+
 def parallel_minor(key: str) -> str:
     """Return the minor key on the tonic of the major ``key``: ``E`` gives ``Em``, ``Db`` ``C#m``.
 
@@ -334,7 +339,7 @@ def parallel_minor(key: str) -> str:
     pitch = key_pitch(key)  # validates: raises ChordError for a key not in KEYS
     if key + "m" in MINOR_KEYS:
         return key + "m"
-    return next(name for name in MINOR_KEYS if _pitch(name[:-1]) == pitch)
+    return _minor_on(pitch)
 
 
 def to_numbers(chord: Chord, key: str) -> Chord:

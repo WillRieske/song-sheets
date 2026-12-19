@@ -75,7 +75,14 @@ class TestParseKey:
 
     @pytest.mark.parametrize(
         ("text", "spelled"),
-        [("Emin", "Em"), ("E minor", "Em"), ("Dbmin", "C#m"), ("ebmi", "D#m"), ("F# minor", "F#m")],
+        [
+            ("Emin", "Em"),
+            ("E minor", "Em"),
+            ("Dbmin", "C#m"),
+            ("ebmi", "Ebm"),
+            ("d#min", "D#m"),
+            ("F# minor", "F#m"),
+        ],
     )
     def test_a_minor_key_written_out_is_refused(self, text: str, spelled: str) -> None:
         """When a minor key is written out (Emin, E minor), parse_key should name the spelling.

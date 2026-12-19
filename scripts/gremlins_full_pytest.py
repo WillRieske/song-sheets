@@ -1,0 +1,307 @@
+"""pytest plugin that makes pytest-gremlins score every mutant with real pytest.
+
+pytest-gremlins normally replaces the per-mutant pytest run with a "lightweight runner"
+that imports each selected test and calls it as a bare `func()`. A test that takes a
+fixture (or is parametrized) raises TypeError there, and the runner reports any exception
+as a failing test - so the mutant is counted zapped without any assertion having run.
+The plugin offers no switch for this, so scripts/mutation_run.py loads this module (`-p
+gremlins_full_pytest`, with `scripts/` on PYTHONPATH) to make `build_lightweight_command`
+return None, which is the plugin's own "runner unavailable" signal and sends every mutant
+down the full-pytest path.
+
+Every correction here is made in this process, so it holds only on the plugin's serial
+subprocess path. Batch, parallel and in-process runs, and cached results, would score
+mutants elsewhere with none of it; `_serial_subprocess_only` refuses them.
+
+It also corrects the two pytest runs the plugin launches through `subprocess.run`, the
+coverage pre-scan and the per-mutant run, and refuses any other command:
+
+- Both get `--no-testmon`. The plugin passes the project's addopts through, and this
+  repository's carry `--testmon`, so both runs consulted and rewrote the developer's
+  testmon database.
+- Both get a longer timeout. The plugin hard-codes 30 s per mutant and 120 s for the
+  pre-scan; full pytest on this repository's slower subsets needs more
+  (GREMLINS_MUTANT_TIMEOUT_SECONDS, default 300; GREMLINS_PRESCAN_TIMEOUT_SECONDS,
+  default 1800). A pre-scan that still times out raises instead of returning, because
+  the plugin answers that timeout with an empty coverage map and carries on.
+- pytest exits 0 when a test skips, so a mutant whose covering tests skipped was reported
+  survived, as if those tests had run and
+  missed it. A passing mutant run in which any test skipped, was deselected or was an
+  expected failure, or whose summary line cannot be found, is instead reported as an
+  error whose output starts with UNSCORED_MARKER, which the driver counts as `unscored`.
+- A mutant that stops the tests loading (pytest exits at collection) is a kill, which
+  the plugin recorded as `error`.
+
+These patch the plugin's internals, which is why pyproject.toml pins pytest-gremlins to a
+narrow range.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest_gremlins.parallel.lightweight as _lightweight
+import pytest_gremlins.parallel.persistent_pool as _persistent_pool
+import pytest_gremlins.parallel.pool as _pool
+import pytest_gremlins.plugin as _plugin
+
+#: The plugin allows 30 s per mutant, too little for full pytest on a large subset.
+DEFAULT_MUTANT_TIMEOUT_SECONDS = 300
+#: The pre-scan runs a whole chunk under coverage; the plugin allows 120 s.
+DEFAULT_PRESCAN_TIMEOUT_SECONDS = 1800
+
+#: The start of the error output of a mutant run that skipped tests. The driver
+#: (scripts/mutation_run.py) matches on it, so the two must stay identical.
+UNSCORED_MARKER = "UNSCORED:"
+
+#: Any exit code other than 0 and 1 makes the plugin record the mutant as `error` with
+#: the run's stderr as its output; pytest itself uses 0 to 5.
+UNSCORED_RETURNCODE = 99
+
+#: pytest's final line under `-q`: "3 passed, 2 skipped, 1 warning in 1.20s", with
+#: "(0:01:02)" appended to a long run and `=` bars around it without `-q`.
+_SUMMARY_RE = re.compile(r"^=*\s*\d+ \w+(?:, \d+ \w+)* in [\d.]+s(?: \([\d:]+\))?\s*=*$")
+#: Outcomes in which a test did not run its assertions against the mutant: skipped and
+#: deselected tests never ran, and an expected failure that fails is still a pass.
+_NOT_RUN_RE = re.compile(r"\b(\d+) (skipped|deselected|xfailed)\b")
+
+#: The plugin's mutant runs start its bootstrap script (or `python -m pytest` when it has
+#: no instrumented directory); its pre-scan is `python -m coverage run`.
+_BOOTSTRAP_SCRIPT = "gremlin_bootstrap.py"
+
+
+class PrescanTimeoutError(RuntimeError):
+    """The coverage pre-scan ran out of time. The plugin would carry on without coverage."""
+
+
+class UnsupportedRunError(RuntimeError):
+    """The plugin asked for a run this module does not correct."""
+
+
+def _seconds_from_env(name: str, default: int) -> float:
+    """A finite, positive number of seconds from `name`, or `default` when it is unset.
+
+    Checked when the plugin loads: a bad value read per mutant would raise inside the
+    plugin's own handler and turn every mutant into an `error`. `inf` passes `> 0` but
+    `subprocess.run` cannot wait that long.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return float(default)
+    try:
+        seconds = float(raw)
+    except ValueError:
+        raise ValueError(f"{name}={raw!r} is not a number of seconds") from None
+    if not (math.isfinite(seconds) and seconds > 0):
+        raise ValueError(f"{name}={raw!r} must be a finite, positive number of seconds")
+    return seconds
+
+
+def mutant_timeout() -> float:
+    return _seconds_from_env("GREMLINS_MUTANT_TIMEOUT_SECONDS", DEFAULT_MUTANT_TIMEOUT_SECONDS)
+
+
+def prescan_timeout() -> float:
+    return _seconds_from_env("GREMLINS_PRESCAN_TIMEOUT_SECONDS", DEFAULT_PRESCAN_TIMEOUT_SECONDS)
+
+
+def _no_lightweight_command(test_command: list[str], env_vars: dict[str, str]) -> None:
+    return None
+
+
+def _is_prescan(command: list[str]) -> bool:
+    return command[1:4] == ["-m", "coverage", "run"]
+
+
+def _is_mutant_run(command: list[str]) -> bool:
+    return (len(command) > 1 and Path(command[1]).name == _BOOTSTRAP_SCRIPT) or command[1:3] == [
+        "-m",
+        "pytest",
+    ]
+
+
+def _summary_lines(stdout: bytes | str | None) -> list[str]:
+    """Every line of the output shaped like pytest's summary line."""
+    if not stdout:
+        return []
+    text = stdout.decode(errors="replace") if isinstance(stdout, bytes) else stdout
+    return [line.strip() for line in text.splitlines() if _SUMMARY_RE.match(line)]
+
+
+def _unscored(
+    outcome: subprocess.CompletedProcess[Any], why: str
+) -> subprocess.CompletedProcess[Any]:
+    message = f"{UNSCORED_MARKER} {why}; this mutant was not scored"
+    return subprocess.CompletedProcess(
+        outcome.args, UNSCORED_RETURNCODE, outcome.stdout, message.encode()
+    )
+
+
+def unscored_if_skipped(
+    outcome: subprocess.CompletedProcess[Any],
+) -> subprocess.CompletedProcess[Any]:
+    """Turn a passing mutant run in which some test did not run into an unscored one.
+
+    A skipped test never ran, so it cannot have missed the mutant: "survived" would claim
+    more than the run showed. A failing run (exit 1) still counts as a kill, because the
+    test that failed did run. A passing run with no summary line is unscored too: nothing
+    then shows that every test ran. Every summary-shaped line is checked, so a line
+    printed after pytest's own cannot hide a skip.
+    """
+    if outcome.returncode != 0:
+        return outcome
+    summaries = _summary_lines(outcome.stdout)
+    if not summaries:
+        return _unscored(outcome, "pytest passed but printed no summary line to check for skips")
+    for summary in summaries:
+        match = _NOT_RUN_RE.search(summary)
+        if match is not None:
+            return _unscored(
+                outcome,
+                f"no selected test failed, but {match.group(1)} {match.group(2)} "
+                f"({summary}); a test that did not run cannot kill a mutant",
+            )
+    return outcome
+
+
+#: pytest's exit codes for "interrupted" (a collection error) and "usage error" (a
+#: conftest that would not import), and the output that says the run never got past
+#: loading the code under test.
+_COLLECTION_EXIT_CODES = (2, 4)
+#: "found no collectors" is how pytest reports a named test whose module did not import.
+_COLLECTION_FAILURES = (
+    "ImportError while loading conftest",
+    "during collection",
+    "found no collectors for",
+)
+
+
+def _text(output: bytes | str | None) -> str:
+    if not output:
+        return ""
+    return output.decode(errors="replace") if isinstance(output, bytes) else output
+
+
+def killed_if_it_cannot_load(
+    outcome: subprocess.CompletedProcess[Any],
+) -> subprocess.CompletedProcess[Any]:
+    """Count a mutant that stops the tests loading as killed, not as an error.
+
+    A mutant of module-level code (`SRC = REPO_ROOT / "src"` made `*`) raises while the
+    module imports, so pytest stops at collection with exit 2 or 4 instead of failing a
+    test with exit 1, and the plugin records `error`. The driver refuses a chunk whose
+    tests do not pass unmutated, so the same tests loaded without the mutant: it is the
+    mutant that broke them, which is a kill. Any other exit code stays an error.
+    """
+    if outcome.returncode not in _COLLECTION_EXIT_CODES:
+        return outcome
+    output = _text(outcome.stdout) + _text(outcome.stderr)
+    if not any(failure in output for failure in _COLLECTION_FAILURES):
+        return outcome
+    return subprocess.CompletedProcess(outcome.args, 1, outcome.stdout, outcome.stderr)
+
+
+class _CorrectedPytestRuns:
+    """Correct the pytest runs pytest-gremlins launches.
+
+    Stands in for the `subprocess` module inside pytest_gremlins.plugin, whose only
+    `run` calls are the coverage pre-scan and the per-mutant test run.
+    """
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(subprocess, name)
+
+    def run(self, command: list[str], *args: Any, **kwargs: Any) -> Any:
+        command = [*command, "--no-testmon"]
+        if _is_prescan(command):
+            kwargs["timeout"] = prescan_timeout()
+            try:
+                return subprocess.run(command, *args, **kwargs)
+            except subprocess.TimeoutExpired as exc:
+                raise PrescanTimeoutError(
+                    f"the coverage pre-scan exceeded {kwargs['timeout']:.0f} s; raise "
+                    "GREMLINS_PRESCAN_TIMEOUT_SECONDS rather than mutate without coverage"
+                ) from exc
+        if _is_mutant_run(command):
+            kwargs["timeout"] = mutant_timeout()
+            outcome = subprocess.run(command, *args, **kwargs)
+            return unscored_if_skipped(killed_if_it_cannot_load(outcome))
+        raise UnsupportedRunError(
+            f"pytest-gremlins ran a command the mutation run does not recognize: {command[:4]}; "
+            "check the plugin version against gremlins_full_pytest"
+        )
+
+
+#: The bootstrap's import finder builds a spec with no origin, so Python never sets the
+#: mutated module's `__file__`; a target that reads it at import (notes-manager's
+#: tests/fitness/checks.py computes REPO_ROOT from it) raised NameError in every mutant
+#: run, and every mutant was an `error`. The replacement gives the spec the origin the
+#: normal finder would.
+_BARE_SPEC = "                return ModuleSpec(fullname, loader)\n"
+_SPEC_WITH_ORIGIN = (
+    "                from importlib.machinery import PathFinder\n"
+    "                original = PathFinder.find_spec(fullname, path)\n"
+    "                spec = ModuleSpec(\n"
+    "                    fullname, loader, origin=original.origin if original else None\n"
+    "                )\n"
+    "                spec.has_location = original is not None\n"
+    "                return spec\n"
+)
+
+_original_bootstrap_script = _plugin._get_bootstrap_script
+
+
+def _bootstrap_script_with_file() -> str:
+    """The plugin's bootstrap script, with mutated modules given their real `__file__`."""
+    script: str = _original_bootstrap_script()
+    if script.count(_BARE_SPEC) != 1:
+        raise UnsupportedRunError(
+            "the pytest-gremlins bootstrap script changed shape; gremlins_full_pytest "
+            "can no longer give mutated modules their __file__"
+        )
+    return script.replace(_BARE_SPEC, _SPEC_WITH_ORIGIN)
+
+
+_original_dispatch = _plugin._dispatch_mutation_run
+
+
+def _serial_subprocess_only(session: Any, gremlin_session: Any) -> Any:
+    """Run the plugin's own dispatch, after refusing every mode this module cannot reach."""
+    executor = getattr(session.config.option, "gremlin_executor", None) or "subprocess"
+    refused = [
+        name
+        for name, active in (
+            ("batch", gremlin_session.batch_enabled),
+            ("parallel workers", gremlin_session.parallel_enabled),
+            ("the result cache", gremlin_session.cache_enabled),
+            (f"the {executor!r} executor", executor not in ("subprocess", "auto")),
+        )
+        if active
+    ]
+    if refused:
+        raise UnsupportedRunError(
+            f"the mutation run supports only serial subprocess runs, but {', '.join(refused)} "
+            "would score mutants without its corrections; remove that setting"
+        )
+    return _original_dispatch(session, gremlin_session)
+
+
+def _install() -> None:
+    # Fail at load, not once per mutant inside the plugin's handler.
+    mutant_timeout()
+    prescan_timeout()
+    # Each module bound the name with `from ... import`, so each binding needs replacing.
+    for module in (_lightweight, _persistent_pool, _pool, _plugin):
+        module.build_lightweight_command = _no_lightweight_command  # type: ignore[attr-defined]
+    _plugin.subprocess = _CorrectedPytestRuns()  # type: ignore[assignment,attr-defined]
+    _plugin._dispatch_mutation_run = _serial_subprocess_only
+    _plugin._get_bootstrap_script = _bootstrap_script_with_file
+    _bootstrap_script_with_file()  # a changed bootstrap fails at load, not per mutant
+
+
+_install()

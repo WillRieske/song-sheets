@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 ALLOWANCE: int = 800
 """How far a chord may sit from its syllable, in millipoints (0.8 pt). A miss of exactly 800
@@ -33,6 +34,9 @@ SPACED_HYPHEN: str = " - "
 CCLI_LICENSE_ENV: str = "SONGSHEETS_CCLI_LICENSE"
 """The environment variable that holds the church's CCLI license number. The number names
 the church, so it is a local setting and never written into the repository."""
+
+SONGS_ENV: str = "SONGSHEETS_SONGS"
+"""The user environment variable that holds the Songs folder's path (spec section 10)."""
 
 CONTAINER_FOLDERS: tuple[str, ...] = ("Christmas songs", "Psalms")
 """Folders directly inside ``Songs`` that hold song folders and are not song folders."""
@@ -115,6 +119,10 @@ class SheetProfile:
     blank_slide_note_pt: float | None = None
     footer_license_pt: float | None = None
     footer_page_number_pt: float | None = None
+    translation_pt: float | None = None
+    """The size of a reading's translation (``ESV``) in a combined file's reading heading."""
+    date_pt: float | None = None
+    """The size of the date line that starts a combined file."""
 
     def __post_init__(self) -> None:
         """Reject a profile with no column, which has no column width.
@@ -241,6 +249,8 @@ PACKET = SheetProfile(
     ccli_pt=6,
     footer_license_pt=6,
     footer_page_number_pt=12,
+    translation_pt=10,
+    date_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -265,6 +275,8 @@ PACKET_LARGE_PRINT = SheetProfile(
     ccli_pt=7,
     footer_license_pt=6,
     footer_page_number_pt=12,
+    translation_pt=10,
+    date_pt=14,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -274,7 +286,11 @@ PACKET_LARGE_PRINT = SheetProfile(
     columns=2,
     column_gap=144,
 )
-"""A large print packet (rules document 3A item 10): packet page, large print sizes."""
+"""A large print packet (rules document 3A item 10): packet page, large print sizes.
+
+``translation_pt`` stays at the packet's 10 pt and ``date_pt`` is the body size, 14 pt (rules
+document 2.6, the rows added 2026-12-18 from the large print packets of 2026-12-06 to
+2026-12-20)."""
 
 PACKET_LYRICS = SheetProfile(
     name="packet-lyrics",
@@ -290,6 +306,8 @@ PACKET_LYRICS = SheetProfile(
     ccli_pt=6,
     footer_license_pt=6,
     footer_page_number_pt=12,
+    translation_pt=11,
+    date_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -321,3 +339,31 @@ def ccli_license() -> str:
     if not value.isascii() or not value.isdigit():
         raise ValueError(f"{CCLI_LICENSE_ENV} must hold only digits, not {value!r}")
     return value
+
+
+def songs_root() -> Path:
+    """Return the Songs folder, under which every song has its own folder.
+
+    It is read from :data:`SONGS_ENV` on each call. The path names the user, so it is a
+    local setting and never written into the repository.
+
+    Raises:
+        ValueError: The variable is not set, is not a full path, or names something that is
+            not a folder.
+
+    """
+    value = os.environ.get(SONGS_ENV, "").strip()
+    if not value:
+        raise ValueError(
+            f"the Songs folder is not set: set the user environment variable {SONGS_ENV} "
+            "to its path once, from a normal terminal"
+        )
+    root = Path(value)
+    if not root.is_absolute():
+        raise ValueError(
+            f"{SONGS_ENV} must be a full path, such as C:\\Music\\Songs, not {value!r}: a "
+            "relative one would mean a different folder from each place the tool starts"
+        )
+    if not root.is_dir():
+        raise ValueError(f"{SONGS_ENV} names {value}, which is not a folder")
+    return root

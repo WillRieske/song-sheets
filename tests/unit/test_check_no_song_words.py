@@ -1093,6 +1093,21 @@ class TestReadLines:
         # Assert
         assert lines == ["<svg>", '<text x="1">Lorem ipsum</text><text>dolor</text>', "</svg>"]
 
+    def test_a_hymnal_index_gives_each_cell_as_a_line(self, tmp_path: Path) -> None:
+        """When given a `.tsv` hymnal index, read_lines should give each cell as its own line.
+
+        Function under test: :func:`check_no_song_words.read_lines`
+        """
+        # Arrange
+        path = tmp_path / "TWC.tsv"
+        path.write_text("1\tLorem ipsum dolor sit amet\tLOREM\n2\tConsectetur\t\n", "utf-8")
+
+        # Act
+        lines = check.read_lines(path)
+
+        # Assert
+        assert lines == ["1", "Lorem ipsum dolor sit amet", "LOREM", "2", "Consectetur", ""]
+
     def test_a_file_of_any_other_kind_is_read_as_text(self, tmp_path: Path) -> None:
         """When given a file of a kind not listed anywhere, read_lines should read it as text.
 
@@ -1179,6 +1194,24 @@ class TestCollectSongLines:
             "lorem ipsum dolor sit amet",
             "sed do eiusmod tempor",
         }
+
+    def test_a_hymnal_index_is_read_not_counted(self, tmp_path: Path) -> None:
+        """When a folder holds a `.tsv` hymnal index, collect_song_lines should read its cells.
+
+        Function under test: :func:`check_no_song_words.collect_song_lines`
+        """
+        # Arrange
+        songs = tmp_path / "songs"
+        songs.mkdir()
+        (songs / "song.txt").write_text("Ut enim ad minim veniam\n", encoding="utf-8")
+        (songs / "TWC.tsv").write_text("1\tLorem ipsum dolor sit amet\tLOREM\n", encoding="utf-8")
+
+        # Act
+        found = check.collect_song_lines([songs])
+
+        # Assert
+        assert "lorem ipsum dolor sit amet" in found.known
+        assert ".tsv" not in found.unsupported
 
     def test_a_file_that_is_not_a_zip_is_counted_not_fatal(self, tmp_path: Path) -> None:
         """When one `.docx` is not a zip, collect_song_lines should count it and go on.

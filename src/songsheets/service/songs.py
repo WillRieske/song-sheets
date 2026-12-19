@@ -25,6 +25,10 @@ class SongLookupError(ValueError):
     """A song, song source, arrangement or chart that cannot be found, or is found twice."""
 
 
+class NoSongSourceError(SongLookupError):
+    """A song folder has no song source at all (as opposed to a source that is wrong)."""
+
+
 def _fold(name: str) -> str:
     """Return ``name`` in the form names are compared in: composed accents, no letter case."""
     return unicodedata.normalize("NFC", name).casefold()
@@ -95,14 +99,15 @@ def song_source(folder: Path, arrangement: str | None = None) -> Path:
     ignoring letter case, whatever the file is called.
 
     Raises:
-        SongLookupError: There is no such source, two sources hold the arrangement, or a
+        NoSongSourceError: The folder has no ``<folder name>.cho`` (a ``SongLookupError``).
+        SongLookupError: No source holds the arrangement, two sources hold it, or a
             ``.cho`` read while looking cannot be read as a song source.
 
     """
     if arrangement is None:
         source = folder / f"{folder.name}{_SOURCE_SUFFIX}"
         if not source.is_file():
-            raise SongLookupError(f"{folder.name}: no song source; import one first")
+            raise NoSongSourceError(f"{folder.name}: no song source; import one first")
         return source
     found: dict[Path, str] = {}
     for path in _sources(folder):

@@ -402,12 +402,22 @@ class Comparison:
         return ", ".join(parts) or "the same"
 
     def lines(self, *, show_all: bool = False) -> list[str]:
-        """Return the comparison as printed lines.
+        """Return the comparison as printed lines: :meth:`notes`, then the summary."""
+        return [*self.notes(show_all=show_all), self.summary()]
+
+    def notes(
+        self,
+        *,
+        show_all: bool = False,
+        changed: str = "the line changed; any chords on it were not compared",
+    ) -> list[str]:
+        """Return the lines that say what differs, without the summary.
 
         Each chord that moved more than the allowance, then the largest move, then the count
         of smaller moves, then the chords only one sheet has (removed ones before added ones),
-        then the lines that changed or only one sheet has, then the summary. ``show_all``
-        lists the smaller moves too, which the summary does not count.
+        then the lines that changed or only one sheet has. ``show_all`` lists the smaller
+        moves too, which the summary does not count. ``changed`` is what is said of a line
+        whose text changed.
         """
         over = self.over()
         listed = self.moved if show_all else over
@@ -426,13 +436,9 @@ class Comparison:
             )
         printed.extend(f"  {note.place}: {note.name} removed" for note in self.removed)
         printed.extend(f"  {note.place}: {note.name} added" for note in self.added)
-        printed.extend(
-            f"  {note.place}: the line changed; any chords on it were not compared"
-            for note in self.lines_changed
-        )
+        printed.extend(f"  {note.place}: {changed}" for note in self.lines_changed)
         printed.extend(f"  {note.place}: line added" for note in self.lines_added)
         printed.extend(f"  {note.place}: line removed" for note in self.lines_removed)
-        printed.append(self.summary())
         return printed
 
 
@@ -519,6 +525,51 @@ def compare_rows(reference: Sequence[Row], sheet: Sequence[Row]) -> Comparison:
         lines_added=tuple(lines_added),
         lines_removed=tuple(lines_removed),
     )
+
+
+@dataclass(frozen=True)
+class Difference:
+    """Whether an existing file is the document about to be written, and how it differs.
+
+    ``lines`` holds only differing lines, never a summary such as ``the same``, and is empty
+    only when ``same`` is true.
+    """
+
+    same: bool
+    lines: tuple[str, ...] = ()
+
+
+_FORMAT_ONLY = "the words are the same; the formatting or the page setup differs"
+_FOOTER = "the page footer differs"
+
+
+def document_difference(existing: Document, built: Document) -> Difference:
+    """Say whether ``existing`` is ``built``, from the files' content and with no rendering.
+
+    This is how a combined file, which has a page footer, is judged "there and the same"
+    (spec section 4.3). The two are the same when their paragraphs, page setup and footer
+    are equal. Otherwise the lines whose words changed are listed; a difference in
+    formatting or page setup alone is said in words, and a differing footer is named.
+    A file an editor has opened and saved may read as different though it looks the same:
+    that errs toward keeping the user's file.
+
+    Line numbers: ``N`` in ``line N`` counts the lines of the existing file for a changed or
+    added line, and the lines of the new build for a removed line. A line the existing file
+    has and the build does not is ``added``; a line only the build has is ``removed``.
+
+    ``Document.left_behind`` is left out of equality, so a file with something the model
+    drops (a picture added by hand) reads as the same.
+    """
+    if existing == built:
+        return Difference(True)
+    comparison = compare_rows(text_rows(built), text_rows(existing))
+    # A combined chords file holds its chords as text, so a changed line is the chord edit too.
+    lines = [] if comparison.same else comparison.notes(show_all=True, changed="the line changed")
+    if existing.footer != built.footer:
+        lines.append(_FOOTER)
+    if not lines:
+        lines.append(_FORMAT_ONLY)
+    return Difference(False, tuple(lines))
 
 
 def _read(path: Path) -> tuple[bytes, Document]:

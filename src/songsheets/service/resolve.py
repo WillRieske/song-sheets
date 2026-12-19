@@ -14,6 +14,7 @@ from pathlib import Path
 from songsheets.service.model import Service, ServiceError, ServiceSection, SongEntry
 from songsheets.service.shortcuts import shortcut_name
 from songsheets.service.songs import (
+    NoSongSourceError,
     SongLookupError,
     find_song_folder,
     find_variant_chart,
@@ -26,12 +27,14 @@ class ResolvedSong:
     """A song line with its song folder, the song source to build from, and any chart.
 
     ``chart`` is the existing chart a ``chart:`` option names, to be pasted instead of
-    built; ``None`` without that option.
+    built; ``None`` without that option. A pasted chart is not built from a song source, so
+    ``source`` is ``None`` for a ``chart:`` song whose folder has none; every other song has
+    one.
     """
 
     entry: SongEntry
     folder: Path
-    source: Path
+    source: Path | None
     chart: Path | None = None
 
 
@@ -108,10 +111,21 @@ def _missing_notes_fault(readings_from: str) -> str:
 
 
 def _resolve_song(entry: SongEntry, songs_root: Path) -> ResolvedSong:
-    """Find one song's folder, source and chart; raises ``SongLookupError``."""
+    """Find one song's folder, source and chart; raises ``SongLookupError``.
+
+    A ``chart:`` song needs no song source to be pasted, so a source that cannot be found for
+    it is left as ``None`` (the command asks for one only when the lyrics file must print the
+    song's words). Only a folder with no song source at all qualifies; an ambiguous or missing
+    arrangement, or an unreadable ``.cho``, still raises.
+    """
     folder = find_song_folder(songs_root, entry.name)
-    source = song_source(folder, entry.arrangement)
-    chart = None if entry.chart is None else find_variant_chart(folder, entry.chart)
+    if entry.chart is None:
+        return ResolvedSong(entry, folder, song_source(folder, entry.arrangement))
+    chart = find_variant_chart(folder, entry.chart)
+    try:
+        source: Path | None = song_source(folder, entry.arrangement)
+    except NoSongSourceError:
+        source = None
     return ResolvedSong(entry, folder, source, chart)
 
 
@@ -162,8 +176,9 @@ def planned_shortcuts(resolved: ResolvedService) -> tuple[PlannedShortcut, ...]:
         PlannedShortcut(
             resolved.folder / shortcut_name(song.entry.number, song.folder.name),
             # The source is directly in the song folder or in one of its version
-            # subfolders (``song_source``), so its parent is the folder to open.
-            song.source.parent,
+            # subfolders (``song_source``), so its parent is the folder to open; a pasted
+            # chart with no source opens the song folder.
+            song.folder if song.source is None else song.source.parent,
         )
         for song in resolved.songs
     )

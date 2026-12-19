@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`) and `sheets paragraphs` (a piece of step 5). The design document's section 11 table lists each piece |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets paragraphs` (a piece of step 5), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). The design document's section 11 table lists each piece |
 
 ## How it works
 
@@ -28,9 +28,14 @@ Design approved, building in progress.
   chord should land over the same letter.
 - **Catalog conversion.** A one-time pass gives every song folder a song source and writes
   a report (see below).
+- **Service.** `sheets service <service.txt>` builds a Sunday's combined chords file,
+  combined lyrics file and song shortcuts. It will not replace a file you edited by hand
+  unless you tell it to twice (`--overwrite --discard-edits`). A song line can give the
+  song a road map for that Sunday (`roadmap V1-V1-C`) and a minor key (`key Em`); a song
+  source marked `{meta: mode minor}` must be given a minor key.
 
-The planned commands are `sheets import`, `build`, `meta`, `service`, `paragraphs`,
-`catalog` and `check`. Three Claude skills (`song-chart`, `service-files`,
+The commands still planned are `sheets import`, `build`, `meta` and `catalog`; the built
+ones are in the table below. Three Claude skills (`song-chart`, `service-files`,
 `chart-format`) will tell Claude which command to run and what to check afterward.
 
 ## Commands built so far
@@ -39,8 +44,57 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 
 | Command | What it does |
 |---|---|
-| `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. With `--against`, also says how the sheet differs from another file: each chord that moved more than 0.8 pt, the largest move, a count of the smaller moves (`--all` lists them), chords added or removed, and lines that changed. With `--pages`, also writes an image of each page into a new temporary folder and prints its path. Exit status 0 when it passes and is the same as the other file, 1 when it breaks a rule or differs, 2 when it cannot be checked or compared. Reads the files and changes nothing in their folders |
+| `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name, the page count and each rule break, quoting at most two words of a line. With `--against`, also says how the sheet differs from another file: each chord that moved more than 0.8 pt, the largest move, a count of the smaller moves (`--all` lists them), chords added or removed, and lines that changed. With `--pages`, also writes an image of each page into a new temporary folder and prints its path. Exit status 0 when it passes and is the same as the other file, 1 when it breaks a rule or differs, 2 when it cannot be checked or compared. A page header added by hand, or a footer beyond the one default footer, is reported as a rule 1.2 item 3 break. Reads the files and changes nothing in their folders |
 | `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
+| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`). |
+| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
+
+## Hymnal numbers
+
+A service prints hymnal numbers, in either combined file, only when a hymnal is chosen, by
+its short code. `sheets service` takes the first place that says anything:
+
+| Order | Where | Written as | Turns numbers off with |
+|---|---|---|---|
+| 1 | The command line | `--hymnal TWC` | `--no-hymnal` |
+| 2 | The service description | a line `hymnal: TWC` | `hymnal: none` |
+| 3 | The church's defaults file | `service-defaults.txt` in the service folder or any folder above it, holding `hymnal: TWC` | `hymnal: none` |
+| 4 | Nothing says | | no numbers are printed |
+
+The nearest defaults file wins: the one in the service folder before one in its parent.
+Only one is read. `--hymnal` and `--no-hymnal` together are refused.
+
+A `service-defaults.txt` is plain text, kept in the church's own folder, never in the
+repository:
+
+```text
+# Which hymnal this church's services use
+hymnal: TWC
+```
+
+A song's number comes from its song source, one line per hymnal the song is in:
+
+```text
+{meta: hymnal TWC 133}
+```
+
+A hymnal code is a short word: a letter, then letters or digits, up to 12 in all. A bad
+`hymnal:` line in a service description is reported with its line number. A hymnal's index
+(`sheets hymnal-index`) lets the run propose a number from a song's title; it never prints
+one that only starts a hymn's first line, and a number in the index that is not plain digits
+(`133a`) is not printed at all. The index parser was checked on 2026-12-18 against real TWC
+pages saved from hymnary.org. Save the pages from a browser: the site's security check
+refuses pages fetched by a script.
+
+## The CCLI line
+
+A song's CCLI line prints as `CCLI Song # <number> © <year> <copyright>`. A `©` or `(c)`
+that the copyright starts with is not doubled, and a `{year: YYYY}` the copyright lacks is put
+in front of it. A whole CCLI line pasted into `{copyright}` is read apart: its number is used
+when there is no `{meta: ccli}`, and its `CCLI License #` part is left out of the song's line
+(the page footer holds the license). Sizes of a reading's translation and of the date line
+come from the sheet's profile: a large print packet keeps the 10 pt translation and sets the
+date at 14 pt (rules document 2.6).
 
 ## Rules the toolkit keeps
 
@@ -56,7 +110,8 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
   it adds or changes. A first push to an empty remote checks the whole history, which takes
   a few minutes. CI checks every tracked file for home folder paths.
 - **The user's files are never overwritten without asking.** Nothing replaces or edits a
-  user's file unless `--overwrite` is given. Even then, a dated backup is made first.
+  user's file unless `--overwrite` is given. Even then, a dated backup is made first. A file
+  you edited by hand is not replaced even then unless you also give `--discard-edits`.
 - **No Word documents in git.** `*.docx`, `*.pdf` and `*.lnk` are ignored. The only
   exception is the Lorem Ipsum fixtures under `tests/fixtures`.
 - `prototype/` (the session scripts, some of which contain song words) and `reviews/`
@@ -101,6 +156,7 @@ Some values stay on this machine and are never committed:
 | `.private-terms` (untracked file) | The personal terms the private-terms check looks for, one per line. `case:` before a term matches only its own capitals |
 | `SONGSHEETS_RULES_DOC` (user environment variable) | The path of the rules document. Tests marked `local` compare `profile` with it |
 | `SONGSHEETS_CCLI_LICENSE` (user environment variable) | The church's CCLI license number, read by `profile.ccli_license()` |
+| `SONGSHEETS_SONGS` (user environment variable) | The full path of the Songs folder (a relative path is refused), read by `profile.songs_root()` |
 
 Set the environment variables with `setx` from a normal terminal, not from inside the
 Claude desktop app.
@@ -116,6 +172,10 @@ this order:
 |---|---|---|
 | LibreOffice (`soffice.com`) | `SONGSHEETS_SOFFICE`, the full path | `PATH`, then `C:\Program Files\LibreOffice\program` |
 | Ghostscript (`gswin64c.exe`) | `SONGSHEETS_GHOSTSCRIPT`, the full path | `PATH`, then the newest `C:\Program Files\gs\gs*\bin` |
+| OnlyOffice (`x2t.exe`) | `SONGSHEETS_X2T`, the full path | `PATH`, then `C:\Program Files\ONLYOFFICE\DesktopEditors\converter`, then the `Program Files (x86)` one |
+
+OnlyOffice is optional: `sheets service` takes each file's page count from it when it is
+installed.
 
 Word is optional: `render` can use it for a second look at a layout, but no command needs
 it. Rendering tests start real programs and fail, never skip, when one is missing.

@@ -4,7 +4,8 @@ A chord is written either in letters (``A7/C#``) or in Nashville numbers counted
 a major key (``6m7``, ``b7add9``). Conversion keeps the written spelling: the scale degree comes
 from the letter name and the sharp or flat from the difference in pitch, never from a table of
 preferred notes, so ``A7/C#`` in C is ``6`` with ``7`` over ``#1`` and goes back to ``A7/C#``.
-Only major keys are keys here; a song in a minor mode names its relative major.
+A song source's key is a major key: a song in a minor mode names its relative major. Only a
+service line names a minor key, read by :func:`parse_key`.
 """
 
 from __future__ import annotations
@@ -18,6 +19,23 @@ LETTERS = "CDEFGAB"
 
 KEYS: tuple[str, ...] = ("C", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B")
 """The accepted key names: the 12 major keys, with F# and Gb both accepted."""
+
+MINOR_KEYS: tuple[str, ...] = (
+    "Cm",
+    "C#m",
+    "Dm",
+    "D#m",
+    "Ebm",
+    "Em",
+    "Fm",
+    "F#m",
+    "Gm",
+    "G#m",
+    "Am",
+    "Bbm",
+    "Bm",
+)
+"""The minor key names a service line accepts, with D#m and Ebm both accepted."""
 
 QUALITIES: tuple[str, ...] = (
     "",
@@ -78,6 +96,8 @@ _ALIASES = {
     "+": "aug",
 }
 _LETTER_NOTE = re.compile(r"[A-G][#b]?")
+_LOOSE_MINOR = re.compile(r"([A-Ga-g][#b]?)\s*(?:m|mi|min|minor)")
+"""A minor key as a hand types it: ``em``, ``Emin``, ``E minor``."""
 _NUMBER_NOTE = re.compile(r"[#b]?[1-7]")
 _LETTER_NAME = re.compile(r"(?P<root>[A-G][#b]?)(?P<quality>[^/]*)(?:/(?P<bass>[A-G][#b]?))?")
 _NUMBER_NAME = re.compile(r"(?P<root>[#b]?[1-7])(?P<quality>[^/]*)(?:/(?P<bass>[#b]?[1-7]))?")
@@ -208,6 +228,52 @@ def check_key(key: str) -> str:
     raise ChordError(f"{key!r} is not a major key; use one of {', '.join(KEYS)}")
 
 
+@dataclass(frozen=True)
+class Key:
+    """A key as a service line writes it.
+
+    ``name`` is as written (``Em``); ``major`` is the major key a chart is built in (``G``,
+    the relative major of a minor key, else the key itself); ``minor`` says which it is.
+    """
+
+    name: str
+    major: str
+    minor: bool
+
+
+def parse_key(text: str) -> Key:
+    """Read a service line's key: one of :data:`KEYS` or one of :data:`MINOR_KEYS`.
+
+    Raises:
+        ChordError: another spelling of a key (``C#``, ``Dbm``: the message names the spelling
+            to use), or a word that is not a key.
+
+    """
+    if text in KEYS:
+        return Key(text, text, minor=False)
+    if text in MINOR_KEYS:
+        return Key(text, relative_major(text), minor=True)
+    tonic = text[:-1]
+    if text.endswith("m") and _LETTER_NOTE.fullmatch(tonic) is not None:
+        spelled = next(name for name in MINOR_KEYS if _pitch(name[:-1]) == _pitch(tonic))
+        raise ChordError(f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}")
+    if _LETTER_NOTE.fullmatch(text) is not None:
+        # Always raises here: a letter note outside KEYS; the message names the spelling to use.
+        check_key(text)
+    cased = text[:1].upper() + text[1:].replace("M", "m")
+    if cased != text and (cased in KEYS or cased in MINOR_KEYS):
+        raise ChordError(f"{text!r} is spelled {cased} here")
+    loose = _LOOSE_MINOR.fullmatch(text)
+    if loose is not None:
+        tonic = loose[1][0].upper() + loose[1][1:]
+        spelled = tonic + "m" if tonic + "m" in MINOR_KEYS else _minor_on(_pitch(tonic))
+        raise ChordError(f"{text!r} is spelled {spelled} here; use one of {', '.join(MINOR_KEYS)}")
+    raise ChordError(
+        f"{text!r} is not a key; use a major key ({', '.join(KEYS)}) "
+        f"or a minor one ({', '.join(MINOR_KEYS)})"
+    )
+
+
 def key_pitch(key: str) -> int:
     """Return the half steps above C of ``key``, one of :data:`KEYS`: ``C`` is 0, ``Bb`` is 10.
 
@@ -239,6 +305,41 @@ def _relative_major(tonic: str) -> str:
     if offset in _ACCIDENTAL and (spelled := letter + _ACCIDENTAL[offset]) in KEYS:
         return spelled
     return next(name for name in KEYS if _pitch(name) == pitch)
+
+
+def relative_minor(key: str) -> str:
+    """Return the relative minor of a major key such as ``E``, as one of MINOR_KEYS (``C#m``).
+
+    The tonic is a minor third below, spelled on the letter two below the key's letter where
+    :data:`MINOR_KEYS` has that spelling: ``F#`` gives ``D#m`` and ``Gb`` gives ``Ebm``.
+
+    Raises:
+        ChordError: ``key`` is not one of :data:`KEYS`.
+
+    """
+    pitch = (key_pitch(key) - 3) % 12
+    letter = LETTERS[(LETTERS.index(key[0]) - 2) % 7]
+    # Every KEYS member has a MINOR_KEYS spelling on the letter two below (F# -> D#m,
+    # Gb -> Ebm), so this always finds one; a gap in MINOR_KEYS fails loudly here.
+    return next(name for name in MINOR_KEYS if name[0] == letter and _pitch(name[:-1]) == pitch)
+
+
+def _minor_on(pitch: int) -> str:
+    """Return the first of :data:`MINOR_KEYS` whose tonic is ``pitch`` half steps above C."""
+    return next(name for name in MINOR_KEYS if _pitch(name[:-1]) == pitch)
+
+
+def parallel_minor(key: str) -> str:
+    """Return the minor key on the tonic of the major ``key``: ``E`` gives ``Em``, ``Db`` ``C#m``.
+
+    Raises:
+        ChordError: ``key`` is not one of :data:`KEYS`.
+
+    """
+    pitch = key_pitch(key)  # validates: raises ChordError for a key not in KEYS
+    if key + "m" in MINOR_KEYS:
+        return key + "m"
+    return _minor_on(pitch)
 
 
 def to_numbers(chord: Chord, key: str) -> Chord:

@@ -1,5 +1,7 @@
 """Unit tests for :mod:`songsheets.compose.header` (rules 1.5, 2.1, 2.2; spec D10)."""
 
+from dataclasses import replace
+
 import pytest
 
 from songsheets.compose.header import (
@@ -9,15 +11,19 @@ from songsheets.compose.header import (
     page_setup,
     roadmap_line,
     title_lines,
+    with_cues,
+    with_hymnal,
 )
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, PageSetup, Run
-from songsheets.profile import CCLI_LICENSE_ENV, CHART, SLIDE_LYRICS
+from songsheets.metrics import Face, text_width
+from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, SLIDE_LYRICS
 from tests.compose_helpers import LICENSE, song_of
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
 COPYRIGHT_SIGN = chr(0xA9)
+PUBLISHER = "Lorem Ipsum Publishing (w. by Dolor Sit)"
 
 
 class TestCcliLine:
@@ -66,6 +72,105 @@ class TestCcliLine:
 
         # Assert
         assert line == expected
+
+    PASTED = (
+        "{copyright: CCLI Song # 0000000 " + COPYRIGHT_SIGN + " Lorem Ipsum Publishing "
+        "(w. by Dolor Sit) CCLI License # 99999}"
+    )
+
+    @pytest.mark.parametrize(
+        ("directives", "expected"),
+        [
+            pytest.param(
+                [PASTED, "{year: 2001}"],
+                f"CCLI Song # 0000000 {COPYRIGHT_SIGN} 2001 {PUBLISHER}",
+                id="a whole CCLI line in the copyright, the year in its own directive",
+            ),
+            pytest.param(
+                [PASTED],
+                f"CCLI Song # 0000000 {COPYRIGHT_SIGN} {PUBLISHER}",
+                id="a whole CCLI line in the copyright, no year",
+            ),
+            pytest.param(
+                ["{meta: ccli 1111111}", PASTED, "{year: 2001}"],
+                f"CCLI Song # 1111111 {COPYRIGHT_SIGN} 2001 {PUBLISHER}",
+                id="the song number of the meta line wins",
+            ),
+            pytest.param(
+                ["{meta: ccli 0000000}", "{copyright: (c) 2001 Lorem Ipsum Publishing}"],
+                f"CCLI Song # 0000000 {COPYRIGHT_SIGN} 2001 Lorem Ipsum Publishing",
+                id="a copyright sign of its own is not doubled",
+            ),
+            pytest.param(
+                ["{copyright: " + COPYRIGHT_SIGN + " 2001 Lorem}", "{year: 2001}"],
+                f"{COPYRIGHT_SIGN} 2001 Lorem",
+                id="a year already in the copyright is not added again",
+            ),
+            pytest.param(
+                ["{meta: ccli 0000000}", "{copyright: Lorem Ipsum Publishing}", "{year: 2001}"],
+                f"CCLI Song # 0000000 {COPYRIGHT_SIGN} 2001 Lorem Ipsum Publishing",
+                id="a year directive is put before the copyright",
+            ),
+            pytest.param(
+                ["{meta: ccli 0000000}", "{year: 2001}"],
+                "CCLI Song # 0000000",
+                id="a year with no copyright prints nothing",
+            ),
+            pytest.param(
+                ["{copyright: 0000 CCLI License Lorem}"],
+                f"{COPYRIGHT_SIGN} 0000 CCLI License Lorem",
+                id="a copyright that only mentions the license is kept whole",
+            ),
+        ],
+    )
+    def test_a_ccli_line_pasted_into_the_copyright_is_not_printed_twice(
+        self, directives: list[str], expected: str
+    ) -> None:
+        """When the copyright holds a CCLI line, ccli_line should print one clean line.
+
+        The number, the sign and the license number of a pasted line are read out of the
+        copyright, so the line has the number once, one sign and no license number.
+
+        Function under test: :func:`songsheets.compose.header.ccli_line`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", *directives)
+
+        # Act
+        line = ccli_line(song, with_license=False)
+
+        # Assert
+        assert line == expected
+
+    def test_a_pasted_line_gets_the_footer_license_once(self) -> None:
+        """When the license is wanted, ccli_line should end a pasted line with the set license.
+
+        Function under test: :func:`songsheets.compose.header.ccli_line`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", self.PASTED, "{year: 2001}")
+
+        # Act
+        line = ccli_line(song)
+
+        # Assert
+        assert line is not None
+        assert line.endswith(f"(w. by Dolor Sit) CCLI License # {LICENSE}")
+        assert line.count("CCLI License") == 1
+
+    def test_a_pasted_line_has_no_missing_note_for_the_number_it_holds(self) -> None:
+        """When the copyright holds the song number, missing_notes should not say it is missing.
+
+        Function under test: :func:`songsheets.compose.header.missing_notes`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{composer: Dolor Sit}", self.PASTED)
+
+        # Act
+        notes = missing_notes(song)
+
+        # Assert
+        assert notes == []
 
     def test_a_combined_file_stops_before_the_license(self) -> None:
         """When the license is left to the footer, ccli_line should stop before it.
@@ -328,6 +433,177 @@ class TestClosingLines:
 
         # Assert
         assert lines == body
+
+    def test_a_combined_file_stops_the_ccli_line_before_the_license(self) -> None:
+        """When with_license is False, closing_lines should print the CCLI line without it.
+
+        Function under test: :func:`songsheets.compose.header.closing_lines`
+        """
+        # Arrange
+        song = song_of("{meta: ccli 0000000}")
+        body = [Line((Run("Lorem", 12),), 12)]
+
+        # Act
+        lines = closing_lines(body, song, CHART, with_license=False)
+
+        # Assert
+        assert lines[2] == Line((Run("CCLI Song # 0000000", 6),), 6)
+
+
+class TestWithHymnal:
+    """Tests of :func:`songsheets.compose.header.with_hymnal`."""
+
+    def test_adds_the_number_to_the_title_when_it_fits(self) -> None:
+        """When title and number fit, with_hymnal should end the title line with the number.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        header = title_lines(
+            song_of("{title: Lorem}", "{composer: Dolor Sit}"), PACKET, authors_break_italic=False
+        )
+
+        # Act
+        result = with_hymnal(header, "7", PACKET)
+
+        # Assert
+        assert [(run.text, run.size) for run in result[0].runs] == [("Lorem", 16), ("  (7)", 12)]
+        assert result[1:] == header[1:]
+
+    @pytest.mark.parametrize("hymnal", ["14o", "\u0663", "", " 3", "-3", "1.5"])
+    def test_a_number_that_is_not_digits_is_refused(self, hymnal: str) -> None:
+        """When the hymnal number is not a whole number, with_hymnal should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        header = title_lines(song_of("{title: Lorem}"), PACKET, authors_break_italic=False)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"hymnal .*whole number"):
+            with_hymnal(header, hymnal, PACKET)
+
+    @staticmethod
+    def title_nearly_filling_the_column() -> str:
+        """Return a Lorem title that fits the PACKET column alone but not with ``  (7)``."""
+        room = PACKET.column_width
+        number = text_width("  (7)", PACKET.body_pt)
+        words: list[str] = []
+        while True:
+            words.append("Lorem")
+            title = " ".join(words)
+            width = text_width(title, PACKET.title_pt, Face.BOLD)
+            if width + number > room:
+                assert width <= room
+                return title
+
+    def test_a_number_that_does_not_fit_starts_the_authors_line(self) -> None:
+        """When title and number are too wide, with_hymnal should move the number to the authors.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        title = self.title_nearly_filling_the_column()
+        header = title_lines(
+            song_of(f"{{title: {title}}}", "{composer: Dolor Sit}"),
+            PACKET,
+            authors_break_italic=True,
+        )
+        header[1] = replace(header[1], break_bold=True)
+
+        # Act
+        result = with_hymnal(header, "7", PACKET)
+
+        # Assert
+        assert result[0] == header[0]
+        moved = result[1]
+        assert [(run.text, run.size, run.italic) for run in moved.runs] == [
+            ("(7) ", PACKET.body_pt, False),
+            ("Dolor Sit", PACKET.authors_pt, True),
+        ]
+        assert (moved.break_size, moved.break_italic, moved.break_bold) == (
+            header[1].break_size,
+            True,
+            True,
+        )
+
+    def test_a_number_that_does_not_fit_and_no_authors_gets_a_line_of_its_own(self) -> None:
+        """When the song has no composer, with_hymnal should put a too wide number on its own line.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        title = self.title_nearly_filling_the_column()
+        header = title_lines(song_of(f"{{title: {title}}}"), PACKET, authors_break_italic=False)
+
+        # Act
+        result = with_hymnal(header, "7", PACKET)
+
+        # Assert
+        assert result[0] == header[0]
+        assert len(result) == 2
+        assert [(run.text, run.size) for run in result[1].runs] == [("(7)", PACKET.body_pt)]
+        assert result[1].break_size == PACKET.authors_break_pt
+
+    def test_a_title_wider_than_the_column_is_set_at_14_point(self) -> None:
+        """When the title alone is wider than the column, with_hymnal should set it at 14 pt.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        title = " ".join(["Lorem"] * 40)
+        header = title_lines(song_of(f"{{title: {title}}}"), PACKET, authors_break_italic=False)
+
+        # Act
+        result = with_hymnal(header, "7", PACKET)
+
+        # Assert
+        assert [(run.text, run.size, run.bold) for run in result[0].runs] == [(title, 14.0, True)]
+        assert (result[0].break_size, result[0].break_bold) == (header[0].break_size, True)
+
+    def test_a_title_with_a_character_outside_the_fonts_is_a_compose_error(self) -> None:
+        """When the title holds a character no font has, with_hymnal should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        header = [
+            Line((Run("Lorem \U0001f600", PACKET.title_pt, bold=True),), PACKET.title_break_pt)
+        ]
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="the title"):
+            with_hymnal(header, "7", PACKET)
+
+
+class TestWithCues:
+    """Tests of :func:`songsheets.compose.header.with_cues`."""
+
+    def test_adds_one_cue_after_the_road_map(self) -> None:
+        """When there is a road map and one cue, with_cues should add the cue in bold italic.
+
+        Function under test: :func:`songsheets.compose.header.with_cues`
+        """
+        # Arrange
+        roadmap = roadmap_line("V1", None, PACKET, numbers=False)
+
+        # Act
+        line = with_cues(roadmap, ("capo 3 (Bb)",), PACKET)
+
+        # Assert
+        assert [(run.text, run.size, run.bold, run.italic) for run in line.runs] == [
+            ("V1  ", 12, True, False),
+            ("capo 3 (Bb)", 11, True, True),
+        ]
+
+    def test_a_cue_with_a_control_character_is_refused(self) -> None:
+        """When a cue holds a character a Word file cannot hold, with_cues should refuse it.
+
+        Function under test: :func:`songsheets.compose.header.with_cues`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="a cue"):
+            with_cues(None, ("lorem\x0b",), PACKET)
 
 
 class TestPageSetup:

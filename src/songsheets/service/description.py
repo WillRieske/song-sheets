@@ -1,6 +1,6 @@
 """Read a service description into a :class:`~songsheets.service.model.Service` (section 4.4).
 
-Each line is a kind (``date:``, ``readings-from:``, ``song``, ``item``, ``reading``,
+Each line is a kind (``date:``, ``readings-from:``, ``hymnal:``, ``song``, ``item``, ``reading``,
 ``lyrics-file:``), then its value, then options separated by `` | ``. Blank lines are
 ignored. Every fault in the text is collected and reported together, each naming its line.
 """
@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from songsheets.chords import ChordError, check_key
+from songsheets.chords import ChordError, Key, key_pitch, parse_key
+from songsheets.service.hymnal import NONE, HymnalError, check_code
 from songsheets.service.model import (
     Paragraphs,
     Reading,
@@ -24,10 +25,10 @@ from songsheets.service.model import (
     SongEntry,
 )
 
-_HEADERS = ("date:", "readings-from:", "lyrics-file:")
+_HEADERS = ("date:", "readings-from:", "lyrics-file:", "hymnal:")
 _KINDS = ("song", "item", "reading")
 _COLON_OPTIONS = ("note:", "chart:", "text:")
-_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "hymnal")
+_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "roadmap", "hymnal")
 _ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
 _READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
 # CRLF, CR and LF each end one line; a lone CR must, or the next line is read as an option.
@@ -144,7 +145,7 @@ def parse_description(text: str) -> Service:
             reader.fail(
                 number,
                 f"{kind!r} is not a kind of line; a line starts with date:, readings-from:, "
-                "song, item, reading or lyrics-file:",
+                "hymnal:, song, item, reading or lyrics-file:",
             )
             continue
         # A first option with no name before it ("song | key D") has the separator at the start.
@@ -181,7 +182,7 @@ def read_description(path: Path) -> Service:
 
 
 def _header(reader: _Reader, number: int, name: str, value: str) -> None:
-    """Record a ``date:``, ``readings-from:`` or ``lyrics-file:`` line."""
+    """Record a ``date:``, ``readings-from:``, ``lyrics-file:`` or ``hymnal:`` line."""
     if name in reader.headers:
         reader.fail(number, f"a second {name} line; the first is line {reader.headers[name][0]}")
         return
@@ -189,6 +190,11 @@ def _header(reader: _Reader, number: int, name: str, value: str) -> None:
     reader.headers[name] = (number, value)
     if not value:
         reader.fail(number, f"{name} has no value")
+    elif name == "hymnal:" and value.strip().lower() != NONE:
+        try:
+            check_code(value, "hymnal")
+        except HymnalError as error:
+            reader.fail(number, str(error))
 
 
 def _options(
@@ -266,27 +272,39 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
             note=note,
             chart=options.get("chart:"),
             skip=skip,
+            roadmap=options.get("roadmap"),
             hymnal=hymnal,
         )
     )
 
 
-def _keys(reader: _Reader, number: int, value: str | None) -> tuple[str, ...]:
+def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
     """Return the keys of a ``key`` option, recording a fault for a missing or wrong one."""
     if value is None:
         reader.fail(number, "song has no key option (key D, or key D,E for a key change)")
         return ()
-    keys = tuple(part.strip() for part in value.split(","))
-    if len(keys) > 2:
+    texts = tuple(part.strip() for part in value.split(","))
+    if len(texts) > 2:
         reader.fail(number, f"key takes one key or two, not {_shown(value)!r}")
         return ()
-    for key in keys:
+    if "" in texts:
+        reader.fail(number, f"key {_shown(value)!r} has an empty key")
+        return ()
+    keys: list[Key] = []
+    for text in texts:
         try:
             # The message quotes the key, so a key of several words is checked as shown.
-            check_key(key if len(key.split()) <= 2 else _shown(key))
+            keys.append(parse_key(text if len(text.split()) <= 2 else _shown(text)))
         except ChordError as error:
             reader.fail(number, f"key: {error}")
-    return keys
+    if len(keys) == 2 and key_pitch(keys[0].major) == key_pitch(keys[1].major):
+        reader.fail(
+            number,
+            f"key {_shown(value)!r} names one key twice ({keys[0].name} and {keys[1].name} "
+            "share a chart key); a key change needs two different keys",
+        )
+        return ()
+    return tuple(keys)
 
 
 def _capo(reader: _Reader, number: int, value: str | None) -> int | None:
@@ -402,6 +420,7 @@ def _finish(reader: _Reader) -> Service:
     if reader.song_count == 0:
         reader.problems.append("the description lists no songs")
     readings_from = reader.headers.get("readings-from:")
+    hymnal = reader.headers.get("hymnal:")
     if readings_from is None:
         for item in reader.items:
             if isinstance(item, ServiceSection) and item.reading and item.reading.paragraphs:
@@ -416,6 +435,7 @@ def _finish(reader: _Reader) -> Service:
         date=day,
         items=tuple(reader.items),
         readings_from=None if readings_from is None else readings_from[1],
+        hymnal=None if hymnal is None else hymnal[1],
         lyrics_file=lyrics_file,
         skip_last=skip_last,
         warnings=tuple(reader.warnings),

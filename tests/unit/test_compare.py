@@ -1395,6 +1395,43 @@ class TestComparisonLines:
         assert Comparison().lines() == ["the same"]
 
 
+class TestComparisonNotes:
+    """Tests of :meth:`songsheets.compare.Comparison.notes`."""
+
+    def test_the_notes_are_the_lines_without_the_summary(self) -> None:
+        """When a comparison has differences, notes should be lines() less its summary.
+
+        Function under test: :meth:`songsheets.compare.Comparison.notes`
+        """
+        # Arrange
+        result = Comparison(
+            moved=(LARGE_MOVE,),
+            added=(Noted(PLACE, "Am"),),
+            lines_changed=(Noted("line 9 (Sed do)"),),
+        )
+
+        # Act
+        notes = result.notes()
+
+        # Assert
+        assert [*notes, result.summary()] == result.lines()
+        assert result.summary() not in notes
+
+    def test_the_wording_of_a_changed_line_can_be_given(self) -> None:
+        """When ``changed`` is given, notes should say it of every line whose text changed.
+
+        Function under test: :meth:`songsheets.compare.Comparison.notes`
+        """
+        # Arrange
+        result = Comparison(lines_changed=(Noted("line 9 (Sed do)"),))
+
+        # Act
+        notes = result.notes(changed="the line changed")
+
+        # Assert
+        assert notes == ["  line 9 (Sed do): the line changed"]
+
+
 class TestCompareFiles:
     """Tests of :func:`songsheets.compare.compare_files`."""
 

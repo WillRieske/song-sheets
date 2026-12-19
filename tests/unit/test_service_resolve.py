@@ -152,6 +152,80 @@ class TestResolve:
             "line 6: Lorem Ipsum: no chart's name carries the note 'alt. 9'",
         )
 
+    def test_a_chart_song_with_no_source_resolves_without_one(
+        self, songs: Path, service_folder: Path
+    ) -> None:
+        """When a chart: song has no song source, resolve should leave its source None.
+
+        Its chart is pasted, so the source is not needed to find the song. Its shortcut
+        opens the song folder.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        folder = songs / "Christmas songs" / "Amet Consectetur"
+        (folder / "Amet Consectetur.cho").unlink()
+
+        # Act
+        resolved = resolved_service(songs, service_folder)
+
+        # Assert
+        amet = resolved.songs[3]
+        assert amet.source is None
+        assert amet.chart == folder / "Amet - C alt. 2.docx"
+        assert planned_shortcuts(resolved)[3].target == folder
+
+    def test_a_chart_song_with_an_ambiguous_arrangement_still_fails(
+        self, songs: Path, service_folder: Path
+    ) -> None:
+        """When two sources hold a chart: song's arrangement, resolve should report that.
+
+        Only a folder with no song source may leave the source None.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        folder = songs / "Christmas songs" / "Amet Consectetur"
+        (folder / "Amet version").mkdir()
+        write_source(folder, name="Amet one", arrangement="blues")
+        write_source(folder / "Amet version", name="Amet two", arrangement="blues")
+        text = (
+            "date: 2026-01-04\nsong Amet Consectetur | key C | arrangement blues | chart: alt. 2\n"
+        )
+
+        # Act
+        with pytest.raises(ServiceError) as caught:
+            resolved_service(songs, service_folder, text)
+
+        # Assert
+        assert len(caught.value.problems) == 1
+        assert (
+            "line 2: Amet Consectetur: 2 sources hold the arrangement 'blues'"
+            in (caught.value.problems[0])
+        )
+
+    def test_a_chart_song_with_a_missing_arrangement_still_fails(
+        self, songs: Path, service_folder: Path
+    ) -> None:
+        """When no source holds a chart: song's arrangement, resolve should report that.
+
+        Function under test: :func:`songsheets.service.resolve.resolve`
+        """
+        # Arrange
+        text = (
+            "date: 2026-01-04\nsong Amet Consectetur | key C | arrangement jazz | chart: alt. 2\n"
+        )
+
+        # Act
+        with pytest.raises(ServiceError) as caught:
+            resolved_service(songs, service_folder, text)
+
+        # Assert
+        assert caught.value.problems == (
+            "line 2: Amet Consectetur: no source holds the arrangement 'jazz'; "
+            "arrangements found: none",
+        )
+
     def test_notes_file_missing(self, songs: Path, service_folder: Path) -> None:
         """When a bare notes file name is not found, resolve should say it looked in the folder.
 

@@ -14,6 +14,9 @@ Step 2 of section 7.2, comparing the existing file with the new one and printing
 differ, needs rendering, so the command does it before calling :func:`replace_with_backup`.
 This module treats only byte-for-byte equal contents as the same.
 
+A small record of SHA-256 hashes, kept in ``_backups``, says what a command last wrote, so
+a later run can tell a hand edit from an old build.
+
 Windows only, like the rest of the toolkit: :func:`write_new` relies on
 :meth:`pathlib.Path.rename` refusing a name that exists, which it does on Windows.
 """
@@ -22,7 +25,10 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import enum
+import hashlib
 import itertools
+import json
 import logging
 import os
 import re
@@ -509,13 +515,61 @@ def _keep_attributes(target: Path, old_attributes: int) -> None:
         )
 
 
-def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = None) -> Path | None:
+def _read_only_reason(target: Path) -> str | None:
+    """Return why ``target`` is refused for being read-only, or None when it is not."""
+    try:
+        attributes = target.stat().st_file_attributes
+    except OSError:
+        return None
+    if attributes & stat.FILE_ATTRIBUTE_READONLY:
+        return (
+            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
+            "file's Properties to replace it"
+        )
+    return None
+
+
+def _backups_reason(target: Path) -> str | None:
+    """Return why no backup of ``target`` can go in ``_backups``, or None when one can."""
+    backups = target.parent / BACKUPS_FOLDER
+    try:
+        unusable = backups.exists() and not backups.is_dir()
+    except OSError:
+        return None
+    if unusable:
+        return _backup_failed(target, f"{BACKUPS_FOLDER} is here but is not a folder")
+    return None
+
+
+def refusal(target: Path) -> str | None:
+    """Return why replacing ``target`` would be refused before anything is written, or None.
+
+    These are the refusals :func:`replace_with_backup` makes from the file's state alone, so
+    a command can find them for every file before it replaces the first: ``target`` is
+    read-only (set on purpose to protect a finished copy), or the ``_backups`` folder beside it
+    is a file. A lock file, a change since the file was judged and a failure while writing can
+    only be found at the write. A missing or unreadable ``target`` gives None;
+    :func:`replace_with_backup` reports that itself.
+    """
+    return _read_only_reason(target) or _backups_reason(target)
+
+
+def replace_with_backup(
+    target: Path,
+    data: bytes,
+    *,
+    now: datetime | None = None,
+    expected: bytes | None = None,
+) -> Path | None:
     """Replace ``target`` with ``data`` after a dated backup, in the order of spec section 7.2.
 
     1. A lock file beside ``target`` stops it.
     2. If ``target`` already holds exactly ``data``, nothing is written, no backup is made,
        and None is returned. (A command that compares Word sheets by rendering them does
-       that before calling this.) A read-only ``target`` is refused here, before any backup.
+       that before calling this.) If ``expected`` is given and ``target`` holds other bytes,
+       it changed since the caller judged it: that is refused, before any backup or write.
+       A read-only ``target``, or a ``_backups`` that is a file, is refused here (:func:`refusal`),
+       before any backup.
     3. ``target`` is copied into ``_backups`` (:func:`make_backup`'s names).
     4. ``data`` is written under a temporary name and renamed over ``target``; while Windows
        reports ``target`` in use, the rename is tried again (:func:`_rename_patiently`).
@@ -542,11 +596,18 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         FileLockedError: a lock file sits beside ``target``; no backup is made.
         FileSafetyError: ``target`` does not exist (a missing file is written with
             :func:`write_new`).
-        BackupError: the backup could not be made; nothing is written.
-        WriteError: ``target`` is read-only, or could not be read or replaced (it may be open
-            in an editor); it is unchanged and no backup is left. Or ``target`` changed while
-            it was being read (no backup is made) or while it was being replaced (the backup
-            is kept); either way it is as the other program left it.
+        BackupError: the backup could not be made, or ``_backups`` is a file
+            (:func:`refusal`); nothing is written.
+        WriteError: Nothing was written, for one of these causes:
+
+            - ``expected`` was given and ``target`` no longer holds those bytes (no backup is
+              made).
+            - ``target`` is read-only (:func:`refusal`; no backup is made).
+            - ``target`` could not be read or replaced (it may be open in an editor); it is
+              unchanged and no backup is left.
+            - ``target`` changed while it was being read (no backup is made) or while it was
+              being replaced (the backup is kept); either way it is as the other program left
+              it.
 
     """
     ensure_unlocked([target])
@@ -554,7 +615,6 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         # Stat before reading: a change during the read then shows up as a mismatch later.
         info = target.stat()
         existing = target.read_bytes()
-        read_only = bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
         # Stat again: bytes read while the file was changing may not be the earlier version.
         _unchanged_check(target, _stat_signature(info))()
     except _TargetChangedError as error:
@@ -572,11 +632,15 @@ def replace_with_backup(target: Path, data: bytes, *, now: datetime | None = Non
         ) from error
     if existing == data:
         return None
-    if read_only:
+    if expected is not None and existing != expected:
         raise WriteError(
-            f"{target.name} is read-only, so nothing was written; clear Read-only in the "
-            "file's Properties to replace it"
+            f"{target.name} changed after it was checked; nothing was written. "
+            "Run the command again."
         )
+    if (reason := _read_only_reason(target)) is not None:
+        raise WriteError(reason)
+    if (reason := _backups_reason(target)) is not None:
+        raise BackupError(reason)
     backup = _store_backup(target, existing, datetime.now() if now is None else now)
     try:
         temp = _write_temp(target.parent, data)
@@ -732,3 +796,116 @@ def proposed_name(target: Path) -> ProposedName:
     raise FileSafetyError(
         f"no free name for a new copy of {target.name}: {MAX_NAME_TRIES} names are taken"
     )
+
+
+# ---------- the written record ----------
+
+RECORD_NAME = "written.json"
+"""The record's file name, inside the ``_backups`` folder beside the files it covers."""
+
+
+class Written(enum.Enum):
+    """How a file compares with what a command last wrote under its name."""
+
+    NEVER = "never written by a command"
+    UNCHANGED = "as it was written"
+    EDITED = "changed since it was written"
+
+
+def _record_path(target: Path) -> Path:
+    """Return where the record covering ``target`` is kept."""
+    return target.parent / BACKUPS_FOLDER / RECORD_NAME
+
+
+def _load_record(target: Path) -> dict[str, str]:
+    """Return the record covering ``target``.
+
+    The result is empty when there is no record or its contents are not a JSON object.
+
+    Raises:
+        OSError: The record exists but cannot be read.
+
+    """
+    try:
+        loaded = json.loads(_record_path(target).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return {str(name): str(digest) for name, digest in loaded.items()}
+
+
+def _read_record(target: Path) -> dict[str, str]:
+    """Return the record covering ``target``; empty when there is none or it cannot be read."""
+    try:
+        return _load_record(target)
+    except OSError as error:
+        _log.warning(
+            "the record of written files beside %s cannot be read, so it is treated as "
+            "edited by hand: %s",
+            target.name,
+            error,
+        )
+        return {}
+
+
+def _record_not_saved(path: Path, error: OSError) -> str:
+    """Return the message for a record that could not be written."""
+    return f"{path}: the record of written files could not be saved: {error}"
+
+
+def record_written(target: Path, data: bytes) -> None:
+    """Note that ``target`` now holds ``data``, written by a command.
+
+    The record is the tool's own file and is rewritten freely (spec section 7.2 covers the
+    user's files, not this one). It is written under a temporary name and renamed.
+
+    A record that exists but cannot be read is not overwritten, so one unreadable moment does
+    not lose the entries of the other files; a record that holds no valid JSON object is
+    replaced.
+
+    Raises:
+        WriteError: The record could not be read or written; no temporary file is left. The command
+            treats this as "the file was written, but its record was not saved".
+
+    """
+    path = _record_path(target)
+    try:
+        record = _load_record(target)
+    except OSError as error:
+        raise WriteError(_record_not_saved(path, error)) from error
+    record[target.name] = hashlib.sha256(data).hexdigest()
+    text = json.dumps(record, indent=2, sort_keys=True) + "\n"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        temporary = _write_temp(path.parent, text.encode("utf-8"))
+    except OSError as error:
+        raise WriteError(_record_not_saved(path, error)) from error
+    try:
+        _rename_patiently(temporary.replace, path)
+    except OSError as error:
+        _remove_quietly(temporary)
+        raise WriteError(_record_not_saved(path, error)) from error
+    except BaseException:
+        _remove_quietly(temporary)
+        raise
+
+
+def judge_written(target: Path) -> Written:
+    """Say whether ``target`` still holds what a command last wrote under its name.
+
+    A file with no entry in the record, or whose record cannot be read, was never written by
+    a command as far as the tool can tell, so it is treated as the user's own.
+
+    Raises:
+        OSError: ``target`` cannot be read.
+
+    """
+    digest = _read_record(target).get(target.name)
+    if digest is None:
+        return Written.NEVER
+    if hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+        return Written.UNCHANGED
+    return Written.EDITED

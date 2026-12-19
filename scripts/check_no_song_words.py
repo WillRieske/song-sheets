@@ -4,7 +4,7 @@ Spec sections 7.1 and 12.4. The user's song and service folders are listed, one 
 the untracked file `.songwords-paths` in the repository root; a line starting with `!` there
 is a file name pattern to skip (`!Lorem Ipsum Sample*`, for the Lorem Ipsum sample files that
 tests/fixtures copies). Song files are read from those folders: `.docx`, `.txt`, `.cho` and
-`.md` files, and `.svg`, `.url`, `.ini`, `.aup`, `.osp` and `.wlmp` files read as text. A
+`.md` files, and `.svg`, `.url`, `.ini`, `.aup`, `.osp`, `.wlmp` and `.tsv` files read as text. A
 `.docx` is read through every XML part of its archive (`word/`, `docProps/`, `customXml/`),
 including deleted text, field codes and equations. A file of any other kind that is not a
 known non-song kind (picture, sound, video, system file) is counted and stops the check until
@@ -121,7 +121,7 @@ SOURCE_SUFFIXES = frozenset({".docx", ".txt", ".cho", ".md"})
 # settings file, an audio or video project's labels). They are read as text, with the markup
 # tags of an XML kind turned into line breaks, but they do not count as song files (a folder
 # with only `desktop.ini` still holds no song).
-TEXT_KINDS = frozenset({".svg", ".url", ".ini", ".aup", ".osp", ".wlmp"})
+TEXT_KINDS = frozenset({".svg", ".url", ".ini", ".aup", ".osp", ".wlmp", ".tsv"})
 _MARKUP_KINDS = frozenset({".svg", ".aup", ".wlmp"})
 # The song kinds known to be unreadable here. They are named in the setup message; any kind
 # outside SOURCE_SUFFIXES, TEXT_KINDS and IGNORED_KINDS is counted the same way. Each one is a
@@ -638,7 +638,8 @@ def read_lines(path: Path) -> list[str]:
     and the words of each lyric line, with its inline chords removed (a short bracket with no
     space and no leading `*` counts as a chord, so a chord name this check does not know
     cannot split a lyric); the text of an annotation (`[*cresc.]`) or of a longer bracket is
-    kept. Every other file keeps its lines as written (`normalize_line` drops the markup tags).
+    kept. A `.tsv` file (a hymnal index) gives each cell as a line. Every other file keeps its
+    lines as written (`normalize_line` drops the markup tags).
     Raises one of `READ_ERRORS` for a file that cannot be read.
     """
     suffix = path.suffix.lower()
@@ -647,6 +648,10 @@ def read_lines(path: Path) -> list[str]:
     lines = read_text(path).splitlines()
     if suffix == ".cho":
         return [_cho_line(line) for line in lines]
+    if suffix == ".tsv":
+        # A hymnal index row is number, first line and tune: each cell is its own line, so a
+        # reported line number in a `.tsv` counts cells, not rows.
+        return [cell for line in lines for cell in line.split("\t")]
     return lines
 
 

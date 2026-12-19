@@ -56,23 +56,29 @@ AGAINST_FOLDER = "against"
 """The folder inside the ``--pages`` folder that holds the ``--against`` file's pages."""
 
 
-def count_pages(docx: Path) -> int:
-    """Render ``docx`` to a PDF in a new work folder and return the PDF's page count.
+def count_pages(
+    docx: Path, engine: render.Engine = render.Engine.LIBREOFFICE, *, quiet_removal: bool = False
+) -> int:
+    """Render ``docx`` to a PDF in a new work folder with ``engine`` and return its page count.
 
-    The folder is ``render``'s own work folder, which retries its removal while Windows still
-    holds a file in it. If it still cannot be removed after a page count was made, the count
-    is returned: the folder left behind is not a reason to lose a good result. An error from
-    the render itself comes out unchanged.
+    ``engine`` is LibreOffice or OnlyOffice. The folder is ``render``'s own work folder,
+    which retries its removal while Windows still holds a file in it (``quiet_removal`` logs
+    a folder that cannot be removed instead of warning). If it still cannot be removed after a
+    page count was made, the count is returned: the folder left behind is not a reason to lose
+    a good result. An error from the render itself comes out unchanged.
 
     Raises:
-        render.RenderError: LibreOffice or Ghostscript is missing, timed out or failed.
+        render.RenderError: The program is missing, timed out or failed.
         OSError: The work folder could not be made, or the render or count failed on the disk.
 
     """
     pages: int | None = None
     try:
-        with work_folder() as folder:
-            pdf = render.convert(docx, folder, "pdf")
+        with work_folder(quiet_removal=True) if quiet_removal else work_folder() as folder:
+            if engine is render.Engine.ONLYOFFICE:
+                pdf = render.onlyoffice_to_pdf(docx, folder)
+            else:
+                pdf = render.convert(docx, folder, "pdf")
             pages = render.page_count(pdf)
     except OSError:
         if pages is None:

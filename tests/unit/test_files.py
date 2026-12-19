@@ -42,6 +42,7 @@ from songsheets.files import (
     lock_path,
     make_backup,
     proposed_name,
+    refusal,
     replace_with_backup,
     write_new,
 )
@@ -1113,6 +1114,39 @@ class TestReplaceWithBackup:
         assert backup is None
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
 
+    def test_a_file_that_changed_since_it_was_checked_is_refused_before_any_backup(
+        self, tmp_path: Path
+    ) -> None:
+        """When the file no longer holds the expected bytes, replace_with_backup should refuse.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        with pytest.raises(WriteError, match="changed after it was checked"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW, expected=b"older lorem")
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_file_that_still_holds_the_expected_bytes_is_replaced(self, tmp_path: Path) -> None:
+        """When the file holds the expected bytes, replace_with_backup should back up and write.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+
+        # Act
+        backup = replace_with_backup(target, b"dolor sit amet", now=_NOW, expected=b"lorem ipsum")
+
+        # Assert
+        assert backup is not None
+        assert target.read_bytes() == b"dolor sit amet"
+
     def test_a_locked_file_is_refused_before_any_backup(self, tmp_path: Path) -> None:
         """When a lock sits beside the file, replace_with_backup should refuse, no backup.
 
@@ -1411,6 +1445,63 @@ class TestReplaceWithBackup:
         assert pauses == []
         assert target.read_bytes() == b"lorem ipsum"
         assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_the_same_bytes_in_a_read_only_file_are_not_an_error(self, tmp_path: Path) -> None:
+        """When a read-only file already holds the new bytes, replace_with_backup returns None.
+
+        The same-bytes check comes before the read-only one, so a finished print copy that
+        is already right is not reported as a problem.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        target.chmod(stat.S_IREAD)
+
+        # Act
+        try:
+            backup = replace_with_backup(target, b"lorem ipsum", now=_NOW)
+        finally:
+            target.chmod(stat.S_IWRITE)
+
+        # Assert
+        assert backup is None
+        assert _names(tmp_path) == ["Lorem Ipsum - G.docx"]
+
+    def test_a_changed_read_only_file_is_reported_as_changed_first(self, tmp_path: Path) -> None:
+        """When a read-only file differs from ``expected``, replace_with_backup says it changed.
+
+        The check against ``expected`` comes before the read-only one.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        target.chmod(stat.S_IREAD)
+
+        # Act
+        try:
+            with pytest.raises(WriteError, match="changed after it was checked"):
+                replace_with_backup(target, b"dolor sit amet", now=_NOW, expected=b"consectetur")
+        finally:
+            target.chmod(stat.S_IWRITE)
+
+        # Assert
+        assert target.read_bytes() == b"lorem ipsum"
+
+    def test_a_backups_file_is_refused_before_anything_is_written(self, tmp_path: Path) -> None:
+        """When _backups is a file, replace_with_backup should raise BackupError, writing nothing.
+
+        Function under test: :func:`songsheets.files.replace_with_backup`
+        """
+        # Arrange
+        target = self._chart(tmp_path)
+        (tmp_path / "_backups").write_bytes(b"not a folder")
+
+        # Act & Assert
+        with pytest.raises(BackupError, match="not a folder"):
+            replace_with_backup(target, b"dolor sit amet", now=_NOW)
+        assert target.read_bytes() == b"lorem ipsum"
 
     def test_a_target_changed_during_the_wait_is_left_as_the_other_program_wrote_it(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
@@ -1785,6 +1876,81 @@ class TestReplaceWithBackup:
 
         # Assert
         assert _names(tmp_path) == []
+
+
+class TestRefusal:
+    """Tests of :func:`songsheets.files.refusal`."""
+
+    def test_a_writable_file_is_not_refused(self, tmp_path: Path) -> None:
+        """When a file can be replaced, refusal should give None.
+
+        Function under test: :func:`songsheets.files.refusal`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+
+        # Act
+        reason = refusal(target)
+
+        # Assert
+        assert reason is None
+
+    def test_a_read_only_file_is_refused_with_the_reason_a_replace_gives(
+        self, tmp_path: Path
+    ) -> None:
+        """When a file is read-only, refusal should give the reason replace_with_backup gives.
+
+        Function under test: :func:`songsheets.files.refusal`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+        target.chmod(stat.S_IREAD)
+
+        # Act
+        try:
+            reason = refusal(target)
+            with pytest.raises(WriteError) as caught:
+                replace_with_backup(target, b"dolor sit amet", now=_NOW)
+        finally:
+            target.chmod(stat.S_IWRITE)
+
+        # Assert
+        assert reason is not None
+        assert "read-only" in reason
+        assert str(caught.value) == reason
+
+    def test_a_backups_file_is_refused(self, tmp_path: Path) -> None:
+        """When _backups beside the file is a file, refusal should say no backup can be made.
+
+        Function under test: :func:`songsheets.files.refusal`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+        target.write_bytes(b"lorem ipsum")
+        (tmp_path / "_backups").write_bytes(b"not a folder")
+
+        # Act
+        reason = refusal(target)
+
+        # Assert
+        assert reason is not None
+        assert "could not back up" in reason
+
+    def test_a_missing_file_is_not_refused(self, tmp_path: Path) -> None:
+        """When the file is not there, refusal should give None: the replace reports that.
+
+        Function under test: :func:`songsheets.files.refusal`
+        """
+        # Arrange
+        target = tmp_path / "Lorem Ipsum - G.docx"
+
+        # Act
+        reason = refusal(target)
+
+        # Assert
+        assert reason is None
 
 
 class TestCheckAsName:

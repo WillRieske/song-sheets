@@ -8,12 +8,14 @@ from songsheets.compose.roadmap import (
     Block,
     Marker,
     Resolver,
+    RoadmapDrop,
     Token,
     congregation_order,
     kept_roadmap,
     parse_roadmap,
     slide_order,
     split_blocks,
+    unnamed_sections,
 )
 from tests.compose_helpers import song_of
 
@@ -48,6 +50,25 @@ CHORUS_IN_TWO_KEYS = song_of(
     *section("chorus", "", "Dolor sit amet", "Lorem ipsum"),
 )
 """Verse 1, Chorus, Verse 2, then the same Chorus written again after a key change."""
+
+THREE_SECTIONS = song(None, VERSE_1, VERSE_2, CHORUS)
+"""Verse 1, Verse 2 and a Chorus, with no road map of its own."""
+
+TWO_READINGS = song(
+    None,
+    section("verse", "Reading", "Lorem ipsum dolor"),
+    VERSE_1,
+    section("verse", "Reading", "Amet sit lorem"),
+)
+"""A Reading, Verse 1, and a second Reading with other words."""
+
+TWO_CHORUSES = song(
+    None,
+    VERSE_1,
+    section("chorus", "", "Dolor sit amet"),
+    section("chorus", "", "Amet dolor sit"),
+)
+"""Verse 1, then two Choruses with different words (named Chorus and Chorus#2)."""
 
 
 class TestParseRoadmap:
@@ -1040,3 +1061,107 @@ class TestCongregationOrder:
 
         # Assert
         assert notes == ["road map token T is taken to mean Tag"]
+
+
+class TestUnnamedSections:
+    """Tests of :func:`songsheets.compose.roadmap.unnamed_sections`."""
+
+    @pytest.mark.parametrize(
+        ("source", "roadmap", "skip", "names"),
+        [
+            pytest.param(THREE_SECTIONS, "V1-V1-C", (), ("Verse 2",), id="a verse twice"),
+            pytest.param(THREE_SECTIONS, "V1-C-V2-C", (), (), id="every section"),
+            pytest.param(CHORUS_IN_TWO_KEYS, "V1-C-V2-C", (), (), id="chorus in two keys"),
+            pytest.param(CHORUS_IN_TWO_KEYS, "V1-C", (), ("Verse 2",), id="the group stays"),
+            pytest.param(THREE_SECTIONS, "V1-C-V2-C", ("Chorus",), (), id="skipped and named"),
+            pytest.param(THREE_SECTIONS, "V1-V2", ("Chorus",), ("Chorus",), id="in both"),
+            pytest.param(TWO_CHORUSES, "V1-C", ("Chorus",), ("Chorus",), id="skip picks the copy"),
+            pytest.param(TWO_READINGS, "R-V1", ("Reading",), ("Reading",), id="R takes a kept one"),
+            pytest.param(
+                THREE_SECTIONS, "V2", (), ("Verse 1", "Chorus"), id="two dropped, in written order"
+            ),
+        ],
+    )
+    def test_names_the_sections_no_token_names(
+        self, source: Song, roadmap: str, skip: tuple[str, ...], names: tuple[str, ...]
+    ) -> None:
+        """When a road map leaves sections out, unnamed_sections should name them by group.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act
+        drop = unnamed_sections(source, roadmap, skip)
+
+        # Assert
+        assert drop == RoadmapDrop(names, ())
+
+    @pytest.mark.parametrize(
+        ("roadmap", "note"),
+        [
+            ("V1-V2-Chor", "road map token Chor is taken to mean Chorus"),
+            ("V1-V2-C-I", "road map token I has no section, so it makes no slide"),
+        ],
+    )
+    def test_a_guess_or_a_missing_instrumental_is_a_note(self, roadmap: str, note: str) -> None:
+        """When a token is guessed or names no instrumental, unnamed_sections should note it.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act
+        drop = unnamed_sections(THREE_SECTIONS, roadmap)
+
+        # Assert
+        assert drop.notes == (note,)
+
+    def test_a_token_that_is_a_label_in_full_is_no_guess(self) -> None:
+        """When every token is a section's full label, unnamed_sections should note no guess.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act
+        drop = unnamed_sections(THREE_SECTIONS, "Verse 1-Chorus-Verse 2")
+
+        # Assert
+        assert drop == RoadmapDrop((), ())
+
+    def test_a_drop_and_a_note_come_together(self) -> None:
+        """When a road map drops a section and guesses a token, unnamed_sections should give both.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act
+        drop = unnamed_sections(THREE_SECTIONS, "V1-Chor")
+
+        # Assert
+        assert drop == RoadmapDrop(("Verse 2",), ("road map token Chor is taken to mean Chorus",))
+
+    def test_a_token_that_names_no_section_is_an_error(self) -> None:
+        """When a token names no section, unnamed_sections should raise, naming the token.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="road map token V5 names no section"):
+            unnamed_sections(THREE_SECTIONS, "V1-V5-C")
+
+    @pytest.mark.parametrize(
+        ("roadmap", "skip"),
+        [("V1", ("Verse 1",)), ("V1-V2-C", ("Verse 1", "Verse 2", "Chorus"))],
+    )
+    def test_nothing_left_is_an_error(self, roadmap: str, skip: tuple[str, ...]) -> None:
+        """When the road map and skip leave no section, unnamed_sections should raise.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="the road map and skip leave no section"):
+            unnamed_sections(THREE_SECTIONS, roadmap, skip)
+
+    def test_a_skip_name_that_matches_nothing_is_an_error(self) -> None:
+        """When skip names no section, unnamed_sections should raise, naming the skip name.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="--skip Nope: the song has no section"):
+            unnamed_sections(THREE_SECTIONS, "V1", ("Nope",))

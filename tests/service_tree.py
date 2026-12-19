@@ -1,11 +1,13 @@
 """A small Songs folder of Lorem Ipsum song folders, for the service tests.
 
-Every song folder gets its song source, ``<folder name>.cho``, holding only a title. The
-tree has one folder of each kind the song lookup must tell apart (design section 4.3).
+Every song folder gets its song source, ``<folder name>.cho``, holding only a title unless a
+test gives it a body. The tree has one folder of each kind the song lookup must tell
+apart (design section 4.3).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 SONG_FOLDERS = (
@@ -39,11 +41,22 @@ inside a mashup (one inside a song folder's mashup, one inside a mashup that sit
 in a container), and folders whose names start with ``__``."""
 
 
-def write_source(folder: Path, name: str | None = None, arrangement: str | None = None) -> Path:
-    """Write a Lorem song source in ``folder``, named ``<name or folder name>.cho``."""
-    lines = [f"{{title: {folder.name}}}"]
+def write_source(
+    folder: Path,
+    name: str | None = None,
+    arrangement: str | None = None,
+    *,
+    title: str | None = None,
+    body: Sequence[str] = (),
+) -> Path:
+    """Write a Lorem song source in ``folder``, named ``<name or folder name>.cho``.
+
+    The title is ``title`` or the folder's name; ``body`` lines (chords, sections) follow.
+    """
+    lines = [f"{{title: {title or folder.name}}}"]
     if arrangement is not None:
         lines.append(f"{{x_arrangement: {arrangement}}}")
+    lines.extend(body)
     path = folder / f"{name or folder.name}.cho"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path

@@ -1405,6 +1405,37 @@ def make_footer_docx(
     return make_zip(tmp_path / "Lorem Footer.docx", parts)
 
 
+def make_sectioned_docx(tmp_path: Path, part: str, kinds: tuple[str, ...]) -> Path:
+    """Write a .docx whose section names one ``part`` ("header" or "footer") per ``kinds``.
+
+    Each reference has its own relationship and a part of its own holding a Lorem paragraph.
+    """
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006/relationships"
+    references = "".join(
+        f'<w:{part}Reference w:type="{kind}" r:id="rId{number}"/>'
+        for number, kind in enumerate(kinds, start=1)
+    )
+    document = (
+        f'<w:document {NAMESPACE} xmlns:r="{office}"><w:body>{para(run("Lorem"))}'
+        f"<w:sectPr>{references}</w:sectPr></w:body></w:document>"
+    )
+    relationships = "".join(
+        f'<Relationship Id="rId{number}" Type="{part}" Target="{part}{number}.xml"/>'
+        for number in range(1, len(kinds) + 1)
+    )
+    parts = {
+        "word/document.xml": document,
+        "word/_rels/document.xml.rels": (
+            f'<Relationships xmlns="{package}">{relationships}</Relationships>'
+        ),
+    }
+    root = "hdr" if part == "header" else "ftr"
+    for number in range(1, len(kinds) + 1):
+        parts[f"word/{part}{number}.xml"] = f"<w:{root} {NAMESPACE}>{para(run('Lorem'))}</w:{root}>"
+    return make_zip(tmp_path / f"Lorem {part}.docx", parts)
+
+
 def in_content_control(inner: str) -> str:
     """Wrap ``inner`` in a ``w:sdt``, as Word's page number gallery wraps a footer paragraph."""
     return (
@@ -1611,6 +1642,96 @@ class TestReadDocxFooter:
         assert document.footer is None
         assert document.left_behind == {"footers": 1}
         assert document.paragraphs[0].lines[0].runs[0].text == "Lorem"
+
+    def test_when_a_section_names_a_page_header_read_docx_should_count_it(
+        self, tmp_path: Path
+    ) -> None:
+        """When a section names a page header, read_docx should count it under ``headers``.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        package = "http://schemas.openxmlformats.org/package/2006/relationships"
+        document = (
+            f'<w:document {NAMESPACE} xmlns:r="{office}"><w:body>{para(run("Lorem"))}'
+            '<w:sectPr><w:headerReference w:type="default" r:id="rId1"/></w:sectPr>'
+            "</w:body></w:document>"
+        )
+        rels = (
+            f'<Relationships xmlns="{package}"><Relationship Id="rId1" Type="header" '
+            'Target="header1.xml"/></Relationships>'
+        )
+        header = f"<w:hdr {NAMESPACE}>{para(run('Lorem Header'))}</w:hdr>"
+        path = make_zip(
+            tmp_path / "Lorem Header.docx",
+            {
+                "word/document.xml": document,
+                "word/_rels/document.xml.rels": rels,
+                "word/header1.xml": header,
+            },
+        )
+
+        # Act
+        result = read_docx(path)
+
+        # Assert
+        assert result.left_behind == {"headers": 1}
+        assert result.paragraphs[0].lines[0].runs[0].text == "Lorem"
+
+    @pytest.mark.parametrize(
+        ("kinds", "counted"),
+        [
+            pytest.param(("default",), 1, id="one default header"),
+            pytest.param(("default", "first"), 2, id="a default and a first-page header"),
+            pytest.param(("default", "first", "even"), 3, id="all three kinds"),
+        ],
+    )
+    def test_when_a_section_names_several_headers_read_docx_should_count_each(
+        self, tmp_path: Path, kinds: tuple[str, ...], counted: int
+    ) -> None:
+        """When a section names several page headers, read_docx should count every one.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_sectioned_docx(tmp_path, "header", kinds)
+
+        # Act
+        result = read_docx(path)
+
+        # Assert
+        assert result.left_behind == {"headers": counted}
+
+    @pytest.mark.parametrize(
+        ("kinds", "counted"),
+        [
+            pytest.param(("default",), {}, id="only the default footer"),
+            pytest.param(("default", "first"), {"footers": 1}, id="a first-page footer too"),
+            pytest.param(
+                ("default", "first", "even"), {"footers": 2}, id="first-page and even footers"
+            ),
+            pytest.param(("default", "default"), {"footers": 1}, id="a second default footer"),
+            pytest.param(("first",), {"footers": 1}, id="only a first-page footer"),
+        ],
+    )
+    def test_when_a_section_names_footers_beyond_the_default_read_docx_should_count_them(
+        self, tmp_path: Path, kinds: tuple[str, ...], counted: dict[str, int]
+    ) -> None:
+        """When a section names footers beyond the default one, read_docx counts the others.
+
+        The model holds one footer, so a first-page or even-page footer is left as it is.
+
+        Function under test: :func:`songsheets.docx_io.read_docx`
+        """
+        # Arrange
+        path = make_sectioned_docx(tmp_path, "footer", kinds)
+
+        # Act
+        result = read_docx(path)
+
+        # Assert
+        assert result.left_behind == counted
 
     @pytest.mark.parametrize(
         ("content", "key"),

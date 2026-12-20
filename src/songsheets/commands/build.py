@@ -1,6 +1,6 @@
 """`sheets build`: write one song's Word sheets from its song source.
 
-Design: ``docs/superpowers/specs/2026-12-20-sheets-build-design.md`` (and parent spec
+Design: ``2026-12-20-sheets-build-design.md`` (and parent spec
 section 4.3). Every sheet is built in memory, every target is judged, and only then is
 anything written: a target that differs stops the run unless ``--overwrite`` is given, and a
 replaced file is backed up first.
@@ -109,6 +109,11 @@ class Found:
     song: Song
 
 
+def _why(error: OSError) -> str:
+    """Return the operating system's reason for ``error``, or the error's own text."""
+    return error.strerror or str(error)
+
+
 def find(request: Request, songs_root: Path) -> Found:
     """Find the song folder, its source (or the arrangement's) and read it.
 
@@ -128,7 +133,7 @@ def find(request: Request, songs_root: Path) -> Found:
         raise CommandError(str(error)) from error
     except OSError as error:
         where = error.filename or request.song
-        raise CommandError(f"{where}: cannot be read: {error.strerror or error}") from error
+        raise CommandError(f"{where}: cannot be read: {_why(error)}") from error
     return Found(folder, source, song)
 
 
@@ -184,6 +189,26 @@ def folder_charts(folder: Path, echo: Callable[[str], None]) -> tuple[FolderChar
     return tuple(charts)
 
 
+def _check_built_name(name: str, arrangement: str | None) -> None:
+    """Refuse a built name that ``sheets check`` cannot read or Windows cannot hold.
+
+    Raises:
+        CommandError: the arrangement holds a parenthesis, or the name fails the Windows rules;
+            the message names the arrangement and says to rename it in the song source.
+
+    """
+    problem: str | None
+    if arrangement and ("(" in arrangement or ")" in arrangement):
+        problem = "it holds a parenthesis, which names cannot hold"
+    else:
+        problem = files.name_problem(name)
+    if problem is not None:
+        raise CommandError(
+            f"arrangement {arrangement!r}: the sheet name {name!r} is refused: {problem}; "
+            "rename the arrangement in the song source"
+        )
+
+
 def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) -> list[Planned]:
     """Build every sheet asked for, in memory, and give each its target.
 
@@ -198,7 +223,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
         lyrics = request.lyrics or request.congregation
         charts = folder_charts(folder, echo) if lyrics else ()
     except OSError as error:
-        reason = error.strerror or error
+        reason = _why(error)
         raise CommandError(f"{folder}: the folder cannot be listed: {reason}") from error
     planned: list[Planned] = []
     song, skip = found.song, request.skip
@@ -225,6 +250,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
             name = sheet_name(
                 start, kind, keys=keys, arrangement=found.song.arrangement, skip=request.skip
             )
+            _check_built_name(name, found.song.arrangement)
             target = folder / name
         data = to_bytes(built.document)
         document = from_bytes(data, str(target), tab_text=" ")
@@ -328,7 +354,9 @@ def _difference(
     comparison = compare_rows(built_rows, existing_rows)
     if not comparison.same:
         lines = tuple(
-            line.strip() for line in comparison.notes(changed=changed) if "not listed" not in line
+            line.strip()
+            for line in comparison.notes(changed=changed)
+            if not line.strip().endswith("--all lists them")
         )
         legend = bool(
             comparison.added
@@ -352,7 +380,7 @@ def _lock_reason(target: Path) -> str | None:
         lock = files.find_lock(target)
     except OSError as error:
         raise CommandError(
-            f"{target.parent}: could not look for lock files: {error.strerror or error}; "
+            f"{target.parent}: could not look for lock files: {_why(error)}; "
             "clear the cause and run again"
         ) from error
     return files.lock_message(lock) if lock is not None else None
@@ -371,7 +399,7 @@ def _proposed(target: Path) -> files.ProposedName:
         raise CommandError(f"{error}; tidy the (new) copies and run again") from error
     except OSError as error:
         raise CommandError(
-            f"{target.parent}: could not look for a free name: {error.strerror or error}"
+            f"{target.parent}: could not look for a free name: {_why(error)}"
         ) from error
 
 
@@ -395,7 +423,7 @@ def _read_existing(target: Path) -> bytes | None:
         return target.read_bytes()
     except OSError as error:
         raise CommandError(
-            f"{target}: cannot be read: {error.strerror or error}; clear the cause and run again"
+            f"{target}: cannot be read: {_why(error)}; clear the cause and run again"
         ) from error
 
 
@@ -433,9 +461,7 @@ def judge(planned: Planned, *, overwrite: bool, draw: Callable[[Path], Sequence[
             "LibreOffice and Ghostscript and run again, or write this build beside it with --as"
         ) from error
     except OSError as error:
-        raise CommandError(
-            f"{target.name}: could not compare it: {error.strerror or error}"
-        ) from error
+        raise CommandError(f"{target.name}: could not compare it: {_why(error)}") from error
     if difference is None:
         return Judged(planned, State.SAME)
     if overwrite:
@@ -446,7 +472,7 @@ def judge(planned: Planned, *, overwrite: bool, draw: Callable[[Path], Sequence[
 
 
 def _detail(judged: Judged, overwrite: bool) -> list[str]:
-    """Return the lines under a sheet that differs: notes, legend, capped detail, --as."""
+    """Return the lines under a sheet that differs: legend, capped detail, --as."""
     difference = judged.difference
     if difference is None:
         return []
@@ -490,8 +516,9 @@ def _write(judged: Judged) -> tuple[str, bool]:
     """Write or replace one sheet; return its line and whether the file was written.
 
     Raises:
-        files.FileSafetyError: a lock appeared, the file changed since it was judged, or the
-            write failed.
+        files.FileSafetyError: a lock appeared, the file changed since it was judged, the
+            write failed, or the sheet is not one that may be replaced (state not different,
+            or no existing bytes).
         OSError: the disk refused.
 
     """
@@ -503,6 +530,11 @@ def _write(judged: Judged) -> tuple[str, bool]:
     if judged.state is State.MISSING:
         files.write_new(planned.target, planned.data)
         return f"  {name}: written", True
+    if judged.state is not State.DIFFERENT or judged.existing is None:
+        raise files.FileSafetyError(
+            f"{name}: not replaced: only a sheet judged different, with its existing bytes "
+            "read, can be replaced"
+        )
     backup = files.replace_with_backup(planned.target, planned.data, expected=judged.existing)
     if backup is None:  # the file became this build since it was judged
         return left_alone, False
@@ -520,7 +552,8 @@ def run_build(
 
     Prints to ``echo``: with no sheet flag, the listing; otherwise the folder, then one block
     per sheet. Returns 0 when every sheet was written or was the same, 1 when the run stopped
-    (then ``nothing was written`` is the last line) or a write failed.
+    (then ``nothing was written`` is the last line) or a write failed. A sheet's notes are
+    printed before its detail when the run stops, and after its status line when it writes.
 
     Raises:
         CommandError: an option, the song, its source or a build is refused, or a target

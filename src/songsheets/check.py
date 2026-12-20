@@ -137,17 +137,16 @@ def strip_notes(stem: str) -> tuple[str, list[str]]:
 def kind_from_name(name: str) -> Kind:
     """Return the kind of sheet a file name says it is (rules document section 5).
 
-    The part after the last `` - `` counts only when all of it is a kind's tail; anything
-    else is part of the song's title. ``<Song> - #`` is a numbers chart; ``<Song> - G`` or
-    ``- D,E`` (or ``- D, E``) a keyed chart, a key optionally followed by ``capo N`` or
-    ``short`` (``- G capo 3``, ``- G,A capo 2``); ``<Song> - lyrics`` and the older
-    ``- PPT lyrics`` a slide lyrics sheet; ``- lyrics (congregation sheet)`` a congregation
-    lyrics sheet (a lyrics name takes any
+    The part after the last `` - `` counts only when all of it is a kind's tail; anything else is
+    part of the song's title. ``<Song> - #`` is a numbers chart; ``<Song> - G`` or ``- D,E`` (or
+    ``- D, E``) a keyed chart, a key optionally followed by ``capo N`` or ``short`` (``- G capo
+    3``, ``- G,A capo 2``); ``<Song> - lyrics`` and the older ``- PPT lyrics`` a slide lyrics
+    sheet; ``- lyrics (congregation sheet)`` a congregation lyrics sheet (a lyrics name takes any
     note but ``large print``); ``<m-d-yy> chords`` and ``<m-d-yy> lyrics`` combined files. Notes
-    in parentheses at the end (``(large print)``, ``(blues, no bridge)``) are read for
-    ``large print`` and ``congregation sheet`` only; large print applies to charts and the
-    combined chords file. Letter case is ignored except in a key. ``name`` may be a whole
-    path; only its last part is read.
+    in parentheses at the end (``(large print)``, ``(blues, no bridge)``) are read for ``large
+    print`` and ``congregation sheet`` only; large print applies to charts and the combined
+    chords file. Letter case is ignored except in a key. ``name`` may be a whole path; only its
+    last part is read.
 
     Raises:
         CheckError: The name does not end in ``.docx``, or is none of the shapes above. The

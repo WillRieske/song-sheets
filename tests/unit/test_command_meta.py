@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
+from songsheets import files
+from songsheets.cli import COMMANDS, main
 from songsheets.commands import CommandError
-from songsheets.commands.meta import Details, Edit, plan_edits, read_details
+from songsheets.commands.meta import Details, Edit, plan_edits, read_details, run_meta
+from songsheets.files import lock_path
+from songsheets.profile import SONGS_ENV
 from tests.service_tree import make_songs_tree, write_source
 
 
@@ -247,3 +254,347 @@ class TestPlanEdits:
         # Act / Assert
         with pytest.raises(CommandError, match=r"stray\.cho: line 2"):
             plan_edits(folder, {"ccli": "5"}, None)
+
+
+@contextmanager
+def read_only(path: Path) -> Iterator[None]:
+    """Make ``path`` Read-only for the block, then writable again."""
+    path.chmod(stat.S_IREAD)
+    try:
+        yield
+    finally:
+        path.chmod(stat.S_IWRITE)
+
+
+def run(
+    songs: Path, details: Details, song: str = "Dolor Sit", arrangement: str | None = None
+) -> tuple[int, list[str], list[str]]:
+    """Run meta on ``song``; return the status, the result lines and the notes."""
+    said: list[str] = []
+    notes: list[str] = []
+    code = run_meta(songs, song, arrangement, details, echo=said.append, warn=notes.append)
+    return code, said, notes
+
+
+def ccli(number: str) -> Details:
+    """Return the details for ``--ccli number`` alone."""
+    return read_details(number, None, None)
+
+
+def backups(folder: Path) -> list[str]:
+    """Return the names in ``folder``'s ``_backups``, or none when it is not there."""
+    place = folder / "_backups"
+    return sorted(path.name for path in place.iterdir()) if place.is_dir() else []
+
+
+class TestRunMeta:
+    """Tests of :func:`songsheets.commands.meta.run_meta`."""
+
+    def test_ccli_alone_changes_one_line_after_a_backup(self, songs: Path) -> None:
+        """When --ccli is given, run_meta should back the source up and change that one line.
+
+        A byte order mark and CRLF endings are kept (parent 12.4, `meta --ccli` alone).
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        old = chr(0xFEFF) + "{title: Dolor}\r\n# kept\r\n{meta: ccli 7654321}\r\n{key: G}\r\n"
+        source = write_text(folder / "Dolor Sit.cho", old)
+
+        # Act
+        code, said, notes = run(songs, ccli("1234567"))
+
+        # Assert
+        assert code == 0
+        assert source.read_bytes() == old.replace("7654321", "1234567").encode("utf-8")
+        [backup] = backups(folder)
+        assert (folder / "_backups" / backup).read_bytes() == old.encode("utf-8")
+        assert said == [f"changed  Dolor Sit.cho: ccli changed (backup _backups/{backup})"]
+        assert notes == ["the Word sheets are unchanged; build them again to get the new line"]
+
+    def test_built_charts_are_not_touched(self, songs: Path) -> None:
+        """When the folder holds built charts, run_meta should leave their bytes alone.
+
+        Parent 12.4, `meta` for one song with two built charts.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        charts = [folder / "Dolor Sit - G.docx", folder / "Dolor Sit - #.docx"]
+        for chart in charts:
+            chart.write_bytes(b"lorem chart")
+
+        # Act
+        code, _, _ = run(songs, read_details("5", "2001 Lorem", "Ipsum"))
+
+        # Assert
+        assert code == 0
+        assert [chart.read_bytes() for chart in charts] == [b"lorem chart", b"lorem chart"]
+        assert "{meta: ccli 5}" in (folder / "Dolor Sit.cho").read_text(encoding="utf-8")
+
+    def test_the_same_value_writes_nothing_and_makes_no_backup(self, songs: Path) -> None:
+        """When the source already holds the number, run_meta should write nothing (parent 12.4).
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 5}\n")
+
+        # Act
+        code, said, notes = run(songs, ccli("5"))
+
+        # Assert
+        assert code == 0
+        assert said == ["same     Dolor Sit.cho", "nothing changed"]
+        assert notes == []
+        assert backups(folder) == []
+
+    def test_arrangements_with_and_without_the_option(self, songs: Path) -> None:
+        """When a source and an arrangement both hold {copyright}, run_meta should change both.
+
+        Each gets its own backup, the arrangement's in its version subfolder's ``_backups``.
+        With --arrangement, only the arrangement changes (parent 12.4).
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        version = folder / "Lorem version"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{copyright: Old}\n")
+        blues = write_text(
+            version / "blues.cho", "{title: Dolor}\n{copyright: Old}\n{x_arrangement: blues}\n"
+        )
+
+        # Act
+        code, said, _ = run(songs, read_details(None, "Mid", None))
+        only, said_only, _ = run(songs, read_details(None, "New", None), arrangement="blues")
+
+        # Assert
+        assert (code, only) == (0, 0)
+        assert said[1].startswith("changed  Lorem version/blues.cho: copyright changed (backup ")
+        assert len(backups(folder)) == 1
+        assert "{copyright: Mid}" in (folder / "Dolor Sit.cho").read_text(encoding="utf-8")
+        assert "{copyright: New}" in blues.read_text(encoding="utf-8")
+        assert len(backups(version)) == 2
+        assert len(said_only) == 1
+
+    def test_arrangement_lines_are_never_added_and_others_are_listed(self, songs: Path) -> None:
+        """When an arrangement lacks a field and another holds none, run_meta should say so.
+
+        A stray .cho is listed as skipped. The lines come in ``source_files`` order, which on
+        Windows ignores letter case: blues, Dolor Sit 2, jazz.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        arranged = "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+        write_text(folder / "blues.cho", arranged)
+        write_text(folder / "jazz.cho", "{title: Dolor}\n{x_arrangement: jazz}\n")
+        write_text(folder / "Dolor Sit 2.cho", "{title: Dolor}\n")
+
+        # Act
+        code, said, _ = run(songs, read_details("2", "Lorem", None))
+
+        # Assert
+        assert code == 0
+        assert said[0].startswith("changed  Dolor Sit.cho: copyright added, ccli changed (backup ")
+        assert said[1].startswith(
+            "changed  blues.cho: ccli changed; copyright not added, an arrangement keeps the "
+            "lines it has (backup "
+        )
+        assert said[2] == "skipped  Dolor Sit 2.cho: not the song source or an arrangement"
+        assert said[3] == "left     jazz.cho: holds none of copyright, ccli"
+
+    def test_a_copyright_sign_note_is_given(self, songs: Path) -> None:
+        """When the copyright had a sign, run_meta should pass the note on before the rest.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Act
+        code, _, notes = run(songs, read_details(None, "© Lorem", None))
+
+        # Assert
+        assert code == 0
+        assert notes[0] == "the copyright sign was left off --copyright; the build adds it"
+
+    def test_a_folder_with_no_source_writes_nothing(self, songs: Path) -> None:
+        """When the song has no source, run_meta should refuse (parent 12.4).
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        (songs / "Dolor Sit" / "Dolor Sit.cho").unlink()
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="no song source; import one first"):
+            run(songs, ccli("5"))
+        assert backups(songs / "Dolor Sit") == []
+
+    def test_an_unknown_song_is_refused(self, songs: Path) -> None:
+        """When no song folder has the name, run_meta should say so.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Act / Assert
+        with pytest.raises(CommandError, match="no such song"):
+            run(songs, ccli("5"), song="Nemo")
+
+    def test_a_read_only_arrangement_stops_the_run_before_any_write(self, songs: Path) -> None:
+        """When one arrangement is Read-only, run_meta should change no file at all.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        source = write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+        blues = write_text(
+            folder / "blues.cho", "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
+        )
+
+        # Act / Assert
+        with read_only(blues), pytest.raises(CommandError, match="nothing was written"):
+            run(songs, ccli("2"))
+        assert "{meta: ccli 1}" in source.read_text(encoding="utf-8")
+        assert backups(folder) == []
+
+    def test_a_lock_file_stops_the_run_before_any_write(self, songs: Path) -> None:
+        """When a lock file sits beside the source, run_meta should write nothing.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        source = songs / "Dolor Sit" / "Dolor Sit.cho"
+        lock_path(source).write_text("", encoding="utf-8")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="nothing was written"):
+            run(songs, ccli("2"))
+        assert "ccli" not in source.read_text(encoding="utf-8")
+
+    def test_a_failed_final_rename_leaves_the_source_and_no_backup(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the rename keeps failing, run_meta should stop and say the file may be open.
+
+        The source keeps its bytes and its backup is removed (parent 12.4).
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        before = (folder / "Dolor Sit.cho").read_bytes()
+
+        def refuse(self: Path, target: Path) -> Path:
+            raise PermissionError(13, "in use")
+
+        monkeypatch.setattr(Path, "replace", refuse)
+        monkeypatch.setattr(files, "_pause", lambda seconds: None)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="may be open in an editor"):
+            run(songs, ccli("2"))
+        assert (folder / "Dolor Sit.cho").read_bytes() == before
+        assert backups(folder) == []
+
+    def test_a_failure_part_way_names_the_files_already_changed(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the second file fails, run_meta should name the first as changed.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+        arranged = "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
+        write_text(folder / "blues.cho", arranged)
+        real = files.replace_with_backup
+
+        def fail_on_blues(
+            target: Path, data: bytes, *, expected: bytes | None = None
+        ) -> Path | None:
+            if target.name == "blues.cho":
+                raise files.WriteError("could not replace blues.cho")
+            return real(target, data, expected=expected)
+
+        monkeypatch.setattr(files, "replace_with_backup", fail_on_blues)
+        message = (
+            r"blues\.cho: could not replace blues\.cho\. Already changed: "
+            r"Dolor Sit\.cho \(backup _backups/.*\)\. The other files were not touched\."
+        )
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=message):
+            run(songs, ccli("2"))
+
+
+class TestMain:
+    """Tests of `sheets meta` through :func:`songsheets.cli.main`."""
+
+    def test_the_meta_command_is_registered(self) -> None:
+        """When the command list is read, it should hold the meta command.
+
+        Function under test: :data:`songsheets.cli.COMMANDS`
+        """
+        # Act
+        names = [command.name for command in COMMANDS]
+
+        # Assert
+        assert "meta" in names
+
+    def test_no_option_is_refused_before_the_songs_folder_is_read(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When no option is given and no Songs folder is set, main should name the options.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.delenv(SONGS_ENV, raising=False)
+
+        # Act
+        code = main(["meta", "Dolor Sit"])
+
+        # Assert
+        assert code == 1
+        assert "sheets meta: give at least one of" in capsys.readouterr().err
+
+    def test_an_unset_songs_folder_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the Songs folder variable is not set, main should say so and exit with 1.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.delenv(SONGS_ENV, raising=False)
+
+        # Act
+        code = main(["meta", "Dolor Sit", "--ccli", "5"])
+
+        # Assert
+        assert code == 1
+        assert "sheets meta: the Songs folder is not set" in capsys.readouterr().err
+
+    def test_the_command_changes_the_source(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When run with --composer, main should set it and print the result line.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.setenv(SONGS_ENV, str(songs))
+
+        # Act
+        code = main(["meta", "dolor sit", "--composer", "Lorem Ipsum"])
+
+        # Assert
+        assert code == 0
+        out = capsys.readouterr().out
+        assert out.startswith("changed  Dolor Sit.cho: composer added (backup _backups/")

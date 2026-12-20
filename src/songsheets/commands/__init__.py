@@ -12,7 +12,8 @@ Conventions every command keeps (spec section 4.3):
   when the command documents exit statuses of its own, prints such a message itself and
   returns its own status (``sheets check`` returns 2 for "could not check").
 - A command never prints song words or Scripture beyond the first two words of a line
-  (spec rule 7.1), and never edits the file it reads.
+  (spec rule 7.1), and never edits the file it reads, except `sheets meta`, whose whole job
+  is to edit the song source (spec section 7.2).
 """
 
 import argparse

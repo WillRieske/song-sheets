@@ -8,11 +8,14 @@ is changed (a missing line is added) and so is every arrangement file that holds
 
 from __future__ import annotations
 
+import argparse
 import re
-from collections.abc import Mapping
+import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from songsheets import files, profile
 from songsheets.chordpro import (
     HEADER_FIELDS,
     ChordProError,
@@ -22,8 +25,8 @@ from songsheets.chordpro import (
     read,
     set_header,
 )
-from songsheets.commands import CommandError
-from songsheets.service.songs import SongLookupError, song_source, source_files
+from songsheets.commands import Command, CommandError
+from songsheets.service.songs import SongLookupError, find_song_folder, song_source, source_files
 
 _DIGITS = re.compile(r"[0-9]+")
 _SIGN = re.compile(r"(?:\N{COPYRIGHT SIGN}|\([cC]\))\s*")
@@ -198,3 +201,163 @@ def plan_edits(folder: Path, changes: Mapping[str, str], arrangement: str | None
             )
         edits.append(_edit(loaded, changes, role="arrangement", add=False))
     return edits
+
+
+_LATER = "the Word sheets are unchanged; build them again to get the new line"
+_KEEPS = "an arrangement keeps the lines it has"
+
+
+def _fields_text(result: HeaderEdit) -> str:
+    """Say which fields were changed and added, and any an arrangement does not get."""
+    said = {field: "changed" for field in result.changed} | {
+        field: "added" for field in result.added
+    }
+    text = ", ".join(f"{field} {said[field]}" for field in HEADER_FIELDS if field in said)
+    if result.missing:
+        text += f"; {', '.join(result.missing)} not added, {_KEEPS}"
+    return text
+
+
+def _judge(edits: list[Edit]) -> None:
+    """Refuse the run before any write when a file to change is locked or would be refused.
+
+    Raises:
+        CommandError: A lock file, a folder that cannot be listed for locks, a Read-only file
+            or a ``_backups`` that is a file; the message ends "nothing was written".
+
+    """
+    for edit in edits:
+        if edit.new == edit.old:
+            continue
+        try:
+            files.ensure_unlocked([edit.path])
+        except files.FileSafetyError as error:
+            raise CommandError(f"{edit.shown}: {error}; nothing was written") from error
+        except OSError as error:
+            raise CommandError(
+                f"{edit.shown}: could not look for lock files ({error}); nothing was written"
+            ) from error
+        reason = files.refusal(edit.path)
+        if reason is not None:
+            # ``refusal``'s reasons already say that nothing was written.
+            raise CommandError(f"{edit.shown}: {reason}")
+
+
+def _part_way(edit: Edit, error: Exception, done: list[str]) -> str:
+    """Return the message for a write that failed after ``done`` were changed."""
+    changed = f" Already changed: {'; '.join(done)}." if done else ""
+    return f"{edit.shown}: {str(error).rstrip('.')}.{changed} The other files were not touched."
+
+
+def run_meta(
+    songs_root: Path,
+    song: str,
+    arrangement: str | None,
+    details: Details,
+    *,
+    echo: Callable[[str], None],
+    warn: Callable[[str], None],
+) -> int:
+    """Set ``details`` in the song's source and arrangement files; return 0.
+
+    Every file is read and its new text worked out first (:func:`plan_edits`), every file to
+    change is judged (:func:`_judge`), then each is replaced after a backup, the song source
+    first. Result lines go to ``echo``; ``details``' notes, and a reminder to build again when
+    anything changed, go to ``warn``.
+
+    Raises:
+        CommandError: The song cannot be found, a file is refused before the first write, or
+            a write fails (the message names the files already changed).
+
+    """
+    for note in details.notes:
+        warn(note)
+    try:
+        folder = find_song_folder(songs_root, song)
+    except SongLookupError as error:
+        raise CommandError(str(error)) from error
+    edits = plan_edits(folder, details.changes, arrangement)
+    _judge(edits)
+    done: list[str] = []
+    lines: list[str] = []
+    for edit in edits:
+        if edit.result is None:
+            lines.append(f"skipped  {edit.shown}: not the song source or an arrangement")
+            continue
+        if edit.new == edit.old:
+            holds_any = any(field not in edit.result.missing for field in details.changes)
+            if edit.role == "arrangement" and not holds_any:
+                lines.append(f"left     {edit.shown}: holds none of {', '.join(details.changes)}")
+            elif edit.result.missing:
+                missing = ", ".join(edit.result.missing)
+                lines.append(f"same     {edit.shown}; {missing} not added, {_KEEPS}")
+            else:
+                lines.append(f"same     {edit.shown}")
+            continue
+        try:
+            backup = files.replace_with_backup(edit.path, edit.new, expected=edit.old)
+        except (files.FileSafetyError, OSError) as error:
+            for line in lines:
+                echo(line)
+            if done:
+                warn(_LATER)
+            raise CommandError(_part_way(edit, error, done)) from error
+        if backup is None:
+            lines.append(f"same     {edit.shown}")
+            continue
+        shown_backup = backup.relative_to(folder).as_posix()
+        done.append(f"{edit.shown} (backup {shown_backup})")
+        fields = _fields_text(edit.result)
+        lines.append(f"changed  {edit.shown}: {fields} (backup {shown_backup})")
+    for line in lines:
+        echo(line)
+    if done:
+        warn(_LATER)
+    else:
+        echo("nothing changed")
+    return 0
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add ``<song>``, ``--arrangement``, ``--ccli``, ``--copyright`` and ``--composer``."""
+    parser.add_argument("song", help="the song folder's full name, in any letter case")
+    parser.add_argument(
+        "--arrangement",
+        metavar="<name>",
+        help="change only the arrangement file holding {x_arrangement: <name>}",
+    )
+    parser.add_argument("--ccli", metavar="N", help="the CCLI song number, digits only")
+    parser.add_argument("--copyright", metavar="TEXT", help="the copyright, without the sign")
+    parser.add_argument("--composer", metavar="TEXT", help="the composer line")
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Run the command: the values are checked before the Songs folder is read."""
+    details = read_details(args.ccli, args.copyright, args.composer)
+    try:
+        root = profile.songs_root()
+    except ValueError as error:
+        raise CommandError(str(error)) from error
+    return run_meta(
+        root,
+        args.song,
+        args.arrangement,
+        details,
+        echo=print,
+        warn=lambda text: print(text, file=sys.stderr),
+    )
+
+
+COMMAND = Command(
+    name="meta",
+    summary="set a song source's CCLI number, copyright or composer",
+    description=(
+        "Change the {meta: ccli}, {copyright} or {composer} line of a song's source, after "
+        "copying it into _backups; every other line stays as it was. The song's arrangement "
+        "files that hold a line named get the same change; with --arrangement, only that "
+        "arrangement changes. A missing line is added to the song source or the named "
+        "arrangement. Built Word files are not changed: build again to get the new line."
+    ),
+    add_arguments=_add_arguments,
+    run=_run,
+)

@@ -27,22 +27,26 @@ SOURCE = FIXTURES / "lorem_sample_source.cho"
 KEYED = f"{SONG} - G.docx"
 _REPEAT = re.compile(r"[xX][0-9]+")
 
-DRAWN_MISSES: dict[tuple[str, str, str], int] = {
-    ("keyed", "line 7 (Lorem ipsum)", "C"): 1000,
-    ("keyed", "line 9 (Consectetur adipiscing)", "G"): 1000,
-    ("keyed", "line 11 (Sed do)", "G/B"): 950,
-    ("keyed", "line 17 (Aliqua enim)", "B"): 850,
-    ("keyed", "line 37 (Consectetur adipiscing)", "G"): 1000,
-    ("keyed", "line 47 (Cupidatat non)", "G"): 850,
-    ("keyed", "line 49 (In culpa)", "G"): 850,
-    ("keyed", "line 53 (Deserunt mollit)", "G/B"): 900,
-    ("keyed", "line 55 (Consectetur adipiscing)", "G"): 1000,
-    ("keyed", "line 67 (Totam rem)", "G"): 900,
-    ("numbers", "line 35 (Duis aute)", "G/B"): 950,
-    ("numbers", "line 47 (Cupidatat non)", "Am"): 950,
+DRAWN_MISSES: dict[tuple[str, str, str, int], int] = {
+    ("keyed", "line 7 (Lorem ipsum)", "C", 2): 1000,
+    ("keyed", "line 9 (Consectetur adipiscing)", "G", 2): 1000,
+    ("keyed", "line 11 (Sed do)", "G/B", 1): 950,
+    ("keyed", "line 17 (Aliqua enim)", "B", 1): 850,
+    ("keyed", "line 37 (Consectetur adipiscing)", "G", 2): 1000,
+    ("keyed", "line 47 (Cupidatat non)", "G", 2): 850,
+    ("keyed", "line 49 (In culpa)", "G", 2): 850,
+    ("keyed", "line 53 (Deserunt mollit)", "G/B", 1): 900,
+    ("keyed", "line 55 (Consectetur adipiscing)", "G", 2): 1000,
+    ("keyed", "line 67 (Totam rem)", "G", 2): 900,
+    ("numbers", "line 35 (Duis aute)", "G/B", 1): 950,
+    ("numbers", "line 47 (Cupidatat non)", "Am", 3): 950,
 }
-"""Chords drawn more than ``ALLOWANCE`` from their syllable, each with its bound in
-millipoints: ``(chart, row place, chord) -> bound``. Empty when every chord is within it."""
+"""A known-defect list, tied to the follow-up in the task report: chords drawn more than
+``ALLOWANCE`` from their syllable, each with its bound in millipoints:
+``(chart, row place, chord, the chord's place among the line's chords from 0) -> bound``.
+LibreOffice draws a space about 11 millipoints narrower than the metrics, so a chord after
+many spaces drifts left past the allowance. Remove an entry when its cause is fixed; empty
+when every chord is within the allowance."""
 
 KEY_CHANGE = """{title: Lorem Mutatio}
 {composer: Consectetur Adipiscing}
@@ -102,12 +106,13 @@ def letters_of(text: str) -> str:
 
 def own_syllable_misses(
     song: Song, document: Document, pages: tuple[Page, ...]
-) -> list[tuple[str, str, int]]:
+) -> list[tuple[str, str, int, int]]:
     """Return each chord drawn more than ``ALLOWANCE`` from its own syllable.
 
-    Each result is ``(row place, chord, offset)``, the offset in millipoints. Every source
-    lyric line with words is paired, in order and one to one, with a drawn row of the same
-    letters; the first source line with no such row fails the test, naming it. Chord ``k``'s
+    Each result is ``(row place, chord, chord's place on the line from 0, offset)``, the
+    offset in millipoints. Every source lyric line with words is paired, in order and one to
+    one, with a drawn row of the same letters; the first source line with no such row fails
+    the test, naming it. Chord ``k``'s
     syllable is letter ``n``, the count of non-space characters before the chord in the lyric
     (from 0).
 
@@ -118,7 +123,7 @@ def own_syllable_misses(
     of a row, not pass silently; none of the tested sources has one.
     """
     rows = [row for row in chart_rows(document, pages, "built") if row.kind is RowKind.WORDS]
-    misses: list[tuple[str, str, int]] = []
+    misses: list[tuple[str, str, int, int]] = []
     position = 0
     lines = [line for item in song.body if isinstance(item, Section) for line in item.lines]
     for line in lines:
@@ -150,20 +155,20 @@ def own_syllable_misses(
         ]
         found = f"{row.place}: {len(marks)} chords drawn, {len(wanted)} in the source"
         assert len(marks) == len(wanted), found
-        for (name, letter), mark in zip(wanted, marks, strict=True):
+        for number, ((name, letter), mark) in enumerate(zip(wanted, marks, strict=True)):
             off = mark.left - row.letters[letter]
             if abs(off) > ALLOWANCE:
-                misses.append((row.place, name, off))
+                misses.append((row.place, name, number, off))
     return misses
 
 
 def worst_offsets(
-    chart: str, misses: list[tuple[str, str, int]]
-) -> dict[tuple[str, str, str], int]:
-    """Return, for each ``(chart, place, chord)`` that missed, its largest offset."""
-    worst: dict[tuple[str, str, str], int] = {}
-    for place, name, off in misses:
-        key = (chart, place, name)
+    chart: str, misses: list[tuple[str, str, int, int]]
+) -> dict[tuple[str, str, str, int], int]:
+    """Return, for each ``(chart, place, chord, number)`` that missed, its offset, unsigned."""
+    worst: dict[tuple[str, str, str, int], int] = {}
+    for place, name, number, off in misses:
+        key = (chart, place, name, number)
         worst[key] = max(worst.get(key, 0), abs(off))
     return worst
 

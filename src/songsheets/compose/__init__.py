@@ -6,10 +6,12 @@ and the notes the build reports. Nothing here reads or writes a file; the caller
 (a key change included), the slide lyrics sheet, the congregation lyrics sheet, a song's chart
 for a combined chords file (``packet_chart``, or ``pasted_chart`` for an existing chart), and
 the combined chords file (``combined_chords``) and combined lyrics file (``combined_lyrics``).
+It also says what a source can build: ``has_chords``, ``has_words``, ``source_keys`` and
+``chart_keys`` (the keys a keyed chart is named after).
 Not here yet: large print and cutting lines wider than the column.
 """
 
-from songsheets.compose.chart import keyed_chart, numbers_chart
+from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart, source_keys
 from songsheets.compose.combined import (
     SectionPart,
     SongPart,
@@ -23,7 +25,7 @@ from songsheets.compose.header import ccli_line
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import Built, ComposeError, FolderChart, PacketOptions
 from songsheets.compose.packet import packet_chart, pasted_chart
-from songsheets.compose.sections import section_names
+from songsheets.compose.sections import has_chords, has_words, section_names
 
 __all__ = [
     "Built",
@@ -33,9 +35,12 @@ __all__ = [
     "SectionPart",
     "SongPart",
     "ccli_line",
+    "chart_keys",
     "combined_chords",
     "combined_lyrics",
     "congregation_lyrics",
+    "has_chords",
+    "has_words",
     "keyed_chart",
     "license_footer",
     "long_date",
@@ -45,4 +50,5 @@ __all__ = [
     "pasted_chart",
     "section_names",
     "slide_lyrics",
+    "source_keys",
 ]

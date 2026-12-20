@@ -169,3 +169,16 @@ def has_chords(song: Song) -> bool:
         or any(token != "|" and not token.startswith("*") for token in line.tokens)
         for line in lines
     )
+
+
+def has_words(song: Song) -> bool:
+    """Whether any lyric line of the song holds words, in a section or loose in the body.
+
+    A reading's text counts.
+    """
+    lines = [
+        line
+        for item in song.body
+        for line in (item.lines if isinstance(item, Section) else (item,))
+    ]
+    return any(line.kind is LineKind.LYRIC and line.lyric.strip() for line in lines)

@@ -5,7 +5,7 @@ import re
 import pytest
 
 from songsheets.chordpro import Song
-from songsheets.compose.chart import keyed_chart, numbers_chart
+from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart, source_keys
 from songsheets.compose.model import ComposeError
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
@@ -22,6 +22,25 @@ from tests.compose_helpers import (
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
 FLAT_SIGN = chr(0x266D)
+
+LOREM_VERSE = ("{start_of_verse: Verse 1}", "[G]Lorem ipsum", "{end_of_verse}")
+"""A verse; where the keys are all a test is about, any verse will do."""
+
+LOREM_CHORUS = ("{start_of_chorus}", "[G]Dolor sit", "{end_of_chorus}")
+"""A chorus, the section a later ``{key}`` comes before."""
+
+KEY_CHANGE_SOURCE = (
+    "{title: Lorem}",
+    "{key: D}",
+    "{start_of_verse: Verse 1}",
+    "[D]Lorem ipsum",
+    "{end_of_verse}",
+    "{key: E}",
+    "{start_of_chorus}",
+    "[E]Dolor sit",
+    "{end_of_chorus}",
+)
+"""A source in D that changes to E before its chorus."""
 
 LOREM = (
     "{title: Lorem Ipsum}",
@@ -866,3 +885,113 @@ class TestChartText:
 
         # Assert
         assert document.default_size == 11
+
+
+class TestSourceKeys:
+    """Tests of :func:`songsheets.compose.chart.source_keys`."""
+
+    def test_one_key_and_a_key_change(self) -> None:
+        """When a source has a later {key}, source_keys should give both in order.
+
+        Function under test: :func:`songsheets.compose.chart.source_keys`
+        """
+        # Arrange
+        song = song_of(*KEY_CHANGE_SOURCE)
+
+        # Act
+        keys = source_keys(song)
+
+        # Assert
+        assert keys == ("D", "E")
+
+    @pytest.mark.parametrize(
+        ("lines", "match"),
+        [
+            (("{title: Lorem}", *LOREM_VERSE), r"no \{key\}"),
+            (("{title: Lorem}", "{key: Bm}", *LOREM_VERSE), "minor key"),
+            (
+                ("{title: Lorem}", "{key: F#}", *LOREM_VERSE, "{key: Gb}", *LOREM_CHORUS),
+                "already in force",
+            ),
+        ],
+        ids=["no key", "minor key", "same pitch again"],
+    )
+    def test_a_source_with_no_usable_key_is_refused(
+        self, lines: tuple[str, ...], match: str
+    ) -> None:
+        """When a source has no {key}, a minor one or a repeat, source_keys should say which.
+
+        Function under test: :func:`songsheets.compose.chart.source_keys`
+        """
+        # Arrange
+        song = song_of(*lines)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=match):
+            source_keys(song)
+
+
+class TestChartKeys:
+    """Tests of :func:`songsheets.compose.chart.chart_keys`."""
+
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [(None, ("D", "E")), (("G",), ("G", "A")), (("G", "B"), ("G", "B"))],
+        ids=["source", "one key moves both", "two keys"],
+    )
+    def test_the_keys_a_chart_is_built_in(
+        self, keys: tuple[str, ...] | None, expected: tuple[str, ...]
+    ) -> None:
+        """When asked for the keys of a keyed chart, chart_keys should give the built keys.
+
+        Function under test: :func:`songsheets.compose.chart.chart_keys`
+        """
+        # Arrange
+        song = song_of(*KEY_CHANGE_SOURCE)
+
+        # Act
+        built = chart_keys(song, keys)
+
+        # Assert
+        assert built == expected
+
+    @pytest.mark.parametrize("keys", [(), ("G", "A", "B")], ids=["none", "three"])
+    def test_other_than_one_or_two_keys_is_refused(self, keys: tuple[str, ...]) -> None:
+        """When no key or three are asked, chart_keys should stop as keyed_chart does.
+
+        Function under test: :func:`songsheets.compose.chart.chart_keys`
+        """
+        # Arrange
+        song = song_of(*KEY_CHANGE_SOURCE)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="give one key, or two"):
+            chart_keys(song, keys)
+
+    def test_two_keys_on_a_one_key_source_are_refused(self) -> None:
+        """When two keys are asked of a one-key source, chart_keys should stop as keyed_chart does.
+
+        Function under test: :func:`songsheets.compose.chart.chart_keys`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{key: G}", *LOREM_VERSE)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="two keys need"):
+            chart_keys(song, ("G", "A"))
+
+    def test_the_keys_named_are_the_keys_built(self) -> None:
+        """When a chart is built in one key, chart_keys should name the keys it modulates between.
+
+        Function under test: :func:`songsheets.compose.chart.chart_keys`
+        """
+        # Arrange
+        song = song_of(*KEY_CHANGE_SOURCE)
+
+        # Act
+        keys = chart_keys(song, ("G",))
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        assert keys == ("G", "A")
+        assert any("modulate to A" in text for text in texts(built.document))

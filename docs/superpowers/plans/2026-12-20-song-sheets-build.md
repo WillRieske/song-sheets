@@ -357,7 +357,7 @@ git commit -m "feat(compose): set the congregation sheet's chorus in regular typ
     parenthesized notes, and the notes (lower case, spaces collapsed, a note's
     comma-separated parts each one note, the last parenthesis first). Task 6 uses it.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_check.py`:
 
@@ -408,14 +408,14 @@ class TestStripNotes:
         assert strip_notes(stem) == (bare, notes)
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/unit/test_check.py -q`
 Expected: ERROR at collection (`strip_notes` cannot be imported); once the import line is
 commented out, the new `test_names` rows FAIL with "is not a note a lyrics sheet's name may
 carry".
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `check.py`, add `strip_notes` just before `kind_from_name`:
 
@@ -459,13 +459,13 @@ In `kind_from_name`'s docstring the phrase wraps over two lines: replace
 line) and "and never ``large print``)" (start of the next) with "(a lyrics name takes any
 note but ``large print``)", and re-wrap that paragraph so no line passes 100 columns.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_check.py tests/unit/test_command_check.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
 Expected: PASS, no lint error.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/check.py tests/unit/test_check.py
@@ -474,6 +474,8 @@ git add src/songsheets/check.py tests/unit/test_check.py
 ```bash
 git commit -m "feat(check): let a lyrics sheet's name carry any note but large print" -m "Names sheets build writes or proposes (arrangement, no <section>, new) must read back."
 ```
+
+> **As built (`b274801`):** matches plan.
 
 ---
 

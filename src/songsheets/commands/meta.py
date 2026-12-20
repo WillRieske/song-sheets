@@ -14,6 +14,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from songsheets import files, profile
 from songsheets.chordpro import (
@@ -31,6 +32,9 @@ from songsheets.service.songs import SongLookupError, find_song_folder, song_sou
 _DIGITS = re.compile(r"[0-9]+")
 _SIGN = re.compile(r"(?:\N{COPYRIGHT SIGN}|\([cC]\))\s*")
 _SIGN_NOTE = "the copyright sign was left off --copyright; the build adds it"
+
+Role = Literal["source", "arrangement", "other"]
+"""What a ``.cho`` of the song is: its source, an arrangement, or neither."""
 
 
 @dataclass(frozen=True)
@@ -103,7 +107,7 @@ class Edit:
     old: bytes
     new: bytes
     result: HeaderEdit | None
-    role: str
+    role: Role
 
 
 @dataclass(frozen=True)
@@ -140,7 +144,7 @@ def _load(folder: Path, path: Path) -> _Loaded:
     return _Loaded(path, shown, data, text, song)
 
 
-def _edit(loaded: _Loaded, changes: Mapping[str, str], *, role: str, add: bool) -> Edit:
+def _edit(loaded: _Loaded, changes: Mapping[str, str], *, role: Role, add: bool) -> Edit:
     """Work out one file's new bytes with :func:`set_header`."""
     try:
         result = set_header(loaded.text, changes, add_missing=add)
@@ -218,35 +222,77 @@ def _fields_text(result: HeaderEdit) -> str:
     return text
 
 
+def _named(edit: Edit, message: str) -> str:
+    """Return ``message``, led by the file's shown path unless it already names the file."""
+    return message if edit.path.name in message else f"{edit.shown}: {message}"
+
+
 def _judge(edits: list[Edit]) -> None:
     """Refuse the run before any write when a file to change is locked or would be refused.
+
+    Every lock is looked for at once, so the message lists them all.
 
     Raises:
         CommandError: A lock file, a folder that cannot be listed for locks, a Read-only file
             or a ``_backups`` that is a file; the message ends "nothing was written".
 
     """
-    for edit in edits:
-        if edit.new == edit.old:
-            continue
-        try:
-            files.ensure_unlocked([edit.path])
-        except files.FileSafetyError as error:
-            raise CommandError(f"{edit.shown}: {error}; nothing was written") from error
-        except OSError as error:
-            raise CommandError(
-                f"{edit.shown}: could not look for lock files ({error}); nothing was written"
-            ) from error
+    changing = [edit for edit in edits if edit.new != edit.old]
+    try:
+        files.ensure_unlocked([edit.path for edit in changing])
+    except files.FileSafetyError as error:
+        raise CommandError(f"{str(error).rstrip('.')}; nothing was written") from error
+    except OSError as error:
+        raise CommandError(
+            f"could not look for lock files ({error}); nothing was written"
+        ) from error
+    for edit in changing:
         reason = files.refusal(edit.path)
         if reason is not None:
             # ``refusal``'s reasons already say that nothing was written.
-            raise CommandError(f"{edit.shown}: {reason}")
+            raise CommandError(_named(edit, reason.rstrip(".")))
 
 
 def _part_way(edit: Edit, error: Exception, done: list[str]) -> str:
     """Return the message for a write that failed after ``done`` were changed."""
     changed = f" Already changed: {'; '.join(done)}." if done else ""
-    return f"{edit.shown}: {str(error).rstrip('.')}.{changed} The other files were not touched."
+    return f"{_named(edit, str(error).rstrip('.'))}.{changed} The other files were not touched."
+
+
+def _write_all(
+    folder: Path, edits: list[Edit], details: Details, done: list[str], lines: list[str]
+) -> None:
+    """Replace each changed file after a backup, adding to ``done`` and ``lines`` as it goes.
+
+    Raises:
+        CommandError: A write fails; the message names the files already in ``done``.
+
+    """
+    for edit in edits:
+        if edit.result is None:
+            lines.append(f"skipped  {edit.shown}: not the song source or an arrangement")
+            continue
+        if edit.new == edit.old:
+            holds_any = any(field not in edit.result.missing for field in details.changes)
+            if edit.role == "arrangement" and not holds_any:
+                lines.append(f"left     {edit.shown}: holds none of {', '.join(details.changes)}")
+            elif edit.result.missing:
+                missing = ", ".join(edit.result.missing)
+                lines.append(f"same     {edit.shown}; {missing} not added, {_KEEPS}")
+            else:
+                lines.append(f"same     {edit.shown}")
+            continue
+        try:
+            backup = files.replace_with_backup(edit.path, edit.new, expected=edit.old)
+        except (files.FileSafetyError, OSError) as error:
+            raise CommandError(_part_way(edit, error, done)) from error
+        if backup is None:
+            lines.append(f"same     {edit.shown}")
+            continue
+        shown_backup = backup.relative_to(folder).as_posix()
+        done.append(f"{edit.shown} (backup {shown_backup})")
+        fields = _fields_text(edit.result)
+        lines.append(f"changed  {edit.shown}: {fields} (backup {shown_backup})")
 
 
 def run_meta(
@@ -280,40 +326,15 @@ def run_meta(
     _judge(edits)
     done: list[str] = []
     lines: list[str] = []
-    for edit in edits:
-        if edit.result is None:
-            lines.append(f"skipped  {edit.shown}: not the song source or an arrangement")
-            continue
-        if edit.new == edit.old:
-            holds_any = any(field not in edit.result.missing for field in details.changes)
-            if edit.role == "arrangement" and not holds_any:
-                lines.append(f"left     {edit.shown}: holds none of {', '.join(details.changes)}")
-            elif edit.result.missing:
-                missing = ", ".join(edit.result.missing)
-                lines.append(f"same     {edit.shown}; {missing} not added, {_KEEPS}")
-            else:
-                lines.append(f"same     {edit.shown}")
-            continue
-        try:
-            backup = files.replace_with_backup(edit.path, edit.new, expected=edit.old)
-        except (files.FileSafetyError, OSError) as error:
-            for line in lines:
-                echo(line)
-            if done:
-                warn(_LATER)
-            raise CommandError(_part_way(edit, error, done)) from error
-        if backup is None:
-            lines.append(f"same     {edit.shown}")
-            continue
-        shown_backup = backup.relative_to(folder).as_posix()
-        done.append(f"{edit.shown} (backup {shown_backup})")
-        fields = _fields_text(edit.result)
-        lines.append(f"changed  {edit.shown}: {fields} (backup {shown_backup})")
-    for line in lines:
-        echo(line)
-    if done:
-        warn(_LATER)
-    else:
+    try:
+        _write_all(folder, edits, details, done, lines)
+    finally:
+        # The report goes out however the writes end, an interrupt included.
+        for line in lines:
+            echo(line)
+        if done:
+            warn(_LATER)
+    if not done:
         echo("nothing changed")
     return 0
 

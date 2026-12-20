@@ -101,6 +101,16 @@ class TestReadDetails:
         with pytest.raises(CommandError, match="--composer"):
             read_details(None, None, "Lorem ")
 
+    @pytest.mark.parametrize("value", ["", "Lorem } Ipsum"])
+    def test_a_composer_that_is_empty_or_holds_a_brace_is_refused(self, value: str) -> None:
+        """When --composer is empty or holds a bare }, read_details should name --composer.
+
+        Function under test: :func:`songsheets.commands.meta.read_details`
+        """
+        # Act / Assert
+        with pytest.raises(CommandError, match="--composer"):
+            read_details(None, None, value)
+
     def test_the_values_given_are_kept_in_house_order(self) -> None:
         """When all three are given, read_details should key them composer, copyright, ccli.
 
@@ -457,7 +467,12 @@ class TestRunMeta:
         )
 
         # Act / Assert
-        with read_only(blues), pytest.raises(CommandError, match="nothing was written"):
+        with (
+            read_only(blues),
+            pytest.raises(
+                CommandError, match=r"^blues\.cho is read-only, so nothing was written; clear"
+            ),
+        ):
             run(songs, ccli("2"))
         assert "{meta: ccli 1}" in source.read_text(encoding="utf-8")
         assert backups(folder) == []
@@ -524,13 +539,149 @@ class TestRunMeta:
 
         monkeypatch.setattr(files, "replace_with_backup", fail_on_blues)
         message = (
-            r"blues\.cho: could not replace blues\.cho\. Already changed: "
-            r"Dolor Sit\.cho \(backup _backups/.*\)\. The other files were not touched\."
+            r"^could not replace blues\.cho\. Already changed: "
+            r"Dolor Sit\.cho \(backup _backups/.*\)\. The other files were not touched\.$"
         )
+        said: list[str] = []
+        notes: list[str] = []
 
         # Act / Assert
         with pytest.raises(CommandError, match=message):
+            run_meta(songs, "Dolor Sit", None, ccli("2"), echo=said.append, warn=notes.append)
+        assert len(said) == 1 and said[0].startswith(
+            "changed  Dolor Sit.cho: ccli changed (backup "
+        )
+        assert notes == ["the Word sheets are unchanged; build them again to get the new line"]
+
+    def test_a_failure_that_does_not_name_the_file_gets_its_path_in_front(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a write fails with a message that lacks the file's name, run_meta adds the path.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+
+        def fail(target: Path, data: bytes, *, expected: bytes | None = None) -> Path | None:
+            raise files.WriteError("the disk is full.")
+
+        monkeypatch.setattr(files, "replace_with_backup", fail)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"^Dolor Sit\.cho: the disk is full\. The other files were not touched\.$",
+        ):
             run(songs, ccli("2"))
+
+    def test_an_interrupt_after_a_write_still_reports_what_was_changed(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the second file's write is interrupted, run_meta reports the first and re-raises.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+        arranged = "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
+        write_text(folder / "blues.cho", arranged)
+        real = files.replace_with_backup
+
+        def interrupt_on_blues(
+            target: Path, data: bytes, *, expected: bytes | None = None
+        ) -> Path | None:
+            if target.name == "blues.cho":
+                raise KeyboardInterrupt
+            return real(target, data, expected=expected)
+
+        monkeypatch.setattr(files, "replace_with_backup", interrupt_on_blues)
+        said: list[str] = []
+        notes: list[str] = []
+
+        # Act
+        with pytest.raises(KeyboardInterrupt):
+            run_meta(songs, "Dolor Sit", None, ccli("2"), echo=said.append, warn=notes.append)
+
+        # Assert
+        assert len(said) == 1 and said[0].startswith(
+            "changed  Dolor Sit.cho: ccli changed (backup "
+        )
+        assert notes == ["the Word sheets are unchanged; build them again to get the new line"]
+
+    def test_every_lock_file_is_named_at_once(self, songs: Path) -> None:
+        """When lock files sit beside two files that would change, run_meta should name both.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        source = write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+        arranged = "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
+        blues = write_text(folder / "blues.cho", arranged)
+        for path in (source, blues):
+            lock_path(path).write_text("", encoding="utf-8")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"nothing was written$") as caught:
+            run(songs, ccli("2"))
+        assert "Dolor Sit.cho is open" in str(caught.value)
+        assert "blues.cho is open" in str(caught.value)
+        assert backups(folder) == []
+
+    def test_a_folder_that_cannot_be_listed_for_locks_stops_the_run(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the lock check raises OSError, run_meta should write nothing and say why.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        source = write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
+        before = source.read_bytes()
+
+        def cannot_list(targets: object) -> None:
+            raise OSError("access denied")
+
+        monkeypatch.setattr(files, "ensure_unlocked", cannot_list)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"^could not look for lock files \(access denied\); nothing was written$",
+        ):
+            run(songs, ccli("2"))
+        assert source.read_bytes() == before
+        assert backups(folder) == []
+
+    def test_an_arrangement_with_the_same_ccli_and_no_copyright_is_the_same(
+        self, songs: Path
+    ) -> None:
+        """When an arrangement holds the ccli but lacks the copyright, run_meta says it is the same.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 5}\n{copyright: A}\n")
+        arranged = "{title: Dolor}\n{meta: ccli 5}\n{x_arrangement: blues}\n"
+        blues = write_text(folder / "blues.cho", arranged)
+
+        # Act
+        code, said, notes = run(songs, read_details("5", "A", None))
+
+        # Assert
+        assert code == 0
+        assert said == [
+            "same     Dolor Sit.cho",
+            "same     blues.cho; copyright not added, an arrangement keeps the lines it has",
+            "nothing changed",
+        ]
+        assert notes == []
+        assert blues.read_text(encoding="utf-8") == arranged
 
 
 class TestMain:

@@ -32,9 +32,10 @@ class TestCheckValue:
         value = "Lorem [*}] Ipsum"
 
         # Act
-        check_value("the copyright", "copyright", value)
+        result = check_value("the copyright", "copyright", value)  # type: ignore[func-returns-value]
 
-        # Assert: no error was raised
+        # Assert
+        assert result is None
 
 
 class TestHeaderLines:
@@ -122,9 +123,9 @@ class TestSetHeader:
         )
 
     def test_the_short_form_is_written_long_and_indent_and_trailing_spaces_kept(self) -> None:
-        """When ccli is written short, with an indent and trailing spaces, set_header keeps both.
+        """When ccli is short, indented and trailed by spaces, set_header should write it long.
 
-        The line is written ``{meta: ccli N}`` between the same indent and spaces.
+        The indent and the trailing spaces are kept: the line is ``{meta: ccli N}`` between them.
 
         Function under test: :func:`songsheets.chordpro.set_header`
         """
@@ -215,6 +216,67 @@ class TestSetHeader:
         # Assert
         rest = "{start_of_verse}\r\nLorem\r\n{end_of_verse}\r\n"
         assert edit.text == _BOM + "{composer: Dolor}\r\n" + rest
+
+    def test_a_change_and_an_add_in_one_call(self) -> None:
+        """When ccli changes and composer is missing, set_header should do both in one call.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: ccli 1}\n{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"composer": "Dolor", "ccli": "2"}, add_missing=True)
+
+        # Assert
+        assert edit == HeaderEdit(
+            text="{title: Lorem}\n{composer: Dolor}\n{meta: ccli 2}\n{key: G}\n" + _BODY,
+            changed=("ccli",),
+            added=("composer",),
+            missing=(),
+        )
+
+    def test_a_file_whose_first_line_ends_in_cr_gets_a_cr_line(self) -> None:
+        """When the first line ending is a CR, set_header should end the new line with a CR.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\r{key: G}\r"
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\r{meta: ccli 5}\r{key: G}\r"
+
+    def test_a_byte_order_mark_stays_first_when_the_line_goes_before_a_later_field(self) -> None:
+        """When the new line goes before a first-line field, set_header should keep the mark first.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = _BOM + "{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == _BOM + "{meta: ccli 5}\n{key: G}\n" + _BODY
+
+    def test_several_leading_byte_order_marks_all_stay_first(self) -> None:
+        """When a file starts with two byte order marks, set_header should keep both first.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = _BOM + _BOM + "{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == _BOM + _BOM + "{meta: ccli 5}\n{key: G}\n" + _BODY
 
     def test_a_last_line_with_no_ending_gets_one_before_the_new_line(self) -> None:
         """When the field before is on a last line with no ending, set_header should end it first.

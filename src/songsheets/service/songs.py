@@ -136,9 +136,10 @@ def source_files(folder: Path) -> list[Path]:
     """Return every ``.cho`` in a song folder and in its version subfolders.
 
     The folder's own files come first, then each version subfolder's, each in name order. A
-    version subfolder is a folder directly in the song folder that is not on ``profile``'s
-    never-read list and is not a mashup folder (a song of its own). :func:`song_source` and
-    `sheets meta` both use this list, so they agree on where arrangements live.
+    version subfolder is a folder directly in the song folder that is not on the
+    never-read list in ``songsheets.profile`` and is not a mashup folder (a song of its own).
+    :func:`song_source` and `sheets meta` both use this list, so they agree on where
+    arrangements live.
     """
     never = {_fold(name) for name in NEVER_READ_FOLDERS}
     places = [folder] + [

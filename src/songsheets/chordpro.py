@@ -467,7 +467,7 @@ def header_lines(text: str) -> dict[str, int]:
 
     """
     parser = _parse(text)
-    parser.finish()
+    parser.finish()  # called for its checks only: it raises when the text is not a song source
     return dict(parser.field_lines)
 
 
@@ -542,8 +542,8 @@ def _insert_line(text: str, field: str, value: str) -> str:
     """Return ``text`` with ``field``'s header line added where spec rule 5 puts it.
 
     After the line of the nearest earlier field in house order; failing that, before the line
-    of the nearest later one; failing that, first in the file. A byte order mark at the start of
-    the file stays its first character.
+    of the nearest later one; failing that, first in the file. Byte order marks at the start of
+    the file stay its first characters.
     """
     lines = header_lines(text)
     place = _HOUSE_ORDER.index(field)
@@ -558,9 +558,11 @@ def _insert_line(text: str, field: str, value: str) -> str:
             pairs[index - 1][1] = ending
     else:
         index = lines[later[0]] - 1 if later else 0
-        if index == 0 and pairs[0][0].startswith(_BOM):
-            pairs[0][0] = pairs[0][0][1:]
-            new[0] = _BOM + new[0]
+        if index == 0:
+            first = pairs[0][0]
+            marks = len(first) - len(first.lstrip(_BOM))
+            pairs[0][0] = first[marks:]
+            new[0] = _BOM * marks + new[0]
     pairs.insert(index, new)
     return "".join(content + end for content, end in pairs)
 

@@ -357,7 +357,7 @@ git commit -m "feat(chordpro): make the value check public and record each heade
   changes: Mapping[str, str], *, add_missing: bool) -> HeaderEdit`. `changed`, `added` and
   `missing` list field names in house header order.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to the imports of `tests/unit/test_chordpro_header.py`:
 
@@ -564,12 +564,12 @@ class TestSetHeader:
             set_header(text, {"title": "Ipsum"}, add_missing=True)
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro_header.py -q --no-testmon`
 Expected: FAIL with `ImportError: cannot import name 'HeaderEdit'`.
 
-- [ ] **Step 3: Write `set_header`**
+- [x] **Step 3: Write `set_header`**
 
 In `src/songsheets/chordpro.py`, change the imports to:
 
@@ -734,12 +734,12 @@ def set_header(text: str, changes: Mapping[str, str], *, add_missing: bool) -> H
 Note: `{title: Lorem}` with `{title: Ipsum}` twice is refused by `read` ("appears twice"),
 which the test relies on.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_chordpro_header.py tests/unit/test_chordpro.py -q --no-testmon`
 Expected: PASS.
 
-- [ ] **Step 5: Lint and commit**
+- [x] **Step 5: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
@@ -751,6 +751,8 @@ git add src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 ```bash
 git commit -m "feat(chordpro): set copyright details in a source line by line"
 ```
+
+> **As built (`a6836e2`):** matches plan.
 
 ---
 

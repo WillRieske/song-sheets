@@ -10,7 +10,12 @@ from datetime import date
 
 import pytest
 
-from songsheets.compare import document_difference
+from songsheets.compare import (
+    CompareError,
+    document_difference,
+    format_difference,
+    refuse_footer,
+)
 from songsheets.compose.combined import SectionPart, combined_chords, combined_lyrics
 from songsheets.docx_io import (
     Document,
@@ -328,3 +333,254 @@ class TestFromBytes:
         # Assert
         assert existing.left_behind == {"headers": 1}
         assert existing == built
+
+
+TITLE = Line((Run("Lorem Ipsum", 14, bold=True),), 14, break_bold=True)
+"""A bold 14 pt title line."""
+
+BLANK = Line((Run("", 7),), 7)
+"""A blank line, 7 pt."""
+
+VERSE = Line((Run("Lorem ipsum dolor", 12),), 12)
+"""A regular 12 pt line of lyric."""
+
+
+def lines_document(*lines: Line, page: PageSetup | None = None) -> Document:
+    """Return a one-paragraph document holding ``lines``."""
+    return Document((Paragraph(lines),), page or PageSetup())
+
+
+class TestFormatDifference:
+    """Tests of :func:`songsheets.compare.format_difference`."""
+
+    def test_equal_documents_have_no_difference(self) -> None:
+        """When two documents are equal, format_difference should find nothing.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        document = lines_document(TITLE, BLANK, VERSE)
+
+        # Act & Assert
+        assert format_difference(document, document) == ()
+
+    @pytest.mark.parametrize(
+        ("changed", "expected"),
+        [
+            (
+                Line((Run("Lorem ipsum dolor", 12, bold=True),), 12),
+                "line 3: bold 12 pt, break regular 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ipsum dolor", 12, italic=True),), 12),
+                "line 3: italic 12 pt, break regular 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ipsum dolor", 14),), 12),
+                "line 3: regular 14 pt, break regular 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ipsum dolor", 12, font="Segoe UI Symbol"),), 12),
+                "line 3: regular 12 pt in Segoe UI Symbol, break regular 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ipsum dolor", 12),), 7),
+                "line 3: regular 12 pt, break regular 7 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ipsum dolor", 12),), 12, break_bold=True),
+                "line 3: regular 12 pt, break bold 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ipsum dolor", 12),), 12, break_italic=True),
+                "line 3: regular 12 pt, break italic 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
+                Line((Run("Lorem ", 12, bold=True), Run("ipsum dolor", 12)), 12),
+                "line 3: bold 12 pt, regular 12 pt, break regular 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+        ],
+        ids=[
+            "bold",
+            "italic",
+            "size",
+            "font",
+            "break size",
+            "break bold",
+            "break italic",
+            "two formats",
+        ],
+    )
+    def test_a_changed_line_is_named(self, changed: Line, expected: str) -> None:
+        """When one line is set differently, format_difference should name it and both formats.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = lines_document(TITLE, BLANK, changed)
+        built = lines_document(TITLE, BLANK, VERSE)
+
+        # Act & Assert
+        assert format_difference(existing, built) == (expected,)
+
+    def test_a_blank_line_is_described_by_its_break(self) -> None:
+        """When a spacer's break differs, format_difference should call it a blank line.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = lines_document(TITLE, Line((Run("", 6),), 6), VERSE)
+        built = lines_document(TITLE, BLANK, VERSE)
+
+        # Act & Assert
+        assert format_difference(existing, built) == (
+            "line 2: blank line (6 pt) in your file, blank line (7 pt) in this build",
+        )
+
+    def test_a_blank_line_that_differs_only_in_bold_says_so(self) -> None:
+        """When a spacer's break is bold, format_difference should say so, not repeat itself.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = lines_document(TITLE, Line((Run("", 7),), 7, break_bold=True), VERSE)
+        built = lines_document(TITLE, BLANK, VERSE)
+
+        # Act & Assert
+        assert format_difference(existing, built) == (
+            "line 2: blank line (bold 7 pt) in your file, blank line (7 pt) in this build",
+        )
+
+    def test_lines_split_differently_are_said_once(self) -> None:
+        """When the two have different numbers of lines, format_difference should say so once.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = lines_document(TITLE, BLANK, BLANK, VERSE)
+        built = lines_document(TITLE, BLANK, VERSE)
+
+        # Act & Assert
+        assert format_difference(existing, built) == (
+            "the lines are split differently (4 lines in your file, 3 in this build)",
+        )
+
+    def test_runs_split_differently_and_spaces_of_another_size_are_no_difference(self) -> None:
+        """When only run splits or space sizes differ, format_difference should find nothing.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = lines_document(
+            Line((Run("G", 12, bold=True), Run("   ", 8, bold=True), Run("C", 12, bold=True)), 12),
+            Line((Run("Lorem ", 12), Run("ipsum", 12)), 12),
+        )
+        built = lines_document(
+            Line((Run("G", 12, bold=True), Run("  ", 12, bold=True), Run("C", 12, bold=True)), 12),
+            Line((Run("Lorem ipsum", 12),), 12),
+        )
+
+        # Act & Assert
+        assert format_difference(existing, built) == ()
+
+    @pytest.mark.parametrize(
+        "spaced",
+        [Paragraph((TITLE,), spacing_after=160), Paragraph((TITLE,), line_spacing=276)],
+        ids=["spacing after", "line spacing"],
+    )
+    def test_paragraph_spacing_and_column_breaks(self, spaced: Paragraph) -> None:
+        """When a paragraph's spacing or column break differs, format_difference should name it.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        built = Document(
+            (Paragraph((TITLE,)), Paragraph((VERSE,), column_break_before=True)), PageSetup()
+        )
+        existing = Document((spaced, Paragraph((VERSE,))), PageSetup())
+
+        # Act & Assert
+        assert format_difference(existing, built) == (
+            "paragraph 1: the spacing differs",
+            "paragraph 2: a column break differs",
+        )
+
+    def test_paragraphs_split_differently_are_said_once(self) -> None:
+        """When the paragraphs are split differently, format_difference should say so once.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = Document((Paragraph((TITLE,)), Paragraph((VERSE,))), PageSetup())
+        built = Document((Paragraph((TITLE, VERSE)),), PageSetup())
+
+        # Act & Assert
+        assert format_difference(existing, built) == ("the paragraphs are split differently",)
+
+    def test_page_setup_and_footer(self) -> None:
+        """When the page setup or footer differs, format_difference should say each once.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        built = lines_document(TITLE)
+        existing = replace(
+            lines_document(TITLE, page=PageSetup(margin_top=720)),
+            footer=Footer(center=(Run("Lorem", 8),), page_number_size=None),
+        )
+
+        # Act & Assert
+        assert format_difference(existing, built) == (
+            "the page setup differs",
+            "the page footer differs",
+        )
+
+    def test_a_footer_page_number_size_alone_is_a_difference(self) -> None:
+        """When only the footer's page number size differs, format_difference should say so.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        built = replace(
+            lines_document(TITLE), footer=Footer(center=(Run("Lorem", 8),), page_number_size=8)
+        )
+        existing = replace(
+            lines_document(TITLE), footer=Footer(center=(Run("Lorem", 8),), page_number_size=None)
+        )
+
+        # Act & Assert
+        assert format_difference(existing, built) == ("the page footer differs",)
+
+
+class TestRefuseFooter:
+    """Tests of :func:`songsheets.compare.refuse_footer`."""
+
+    def test_a_footer_is_refused_by_name(self) -> None:
+        """When a document has a page footer, refuse_footer should refuse it, naming the file.
+
+        Function under test: :func:`songsheets.compare.refuse_footer`
+        """
+        # Arrange
+        document = replace(
+            lines_document(TITLE), footer=Footer(center=(Run("Lorem", 8),), page_number_size=None)
+        )
+
+        # Act & Assert
+        with pytest.raises(CompareError, match=r"^Lorem\.docx: a file with a page footer"):
+            refuse_footer(document, "Lorem.docx")
+
+    def test_no_footer_is_accepted(self) -> None:
+        """When a document has no page footer, refuse_footer should accept it.
+
+        Function under test: :func:`songsheets.compare.refuse_footer`
+        """
+        # Arrange, Act & Assert
+        refuse_footer(lines_document(TITLE), "Lorem.docx")

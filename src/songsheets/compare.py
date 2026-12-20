@@ -10,10 +10,11 @@ chords and is compared by its lines alone, with no rendering.
 Nothing here renders or writes a file; ``compare_files`` reads the two files it is given. No
 message quotes more than the first two words of a line (spec section 7.1).
 
-``_text_of``, ``_plain_runs_bold``, ``_is_chord``, ``_REPEAT_COUNT`` and ``_chords_only``
-deliberately repeat small private helpers of ``songsheets.check`` (its ``_text_of``,
-``_is_bold_line`` and ``_is_regular_line``, ``_is_chord``, and the repeat-count rule of
-``is_chord_only``), because ``check`` keeps them private; they must judge a line the same way.
+``_text_of``, ``_plain_runs_bold``, ``_is_chord``, ``_REPEAT_COUNT``, ``_chords_only`` and
+``_HOUSE_FONT`` deliberately repeat small private helpers of ``songsheets.check`` (its
+``_text_of``, ``_is_bold_line`` and ``_is_regular_line``, ``_is_chord``, the repeat-count rule
+of ``is_chord_only``, and its own ``_HOUSE_FONT``), because ``check`` keeps them private; they
+must judge a line the same way.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from songsheets import chords, docx_io, profile
-from songsheets.check import is_label, line_place, looks_like_label, numbered_lines
+from songsheets.check import Format, is_label, line_place, looks_like_label, numbered_lines
 from songsheets.docx_io import Document, DocxError, Line, PageSetup, from_bytes
 from songsheets.render.positions import Page
 
@@ -127,7 +128,7 @@ class _Columns:
         return self.first + min(max(index, 0), self.count - 1) * self.pitch
 
 
-def _refuse_footer(document: Document, name: str) -> None:
+def refuse_footer(document: Document, name: str) -> None:
     """Refuse a file with a page footer, which is a combined file and cannot be compared yet.
 
     Raises:
@@ -289,7 +290,7 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
             or ``pages`` are not this document's characters.
 
     """
-    _refuse_footer(document, name)
+    refuse_footer(document, name)
     lines = numbered_lines(document)
     lefts = _line_lefts(document, pages, name)
     rows: list[Row] = []
@@ -572,6 +573,87 @@ def document_difference(existing: Document, built: Document) -> Difference:
     return Difference(False, tuple(lines))
 
 
+_HOUSE_FONT = "Arial"  # the font Run defaults to; repeats the private one in check
+_LineFormat = tuple[tuple[tuple[float, bool, bool, bool, str], ...], float, bool, bool]
+
+
+def _line_format(line: Line) -> _LineFormat:
+    """Return how a line is set: its worded runs' formats (equal neighbours merged), its break.
+
+    A run of spaces only is left out: spaces only position text (spec of 2026-12-20,
+    section 4), and a chart's positions are judged by the drawn comparison.
+    """
+    formats: list[tuple[float, bool, bool, bool, str]] = []
+    for run in line.runs:
+        if not run.text.strip(" "):
+            continue
+        found = (run.size, run.bold, run.italic, run.superscript, run.font)
+        if not formats or formats[-1] != found:
+            formats.append(found)
+    return tuple(formats), line.break_size, line.break_bold, line.break_italic
+
+
+def _describe_line(found: _LineFormat) -> str:
+    """Name a line's format: ``bold 12 pt, break regular 12 pt`` or ``blank line (7 pt)``.
+
+    A blank line is described by its break alone, with ``bold`` or ``italic`` in front when
+    the break has them (``blank line (bold 7 pt)``), so two blank lines that differ only
+    there are not described alike.
+    """
+    formats, size, bold, italic = found
+    if not formats:
+        look = Format(size, bold, italic).describe().removeprefix("regular ")
+        return f"blank line ({look})"
+    named = [
+        Format(run_size, run_bold, run_italic, superscript).describe()
+        + ("" if font == _HOUSE_FONT else f" in {font}")
+        for run_size, run_bold, run_italic, superscript, font in formats
+    ]
+    return f"{', '.join(named)}, break {Format(size, bold, italic).describe()}"
+
+
+def format_difference(existing: Document, built: Document) -> tuple[str, ...]:
+    """Return each way ``existing`` is set differently from ``built``; empty when none is.
+
+    Called once the words (and a chart's chords) are found the same (spec of 2026-12-20,
+    section 4). Lines are paired by number when both have as many, blank lines included;
+    paragraphs likewise; then the page setup and the footer. ``N`` in ``line N`` counts the
+    existing file's lines, and ``paragraph N`` its paragraphs, both from 1.
+    """
+    found: list[str] = []
+    old_lines, new_lines = numbered_lines(existing), numbered_lines(built)
+    if len(old_lines) != len(new_lines):
+        found.append(
+            f"the lines are split differently ({len(old_lines)} lines in your file, "
+            f"{len(new_lines)} in this build)"
+        )
+    else:
+        for old, new in zip(old_lines, new_lines, strict=True):
+            mine, theirs = _line_format(old.line), _line_format(new.line)
+            if mine != theirs:
+                found.append(
+                    f"line {old.number}: {_describe_line(mine)} in your file, "
+                    f"{_describe_line(theirs)} in this build"
+                )
+    if len(existing.paragraphs) != len(built.paragraphs):
+        found.append("the paragraphs are split differently")
+    else:
+        pairs = zip(existing.paragraphs, built.paragraphs, strict=True)
+        for number, (old_paragraph, new_paragraph) in enumerate(pairs, start=1):
+            if (old_paragraph.line_spacing, old_paragraph.spacing_after) != (
+                new_paragraph.line_spacing,
+                new_paragraph.spacing_after,
+            ):
+                found.append(f"paragraph {number}: the spacing differs")
+            if old_paragraph.column_break_before != new_paragraph.column_break_before:
+                found.append(f"paragraph {number}: a column break differs")
+    if existing.page != built.page:
+        found.append("the page setup differs")
+    if existing.footer != built.footer:
+        found.append(_FOOTER)
+    return tuple(found)
+
+
 def _read(path: Path) -> tuple[bytes, Document]:
     """Read one file and return its bytes and the Word document they hold.
 
@@ -629,8 +711,8 @@ def compare_files(
         return Comparison()
     if not chart:
         return compare_rows(text_rows(old), text_rows(new))
-    _refuse_footer(old, str(reference))
-    _refuse_footer(new, str(sheet))
+    refuse_footer(old, str(reference))
+    refuse_footer(new, str(sheet))
     return compare_rows(
         chart_rows(old, draw(reference), str(reference)),
         chart_rows(new, draw(sheet), str(sheet)),

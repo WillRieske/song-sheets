@@ -3,6 +3,7 @@
 import pytest
 
 from songsheets.profile import CCLI_LICENSE_ENV
+from tests.build_tree import sample_songs  # noqa: F401  (a fixture shared by build tests)
 from tests.compose_helpers import LICENSE
 from tests.drawing_helpers import draws  # noqa: F401  (a fixture shared by command tests)
 

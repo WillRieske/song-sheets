@@ -1,11 +1,15 @@
-"""A Lorem Songs folder for the `sheets build` tests."""
+"""A Lorem Songs folder for the `sheets build` tests, and a stand-in for LibreOffice."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
+from songsheets.docx_io import read_docx
+from songsheets.render import Page
+from tests.compare_helpers import drawn
 from tests.docx_helpers import FIXTURES
 from tests.service_tree import make_songs_tree, write_source
 
@@ -33,3 +37,8 @@ def write_song(songs: Path, folder: str, *body: str, name: str | None = None) ->
 def sample_songs(tmp_path: Path) -> Path:
     """A Lorem Songs folder whose ``Lorem Ipsum`` folder holds the Lorem sample source."""
     return songs_with_sample(tmp_path)
+
+
+def fake_draw(path: Path) -> Sequence[Page]:
+    """Draw a Word file where the font widths put each character, without LibreOffice."""
+    return drawn(read_docx(path))

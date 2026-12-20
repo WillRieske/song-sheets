@@ -563,11 +563,14 @@ LibreOffice draws it, and says so, when OnlyOffice is missing). When neither giv
 it warns, naming the file, `no page count (OnlyOffice and LibreOffice gave none)`; the files
 are still written and the run still succeeds.
 
-**Names for new files.** A new chart takes the name the folder's existing charts start with
-(`Lorem Ipsum - #.docx` in `Lorem Ipsum Dolor Sit Amet`); where the folder has no
-chart to follow, the folder's name. Only that first part, the text before ` - `, comes
-from the folder's files; what follows it is fixed by the rules document and decision D7
-(`<Song> - #`, `<Song> - G`, `<Song> - D,E`, `<Song> - lyrics`, `<Song> - lyrics (congregation sheet)`), whatever the
+**Names for new files.** A new sheet takes the name the folder's existing charts or lyrics
+sheets start with (`Lorem Ipsum - #.docx` in `Lorem Ipsum Dolor Sit Amet`): the start is
+taken from the most recently saved of them, split at its last ` - `. In a version subfolder
+with none, it is the song folder's; where there is none to follow, the folder's name (never
+a version subfolder's; decision B7 of the 2026-12-20 spec, `sheet_names.name_start`). Only
+that first part, the text before the last ` - `, comes from the folder's files; what follows
+it is fixed by the rules document and decision D7 (`<Song> - #`, `<Song> - G`,
+`<Song> - D,E`, `<Song> - lyrics`, `<Song> - lyrics (congregation sheet)`), whatever the
 older files in the folder are called. The song source is always named after the folder. A
 variant note goes in parentheses after the key, `#` or `lyrics`, as the rules document
 says (5): an arrangement gives `- G (blues).docx`, and skipped sections are listed
@@ -576,8 +579,6 @@ parentheses, separated by commas, always in the order arrangement, skipped secti
 print: `- G (blues, no bridge, large print).docx`, `- # (large print).docx`,
 `- lyrics (blues, no bridge).docx`. The congregation sheet's own note comes first:
 `- lyrics (congregation sheet, no bridge).docx`.
-The first part comes from the most recently saved chart or lyrics sheet in the folder, split
-at its last ` - `.
 
 Where two files in a folder were saved at the same time to the second, "the most recently
 saved" is the one whose name comes later in alphabetical order, so the choice is the same
@@ -1362,8 +1363,8 @@ charts that had a superscript flat sign were changed the same day.
 "PPT" was a habit from an earlier church, not part of the generic format. New slide sheets are
 `<Song> - lyrics.docx`; new congregation sheets are `<Song> - lyrics (congregation sheet).docx`.
 Existing files keep their names, so `build` must still check for an old congregation sheet
-already called `- lyrics.docx` before writing. (2026-12-20: `build` no longer tells the kinds apart by
-content; see the 2026-12-20 spec, decision B3.)
+already called `- lyrics.docx` before writing. (2026-12-20: `build` no longer tells the
+kinds apart by content; see the 2026-12-20 spec, decision B3.)
 
 | Option | Leads to |
 |---|---|
@@ -2199,7 +2200,7 @@ mistakes made on 2026-12-05.
 | `build --lyrics` on a Lorem source with chords, `[*cresc.]`, a chord-only line, a cue after a label and an instrumental note | words only: no chord, annotation, chord-only line, cue or instrumental note on the sheet |
 | Lorem source built with `--key Bb`, `--key F#` and `--key E` | every uncrowded chord within 0.8 pt of its syllable in each, chords with sharps, flats and superscripts included |
 | `build --large-print --key G` on a Lorem source with one line too wide at 14 pt | body text 14 pt; laid out again from the source, not scaled from the regular chart; the wide line cut by section 5 rule 6 and each half laid out again; every chord within 0.8 pt of its syllable, the same allowance as at 12 pt (waits for build step 7; refused until then) |
-| Rendered positions (acceptance test, section 5 rule 7): a Lorem chart with sharps, flats, superscripts, a fine space, a spread and a spaced hyphen, built, rendered in LibreOffice, positions read from the PDF | every chord's rendered start is within 0.8 pt of its syllable's rendered start. Against a hand-made sample the same code allows 2.5 pt and lists every chord over 0.8 pt |
+| Rendered positions (acceptance test, section 5 rule 7): a Lorem chart with sharps, flats, superscripts, a fine space, a spread and a spaced hyphen, built, rendered in LibreOffice, positions read from the PDF | every chord's rendered start is within 0.8 pt of its syllable's rendered start, except the chords pinned in the samples row above (`DRAWN_MISSES`). Against a hand-made sample the same code allows 2.5 pt and lists every chord over 0.8 pt |
 | `build --numbers` on a Lorem source in C that holds a `Bb` chord (a flat 7) | the flat sign is U+266D in Segoe UI Symbol, full size (not superscript); its width is read from that font; chords after it on the line are within 0.8 pt of their syllables |
 | `{capo: 2}` in a source | the built chart is the same as without it; the directive is written back unchanged |
 | `{comment_italic: instrumental: organ, last two lines of Bridge}`, built | `instrumental:` and `Bridge` bold italic; the rest italic, not bold (rules document 2.7) |

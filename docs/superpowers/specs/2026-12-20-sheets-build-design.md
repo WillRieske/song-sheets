@@ -392,10 +392,11 @@ change; a test pins that the new fixture passes `sheets check`.
     source line's text before the chord (counted from 0), so the syllable's left edge is
     `row.letters[n]`. The chord passes when `abs(mark.left - row.letters[n]) <=
     profile.ALLOWANCE`.
-  - Left out, and listed by the test by source line and chord name: chords the build's own
-    notes report as not placed within the allowance (crowded, decisions D9 and D24). The
-    plan makes the notes say which lyric line (by section and line number) a chord is on, if
-    they do not today, so the test can match them.
+  - Chords the build's own notes report as not placed within the allowance (crowded,
+    decisions D9 and D24) are not compared. As built (2026-12-20), neither tested source
+    builds such a note, so the test asserts `notes == ()` instead of leaving chords out and
+    listing them; a later source with crowded chords needs the test changed to skip the
+    chords its notes list, matched by lyric line (section and line number).
   - The key-change chart of parent 12.4 (`--key G,A`, only the last chorus after
     `{key: A}`) is checked the same way.
 - **Chords after the last word (decision B2).** Not placed differently. The known exception

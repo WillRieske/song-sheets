@@ -24,9 +24,11 @@ documents what Task 9 found).
 **Tech Stack:** Python 3.12, uv, pytest (with xdist groups and testmon), ruff, mypy,
 import-linter; LibreOffice and Ghostscript for the render tests.
 
-**Spec:** `docs/superpowers/specs/2026-12-20-sheets-build-design.md` (this plan's design;
+**Spec:** `2026-12-20-sheets-build-design.md` (this plan's design;
 section numbers below are its sections unless "parent" is said). Parent spec:
-`docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`.
+`2026-11-21-song-sheet-tooling-design.md`.
+
+**Status:** implemented 2026-12-20
 
 ## Global Constraints
 
@@ -4992,7 +4994,8 @@ Written with the plan; the generated Divergence index below records only as-buil
   chords and leaving them out (spec section 6): the tested sources build with no placement
   note, so no chord is left out, and the plan does not change the notes to name their line
   (spec section 6 allowed that change only "if they do not today" and if needed). A later
-  source with crowded chords needs the test to skip the chords `notes` lists.
+  source with crowded chords needs the test to skip the chords `notes` lists. The assertion
+  carries a message naming spec section 6, and spec section 6 now says the same.
 - Task 9 pins any chord of the sample it cannot make sit within 0.8 pt (`DRAWN_MISSES`,
   outcome B), as the spec's samples row pinned the numbers sample's two chords; the follow-up
   is named in the task report and in parent 12.4.

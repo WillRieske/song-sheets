@@ -9,11 +9,20 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from songsheets.commands import Command, CommandError, check, hymnal_index, paragraphs, service
+from songsheets.commands import (
+    Command,
+    CommandError,
+    check,
+    hymnal_index,
+    meta,
+    paragraphs,
+    service,
+)
 
 COMMANDS: tuple[Command, ...] = (
     check.COMMAND,
     paragraphs.COMMAND,
+    meta.COMMAND,
     service.COMMAND,
     hymnal_index.COMMAND,
 )

@@ -17,6 +17,7 @@ from songsheets.service.songs import (
     find_variant_chart,
     song_folders,
     song_source,
+    source_files,
 )
 from tests.service_tree import SONG_FOLDERS, make_songs_tree, write_source
 
@@ -346,3 +347,31 @@ class TestFindVariantChart:
             r"Lorem - D alt\. 2\.docx$",
         ):
             find_variant_chart(folder, "alt. 2")
+
+
+class TestSourceFiles:
+    """Tests of :func:`songsheets.service.songs.source_files`."""
+
+    def test_sources_in_the_folder_and_version_subfolders_only(self, songs: Path) -> None:
+        """When a song folder holds sources in several places, source_files should list them.
+
+        It lists the folder's own and its version subfolders', not a mashup's or ``_backups``'.
+        The folder's own come in the case-blind order ``Path`` sorting gives on Windows.
+
+        Function under test: :func:`songsheets.service.songs.source_files`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_source(folder, "blues", "blues")
+        write_source(folder / "Lorem version", "lorem", "Lorem version")
+        write_source(folder / "_backups", "Dolor Sit 2026-12-20")
+
+        # Act
+        found = source_files(folder)
+
+        # Assert
+        assert [path.relative_to(folder).as_posix() for path in found] == [
+            "blues.cho",
+            "Dolor Sit.cho",
+            "Lorem version/lorem.cho",
+        ]

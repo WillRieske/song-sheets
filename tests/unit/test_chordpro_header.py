@@ -1,0 +1,355 @@
+"""Unit tests for the header editing in songsheets.chordpro (`sheets meta` spec section 4)."""
+
+from __future__ import annotations
+
+import pytest
+
+from songsheets.chordpro import ChordProError, HeaderEdit, check_value, header_lines, set_header
+
+
+class TestCheckValue:
+    """Tests of :func:`songsheets.chordpro.check_value`."""
+
+    @pytest.mark.parametrize("value", ["Lorem\nIpsum", " Lorem", "Lorem ", "Lorem } Ipsum"])
+    def test_a_value_that_would_not_read_back_is_refused(self, value: str) -> None:
+        """When a value has a line break, padding or a bare brace, check_value should raise.
+
+        Function under test: :func:`songsheets.chordpro.check_value`
+        """
+        # Arrange
+        what = "the copyright"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="the copyright"):
+            check_value(what, "copyright", value)
+
+    def test_a_brace_inside_square_brackets_is_accepted(self) -> None:
+        """When a ``}`` sits inside square brackets, check_value should accept the value.
+
+        Function under test: :func:`songsheets.chordpro.check_value`
+        """
+        # Arrange
+        value = "Lorem [*}] Ipsum"
+
+        # Act
+        result = check_value("the copyright", "copyright", value)  # type: ignore[func-returns-value]
+
+        # Assert
+        assert result is None
+
+
+class TestHeaderLines:
+    """Tests of :func:`songsheets.chordpro.header_lines`."""
+
+    def test_each_header_field_is_given_its_line(self) -> None:
+        """When a source has header lines, header_lines should give each field's line number.
+
+        Function under test: :func:`songsheets.chordpro.header_lines`
+        """
+        # Arrange
+        text = (
+            "{title: Lorem}\n"
+            "# a note\n"
+            "{ccli: 1234}\n"
+            "{key: G}\n"
+            "\n"
+            "{start_of_verse}\n"
+            "Lorem ipsum\n"
+            "{end_of_verse}\n"
+            "\n"
+            "{key: A}\n"
+            "{start_of_chorus}\n"
+            "Dolor sit\n"
+            "{end_of_chorus}\n"
+        )
+
+        # Act
+        lines = header_lines(text)
+
+        # Assert
+        assert lines == {"title": 1, "ccli": 3, "key": 4}
+
+    def test_a_meta_ccli_line_and_mixed_line_endings_count_as_read_counts(self) -> None:
+        """When lines end in CR, CRLF and LF, header_lines should number them as read does.
+
+        A commented ``#{copyright}`` line is not the copyright's line.
+
+        Function under test: :func:`songsheets.chordpro.header_lines`
+        """
+        # Arrange
+        text = "{title: Lorem}\r#{copyright: Ipsum}\r\n  {meta: ccli 99}\n{composer: Dolor}"
+
+        # Act
+        lines = header_lines(text)
+
+        # Assert
+        assert lines == {"title": 1, "ccli": 3, "composer": 4}
+
+    def test_a_text_that_does_not_read_is_refused(self) -> None:
+        """When the text is not a song source, header_lines should raise the reader's error.
+
+        Function under test: :func:`songsheets.chordpro.header_lines`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{start_of_verse}\nLorem\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="line 2"):
+            header_lines(text)
+
+
+_BOM = chr(0xFEFF)
+
+_BODY = "\n{start_of_verse}\nLorem ipsum\n{end_of_verse}\n"
+
+
+class TestSetHeader:
+    """Tests of :func:`songsheets.chordpro.set_header`."""
+
+    def test_only_the_changed_line_differs(self) -> None:
+        """When ccli alone changes, set_header should leave every other byte the same.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\r\n# kept\r\n{meta: ccli 7654321}\r\n\r\n{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "1234567"}, add_missing=True)
+
+        # Assert
+        assert edit == HeaderEdit(
+            text=text.replace("7654321", "1234567"), changed=("ccli",), added=(), missing=()
+        )
+
+    def test_the_short_form_is_written_long_and_indent_and_trailing_spaces_kept(self) -> None:
+        """When ccli is short, indented and trailed by spaces, set_header should write it long.
+
+        The indent and the trailing spaces are kept: the line is ``{meta: ccli N}`` between them.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n  {ccli: 1}  \n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "2"}, add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n  {meta: ccli 2}  \n" + _BODY
+
+    def test_a_line_already_holding_the_value_is_left_as_written(self) -> None:
+        """When the value is already there, set_header should change nothing.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{ccli: 1234567}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "1234567"}, add_missing=True)
+
+        # Assert
+        assert edit == HeaderEdit(text=text, changed=(), added=(), missing=())
+
+    def test_a_commented_line_is_not_changed(self) -> None:
+        """When a ``#{copyright}`` comment is the only copyright, set_header should add one.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n#{copyright: Old}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"copyright": "Ipsum"}, add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{copyright: Ipsum}\n#{copyright: Old}\n" + _BODY
+        assert edit.added == ("copyright",)
+
+    def test_two_fields_are_added_in_house_order_after_the_title(self) -> None:
+        """When composer and copyright are both missing, set_header should add both after the title.
+
+        Composer goes first, as in the house header order.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"copyright": "Ipsum", "composer": "Dolor"}, add_missing=True)
+
+        # Assert
+        assert edit.text == (
+            "{title: Lorem}\n{composer: Dolor}\n{copyright: Ipsum}\n{key: G}\n" + _BODY
+        )
+        assert edit.added == ("composer", "copyright")
+
+    def test_with_no_earlier_field_the_line_goes_before_the_next_one(self) -> None:
+        """When no field before ccli is there, set_header should put it before the key line.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{x_slides: 2}\n{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == "{x_slides: 2}\n{meta: ccli 5}\n{key: G}\n" + _BODY
+
+    def test_with_no_header_field_the_line_goes_first_after_the_byte_order_mark(self) -> None:
+        """When the file has no header field, set_header should put the new line first.
+
+        A byte order mark stays the file's first character.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = _BOM + "{start_of_verse}\r\nLorem\r\n{end_of_verse}\r\n"
+
+        # Act
+        edit = set_header(text, {"composer": "Dolor"}, add_missing=True)
+
+        # Assert
+        rest = "{start_of_verse}\r\nLorem\r\n{end_of_verse}\r\n"
+        assert edit.text == _BOM + "{composer: Dolor}\r\n" + rest
+
+    def test_a_change_and_an_add_in_one_call(self) -> None:
+        """When ccli changes and composer is missing, set_header should do both in one call.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: ccli 1}\n{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"composer": "Dolor", "ccli": "2"}, add_missing=True)
+
+        # Assert
+        assert edit == HeaderEdit(
+            text="{title: Lorem}\n{composer: Dolor}\n{meta: ccli 2}\n{key: G}\n" + _BODY,
+            changed=("ccli",),
+            added=("composer",),
+            missing=(),
+        )
+
+    def test_a_file_whose_first_line_ends_in_cr_gets_a_cr_line(self) -> None:
+        """When the first line ending is a CR, set_header should end the new line with a CR.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\r{key: G}\r"
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\r{meta: ccli 5}\r{key: G}\r"
+
+    def test_a_byte_order_mark_stays_first_when_the_line_goes_before_a_later_field(self) -> None:
+        """When the new line goes before a first-line field, set_header should keep the mark first.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = _BOM + "{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == _BOM + "{meta: ccli 5}\n{key: G}\n" + _BODY
+
+    def test_several_leading_byte_order_marks_all_stay_first(self) -> None:
+        """When a file starts with two byte order marks, set_header should keep both first.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = _BOM + _BOM + "{key: G}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "5"}, add_missing=True)
+
+        # Assert
+        assert edit.text == _BOM + _BOM + "{meta: ccli 5}\n{key: G}\n" + _BODY
+
+    def test_a_last_line_with_no_ending_gets_one_before_the_new_line(self) -> None:
+        """When the field before is on a last line with no ending, set_header should end it first.
+
+        The new line is added after the ending it gives that line.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}"
+
+        # Act
+        edit = set_header(text, {"composer": "Dolor"}, add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{composer: Dolor}\n"
+
+    def test_without_add_missing_a_missing_field_is_reported(self) -> None:
+        """When add_missing is false, set_header should change what is there and name the rest.
+
+        A field with no line is listed as missing and not added.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{copyright: Old}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"ccli": "5", "copyright": "Ipsum"}, add_missing=False)
+
+        # Assert
+        assert edit == HeaderEdit(
+            text="{title: Lorem}\n{copyright: Ipsum}\n" + _BODY,
+            changed=("copyright",),
+            added=(),
+            missing=("ccli",),
+        )
+
+    @pytest.mark.parametrize("separator", [chr(0x2028), chr(0x85)])
+    def test_a_unicode_line_separator_does_not_split_a_line(self, separator: str) -> None:
+        """When a value holds a Unicode line separator, set_header should keep it on its line.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = f"{{title: Lorem{separator}Ipsum}}\n{{copyright: Old}}\n" + _BODY
+
+        # Act
+        edit = set_header(text, {"copyright": "New"}, add_missing=True)
+
+        # Assert
+        assert edit.text == f"{{title: Lorem{separator}Ipsum}}\n{{copyright: New}}\n" + _BODY
+
+    def test_a_text_that_does_not_read_is_refused(self) -> None:
+        """When the text is not a song source, set_header should raise the reader's error.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{title: Ipsum}\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="line 2"):
+            set_header(text, {"ccli": "1"}, add_missing=True)
+
+    def test_a_field_it_does_not_set_is_refused(self) -> None:
+        """When asked to set the title, set_header should raise ValueError.
+
+        Function under test: :func:`songsheets.chordpro.set_header`
+        """
+        # Arrange
+        text = "{title: Lorem}\n"
+
+        # Act / Assert
+        with pytest.raises(ValueError, match="title"):
+            set_header(text, {"title": "Ipsum"}, add_missing=True)

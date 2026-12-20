@@ -100,3 +100,9 @@ e1c5009 Task 4: 111 passed (compose packet/chart)
 d7bb9bc Task 5: 97 passed (test_compose_roadmap.py)
 974ca88 Task 6: 127 passed (service command build/write)
 e465472 Task 7: docs; markdownlint clean
+4842795 Task 1 (8af924d): 269 passed in task files
+a366239 Task 2 (a6836e2): 282 passed in task files
+eccf57b Task 3 (6181c4c): 43 passed in task files
+87472c4 Task 4 (39d0ca9): 23 passed in task files
+cc8daf7 Task 5 (f11ac68): 51 passed in task files
+ec74d73 Task 6 (ec74d73): docs; markdownlint clean. Plan end: 4750 passed; ruff, format, mypy, lint-imports clean

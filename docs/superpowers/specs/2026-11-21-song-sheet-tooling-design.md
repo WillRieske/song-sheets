@@ -1,10 +1,10 @@
 # Song sheet tooling: design spec
 
-**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The chart comparison and `sheets check --against`, `--all` and `--pages` are built (2026-12-10). Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
+**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The chart comparison and `sheets check --against`, `--all` and `--pages` are built (2026-12-10). `sheets build` is built (2026-12-20). Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
 
 <!-- organize-docs: pinned -->
 
-<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md -->
+<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md, 2026-12-20-song-sheets-build.md -->
 
 ## Summary
 
@@ -47,7 +47,7 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 | **Numbers chart** | A chart written in Nashville numbers (1, 4, 5, 6m) instead of letter chords, so it works in any key. |
 | **Keyed chart** | A chart in letter chords for one key, or two keys when the song changes key. |
 | **Lyrics sheet** | Words only, cut into slide-sized blocks, for whoever builds the slides (`- lyrics.docx`; older files, from the user's earlier church, say "PPT lyrics"). Also called the slide lyrics sheet. |
-| **Congregation lyrics sheet** | Words only, every section once with choruses bold, for the congregation to read from (rules document 3.2). |
+| **Congregation lyrics sheet** | Words only, every section once, the chorus in regular type like a verse, for the congregation to read from (rules document 3.2). |
 | **Combined chords file** | One document for a service: readings and every song's chart in order (`11-22-26 chords.docx`). |
 | **Combined lyrics file** | The same for the slides: readings and every song's words, no chords. |
 | **Written record** | `_backups/written.json`: the SHA-256 of each combined file the tool last wrote (section 7.2). |
@@ -220,7 +220,7 @@ How each part of the house format is written:
 | Road map | `{x_roadmap}` (no standard directive exists). It also sets the order of the slide lyrics sheet (below) |
 | Tempo, time | `{tempo}`, `{time}` |
 | Capo | Not in the source: a capo belongs to a Sunday, so it is the `capo N` option of the service description (section 4.4). A `{capo}` already in a file is kept for other apps and changes no build |
-| Chorus | `{start_of_chorus}` ... `{end_of_chorus}`; bold on lyrics sheets. Labels of the chorus family (`Chorus 1`, `Chorus 2`, `Chorus*`) keep their label: `{start_of_chorus: Chorus 2}`. A bare `{start_of_chorus}` is the section named `Chorus`. `Refrain` is a chorus too, a lesser-used label, written `{start_of_chorus: Refrain}` and printed as `Refrain` |
+| Chorus | `{start_of_chorus}` ... `{end_of_chorus}`; bold on the slide lyrics sheet only. Labels of the chorus family (`Chorus 1`, `Chorus 2`, `Chorus*`) keep their label: `{start_of_chorus: Chorus 2}`. A bare `{start_of_chorus}` is the section named `Chorus`. `Refrain` is a chorus too, a lesser-used label, written `{start_of_chorus: Refrain}` and printed as `Refrain` |
 | Bridge | `{start_of_bridge}` ... `{end_of_bridge}`; `Bridge 2` keeps its label the same way, and a bare `{start_of_bridge}` is named `Bridge` |
 | A reading inside the song | `{start_of_verse: Reading}` ... `{end_of_verse}`. `Reading` is a known label of a kind of its own: import and `check` do not report it, it is never repeated, and it is printed in regular type (the road map token `R`, below). It carries no chords: a chart prints the label and the text in regular type, like a reading in a combined file, and the congregation lyrics sheet prints it in its place between the sections. A chord written inside a `Reading` section is an error naming the line |
 | Verse 1, Intro, Ending, Pre-Chorus, Interlude, Outro, Tag, Instrumental | `{start_of_verse: <label>}` ... `{end_of_verse}`; the label is printed as written. A label outside the rules document's list (2.3), such as `Turn`, is imported and printed as written, and `check` reports it |
@@ -235,7 +235,7 @@ How each part of the house format is written:
 | Intro, outro or instrumental passage (rules 2.7) | Import keeps the form the chart has. A label line followed by chord lines is a section: `{start_of_verse: Intro}` with its chord-only lines. A one-line italic note stays a note: `{comment_italic: instrumental: organ, last two lines of Bridge}`; the build bolds the label before the colon and any section name, which is any word or words equal to a label in the same source. A note's own chords are written in square brackets inside the comment, `{comment_italic: intro: [G] [C] [D] x2}`, and the build prints them bold, typeset as chords, on the same line |
 | Chord-only line | a line of chords and bars only: `[A] [E] \| [D]` |
 | Key change | `{key: A}` before the section that changes; the build adds the `modulate to A` cue. A numbers chart names the distance instead, since it may be played in any key: `modulate up a half step`, `modulate up a whole step`, `modulate down a whole step`, or `modulate up 3 half steps` (decided 2026-12-08). A second `{key}` naming the key already in force is an error. Only the sections played in the new key are written after it, which need not be the whole song (decision D12). The second `{key}` follows the same rule as the first: a major key, and a minor one (`{key: F#m}`, `{key: Bbm}`) does not build, with a message naming the relative major (`A`, `Db`). A numbers chart counts each section from the `{key}` above it, so the new key's sections start again from 1. `build --key G,A` needs a source with a second `{key}`: the first key is for the sections before it and the second for those after; on a source with one `{key}` two keys are an error. `build --key G` on a source with two keys moves both by the same distance (a source in D then E, built with `--key G`, is in G then A) and the file is named with both keys. The ChordPro program accepts a second `{key}` in strict mode and numbers each section from its own key (probe P7). On a service line with a minor key, the keyed cue is the chart key's relative minor: `key Em,F#m` prints `modulate to F#m`, and with `capo 2` `modulate to Em` |
-| Congregation lyrics sheet (rules 3.2) | nothing extra: every section that has words once, choruses bold, in the order each is first sung in the road map; a section the road map never names follows, in the order written. With no road map, the order written. A `Reading` section is printed in its place |
+| Congregation lyrics sheet (rules 3.2) | nothing extra: every section that has words once, the chorus in regular type, in the order each is first sung in the road map; a section the road map never names follows, in the order written. With no road map, the order written. A `Reading` section is printed in its place |
 | Order of slides on the lyrics sheet | Worked out from the road map; nothing extra is written (below) |
 | Arrangement | `{x_arrangement: blues}` in the arrangement's own file |
 | Things a Word chart holds that ChordPro cannot (pictures, comments, highlights, colored or underlined text, links) | Not carried over. Import counts each kind it left behind and reports the counts; the Word file stays as the only copy |
@@ -384,6 +384,7 @@ exists).
 | `importers` | House chart (numbers or letters), loosely spaced Word chart, lyrics sheet, chords-over-words text; each produces a song source | `build_1206.parse` (charts in the rules' line order only), `build_1206.LABEL`, `build_songs.spaced`, `songkit.mono`, `build_1206.emmanuel_segments` (idea only; song-specific paths) |
 | `fit` | Split lines too wide for the column; plan which column each song starts in; close up a column that is a line or two too long, then trim space when that saves a page (the two passes of section 4.4); keep a title with a hymnal number on one line (section 4.4) | `build_large_print.split_wide`, `apply_breaks` |
 | `check` | Compare a file with the rules; compare chord positions between two files | `verify_pdf.py` (PDF positions only); the rules checks have no code yet, and section 6 of the rules lists them |
+| `compare` | Compare two rendered sheets chord by chord and line by line (`check --against`); also finds a difference of format (`format_difference`) and refuses a file with a page footer before anything is drawn (`refuse_footer`) | the comparison of `verify_pdf.py` |
 | `service` | Read a service description; put its songs, readings and service sections in order for `compose`; make the song folder shortcuts (`.lnk`) | none; the prototypes typed each service in |
 | `render` | Run LibreOffice and Ghostscript (and Word, when asked) in their own processes with a time limit: a `.docx` to PDF, page count, page images, character positions | parts of `verify_pdf.py` |
 | `files` | The file-safety layer of section 7.2: write under a temporary name and rename, lock-file check, `_backups`, `--overwrite` | none |
@@ -423,10 +424,13 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 
 ### 4.3 Commands
 
+`sheets build` lives in `songsheets.commands.build`, with the drawing helper it shares with
+`check` in `songsheets.commands.drawings`; commands are registered in `cli.COMMANDS`.
+
 | Command | What it does |
 |---|---|
 | `sheets import <file> [--words <lyrics.docx>] [--as <file name>]` | Make a song source (`.cho`) from a house chart, a loose Word chart, a lyrics sheet, or a chords-over-words text file. With `--words`, the words come from that sheet and the chords from the file (the Emmanuel case). Prints anything it guessed and a count of anything it left behind (section 4.1). Where the folder already has a source (a file named `<folder name>.cho`; words only, say), import refuses unless `--as` names a second `.cho` to write, for a person to merge by hand; that file is not a source or an arrangement until it is renamed or marked. `--as` takes a bare file name ending in `.cho`, written in the folder of `<file>`; a name with a path or another ending, a name that already exists, and `--as` in a folder that has no source yet are each refused. A `<file>` that is not inside a song folder is an error. With `--words`, lines whose words do not match are reported by section and line number, without printing the words. |
-| `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge] [--as <file name>] [--overwrite]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` of that song that holds `{x_arrangement: blues}`, in the song folder or a version subfolder; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once, in the order each is first sung, choruses bold, no slide-sized blocks and no repeat markers (section 4.1). `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. `--as` names the file to write when the usual name is taken (below). In a folder with no source it says "no song source; import one first". With none of `--key`, `--numbers`, `--lyrics` or `--congregation` it lists the sheets it could build and writes nothing. A `--skip` that leaves no section is an error. A chart build from a words-only source stops and says the source has no chords. |
+| `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge] [--as <file name>] [--overwrite]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` of that song that holds `{x_arrangement: blues}`, in the song folder or a version subfolder; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once, in the order each is first sung, the chorus in regular type, no slide-sized blocks and no repeat markers (section 4.1). `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. `--as` names the file to write when the usual name is taken (below). In a folder with no source it says "no song source; import one first". With none of `--key`, `--numbers`, `--lyrics` or `--congregation` it lists the sheets it could build and writes nothing. A `--skip` that leaves no section is an error. A chart build from a words-only source stops and says the source has no chords. `--large-print` is refused until large print is built (build step 7). |
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, write an arrangement for each version subfolder and each variant chart whose chords differ, and write a report. |
 | `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Build the combined chords file, the combined lyrics file and the shortcuts. (The large print file joins when large print is built, section 11 step 7.) It never imports: a song with no source stops it, and the `service-files` skill imports that song first. The one exception is a `chart:` song (section 4.4), which needs no source unless the lyrics file must print its words. It needs `SONGSHEETS_SONGS`, which must be a full path (section 10). `--overwrite` replaces an older build of a file, and a shortcut that points elsewhere, after a backup; a file edited by hand since it was built is replaced only with `--overwrite --discard-edits` (section 7.2); `--discard-edits` without `--overwrite` is refused. A file that would be refused at write time (Read-only) stops the run before anything is written, with every flag. `--hymnal <code>` or `--no-hymnal` overrides the hymnal setting (section 4.4). It prints each Word file's page count as OnlyOffice draws it, and warns when no program gives one. |
 | `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Make a hymnal's index from listing pages saved from hymnary.org in a browser (`https://hymnary.org/hymnal/<CODE>`, then each `?page=N`). Never goes on line itself. `<CODE>` is a short word, the same rule as a hymnal code in a service (section 4.4): a letter, then letters or digits, up to 12 in all, and not `none`; any other code is refused and nothing is written. A saved page must be UTF-8, or the run stops and names the page. Writes `<Songs>/__About, Other/Hymnals/<CODE>.tsv`, sorted by number; replaces an index that differs only with `--overwrite`, after a backup. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped); hymnary.org's robots.txt allows these pages (5 seconds apart), and its security check refuses pages fetched by a script, so they are saved from a browser. |
@@ -514,18 +518,17 @@ name that already exists (even with `--overwrite`), and a build that asks for mo
 one sheet. Nothing on this path replaces, renames or deletes a file. This is how a hand edit made in
 Word is noticed before it is left out of a new chart (decisions D1, D25); it stores nothing
 in the files and works on charts made before the toolkit existed. A difference can equally
-come from a change to the song source; the person decides which copy is right.
+come from a change to the song source; the person decides which copy is right. A difference of
+format alone (a size, bold, the page setup) counts too (2026-12-20 spec, section 4).
 
-A lyrics sheet is compared the same way, by its lines. First `build` works out which kind
-the existing file is, from its content and not its name, because 8 older congregation
-sheets are named `- lyrics.docx` (decision D7): blocks of up to four lines with repeat
-markers mean a slide sheet; one block per section with a bold chorus and no markers means
-a congregation sheet. When `build --lyrics` finds a congregation sheet under the name it
-would write, it says so ("the existing `- lyrics.docx` is a congregation sheet") and does
-not print a line-by-line difference. The importer tells the two kinds apart the same way,
-and its report names the kind it found. Where a folder has more than one slide sheet
-(`PPT lyrics` and `- lyrics`), the most recently saved is used and the others are listed
-(section 4.5).
+A lyrics sheet is compared the same way, by its lines, whatever its kind: a probe of the
+real sheets on 2026-12-20 found no content rule that tells an old congregation sheet from a
+slide sheet (2026-12-20 spec, decision B3), so `build` does not guess; the difference is
+printed, at most 12 lines, and a `(new)` name proposed. The importer still names the kind it
+found, by repeat markers and block length, and finds a chorus only by bold (decision B11
+there). Where a folder has more than one slide sheet (`PPT lyrics` and `- lyrics`), the most
+recently saved is used; the other lyrics files are listed by `sheets catalog` in its report
+(section 4.5), not by `build`.
 
 `service` writes several files for one Sunday. It works out every file first and judges
 each one against what is already in the service folder:
@@ -573,6 +576,8 @@ parentheses, separated by commas, always in the order arrangement, skipped secti
 print: `- G (blues, no bridge, large print).docx`, `- # (large print).docx`,
 `- lyrics (blues, no bridge).docx`. The congregation sheet's own note comes first:
 `- lyrics (congregation sheet, no bridge).docx`.
+The first part comes from the most recently saved chart or lyrics sheet in the folder, split
+at its last ` - `.
 
 Where two files in a folder were saved at the same time to the second, "the most recently
 saved" is the one whose name comes later in alphabetical order, so the choice is the same
@@ -1357,7 +1362,8 @@ charts that had a superscript flat sign were changed the same day.
 "PPT" was a habit from an earlier church, not part of the generic format. New slide sheets are
 `<Song> - lyrics.docx`; new congregation sheets are `<Song> - lyrics (congregation sheet).docx`.
 Existing files keep their names, so `build` must still check for an old congregation sheet
-already called `- lyrics.docx` before writing.
+already called `- lyrics.docx` before writing. (2026-12-20: `build` no longer tells the kinds apart by
+content; see the 2026-12-20 spec, decision B3.)
 
 | Option | Leads to |
 |---|---|
@@ -1824,8 +1830,8 @@ checker). Plans are in `docs/superpowers/plans/`.
 | Rule checker (`sheets check` without `--against`) | 8 | `2026-12-08-song-sheets-rule-checker.md` | Built |
 | The chart comparison (`songsheets.compare`) and `sheets check --against`, `--all` and `--pages` | 2 | `2026-12-10-song-sheets-compare.md` | Built |
 | `sheets meta` | 2 | none yet | Not planned |
-| `sheets build`, with its report when a file already exists (it calls the chart comparison) | 2 | none yet | Not planned |
-| The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | none yet | Not planned |
+| `sheets build`, with its report when a file already exists (it calls the chart comparison) | 2 | `2026-12-20-song-sheets-build.md` | Built |
+| The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | `2026-12-20-song-sheets-build.md` | Built |
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
 | `sheets catalog --dry-run` | 4 | none yet | Not planned |
 | The combined chords file, the combined lyrics file and `sheets service` (no large print, no render-and-adjust fitting) | 5 | `2026-12-17-song-sheets-service-command.md` | Built |
@@ -1837,9 +1843,10 @@ checker). Plans are in `docs/superpowers/plans/`.
 
 **Next.** The pieces marked "Not planned" are what is left, in build-step order. Build step
 2 was planned as three pieces on 2026-12-10, since `sheets build` calls the chart
-comparison and `sheets meta` needs neither. After step 2 comes `sheets import`: `build` and
-`import` are all the `song-chart` skill of section 4.6 needs, so that skill can be written
-as soon as they are built, ahead of the other two skills. Section 14 keeps the current
+comparison and `sheets meta` needs neither; `sheets build` and the chorus change were built
+on 2026-12-20. Next come `sheets meta` and `sheets import`: `build` and `import` are all the
+`song-chart` skill of section 4.6 needs, so that skill can be written as soon as `import` is
+built, ahead of the other two skills. Section 14 keeps the current
 state and the next thing to do.
 
 Done means, for the whole toolkit (details in section 12.4):
@@ -1979,6 +1986,7 @@ All at 12 pt.
 | Chords-over-words text in short fragments, with `--words` from a lyrics sheet of longer lines (the Emmanuel shape) | each chord on the letter it was typed over; a chord typed past a fragment's end lands on the next fragment's first letter, or after the last word if the fragment ends the line |
 | Chords-over-words text whose words do not match the lyrics sheet | rejected, naming the section and line number of the first line that differs, without printing its words |
 | Lyrics sheet imported with no chords (blocks: verse, bold chorus, verse, `(Chorus x2)`) | on a slide sheet, plain blocks in a row become one verse-kind section until a chorus, a repeat marker or a blank-slide note ends it (on a congregation sheet each plain block is its own verse); verses are numbered in order, and the grouping is reported as a guess; the bold block is `{start_of_chorus}`; the order and repeats become `{x_roadmap: V1-C-V2-CC}` |
+| A congregation sheet with no bold block and a block over 6 lines; the old one with a bold chorus (fixture `-bold`) | the first imports as verses with the note `no chorus found ...` (a sheet of short blocks is read as a slide sheet first and gets no note, decision B11); the second finds its chorus |
 | Road map `I-V1-C-V2-CC-B-C`, built as a slide lyrics sheet | Verse 1's words, the chorus's words, Verse 2's words, `(Chorus x2)`, the bridge's words, `(Chorus)`; nothing for the intro |
 | Road map `V1-CC-V2-C`: the chorus is doubled the first time it is sung | the chorus's words, then `(x2)` under them; later `(Chorus)` |
 | Road map naming a section with no words (`I`, or a token for an Interlude or Instrumental section) | no slide and no marker for it |
@@ -1993,8 +2001,8 @@ All at 12 pt.
 | That key-change source, `build --lyrics --skip Chorus`; and `--skip Chorus,Chorus#2` | the first still prints the chorus's words and `(Chorus)`, since one copy is left; the second prints no chorus and no error about the `C` tokens |
 | Road map `I-V1-C-E-O` on a source with no `Intro`, `Ending` or `Outro` section (each is only a note) | no slide for `I`, `E` or `O`; the build's output says that `E` and `O` have no section; the lyrics sheet is written |
 | Road map `V1-C-V2-C` on a source with no `Verse 2`; and road map `V1-B-C` on a source with no bridge | `build --lyrics` stops and names the token; no lyrics sheet is written; charts still build |
-| Road map `V1-C-V2` on a source whose chorus is labeled `Refrain` and has no `Chorus` | `C` is the refrain: its words are printed bold, and the chart's label reads `Refrain`; nothing reported as guessed |
-| Source written `Verse 1`, `Verse 2`, `Chorus`, `Bridge` with road map `V1-C-V2-C`, built with `--congregation` | `Verse 1`, the chorus (bold), `Verse 2`, then `Bridge`, which the road map never names; each once |
+| Road map `V1-C-V2` on a source whose chorus is labeled `Refrain` and has no `Chorus` | `C` is the refrain: its words are printed bold on the slide lyrics sheet only, and the chart's label reads `Refrain`; nothing reported as guessed |
+| Source written `Verse 1`, `Verse 2`, `Chorus`, `Bridge` with road map `V1-C-V2-C`, built with `--congregation` | `Verse 1`, the chorus (in regular type), `Verse 2`, then `Bridge`, which the road map never names; each once |
 | A source with no road map, built with `--congregation` | every section that has words once, in the order written |
 | A source with a `Reading` section between `Verse 1` and `Verse 2`, built as a chart and with `--congregation` | the chart prints the `Reading` label and the text in regular type with no chord line; the congregation sheet prints the text in its place between the verses |
 | A chord written inside a `Reading` section | an error naming the line; nothing written |
@@ -2079,8 +2087,8 @@ mistakes made on 2026-12-05.
 | `meta` for one song with two built charts | the song source's `{copyright}`, `{meta: ccli}` and `{composer}` change; both charts' bytes are unchanged |
 | `check --against` on a chart and a copy with one chord moved 3 pt | reports that chord and no other |
 | `import` of a chart | the input file's bytes are unchanged afterwards |
-| Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) Known exception, measured 2026-12-10: in the numbers sample, two chords that come after their line's last word are 3.14 pt and 2.75 pt from the rebuild (line 31, chord `4`; line 67, chord `1/3`). The test names those two and holds every other chord to 2.5 pt. The `sheets build` plan decides whether a chord after the last word should be placed differently (section 14). |
-| Lorem Ipsum lyrics samples rebuilt, slide sheet and congregation sheet | same lines and formatting as the current samples, run for run |
+| Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable, except the chords pinned below. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) Known exception, measured 2026-12-10: in the numbers sample, two chords that come after their line's last word are 3.14 pt and 2.75 pt from the rebuild (line 31, chord `4`; line 67, chord `1/3`). The test names those two and holds every other chord to 2.5 pt. Decided 2026-12-20 (decision B2): not placed differently; the exception stays. Known exception, found 2026-12-20: 12 chords of the rebuilt samples (10 of the keyed chart, 2 of the numbers chart) sit 0.81 to 0.97 pt left of their syllable on the rendered page; the test pins them (`DRAWN_MISSES`, each by name with its measured distance rounded up to the next 50 millipoints as its bound) and holds every other chord to 0.8 pt; the key-change chart has none. Cause, measured: LibreOffice draws each chord-line space about 11 to 16 thousandths of a point narrower than the font's advance, and that adds up across a line (the metrics' per-mille rounding of Arial's space, 3.336 pt against the exact 3.334 pt, explains only 2 of those). Follow-up, the user's decision: an internal placement target of 0.5 pt would bring every drawn chord within 0.8 pt, but it changes rules document 2.3 item 4a (whole spaces within 0.8 pt are taken as they are) and 10 placement test expectations, so it was not made. |
+| Lorem Ipsum lyrics samples rebuilt, slide sheet and congregation sheet | same lines and formatting as the fixtures, run for run (the congregation fixture now has a regular chorus; `lorem-sample-congregation-bold.docx` keeps the old bold one) |
 | One real song imported from its numbers chart and built in two keys | every uncrowded chord within 0.8 pt of its syllable in both builds, and within 2.5 pt of its position in the numbers chart (a hand-made chart, as in the samples row above); every chord more than 0.8 pt from the numbers chart is listed, crowded ones included |
 | 2026-11-22 service, regular size | 3 pages; each song starts in the column it does in the hand-edited `11-22-26 chords.docx`: songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3 then song 4; page 3 left song 5, right song 6 |
 | 2026-11-22 service, large print | 4 pages; column starts as in the file built on 2026-11-21 (songs numbered in service order: song 2 p.1 right; song 3 p.2 left; song 4 p.2 right, its Verse 3 p.3 left; song 5 p.3 right, its Verse 4 p.4 left; song 6's verse p.4 right) |
@@ -2120,7 +2128,7 @@ mistakes made on 2026-12-05.
 | The same build again with `--as "<Song> - G (new).docx"` | the new chart is written under that name beside the old one; the old file's bytes are unchanged |
 | `build --as` naming a file that exists, with and without `--overwrite`; a name with a folder in it; a name not ending in `.docx`; `--as` on a build of two sheets (`--key G --numbers`) | each is refused with a message naming the option; nothing is written, replaced, renamed or deleted, and no backup is made |
 | `build` where the existing chart was made before the toolkit (a Template sample) | the same comparison works; no hidden property is needed or written |
-| `build --congregation` on the Lorem Ipsum source | every section once, in the order first sung in its road map, choruses bold, an eight-line verse in one block, no repeat markers; same lines and formatting as the Template sample |
+| `build --congregation` on the Lorem Ipsum source | every section once, in the order first sung in its road map, an eight-line verse in one block, no repeat markers; same lines and formatting as the fixture `lorem-sample-congregation.docx` |
 | `build --key G,A` on a Lorem Ipsum source where only the last chorus follows `{key: A}` (decision D12) | one page; column one holds the whole song in G; column two, after the one column break, holds only that chorus in A, with `modulate to A`, its label level with column one's first label; no other section is repeated; every chord in both columns within 0.8 pt of its syllable |
 | `build --key G,A --skip Chorus` and `--skip Chorus,Chorus#2` on that source (decision D27) | the first drops only the G chorus; the second drops both |
 | `build --key G --arrangement blues` | built from the `.cho` in the folder that holds `{x_arrangement: blues}`, whatever its file name; without the flag, from `<folder name>.cho`; with no such file, an error listing the arrangements found |
@@ -2169,9 +2177,9 @@ mistakes made on 2026-12-05.
 | `service --overwrite` where the combined chords file already exists, differs, and matches the written record (an older build) | the old file is copied into `_backups` first; then every missing or differing file of the run is written; files that are the same are left alone and not backed up |
 | `service` where a `.~lock.` file sits beside one of the files it would write | stops before anything is written and names the lock file |
 | `service` run a second time with nothing changed | writes nothing; says each existing file is the same |
-| `build --lyrics` in a folder where `<Song> - lyrics.docx` is an old congregation sheet (decision D7) | the old file is not written over; `build` says the existing `- lyrics.docx` is a congregation sheet, prints no line-by-line difference, and proposes another name; the old file's bytes are unchanged |
+| `build --lyrics` in a folder where `<Song> - lyrics.docx` is an old congregation sheet (decision D7) | the old file is not written over; it is compared by its lines (difference printed, at most 12 lines, `(new)` proposed); its bytes are unchanged (decision B3 of the 2026-12-20 spec) |
 | A folder with `<Song> - PPT lyrics.docx` (older) and `<Song> - lyrics.docx` (newer), both slide sheets, and no chart, in the catalog fixture tree | words imported from the newer one; the other listed; the report names the kind found for each |
-| `build` in a folder with no chart, for `--key G`, `--key G,A`, `--numbers`, `--lyrics`, `--congregation`, `--large-print --key G` | `<folder> - G.docx`, `- G,A.docx`, `- #.docx`, `- lyrics.docx`, `- lyrics (congregation sheet).docx`, `- G (large print).docx` |
+| `build` in a folder with no chart, for `--key G`, `--key G,A`, `--numbers`, `--lyrics`, `--congregation`, `--large-print --key G` | `<folder> - G.docx`, `- G,A.docx`, `- #.docx`, `- lyrics.docx`, `- lyrics (congregation sheet).docx`, `- G (large print).docx` (waits for build step 7; refused until then) |
 | `build --key G` in folder `Lorem Ipsum Dolor Sit Amet` whose charts are named `Lorem Ipsum - #.docx` | writes `Lorem Ipsum - G.docx` |
 | `build --key G,A,B` | an error naming the option; nothing written |
 | Lorem source with ccli `0000000` and copyright `0000 Lorem Ipsum Publishing`, built as a single chart | the last line is exactly `CCLI Song # 0000000 © 0000 Lorem Ipsum Publishing CCLI License # <profile number>` |
@@ -2190,7 +2198,7 @@ mistakes made on 2026-12-05.
 | `build --lyrics --skip Bridge` on road map `V1-C-B-C` | no bridge slide; the second `C` prints `(Chorus)`; no error about the bridge's token |
 | `build --lyrics` on a Lorem source with chords, `[*cresc.]`, a chord-only line, a cue after a label and an instrumental note | words only: no chord, annotation, chord-only line, cue or instrumental note on the sheet |
 | Lorem source built with `--key Bb`, `--key F#` and `--key E` | every uncrowded chord within 0.8 pt of its syllable in each, chords with sharps, flats and superscripts included |
-| `build --large-print --key G` on a Lorem source with one line too wide at 14 pt | body text 14 pt; laid out again from the source, not scaled from the regular chart; the wide line cut by section 5 rule 6 and each half laid out again; every chord within 0.8 pt of its syllable, the same allowance as at 12 pt |
+| `build --large-print --key G` on a Lorem source with one line too wide at 14 pt | body text 14 pt; laid out again from the source, not scaled from the regular chart; the wide line cut by section 5 rule 6 and each half laid out again; every chord within 0.8 pt of its syllable, the same allowance as at 12 pt (waits for build step 7; refused until then) |
 | Rendered positions (acceptance test, section 5 rule 7): a Lorem chart with sharps, flats, superscripts, a fine space, a spread and a spaced hyphen, built, rendered in LibreOffice, positions read from the PDF | every chord's rendered start is within 0.8 pt of its syllable's rendered start. Against a hand-made sample the same code allows 2.5 pt and lists every chord over 0.8 pt |
 | `build --numbers` on a Lorem source in C that holds a `Bb` chord (a flat 7) | the flat sign is U+266D in Segoe UI Symbol, full size (not superscript); its width is read from that font; chords after it on the line are within 0.8 pt of their syllables |
 | `{capo: 2}` in a source | the built chart is the same as without it; the directive is written back unchanged |
@@ -2249,7 +2257,7 @@ mistakes made on 2026-12-05.
 | `catalog --report <file>` naming an existing file that is not a catalog report (a Lorem `.docx`, a text file of notes) | refused, naming the file; nothing is written anywhere |
 | `sheets paragraphs` on a Lorem notes file of six paragraphs with two blank ones between them | six rows: number (1 to 6, blanks not counted), the first two words, a four-digit hash; no third word of any paragraph; the file's bytes are unchanged |
 | `sheets paragraphs <notes file> 2-3`; the service line it prints, used in a service description | prints `paragraphs 2-3 @<hash>`; `service` accepts it and uses those two paragraphs |
-| `build --arrangement blues --key G --skip Bridge --large-print`; `build --numbers --large-print`; `build --lyrics --skip Bridge`; `build --congregation --skip Bridge` | `- G (blues, no bridge, large print).docx`; `- # (large print).docx`; `- lyrics (no bridge).docx`; `- lyrics (congregation sheet, no bridge).docx` |
+| `build --arrangement blues --key G --skip Bridge --large-print`; `build --numbers --large-print`; `build --lyrics --skip Bridge`; `build --congregation --skip Bridge` | `- G (blues, no bridge, large print).docx`; `- # (large print).docx`; `- lyrics (no bridge).docx`; `- lyrics (congregation sheet, no bridge).docx`; the large print cases wait for build step 7 and are refused until then |
 | The catalog dry run on a fixture tree with road map tokens `PC` and `X` | the report lists each token and how it was matched, or that it was not |
 | A tracked file holding a four-word line from a user song with its capitals changed and curly apostrophes (local pre-commit check, on a stand-in songs folder of Lorem text) | the check fails and names the file |
 | A fixture `.cho` containing a lyric word that is not on the Lorem Ipsum list | the CI check fails and names the word |
@@ -2327,7 +2335,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 3.1 item 5 | A repeat marker for the chorus: `(Chorus)`, `(Chorus x2)`, `(x2)` | The same for any section sung again: `(Verse 1)`, `(Bridge x2)` | none |
 | 2.9 (new), 2.3 chord line item 5, 2.3 lyric line item 2 | (nothing) | Packed lines in chord sheets: spread words, chords one space apart, two short phrases per line, spaced hyphens inside a crowded word; never in lyrics sheets | user rule and D24, made 2026-12-05 |
 | 2.3 label list | Eleven labels, `Tag` included | `Reading` added, for a reading inside a song: no chords, regular type, printed in place on the congregation sheet (section 4.1) | 2026-12-06, 7; made 2026-12-06 |
-| 2.3 label list | No `Refrain` | `Refrain` added: a chorus, lesser used, bold on lyrics sheets, road map letter `C` | 2026-12-06, 14; made 2026-12-06 |
+| 2.3 label list | No `Refrain` | `Refrain` added: a chorus, lesser used, bold on the slide lyrics sheet only, road map letter `C` | 2026-12-06, 14; made 2026-12-06 |
 | 2.3 label list | (nothing on spelling) | Labels are spelled as listed (`Verse 1`, `Pre-Chorus`, `Ending`); a chart with another spelling is corrected when it is imported | 2026-12-06, 13; made 2026-12-06 |
 | 2.4, and 6 (the chord line and lyric line check) | Every chord line has a lyric line under it, except a chord-only line in an intro | A chord-only line may also sit directly under a lyric line, for chords that ran past the column after the last word | 2026-12-06, 5; made 2026-12-06 |
 | 2.9, 2.3 chord line item 5 | After a spread, chords one space apart | One space, or one space plus one fine space when whole spaces cannot land the chord within 0.8 pt; a spread is used only where one space alone would still be past the syllable | 2026-12-06, 1; made 2026-12-06 |
@@ -2344,63 +2352,43 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-18. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-20. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
-`service`, `paragraphs` with the `sheets` entry point, the rule checker and the chart
-comparison (`songsheets.compare`). **Built on the `sheets service` branch, not yet merged:**
-`sheets service` and `sheets hymnal-index`; re-check this paragraph at the merge. Once the
-branch is merged, four commands run:
+`service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
+comparison (`songsheets.compare`), `sheets service`, `sheets hymnal-index` and
+`sheets build` (2026-12-20). Five commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
-`sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]` and
-`sheets hymnal-index <CODE> --from <page>... [--overwrite]`.
+`sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]`,
+`sheets hymnal-index <CODE> --from <page>... [--overwrite]` and
+`sheets build <song> [--arrangement <name>] [--key G[,A]] [--numbers] [--lyrics]
+[--congregation] [--large-print] [--skip <sections>] [--as <file name>] [--overwrite]`.
 
 **What to do next**, in this order:
 
-1. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
+1. Fix the 0.81 to 0.97 pt leftward drift of 12 chords of the sample charts that `sheets
+   build`'s rendered test pins (`DRAWN_MISSES`), found 2026-12-20. It needs the user's
+   decision on an internal placement target (section 12.4, the samples row).
+2. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
    and built at any time.
-2. Write the `sheets build` plan, against the "For sibling plans" section of the comparison
-   plan. It also takes over the acceptance test that plan leaves out: every chord of a built
-   chart within 0.8 pt of its own syllable, on the rendered page (section 12.4). Two more
-   things are its to settle (decided 2026-12-11):
-   - The comparison must also see a change of format alone (a size, bold, the page setup).
-     Today it compares chords and words only, so a rebuilt file that differs from the old
-     one only in format is called "the same", and a `build` that leaves "the same" files
-     alone would never bring a format change in the rules to an existing file.
-   - Whether a chord after a line's last word should be placed differently. Two such chords
-     in the numbers sample are 3.14 pt and 2.75 pt from the rebuild (the samples row of
-     section 12.4).
-3. Plan the congregation sheet change below, before or together with `sheets build`.
-4. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
-5. Plan `fit` and large print, starting from the findings at the end of section 4.4's
+3. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
+4. Plan `fit` and large print, starting from the findings at the end of section 4.4's
    "Fitting in two passes".
 
 **Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.
-It added the `SONGSHEETS_SONGS` reader, `profile.songs_root()`; `sheets meta` and `sheets
-build` will use it and must not add another. It records what the 2026-12-20 service taught about
+It added the `SONGSHEETS_SONGS` reader, `profile.songs_root()`; `sheets build` uses it and
+`sheets meta` will; neither may add another. It records what the 2026-12-20 service taught about
 column fitting and large print (section 4.4, "Fitting in two passes"), for the `fit` and large
 print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
 
-**Found on 2026-12-10.** Each needs an answer or a plan before the piece that depends on it,
-except the two marked settled:
+**Settled since:**
 
 - **Settled since, 2026-12-11: where the Songs folder is.** It is the user environment variable
   `SONGSHEETS_SONGS` (section 10). Read by `profile.songs_root()`.
-- **The congregation lyrics sheet's chorus is no longer bold.** The rules document changed
-  on 2026-12-10 (3.2 rule 2, and 3A item 11 for the combined lyrics file): only the slide
-  lyrics sheet bolds a chorus, and sheets made before that date still have a bold one. The
-  rules document is final (decision D15), so these now disagree with it and must change:
-  this spec's Key terms, section 4.1 (the Chorus and Congregation lyrics sheet rows),
-  section 4.3 (the `build` row, and "one block per section with a bold chorus and no
-  markers means a congregation sheet"), sections 12.3 and 12.4 (the rows that expect a
-  bold chorus) and the `Refrain` row of section 13; `compose.congregation_lyrics`, which
-  bolds the chorus; the fixture `tests/fixtures/lorem-sample-congregation.docx` and the
-  Template sample it was copied from; and what `check` and the lyrics sheet importer take
-  a congregation sheet to look like. Telling an old congregation sheet from a slide sheet
-  by its content (decision D7) needs a rule that does not rest on a bold chorus alone,
-  since new congregation sheets have none.
 - **Settled since, 2026-12-18: combined files are compared.** `compare.document_difference` reads two
   combined files, footer included; `sheets service` uses it.
+- **Settled since, 2026-12-20: the congregation lyrics sheet's chorus is no longer bold.** Done by
+  the `sheets build` plan (2026-12-20 spec, section 5).

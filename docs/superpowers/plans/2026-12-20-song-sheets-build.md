@@ -1216,7 +1216,7 @@ git commit -m "feat(compare): find a difference of format between two same-worde
   `draw_file(docx, *, profile=None, images_to=None) -> Drawn`, `class Drawings` with
   `draw(docx, *, images_to=None) -> Drawn` and `close() -> None`.
 
-- [ ] **Step 1: Point the tests at the new module (they then fail)**
+- [x] **Step 1: Point the tests at the new module (they then fail)**
 
 In `tests/unit/test_command_check_against.py`:
 
@@ -1248,12 +1248,12 @@ The `check_command.` uses in `test_command_check_against.py` that change are at 
 `check_command._Drawings`); `PAGES_PREFIX` (about lines 476 and 585) and `count_pages` (about
 line 444) stay.
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/unit/test_command_check_against.py tests/unit/test_command_drawings.py -q`
 Expected: FAIL, `songsheets.commands.drawings` does not exist.
 
-- [ ] **Step 3: Move the code**
+- [x] **Step 3: Move the code**
 
 Create `src/songsheets/commands/drawings.py` with the module docstring:
 
@@ -1277,13 +1277,13 @@ line `_log = logging.getLogger(__name__)` (only `_Drawings` and `Drawn` used the
 other) and change the two uses of `_Drawings` (the annotation in `_compared` and
 `drawings = _Drawings()` in `_run`) to `Drawings`.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_command_check_against.py tests/unit/test_command_drawings.py tests/unit/test_command_check.py tests/unit/test_cli.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
 Expected: PASS, no lint error.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/drawings.py src/songsheets/commands/check.py tests/unit/test_command_check_against.py tests/unit/test_command_drawings.py
@@ -1292,6 +1292,8 @@ git add src/songsheets/commands/drawings.py src/songsheets/commands/check.py tes
 ```bash
 git commit -m "refactor(commands): move the drawing helper out of check for build to share"
 ```
+
+> **As built (`a88c663`):** diverged — the drawing test stand-ins (Draws, fake_draw, the draws fixture) live once in tests/drawing_helpers.py, registered through tests/unit/conftest.py, instead of being copied into tests/unit/test_command_drawings.py; reason: task review finding (duplication), fix round 1.
 
 ---
 
@@ -4997,6 +4999,7 @@ Written with the plan; the generated Divergence index below records only as-buil
 | Task | SHA | Divergence |
 |---|---|---|
 | 4 | `9c2ae49` | a test's match pattern became a raw string with an escaped dot; reason: ruff RUF043. |
+| 5 | `a88c663` | the drawing test stand-ins (Draws, fake_draw, the draws fixture) live once in tests/drawing_helpers.py, registered through tests/unit/conftest.py, instead of being copied into tests/unit/test_command_drawings.py; reason: task review finding (duplication), fix round 1. |
 
 ## Resume State
 

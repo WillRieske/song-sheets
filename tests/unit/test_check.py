@@ -40,6 +40,7 @@ from songsheets.check import (
     line_place,
     looks_like_label,
     numbered_lines,
+    strip_notes,
 )
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run, read_docx
 from tests.docx_helpers import FIXTURES, copy_sample
@@ -231,6 +232,13 @@ class TestKindFromName:
             ("Lorem Ipsum - G, capo 2.docx", KEYED),
             ("Lorem Ipsum - # (altered).docx", NUMBERS),
             ("Lorem Ipsum - lyrics (no bridge).docx", SLIDE),
+            ("Lorem - lyrics (blues, no chorus 2).docx", SLIDE),
+            ("Lorem - lyrics (new 2).docx", SLIDE),
+            ("Lorem - lyrics (congregation).docx", SLIDE),
+            ("Lorem - lyrics (dolor sit, congregation sheet).docx", CONGREGATION),
+            ("Lorem - lyrics (congregation sheet, blues, no bridge).docx", CONGREGATION),
+            ("Lorem - lyrics (congregation sheet) (new).docx", CONGREGATION),
+            ("1-5-27 lyrics (dolor).docx", COMBINED_LYRICS),
         ],
     )
     def test_names(self, name: str, expected: Kind) -> None:
@@ -293,22 +301,30 @@ class TestKindFromName:
         with pytest.raises(CheckError, match="large print is for charts only"):
             kind_from_name(name)
 
-    @pytest.mark.parametrize(
-        ("name", "note"),
-        [
-            ("Lorem Ipsum - lyrics (congregation).docx", "congregation"),
-            ("Lorem Ipsum - lyrics (dolor sit, congregation sheet).docx", "dolor sit"),
-            ("1-5-27 lyrics (dolor).docx", "dolor"),
-        ],
-    )
-    def test_unknown_lyrics_notes(self, name: str, note: str) -> None:
-        """When a lyrics name has an unknown note, kind_from_name should name it and the known ones.
 
-        Function under test: :func:`songsheets.check.kind_from_name`
+class TestStripNotes:
+    """Tests of :func:`songsheets.check.strip_notes`."""
+
+    @pytest.mark.parametrize(
+        ("stem", "bare", "notes"),
+        [
+            ("Lorem - G", "Lorem - G", []),
+            ("Lorem - G (Blues, no  bridge)", "Lorem - G", ["blues", "no bridge"]),
+            (
+                "Lorem - lyrics (congregation sheet) (new)",
+                "Lorem - lyrics",
+                ["new", "congregation sheet"],
+            ),
+            ("Lorem (Live) - G", "Lorem (Live) - G", []),
+        ],
+        ids=["none", "one pair", "stacked", "title in parentheses"],
+    )
+    def test_notes_are_split_off_the_end(self, stem: str, bare: str, notes: list[str]) -> None:
+        """When a stem ends in parenthesized notes, strip_notes should split them off.
+
+        Function under test: :func:`songsheets.check.strip_notes`
         """
-        # Act & Assert
-        with pytest.raises(CheckError, match=rf"^{re.escape(name)}.*'{note}'.*congregation sheet"):
-            kind_from_name(name)
+        assert strip_notes(stem) == (bare, notes)
 
 
 class TestKind:

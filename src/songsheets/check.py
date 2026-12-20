@@ -88,26 +88,18 @@ _KEY_PART = re.compile(rf"([A-G][#b]?m?)(?: {_NOTE_WORDS})*")
 _NOTE_PART = re.compile(rf"{_NOTE_WORDS}(?: {_NOTE_WORDS})*")
 
 
-_LYRICS_NOTES = ("congregation sheet", "no bridge")
-"""The notes in parentheses a lyrics sheet's name may carry."""
-
-
 def _check_lyrics_notes(name: str, notes: Sequence[str]) -> None:
-    """Refuse a lyrics name with large print or a note the checker does not know.
+    """Refuse a lyrics name that says large print, which is for charts only.
+
+    Any other note is accepted, as on a chart's name: an arrangement, ``no <section>``,
+    ``new`` (spec of 2026-12-20, decision B10).
 
     Raises:
-        CheckError: A note is ``large print`` (for charts only) or is not in ``_LYRICS_NOTES``.
-            The message starts with ``name``.
+        CheckError: A note is ``large print``. The message starts with ``name``.
 
     """
     if "large print" in notes:
         raise CheckError(f"{name}: large print is for charts only, not for a lyrics sheet")
-    for note in notes:
-        if note and note not in _LYRICS_NOTES:
-            raise CheckError(
-                f"{name}: '{note}' is not a note a lyrics sheet's name may carry; "
-                f"known notes: {', '.join(_LYRICS_NOTES)}"
-            )
 
 
 def _keys_of(tail: str) -> tuple[str, ...]:
@@ -128,6 +120,20 @@ def _keys_of(tail: str) -> tuple[str, ...]:
     return tuple(keys)
 
 
+def strip_notes(stem: str) -> tuple[str, list[str]]:
+    """Split the notes in parentheses off the end of a file name's stem.
+
+    Returns the stem without them and the notes, lower case with spaces collapsed; each
+    comma-separated part of a parenthesis is one note, and the last parenthesis comes first:
+    ``Lorem - G (Blues, no  bridge)`` gives ``("Lorem - G", ["blues", "no bridge"])``.
+    """
+    notes: list[str] = []
+    while (match := _TRAILING_NOTE.search(stem)) is not None:
+        notes.extend(" ".join(part.lower().split()) for part in match.group(1).split(","))
+        stem = stem[: match.start()]
+    return stem, notes
+
+
 def kind_from_name(name: str) -> Kind:
     """Return the kind of sheet a file name says it is (rules document section 5).
 
@@ -136,9 +142,9 @@ def kind_from_name(name: str) -> Kind:
     ``- D,E`` (or ``- D, E``) a keyed chart, a key optionally followed by ``capo N`` or
     ``short`` (``- G capo 3``, ``- G,A capo 2``); ``<Song> - lyrics`` and the older
     ``- PPT lyrics`` a slide lyrics sheet; ``- lyrics (congregation sheet)`` a congregation
-    lyrics sheet (a lyrics name takes only the notes ``congregation sheet`` and ``no bridge``,
-    and never ``large print``); ``<m-d-yy> chords`` and ``<m-d-yy> lyrics`` combined files. Notes in
-    parentheses at the end (``(large print)``, ``(blues, no bridge)``) are read for
+    lyrics sheet (a lyrics name takes any
+    note but ``large print``); ``<m-d-yy> chords`` and ``<m-d-yy> lyrics`` combined files. Notes
+    in parentheses at the end (``(large print)``, ``(blues, no bridge)``) are read for
     ``large print`` and ``congregation sheet`` only; large print applies to charts and the
     combined chords file. Letter case is ignored except in a key. ``name`` may be a whole
     path; only its last part is read.
@@ -151,11 +157,7 @@ def kind_from_name(name: str) -> Kind:
     path = PurePath(name)
     if path.suffix.lower() != ".docx":
         raise CheckError(f"{name}: not a .docx file")
-    stem = path.stem
-    notes: list[str] = []
-    while (match := _TRAILING_NOTE.search(stem)) is not None:
-        notes.extend(" ".join(part.lower().split()) for part in match.group(1).split(","))
-        stem = stem[: match.start()]
+    stem, notes = strip_notes(path.stem)
     large_print = "large print" in notes
     combined = _COMBINED_STEM.fullmatch(stem.strip())
     if combined is not None:

@@ -770,7 +770,7 @@ git commit -m "feat(chordpro): set copyright details in a source line by line"
   today: every `.cho` directly in the song folder, then those in each version subfolder,
   each place in name order.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `tests/unit/test_service_songs.py`, add `source_files` to the `songsheets.service.songs`
 import list, and append:
@@ -804,12 +804,12 @@ class TestSourceFiles:
         ]
 ```
 
-- [ ] **Step 2: Run the test to see it fail**
+- [x] **Step 2: Run the test to see it fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon`
 Expected: FAIL with `ImportError: cannot import name 'source_files'`.
 
-- [ ] **Step 3: Make the walk public**
+- [x] **Step 3: Make the walk public**
 
 In `src/songsheets/service/songs.py`, rename `_sources` to `source_files`, change its one
 call in `song_source` (`for path in _sources(folder):`) to `source_files(folder)`, and
@@ -830,12 +830,12 @@ letter case, so `blues.cho` sorts before `Dolor Sit.cho`, and `Dolor Sit 2.cho` 
 before the dot) before `Dolor Sit.cho`. Keep the code as it is; the test expects that order,
 and `plan_edits` (Task 4) takes the song source out of this list rather than relying on it.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_service_songs.py -q --no-testmon`
 Expected: PASS.
 
-- [ ] **Step 5: Lint and commit**
+- [x] **Step 5: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/service/songs.py tests/unit/test_service_songs.py
@@ -847,6 +847,8 @@ git add src/songsheets/service/songs.py tests/unit/test_service_songs.py
 ```bash
 git commit -m "refactor(service): make the song folder's source file walk public"
 ```
+
+> **As built (`6181c4c`):** matches plan.
 
 ---
 

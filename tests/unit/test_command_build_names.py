@@ -1,0 +1,290 @@
+"""Tests of how `sheets build` names the sheets it writes (spec of 2026-12-20, section 1)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from songsheets.check import Sheet, kind_from_name
+from songsheets.commands.sheet_names import (
+    SheetKind,
+    folder_sheets,
+    name_start,
+    sheet_name,
+    skip_note,
+    start_of,
+)
+
+
+def touch(folder: Path, name: str, mtime: int) -> Path:
+    """Make an empty file ``name`` in ``folder`` saved at ``mtime`` (seconds)."""
+    path = folder / name
+    path.write_bytes(b"")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+class TestSheetName:
+    """Tests of :func:`songsheets.commands.sheet_names.sheet_name`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "keys", "arrangement", "skip", "expected"),
+        [
+            (SheetKind.KEYED, ("G",), None, (), "Lorem - G.docx"),
+            (SheetKind.KEYED, ("G", "A"), None, (), "Lorem - G,A.docx"),
+            (SheetKind.NUMBERS, (), None, (), "Lorem - #.docx"),
+            (SheetKind.SLIDE, (), None, (), "Lorem - lyrics.docx"),
+            (SheetKind.CONGREGATION, (), None, (), "Lorem - lyrics (congregation sheet).docx"),
+            (SheetKind.KEYED, ("G",), "blues", (), "Lorem - G (blues).docx"),
+            (
+                SheetKind.KEYED,
+                ("G",),
+                None,
+                ("Bridge", "Chorus#2"),
+                "Lorem - G (no bridge, no chorus 2).docx",
+            ),
+            (
+                SheetKind.KEYED,
+                ("G",),
+                "blues",
+                ("Bridge",),
+                "Lorem - G (blues, no bridge).docx",
+            ),
+            (SheetKind.SLIDE, (), None, ("Bridge",), "Lorem - lyrics (no bridge).docx"),
+            (
+                SheetKind.CONGREGATION,
+                (),
+                "blues",
+                ("Bridge",),
+                "Lorem - lyrics (congregation sheet, blues, no bridge).docx",
+            ),
+        ],
+    )
+    def test_names_follow_the_rules_document(
+        self,
+        kind: SheetKind,
+        keys: tuple[str, ...],
+        arrangement: str | None,
+        skip: tuple[str, ...],
+        expected: str,
+    ) -> None:
+        """When a sheet is named, sheet_name should give the house name and notes in order.
+
+        Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
+        """
+        # Act
+        name = sheet_name("Lorem", kind, keys=keys, arrangement=arrangement, skip=skip)
+
+        # Assert
+        assert name == expected
+
+    @pytest.mark.parametrize("kind", list(SheetKind), ids=lambda kind: kind.name.lower())
+    def test_a_written_name_is_read_back(self, kind: SheetKind) -> None:
+        """When a sheet is named with notes, kind_from_name and start_of should read it back.
+
+        Every name build writes must be readable by `sheets check`, the folder scan and
+        `sheets service` (spec decision B10); `SheetKind` and `Sheet` share their values.
+
+        Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
+        """
+        # Arrange
+        name = sheet_name(
+            "Lorem - Ipsum", kind, keys=("G", "A"), arrangement="blues", skip=("Chorus#2",)
+        )
+
+        # Act
+        read = kind_from_name(name)
+
+        # Assert
+        assert (read.sheet.value, start_of(name)) == (kind.value, "Lorem - Ipsum")
+
+    def test_a_keyed_chart_needs_a_key(self) -> None:
+        """When a keyed chart is named with no key, sheet_name should refuse.
+
+        Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
+        """
+        with pytest.raises(ValueError, match="at least one key"):
+            sheet_name("Lorem", SheetKind.KEYED)
+
+
+class TestSkipNote:
+    """Tests of :func:`songsheets.commands.sheet_names.skip_note`."""
+
+    @pytest.mark.parametrize(
+        ("name", "note"),
+        [("Bridge", "no bridge"), ("Chorus#2", "no chorus 2"), ("Pre-Chorus", "no pre-chorus")],
+    )
+    def test_a_skipped_section_note(self, name: str, note: str) -> None:
+        """When a section is skipped, skip_note should give 'no' and its name in lower case.
+
+        Function under test: :func:`songsheets.commands.sheet_names.skip_note`
+        """
+        assert skip_note(name) == note
+
+
+class TestStartOf:
+    """Tests of :func:`songsheets.commands.sheet_names.start_of`."""
+
+    @pytest.mark.parametrize(
+        ("name", "start"),
+        [
+            ("Lorem Ipsum - G.docx", "Lorem Ipsum"),
+            ("Lorem - Ipsum - G.docx", "Lorem - Ipsum"),
+            ("Lorem Ipsum - G (blues, no bridge).docx", "Lorem Ipsum"),
+            ("Lorem Ipsum - lyrics (congregation sheet).docx", "Lorem Ipsum"),
+            ("Lorem - lyrics (congregation sheet) (new).docx", "Lorem"),
+            ("Lorem - G capo 2.docx", "Lorem"),
+            ("Lorem (Live) - G.docx", "Lorem (Live)"),
+            ("Lorem Jr. - G.docx", "Lorem Jr."),
+            ("Lorem.docx", ""),
+        ],
+        ids=[
+            "plain",
+            "dash in the title",
+            "notes",
+            "congregation note",
+            "stacked notes",
+            "key note",
+            "title in parentheses",
+            "dot in the title",
+            "no dash",
+        ],
+    )
+    def test_the_part_before_the_last_dash(self, name: str, start: str) -> None:
+        """When a sheet's name is read, start_of should give the part before its last dash.
+
+        Function under test: :func:`songsheets.commands.sheet_names.start_of`
+        """
+        assert start_of(name) == start
+
+
+class TestFolderSheets:
+    """Tests of :func:`songsheets.commands.sheet_names.folder_sheets`."""
+
+    def test_newest_first_ties_by_later_name_and_others_passed_over(self, tmp_path: Path) -> None:
+        """When a folder is scanned, folder_sheets should list sheets newest first.
+
+        Function under test: :func:`songsheets.commands.sheet_names.folder_sheets`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - G.docx", 100)
+        touch(tmp_path, "Lorem - #.docx", 200)
+        touch(tmp_path, "Lorem - lyrics.docx", 200)
+        touch(tmp_path, "~$rem - G.docx", 300)
+        touch(tmp_path, "1-4-26 chords.docx", 300)
+        touch(tmp_path, "Lorem notes.docx", 300)
+        touch(tmp_path, "Lorem.cho", 300)
+        (tmp_path / "Sub - G.docx").mkdir()
+
+        # Act
+        found = folder_sheets(tmp_path)
+
+        # Assert
+        assert [sheet.path.name for sheet in found] == [
+            "Lorem - lyrics.docx",
+            "Lorem - #.docx",
+            "Lorem - G.docx",
+        ]
+        assert found[0].kind.sheet is Sheet.SLIDE_LYRICS
+
+    def test_a_tie_goes_to_the_later_name_in_alphabetical_order(self, tmp_path: Path) -> None:
+        """When two sheets were saved in the same second, the later name should come first.
+
+        Names compare ignoring letter case, as they do on Windows: ``lorem - A`` is not later
+        than ``Lorem - G`` just because a lower-case letter sorts after a capital.
+
+        Function under test: :func:`songsheets.commands.sheet_names.folder_sheets`
+        """
+        # Arrange
+        touch(tmp_path, "lorem - A.docx", 200)
+        touch(tmp_path, "Lorem - G.docx", 200)
+
+        # Act
+        found = folder_sheets(tmp_path)
+
+        # Assert
+        assert [sheet.path.name for sheet in found] == ["Lorem - G.docx", "lorem - A.docx"]
+
+
+class TestNameStart:
+    """Tests of :func:`songsheets.commands.sheet_names.name_start`."""
+
+    def test_from_the_newest_sheet(self, tmp_path: Path) -> None:
+        """When the folder holds sheets, name_start should take the newest one's start.
+
+        Function under test: :func:`songsheets.commands.sheet_names.name_start`
+        """
+        # Arrange
+        folder = tmp_path / "Lorem Ipsum Dolor Sit Amet"
+        folder.mkdir()
+        touch(folder, "Old Lorem - #.docx", 100)
+        touch(folder, "Lorem Ipsum - lyrics.docx", 200)
+
+        # Act & Assert
+        assert name_start(folder, folder) == "Lorem Ipsum"
+
+    def test_a_sheet_with_no_start_is_passed_over(self, tmp_path: Path) -> None:
+        """When the newest sheet's name has no start, name_start should use the next one's.
+
+        Function under test: :func:`songsheets.commands.sheet_names.name_start`
+        """
+        # Arrange
+        folder = tmp_path / "Lorem Ipsum Dolor Sit Amet"
+        folder.mkdir()
+        touch(folder, " - G.docx", 300)
+        touch(folder, "Lorem - #.docx", 200)
+
+        # Act & Assert
+        assert name_start(folder, folder) == "Lorem"
+
+    def test_the_folder_name_when_there_is_no_sheet(self, tmp_path: Path) -> None:
+        """When the folder holds no sheet, name_start should give the folder's name.
+
+        Function under test: :func:`songsheets.commands.sheet_names.name_start`
+        """
+        # Arrange
+        folder = tmp_path / "Lorem Ipsum"
+        folder.mkdir()
+
+        # Act & Assert
+        assert name_start(folder, folder) == "Lorem Ipsum"
+
+    def test_a_version_subfolder_with_sheets_uses_its_own(self, tmp_path: Path) -> None:
+        """When a version subfolder holds sheets, name_start should read them before the song's.
+
+        The song folder's sheet is the newer one, so a merge of the two folders that takes the
+        newest would give ``Lorem``, not ``Lorem K``.
+
+        Function under test: :func:`songsheets.commands.sheet_names.name_start`
+        """
+        # Arrange
+        song = tmp_path / "Lorem Ipsum"
+        version = song / "Karen version"
+        version.mkdir(parents=True)
+        touch(song, "Lorem - G.docx", 200)
+        touch(version, "Lorem K - G.docx", 100)
+
+        # Act & Assert
+        assert name_start(version, song) == "Lorem K"
+
+    @pytest.mark.parametrize(
+        ("parent_sheet", "expected"), [("Lorem - G.docx", "Lorem"), (None, "Lorem Ipsum")]
+    )
+    def test_an_empty_version_subfolder_uses_the_song_folder(
+        self, tmp_path: Path, parent_sheet: str | None, expected: str
+    ) -> None:
+        """When a version subfolder holds no sheet, name_start should use the song's (B7).
+
+        Function under test: :func:`songsheets.commands.sheet_names.name_start`
+        """
+        # Arrange
+        song = tmp_path / "Lorem Ipsum"
+        version = song / "Karen version"
+        version.mkdir(parents=True)
+        if parent_sheet is not None:
+            touch(song, parent_sheet, 100)
+
+        # Act & Assert
+        assert name_start(version, song) == expected

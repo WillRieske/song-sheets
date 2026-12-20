@@ -2107,7 +2107,7 @@ git commit -m "docs: record sheets meta in the specs and README"
   Then `git diff --no-index "<scratch song>/_backups/<backup>" "<scratch song>/<song>.cho"`
   must show one changed line. Run it again: `nothing changed`. Delete the scratch copy
   afterwards: it holds real song words. Report results quoting no song words.
-- [ ] Move this plan to `docs/superpowers/plans/Implemented/` and the spec to
+- [x] Move this plan to `docs/superpowers/plans/Implemented/` and the spec to
   `docs/superpowers/specs/Done/` (the `/organize-docs` skill).
 
 ## Self-review notes
@@ -2128,3 +2128,11 @@ git commit -m "docs: record sheets meta in the specs and README"
 | Task | SHA | Divergence |
 |---|---|---|
 | 6 | `ec74d73` | the feature spec Status it replaced read "plan written", not "approved"; section 14 also gained "and `sheets meta`" in the built-and-merged sentence; reason: the files said otherwise than the brief assumed (implementer). |
+
+## Resume State
+
+- Last completed task: Task 6: The specs and the README
+- Commit SHA: 2677330
+- Checkboxes: 37/37 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: full suite 4750 passed at 2677330 (baseline 4689); ruff, format, mypy, lint-imports clean. Real-song trial on a scratch copy: --ccli added one line after a backup; rerun said nothing changed; a pasted CCLI line was refused; a stray '- Copy.cho' was skipped. Deferred task-review minors are in the SDD ledger for the /review-will fix pass. No release yet.

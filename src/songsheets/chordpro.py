@@ -302,6 +302,7 @@ class _Parser:
         self.extras: list[Extra] = []
         self.open: _Open | None = None
         self.pending_key: tuple[str, int] | None = None
+        self.field_lines: dict[str, int] = {}
 
     def feed(self, number: int, raw: str) -> None:
         """Read line ``number`` (counted from 1)."""
@@ -391,6 +392,7 @@ class _Parser:
             raise ChordProError(f"line {number}: {{key}} is not allowed inside a section")
         if "key" not in self.fields:
             self.fields["key"] = value
+            self.field_lines["key"] = number
         elif self.pending_key is not None:
             raise ChordProError(f"line {number}: another {{key}} before the same section")
         else:
@@ -422,9 +424,23 @@ class _Parser:
             raise ChordProError(f"line {number}: {{{shown}}} appears twice")
         else:
             self.fields[field] = value
+            self.field_lines[field] = number
 
 
 _BOM = chr(0xFEFF)
+
+
+def _parse(text: str) -> _Parser:
+    """Feed every line of ``text`` to a new parser and return it, finished reading.
+
+    Lines are split on CRLF, CR and LF only, and a byte order mark at the start of a line is
+    dropped, as ``read`` describes.
+    """
+    parser = _Parser()
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for number, raw in enumerate(lines, start=1):
+        parser.feed(number, raw.lstrip(_BOM))
+    return parser
 
 
 def read(text: str) -> Song:
@@ -434,11 +450,23 @@ def read(text: str) -> Song:
     line, which are dropped (an editor that saves twice, or two files pasted together, leave
     them). Raises ``ChordProError``, naming the line, for text that is not a song source.
     """
-    parser = _Parser()
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    for number, raw in enumerate(lines, start=1):
-        parser.feed(number, raw.lstrip(_BOM))
-    return parser.finish()
+    return _parse(text).finish()
+
+
+def header_lines(text: str) -> dict[str, int]:
+    """Return the line number, counted from 1, of each header field ``read`` takes from ``text``.
+
+    The keys are ``Song`` field names (``title``, ``ccli``, ``key``...). The line is the one
+    ``read`` sets the field from: for ``key``, the song's own first ``{key}``. A ``#`` line is
+    never a field's line.
+
+    Raises:
+        ChordProError: The text is not a song source (``read``'s own message).
+
+    """
+    parser = _parse(text)
+    parser.finish()
+    return dict(parser.field_lines)
 
 
 _WRITE_WORDS = {
@@ -461,11 +489,13 @@ def _one_line(what: str, value: str) -> None:
         raise ChordProError(f"{what} {value!r} holds a line break")
 
 
-def _check_value(what: str, name: str, value: str) -> None:
+def check_value(what: str, name: str, value: str) -> None:
     """Raise ``ChordProError`` unless ``{name: value}`` reads back as the same name and value.
 
     That rules out a line break, leading or trailing spaces (``read`` trims them) and a ``}``
-    outside square brackets (it would close the directive early).
+    outside square brackets (it would close the directive early). ``sheets meta`` calls it on
+    each value it is given; it accepts an empty value, so a caller that needs one checks that
+    itself.
     """
     _one_line(what, value)
     try:
@@ -593,7 +623,7 @@ def _line_text(line: Line, *, in_section: bool) -> str:
     if line.kind is LineKind.COMMENT:
         if line.style not in ("comment", "comment_italic"):
             raise ChordProError(f"the comment style {line.style!r} is not a comment directive")
-        _check_value("the comment", line.style, line.text)
+        check_value("the comment", line.style, line.text)
         return _directive_text(line.style, line.text)
     if line.kind is LineKind.CHORDS_ONLY:
         if not line.tokens:
@@ -634,7 +664,7 @@ def _section_lines(song: Song, section: Section) -> list[str]:
     if section.key is not None:
         if song.key is None:
             raise ChordProError("a section key needs the song's own key")
-        _check_value("the section key", "key", section.key)
+        check_value("the section key", "key", section.key)
         lines.append(_directive_text("key", section.key))
     word = _WRITE_WORDS[section.kind]
     label = "" if _BARE_LABELS.get(section.kind) == section.label else section.label
@@ -689,7 +719,7 @@ def write(song: Song) -> str:
     )
     for name, value in pairs:
         if value is not None:
-            _check_value(f"the {name} value", name, value)
+            check_value(f"the {name} value", name, value)
     if song.ccli is not None and (song.ccli == "" or song.ccli != song.ccli.strip()):
         raise ChordProError(f"the ccli value {song.ccli!r} is empty or has padding spaces")
     if song.mode is not None and song.mode.lower() not in _MODES:

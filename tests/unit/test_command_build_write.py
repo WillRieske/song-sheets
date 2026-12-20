@@ -880,6 +880,36 @@ class TestRunBuild:
         assert "rename the arrangement in the song source" in str(refused.value)
         assert folder_state(sample_songs) == before
 
+    def test_a_skip_name_with_parentheses_is_refused_before_anything_is_written(
+        self, sample_songs: Path
+    ) -> None:
+        """When --skip names a section label holding parentheses, run_build should refuse it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(
+            sample_songs,
+            "Lorem",
+            "{key: G}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum",
+            "{end_of_verse}",
+            "{start_of_chorus: Chorus (alt)}",
+            "[C]Dolor sit",
+            "{end_of_chorus}",
+        )
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError) as refused:
+            build(sample_songs, song="Lorem", keys=("G",), numbers=True, skip=("Chorus (alt)",))
+
+        # Assert
+        assert "--skip 'Chorus (alt)'" in str(refused.value)
+        assert "cannot carry" in str(refused.value)
+        assert folder_state(sample_songs) == before
+
     def test_an_arrangement_windows_cannot_hold_is_refused_before_anything_is_written(
         self, sample_songs: Path
     ) -> None:

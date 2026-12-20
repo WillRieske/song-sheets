@@ -189,14 +189,21 @@ def folder_charts(folder: Path, echo: Callable[[str], None]) -> tuple[FolderChar
     return tuple(charts)
 
 
-def _check_built_name(name: str, arrangement: str | None) -> None:
+def _check_built_name(name: str, arrangement: str | None, skip: tuple[str, ...]) -> None:
     """Refuse a built name that ``sheets check`` cannot read or Windows cannot hold.
 
     Raises:
-        CommandError: the arrangement holds a parenthesis, or the name fails the Windows rules;
-            the message names the arrangement and says to rename it in the song source.
+        CommandError: a skipped section's name holds a parenthesis (the message names the
+            ``--skip`` name), or the arrangement does or the name fails the Windows rules (the
+            message names the arrangement and says to rename it in the song source).
 
     """
+    for skipped in skip:
+        if "(" in skipped or ")" in skipped:
+            raise CommandError(
+                f"--skip {skipped!r}: a sheet's name cannot carry a section name holding "
+                "a parenthesis; nothing was written"
+            )
     problem: str | None
     if arrangement and ("(" in arrangement or ")" in arrangement):
         problem = "it holds a parenthesis, which names cannot hold"
@@ -250,7 +257,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
             name = sheet_name(
                 start, kind, keys=keys, arrangement=found.song.arrangement, skip=request.skip
             )
-            _check_built_name(name, found.song.arrangement)
+            _check_built_name(name, found.song.arrangement, request.skip)
             target = folder / name
         data = to_bytes(built.document)
         document = from_bytes(data, str(target), tab_text=" ")

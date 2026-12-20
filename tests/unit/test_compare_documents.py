@@ -545,15 +545,20 @@ class TestFormatDifference:
         # Act & Assert
         assert format_difference(existing, built) == ("the paragraphs are split differently",)
 
-    def test_page_setup_and_footer(self) -> None:
-        """When the page setup or footer differs, format_difference should say each once.
+    @pytest.mark.parametrize(
+        "page",
+        [PageSetup(margin_top=720), PageSetup(columns=1)],
+        ids=["margin", "columns"],
+    )
+    def test_page_setup_and_footer(self, page: PageSetup) -> None:
+        """When any page setup field or the footer differs, format_difference should say each once.
 
         Function under test: :func:`songsheets.compare.format_difference`
         """
         # Arrange
         built = lines_document(TITLE)
         existing = replace(
-            lines_document(TITLE, page=PageSetup(margin_top=720)),
+            lines_document(TITLE, page=page),
             footer=Footer(center=(Run("Lorem", 8),), page_number_size=None),
         )
 

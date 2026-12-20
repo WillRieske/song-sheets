@@ -109,3 +109,4 @@ e423760 sheets-build Task 6: 35 passed (test_command_build_names)
 fe09880 sheets-build Task 7: 96 passed (build, build_names) + fitness fail_closed
 058eb74 sheets-build Task 8: 134 passed (build, build_write, check)
 3a017fb sheets-build Task 9: 5 passed (integration build rendered)
+fa76f42 sheets-build Task 10: docs; 55 passed (doc pytest), markdownlint clean

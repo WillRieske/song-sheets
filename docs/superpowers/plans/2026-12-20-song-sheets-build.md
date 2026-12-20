@@ -4822,7 +4822,7 @@ git commit -m "test(build): check built charts on the drawn page"
 **Depends on Task 9:** it writes down what Task 9 found about the sample's chords (a fix, or
 the pinned exceptions with a follow-up), so run it after Task 9.
 
-- [ ] **Step 1: README**
+- [x] **Step 1: README**
 
 - Status table, row "2–10": add `sheets build` (step 2) to "Built as commands", and say the
   congregation sheet's chorus is now regular type.
@@ -4838,7 +4838,7 @@ the pinned exceptions with a follow-up), so run it after Task 9.
   chorus in regular type, as the rules document says since 2026-12-10; a lyrics sheet's
   file name may carry any note but `large print`."
 
-- [ ] **Step 2: Parent spec**
+- [x] **Step 2: Parent spec**
 
 Make each change of this spec's section 8, in the parent spec's own words and style:
 
@@ -4923,7 +4923,7 @@ This spec's section 2.2 (the legend placed before the detail lines, and the `sma
 not listed` line left out) is changed separately by the spec's owner; this task does not
 edit it.
 
-- [ ] **Step 3: This spec**
+- [x] **Step 3: This spec**
 
 Set the status line to: **Status:** implemented 2026-12-20 via `2026-12-20-song-sheets-build.md`.
 
@@ -4931,12 +4931,12 @@ Then read section 2.2: it should put the legend before the detail lines and leav
 `smaller moves not listed` line out, as this plan builds it. It is changed separately; do
 not edit it here, but tell the user in the task report if it still says otherwise.
 
-- [ ] **Step 4: Check**
+- [x] **Step 4: Check**
 
 Run: `uv run pytest tests/unit/test_hymnal_precedence_documented.py tests/unit/test_profile_rules_document.py -q` and `uv run pre-commit run markdownlint-cli2 --files README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-20-sheets-build-design.md`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-20-sheets-build-design.md
@@ -4945,6 +4945,8 @@ git add README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md
 ```bash
 git commit -m "docs: record sheets build and the congregation chorus change"
 ```
+
+> **As built (`fa76f42`):** diverged — the parent spec section 14 also lists sheets service and hymnal-index as merged, and its songs_root sentence says build uses it; reason: both are in this checkout.
 
 ---
 
@@ -5011,6 +5013,7 @@ Written with the plan; the generated Divergence index below records only as-buil
 | 7 | `fe09880` | the sample_songs fixture is defined in tests/build_tree.py and imported by tests/unit/conftest.py and a new tests/integration/conftest.py, not put in tests/conftest.py; reason: tests/fitness/test_fail_closed.py copies tests/conftest.py into a bare folder, where the import would fail. The check_options acceptance test calls it bare (mypy func-returns-value). |
 | 8 | `058eb74` | in the overwrite Read-only test the numbers chart is made different by a title size change, not last_chord_moved (that helper fits only the keyed chart); one match is a raw string (RUF043); reason: the brief's premise did not hold for the numbers chart. |
 | 9 | `3a017fb` | outcome B: 12 drawn misses pinned in DRAWN_MISSES, keyed by chart, place, chord and its place on the line (10 keyed, 2 numbers; cause: LibreOffice draws each chord-line space about 11-16 mpt narrower than the font advance, adding up across a line; the metrics' per-mille rounding accounts for only 2 mpt). An internal placement target of 500 mpt reaches zero misses but changes the rules document's 2.3 item 4a behavior (whole spaces within 0.8 pt taken as they are), so it is left to the user as a follow-up; reason: controller ruling, the rules document is the user's (D15). |
+| 10 | `fa76f42` | the parent spec section 14 also lists sheets service and hymnal-index as merged, and its songs_root sentence says build uses it; reason: both are in this checkout. |
 
 ## Resume State
 

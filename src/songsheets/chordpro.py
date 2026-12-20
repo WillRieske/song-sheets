@@ -12,8 +12,10 @@ text that ``write`` produced. A file a person has edited by hand is written back
 form: see ``write``.
 """
 
+import dataclasses
 import enum
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -467,6 +469,153 @@ def header_lines(text: str) -> dict[str, int]:
     parser = _parse(text)
     parser.finish()
     return dict(parser.field_lines)
+
+
+HEADER_FIELDS = ("composer", "copyright", "ccli")
+"""The header fields :func:`set_header` sets, in house header order."""
+
+_HOUSE_ORDER = (
+    "title",
+    "composer",
+    "copyright",
+    "ccli",
+    "mode",
+    "key",
+    "tempo",
+    "time",
+    "roadmap",
+    "arrangement",
+)
+"""``Song`` header fields in the order ``write`` puts their lines."""
+
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+@dataclass(frozen=True)
+class HeaderEdit:
+    """What :func:`set_header` did: the new text and the fields it changed, added or left out.
+
+    Each tuple holds field names in house header order. ``missing`` is the fields asked for that
+    the text does not hold and that were not added (``add_missing`` false).
+    """
+
+    text: str
+    changed: tuple[str, ...]
+    added: tuple[str, ...]
+    missing: tuple[str, ...]
+
+
+def _split_lines(text: str) -> list[list[str]]:
+    """Split ``text`` into ``[content, ending]`` pairs on CRLF, CR and LF only.
+
+    Joining every content and ending gives ``text`` back. The last pair's ending is empty.
+    """
+    pairs: list[list[str]] = []
+    start = 0
+    for found in _LINE_BREAK.finditer(text):
+        pairs.append([text[start : found.start()], found.group(0)])
+        start = found.end()
+    pairs.append([text[start:], ""])
+    return pairs
+
+
+def _header_directive(field: str, value: str) -> str:
+    """Return a header field's long-form directive: ``{meta: ccli N}`` or ``{name: value}``."""
+    if field == "ccli":
+        return _directive_text("meta", f"ccli {value}")
+    return _directive_text(field, value)
+
+
+def _replace_directive(content: str, directive: str) -> str:
+    """Return a line's content with its directive replaced, keeping what is before and after.
+
+    The directive starts at the line's first ``{``; it ends where ``read`` ends it, before
+    trailing white space.
+    """
+    start = content.index("{")
+    rest = content[start:]
+    old = rest.rstrip()
+    return content[:start] + directive + rest[len(old) :]
+
+
+def _insert_line(text: str, field: str, value: str) -> str:
+    """Return ``text`` with ``field``'s header line added where spec rule 5 puts it.
+
+    After the line of the nearest earlier field in house order; failing that, before the line
+    of the nearest later one; failing that, first in the file. A byte order mark at the start of
+    the file stays its first character.
+    """
+    lines = header_lines(text)
+    place = _HOUSE_ORDER.index(field)
+    earlier = [name for name in _HOUSE_ORDER[:place] if name in lines]
+    later = [name for name in _HOUSE_ORDER[place + 1 :] if name in lines]
+    pairs = _split_lines(text)
+    ending = next((pair[1] for pair in pairs if pair[1]), "\n")
+    new = [_header_directive(field, value), ending]
+    if earlier:
+        index = lines[earlier[-1]]
+        if pairs[index - 1][1] == "":
+            pairs[index - 1][1] = ending
+    else:
+        index = lines[later[0]] - 1 if later else 0
+        if index == 0 and pairs[0][0].startswith(_BOM):
+            pairs[0][0] = pairs[0][0][1:]
+            new[0] = _BOM + new[0]
+    pairs.insert(index, new)
+    return "".join(content + end for content, end in pairs)
+
+
+def set_header(text: str, changes: Mapping[str, str], *, add_missing: bool) -> HeaderEdit:
+    """Set copyright details in a song source's text, changing nothing else.
+
+    ``changes`` maps a field of ``HEADER_FIELDS`` to its new value, already checked by the
+    caller (non-empty, :func:`check_value`). A field's line is the one :func:`header_lines`
+    gives. It is rewritten in the long form (``{meta: ccli N}``, ``{copyright: ...}``,
+    ``{composer: ...}``), keeping what comes before its ``{``, any spaces after its ``}`` and
+    its line ending; a line whose value ``read`` gives is already the new one is left as
+    written. A field with no line is added when ``add_missing`` is true (placed by
+    ``_insert_line``, one field at a time in house order, taking the file's first line ending
+    or LF) and listed as missing otherwise. Every other character of ``text`` is kept.
+
+    Raises:
+        ValueError: A field in ``changes`` is not one of ``HEADER_FIELDS``.
+        ChordProError: ``text`` is not a song source (``read``'s message), or the new text
+            would not read as the same song with only these fields changed.
+
+    """
+    unknown = sorted(set(changes) - set(HEADER_FIELDS))
+    if unknown:
+        raise ValueError(
+            f"set_header sets only {', '.join(HEADER_FIELDS)}, not {', '.join(unknown)}"
+        )
+    before = read(text)
+    lines = header_lines(text)
+    pairs = _split_lines(text)
+    changed: list[str] = []
+    to_add: list[str] = []
+    missing: list[str] = []
+    for field in (name for name in _HOUSE_ORDER if name in changes):
+        value = changes[field]
+        if field in lines:
+            if getattr(before, field) != value:
+                pair = pairs[lines[field] - 1]
+                pair[0] = _replace_directive(pair[0], _header_directive(field, value))
+                changed.append(field)
+        elif add_missing:
+            to_add.append(field)
+        else:
+            missing.append(field)
+    new_text = "".join(content + end for content, end in pairs)
+    for field in to_add:
+        new_text = _insert_line(new_text, field, changes[field])
+    # The keys are ``Song`` field names, each value a str; ``Any`` keeps mypy from reading
+    # them as one value type for every field of ``Song``.
+    set_fields: dict[str, Any] = {field: changes[field] for field in (*changed, *to_add)}
+    if read(new_text) != dataclasses.replace(before, **set_fields):
+        raise ChordProError("the header edit would change more than the fields named")
+    return HeaderEdit(
+        text=new_text, changed=tuple(changed), added=tuple(to_add), missing=tuple(missing)
+    )
 
 
 _WRITE_WORDS = {

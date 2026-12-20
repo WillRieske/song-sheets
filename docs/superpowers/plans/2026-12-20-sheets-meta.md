@@ -2030,7 +2030,7 @@ git commit -m "feat(meta): add sheets meta, which sets copyright details after a
 - Modify: `docs/superpowers/specs/2026-12-20-sheets-meta-design.md` (`**Status:**`)
 - Modify: `README.md` (command list; the "still planned" sentence)
 
-- [ ] **Step 1: Section 4.3's `meta` row**
+- [x] **Step 1: Section 4.3's `meta` row**
 
 Replace the row's command cell with
 `` `sheets meta <song> [--arrangement blues] [--ccli N] [--copyright TEXT] [--composer TEXT]` ``
@@ -2040,7 +2040,7 @@ and its description with:
 Set copyright details in the song source, after copying it into `_backups` (section 7.2). At least one of the three options is needed. Without `--arrangement` it changes the song's own source (adding a line it lacks) and every arrangement file of the song, in the song folder or a version subfolder, that holds a line named (never adding one), so an arrangement does not keep an old copyright line; with it, only that arrangement (adding a line it lacks). It changes only the lines named, keeping every other byte, and does not touch built Word files: build again to get sheets with the new line. `--ccli` takes digits only; a leading `©` in `--copyright` is left off; a value holding `CCLI` is refused. A source the change would leave the same is not written and not backed up. In a folder with no source it says "no song source; import one first". Details: `2026-12-20-sheets-meta-design.md`.
 ```
 
-- [ ] **Step 2: Section 11**
+- [x] **Step 2: Section 11**
 
 Change the table row for `sheets meta` (build step 2): its plan cell from "none yet" to
 `2026-12-20-sheets-meta.md` (in backticks) and its state cell from "Not planned" to
@@ -2050,14 +2050,14 @@ The parent spec is pinned, and its `<!-- child-plans: ... -->` marker (in its pr
 the Status line) is what links its plans to it: append `, 2026-12-20-sheets-meta.md` to that
 marker's list, before the marker's closing `-->`.
 
-- [ ] **Step 3: Section 12.4**
+- [x] **Step 3: Section 12.4**
 
 In each row whose first cell starts with `meta` (in backticks), append to the
 expected-result cell the test class that covers it, in backticks and parentheses, as the
 2026-12-18 rows do: `TestRunMeta`; the "`meta` in a folder with no source" row also names
 `TestPlanEdits`.
 
-- [ ] **Step 4: Section 14**
+- [x] **Step 4: Section 14**
 
 Change "Last updated 2026-12-18" to "Last updated 2026-12-20". In **Built and merged**, add
 `sheets meta` to the list of built pieces and
@@ -2067,7 +2067,7 @@ to the commands that run (and change "four commands" to "five commands"). Replac
 `` 1. (Done 2026-12-20: `sheets meta`, plan `2026-12-20-sheets-meta.md`.) `` and leave the
 other items as they are.
 
-- [ ] **Step 5: The feature spec and the README**
+- [x] **Step 5: The feature spec and the README**
 
 In `2026-12-20-sheets-meta-design.md`, change `**Status:** approved` to
 `` **Status:** implemented 2026-12-20 via `2026-12-20-sheets-meta.md` ``.
@@ -2081,7 +2081,7 @@ and `catalog`" to "The commands still planned are `sheets import`, `build` and
 | `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]` | Sets a song source's CCLI number, copyright or composer after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
 ```
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-20-sheets-meta-design.md README.md
@@ -2091,14 +2091,16 @@ git add docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/supe
 git commit -m "docs: record sheets meta in the specs and README"
 ```
 
+> **As built (`ec74d73`):** diverged — the feature spec Status it replaced read "plan written", not "approved"; section 14 also gained "and `sheets meta`" in the built-and-merged sentence; reason: the files said otherwise than the brief assumed (implementer).
+
 ## After the last task
 
-- [ ] Run the whole suite once:
+- [x] Run the whole suite once:
   `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -q --no-testmon`
   Expected: all pass.
-- [ ] Run `uv run ruff check src tests`, `uv run ruff format --check src tests`,
+- [x] Run `uv run ruff check src tests`, `uv run ruff format --check src tests`,
   `uv run mypy src tests` and `uv run lint-imports`. Expected: clean.
-- [ ] Try it on a real song, in a scratch copy only. Copy one real song folder that has a
+- [x] Try it on a real song, in a scratch copy only. Copy one real song folder that has a
   song source into a scratch `Songs` folder outside the repository. Set the variable on the
   command itself so a forgotten `export` cannot point at the real Songs folder:
   `SONGSHEETS_SONGS="<scratch Songs>" uv run sheets meta "<song>" --ccli 1234567`.
@@ -2123,4 +2125,6 @@ git commit -m "docs: record sheets meta in the specs and README"
 
 <!-- generated by plan_map.py --write-index; do not edit -->
 
-*No divergences recorded.*
+| Task | SHA | Divergence |
+|---|---|---|
+| 6 | `ec74d73` | the feature spec Status it replaced read "plan written", not "approved"; section 14 also gained "and `sheets meta`" in the built-and-merged sentence; reason: the files said otherwise than the brief assumed (implementer). |

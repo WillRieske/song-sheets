@@ -1391,7 +1391,7 @@ git commit -m "feat(meta): check the copyright details and work out each file's 
   Details, *, echo: Callable[[str], None], warn: Callable[[str], None]) -> int`;
   `COMMAND: Command` named `meta`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_command_meta.py`, change the imports to:
 
@@ -1759,12 +1759,12 @@ class TestMain:
         assert out.startswith("changed  Dolor Sit.cho: composer added (backup _backups/")
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py -q --no-testmon`
 Expected: FAIL with `ImportError: cannot import name 'run_meta'`.
 
-- [ ] **Step 3: Write the run, the output and the command**
+- [x] **Step 3: Write the run, the output and the command**
 
 In `src/songsheets/commands/meta.py`, replace the import block (from `from __future__`
 down to the last `from songsheets...` line) with this one, which is the Task 4 imports
@@ -1965,7 +1965,7 @@ Notes for the implementer:
 - The result lines for files before a failed write are echoed before the error, so the user
   sees what was changed; the error message names them too.
 
-- [ ] **Step 4: Register the command and amend the `commands` docstring**
+- [x] **Step 4: Register the command and amend the `commands` docstring**
 
 In `src/songsheets/cli.py`, change the import to
 `from songsheets.commands import Command, CommandError, check, hymnal_index, meta, paragraphs, service`
@@ -1994,7 +1994,7 @@ to
   is to edit the song source (spec section 7.2).
 ```
 
-- [ ] **Step 5: Run the tests to see them pass**
+- [x] **Step 5: Run the tests to see them pass**
 
 `tests/unit/test_cli.py` builds its own made-up commands and does not list the real ones, so
 it needs no change; each real command's registration is tested in its own test file (here,
@@ -2003,7 +2003,7 @@ it needs no change; each real command's registration is tested in its own test f
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py tests/unit/test_cli.py -q --no-testmon`
 Expected: PASS.
 
-- [ ] **Step 6: Lint and commit**
+- [x] **Step 6: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py
@@ -2016,6 +2016,8 @@ git add src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/com
 ```bash
 git commit -m "feat(meta): add sheets meta, which sets copyright details after a backup"
 ```
+
+> **As built (`f11ac68`):** matches plan.
 
 ---
 

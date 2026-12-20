@@ -4441,7 +4441,7 @@ git commit -m "feat(build): judge, print and write each sheet; add sheets build"
   `RowKind`, `profile.ALLOWANCE`, `compose.keyed_chart`, `numbers_chart`, `chordpro.read`,
   `render.libreoffice_profile`, `render.convert`, `render.characters`.
 
-- [ ] **Step 1: Find why 12 chords of the sample sit 0.81 to 0.97 pt left of their syllable**
+- [x] **Step 1: Find why 12 chords of the sample sit 0.81 to 0.97 pt left of their syllable**
 
 The plan review measured the sample source built and drawn (HEAD 60f41a3, LibreOffice): of the
 91 chords of the keyed chart, ten sit 0.81 to 0.97 pt left of the syllable they belong
@@ -4469,7 +4469,7 @@ If the cause is clear **and** the fix is small and confined to `compose` (metric
 `docx_io`, go to Step 2 (outcome A). Otherwise skip Step 2 and fill `DRAWN_MISSES` in Step 3
 (outcome B).
 
-- [ ] **Step 2 (outcome A only): Fix the cause, with its unit test**
+- [x] **Step 2 (outcome A only): Fix the cause, with its unit test**
 
 In the unit test file of the module you change, add a test that fails on the cause (for
 example: a lyric run is written with kerning off; a width is rounded the way LibreOffice
@@ -4478,7 +4478,7 @@ misses on both charts. Run the whole of `tests/unit/test_compose_*.py` and
 `tests/unit/test_docx_io*.py` (and `tests/integration/test_compare_rendered.py`): a change
 of metrics can move other tests' expectations; report each one you update and why.
 
-- [ ] **Step 3: Write the tests**
+- [x] **Step 3: Write the tests**
 
 Create `tests/integration/test_command_build_rendered.py`:
 
@@ -4785,7 +4785,7 @@ crowded chords (the ones `notes` lists) and says so; these tests assert `notes =
 both sources instead, because neither source builds a placement note, so no chord is left
 out. If a later source does, the test's `own_syllable_misses` must skip the listed chords.
 
-- [ ] **Step 4: Run them**
+- [x] **Step 4: Run them**
 
 Run: `uv run pytest tests/integration/test_command_build_rendered.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
@@ -4795,7 +4795,7 @@ do not loosen the allowance. If the key-change source does not build (a `Compose
 change only the Lorem words or chords of `KEY_CHANGE`, keeping its header lines, one verse,
 one chorus in G and one chorus after `{key: A}`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/integration/test_command_build_rendered.py
@@ -4806,6 +4806,8 @@ git add tests/integration/test_command_build_rendered.py
 ```bash
 git commit -m "test(build): check built charts on the drawn page"
 ```
+
+> **As built (`3a017fb`):** diverged — outcome B: 12 drawn misses pinned in DRAWN_MISSES, keyed by chart, place, chord and its place on the line (10 keyed, 2 numbers; cause: LibreOffice draws each chord-line space about 11-16 mpt narrower than the font advance, adding up across a line; the metrics' per-mille rounding accounts for only 2 mpt). An internal placement target of 500 mpt reaches zero misses but changes the rules document's 2.3 item 4a behavior (whole spaces within 0.8 pt taken as they are), so it is left to the user as a follow-up; reason: controller ruling, the rules document is the user's (D15).
 
 ---
 
@@ -5008,6 +5010,7 @@ Written with the plan; the generated Divergence index below records only as-buil
 | 5 | `a88c663` | the drawing test stand-ins (Draws, fake_draw, the draws fixture) live once in tests/drawing_helpers.py, registered through tests/unit/conftest.py, instead of being copied into tests/unit/test_command_drawings.py; reason: task review finding (duplication), fix round 1. |
 | 7 | `fe09880` | the sample_songs fixture is defined in tests/build_tree.py and imported by tests/unit/conftest.py and a new tests/integration/conftest.py, not put in tests/conftest.py; reason: tests/fitness/test_fail_closed.py copies tests/conftest.py into a bare folder, where the import would fail. The check_options acceptance test calls it bare (mypy func-returns-value). |
 | 8 | `058eb74` | in the overwrite Read-only test the numbers chart is made different by a title size change, not last_chord_moved (that helper fits only the keyed chart); one match is a raw string (RUF043); reason: the brief's premise did not hold for the numbers chart. |
+| 9 | `3a017fb` | outcome B: 12 drawn misses pinned in DRAWN_MISSES, keyed by chart, place, chord and its place on the line (10 keyed, 2 numbers; cause: LibreOffice draws each chord-line space about 11-16 mpt narrower than the font advance, adding up across a line; the metrics' per-mille rounding accounts for only 2 mpt). An internal placement target of 500 mpt reaches zero misses but changes the rules document's 2.3 item 4a behavior (whole spaces within 0.8 pt taken as they are), so it is left to the user as a follow-up; reason: controller ruling, the rules document is the user's (D15). |
 
 ## Resume State
 

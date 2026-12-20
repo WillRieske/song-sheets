@@ -110,7 +110,7 @@ def song_source(folder: Path, arrangement: str | None = None) -> Path:
             raise NoSongSourceError(f"{folder.name}: no song source; import one first")
         return source
     found: dict[Path, str] = {}
-    for path in _sources(folder):
+    for path in source_files(folder):
         try:
             written = read_file(path).arrangement
         except ChordProError as error:
@@ -132,8 +132,14 @@ def song_source(folder: Path, arrangement: str | None = None) -> Path:
     )
 
 
-def _sources(folder: Path) -> list[Path]:
-    """Return the ``.cho`` files in a song folder and in its version subfolders."""
+def source_files(folder: Path) -> list[Path]:
+    """Return every ``.cho`` in a song folder and in its version subfolders.
+
+    The folder's own files come first, then each version subfolder's, each in name order. A
+    version subfolder is a folder directly in the song folder that is not on ``profile``'s
+    never-read list and is not a mashup folder (a song of its own). :func:`song_source` and
+    `sheets meta` both use this list, so they agree on where arrangements live.
+    """
     never = {_fold(name) for name in NEVER_READ_FOLDERS}
     places = [folder] + [
         sub for sub in _folders(folder) if _fold(sub.name) not in never and not _is_mashup(sub)

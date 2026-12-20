@@ -498,7 +498,7 @@ git commit -m "feat(check): let a lyrics sheet's name carry any note but large p
   - `compose.chart._check_key_count(keys: tuple[str, ...]) -> None` (private; the one place
     the "one key, or two" rule and its message live, used by `keyed_chart` and `chart_keys`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `tests/unit/test_compose_chart.py`, add to the existing
 `from songsheets.compose.chart import keyed_chart, numbers_chart` line so it reads
@@ -693,12 +693,12 @@ If `("Lorem ipsum",)` does not parse as a loose lyric line of the body (read wha
 `chordpro.read` makes of it), use the loose-line form the parser does produce; the case must
 be a lyric line outside any section.
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/unit/test_compose_chart.py tests/unit/test_compose_sections.py -q -k "SourceKeys or ChartKeys or HasWords or PackageExports"`
 Expected: ERROR (ImportError), the names are not importable.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `compose/chart.py`:
 
@@ -778,13 +778,13 @@ In `compose/__init__.py`:
   a source can build: ``has_chords``, ``has_words``, ``source_keys`` and ``chart_keys``
   (the keys a keyed chart is named after)."
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_compose_chart.py tests/unit/test_compose_sections.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
 Expected: PASS, no lint error.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/compose/chart.py src/songsheets/compose/sections.py src/songsheets/compose/__init__.py tests/unit/test_compose_chart.py tests/unit/test_compose_sections.py
@@ -793,6 +793,8 @@ git add src/songsheets/compose/chart.py src/songsheets/compose/sections.py src/s
 ```bash
 git commit -m "feat(compose): say which keys and sheets a song source gives"
 ```
+
+> **As built (`8615635`):** matches plan.
 
 ---
 

@@ -102,3 +102,4 @@ d7bb9bc Task 5: 97 passed (test_compose_roadmap.py)
 e465472 Task 7: docs; markdownlint clean
 73d0dd6 sheets-build Task 1: 633 passed (compose lyrics/roadmap/samples, importers, check, fitness lorem)
 b274801 sheets-build Task 2: 414 passed (test_check, test_command_check)
+8615635 sheets-build Task 3: 113 passed (compose chart, sections)

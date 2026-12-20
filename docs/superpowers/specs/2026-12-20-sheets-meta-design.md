@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20
 
-**Status:** approved
+**Status:** plan written (`2026-12-20-sheets-meta.md`)
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 7.2, 11, 12.4, 14)
 
@@ -99,7 +99,8 @@ the toolkit makes.
 
 **Finding the files.** `service.songs` makes its folder walk public: `_sources` becomes
 `source_files(folder)`, returning every `.cho` in the song folder and in its version
-subfolders in path order, and `song_source` keeps calling it, so the two never disagree
+subfolders in path order (the order `sorted` gives `Path` objects, which on Windows ignores
+letter case: `blues.cho` sorts before `Dolor Sit.cho`), and `song_source` keeps calling it, so the two never disagree
 about where arrangements live. Without `--arrangement`, the command reads each of those
 files once (section 5) and sorts it by what it holds: the song source is the file directly
 in the song folder whose name is `<folder name>.cho`, compared ignoring letter case as
@@ -232,15 +233,16 @@ A file that `set_header` leaves the same is not written and gets no backup (pare
 Results go to standard output, one line per file, paths relative to the song folder:
 
 ```text
-changed  Lorem Ipsum.cho: ccli changed, copyright added (backup _backups/Lorem Ipsum 2026-12-20.cho)
+changed  Lorem Ipsum.cho: copyright added, ccli changed (backup _backups/Lorem Ipsum 2026-12-20.cho)
 changed  Dolor version/dolor.cho: ccli changed; copyright not added, an arrangement keeps the lines it has (backup Dolor version/_backups/dolor 2026-12-20.cho)
 same     Blues version/blues.cho
-left     Lorem version/lorem.cho: holds none of ccli, copyright
+left     Lorem version/lorem.cho: holds none of copyright, ccli
 skipped  Lorem Ipsum 2.cho: not the song source or an arrangement
 ```
 
 The exact wording is the plan's to fix; each line must say the file, what happened, which
-fields (changed and added told apart), and the backup. When nothing changed:
+fields (changed and added told apart, named in house header order), and the backup. The
+song source's line comes first, then the others in path order (section 2). When nothing changed:
 `nothing changed`. These lines are results and go to standard output. Two notes go to
 standard error, as `songsheets.commands` puts notes: when a `©` was removed from
 `--copyright`, a note says so; when any file changed, a last note says the Word sheets are

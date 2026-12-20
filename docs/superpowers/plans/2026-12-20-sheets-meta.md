@@ -5,7 +5,8 @@
 **Spec:** `2026-12-20-sheets-meta-design.md`
 
 **Before building:** this plan was written on 2026-12-20 against branch `worktree-meta` at
-`66656e4`. Run `/review-plan` on it before the first task.
+`66656e4`. Reviewed 2026-12-20 with `/review-plan` (fast, with its code run in a scratch
+copy of the repository: tests, ruff, mypy and import-linter) and its fixes applied.
 
 **Goal:** A `sheets meta <song>` command that sets a song source's CCLI number, copyright and
 composer by changing only those lines, after a backup, and carries the change to the song's
@@ -61,12 +62,17 @@ and README (6).
   - `<shown>: not UTF-8 text`
   - `<shown>: the song's own source may not hold {x_arrangement}; move it to an arrangement file`
   - `two files hold the arrangement '<name>': <shown 1>; <shown 2>`
-  - `<shown>: <reason>; nothing was written` (a refusal found before the first write)
+  - `<shown>: <reason>; nothing was written` (a lock file found before the first write;
+    a refusal from `files.refusal` already says "nothing was written", so it is shown as
+    `<shown>: <reason>`)
   - Result lines: `changed  <shown>: <fields> (backup <backup shown>)`, `same     <shown>`,
     `left     <shown>: holds none of <fields>`,
     `skipped  <shown>: not the song source or an arrangement`, `nothing changed`.
-    `<fields>` is e.g. `ccli changed, copyright added`; an arrangement missing a detail adds
+    `<fields>` is e.g. `copyright added, ccli changed` (house header order: composer,
+    copyright, ccli); an arrangement missing a detail adds
     `; <field>, <field> not added, an arrangement keeps the lines it has`.
+    Lines come out in `source_files` order after the song source; on Windows that order
+    ignores letter case.
   - Notes (standard error): `the copyright sign was left off --copyright; the build adds it`
     and `the Word sheets are unchanged; build them again to get the new line`.
 - **No song words and no Scripture text** anywhere in the repository: tests use Lorem
@@ -111,7 +117,7 @@ and README (6).
 | `src/songsheets/cli.py` | `meta.COMMAND` in `COMMANDS` after `paragraphs` (Task 5) |
 | `src/songsheets/commands/__init__.py` | docstring names the `sheets meta` exception (Task 5) |
 | `docs/…/2026-11-21-song-sheet-tooling-design.md`, this spec, `README.md` | Task 6 |
-| Tests | `tests/unit/test_chordpro_header.py` (new, Tasks 1-2), `tests/unit/test_service_songs.py` (Task 3), `tests/unit/test_command_meta.py` (new, Tasks 4-5), `tests/unit/test_cli.py` (Task 5) |
+| Tests | `tests/unit/test_chordpro_header.py` (new, Tasks 1-2), `tests/unit/test_service_songs.py` (Task 3), `tests/unit/test_command_meta.py` (new, Tasks 4-5) |
 
 ---
 
@@ -322,6 +328,7 @@ Expected: PASS.
 ```bash
 uv run ruff format src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 uv run ruff check src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
+uv run mypy src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 git add src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 ```
 
@@ -344,9 +351,9 @@ git commit -m "feat(chordpro): make the value check public and record each heade
   (Task 1 and today).
 - Produces: `HeaderEdit(text: str, changed: tuple[str, ...], added: tuple[str, ...],
   missing: tuple[str, ...])` (frozen dataclass); `HEADER_FIELDS: tuple[str, ...] =
-  ("ccli", "copyright", "composer")`; `set_header(text: str, changes: Mapping[str, str], *,
-  add_missing: bool) -> HeaderEdit`. `changed`, `added` and `missing` list field names in
-  house header order.
+  ("composer", "copyright", "ccli")` (house header order); `set_header(text: str,
+  changes: Mapping[str, str], *, add_missing: bool) -> HeaderEdit`. `changed`, `added` and
+  `missing` list field names in house header order.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -384,8 +391,9 @@ class TestSetHeader:
         )
 
     def test_the_short_form_is_written_long_and_indent_and_trailing_spaces_kept(self) -> None:
-        """When the line is ``{ccli: N}`` with an indent and trailing spaces, set_header
-        should write ``{meta: ccli N}`` between the same indent and spaces.
+        """When ccli is written short, with an indent and trailing spaces, set_header keeps both.
+
+        The line is written ``{meta: ccli N}`` between the same indent and spaces.
 
         Function under test: :func:`songsheets.chordpro.set_header`
         """
@@ -428,8 +436,9 @@ class TestSetHeader:
         assert edit.added == ("copyright",)
 
     def test_two_fields_are_added_in_house_order_after_the_title(self) -> None:
-        """When composer and copyright are both missing, set_header should add them after the
-        title, composer first.
+        """When composer and copyright are both missing, set_header should add both after the title.
+
+        Composer goes first, as in the house header order.
 
         Function under test: :func:`songsheets.chordpro.set_header`
         """
@@ -460,8 +469,9 @@ class TestSetHeader:
         assert edit.text == "{x_slides: 2}\n{meta: ccli 5}\n{key: G}\n" + _BODY
 
     def test_with_no_header_field_the_line_goes_first_after_the_byte_order_mark(self) -> None:
-        """When the file has no header field, set_header should put the line first, keeping a
-        byte order mark as the first character.
+        """When the file has no header field, set_header should put the new line first.
+
+        A byte order mark stays the file's first character.
 
         Function under test: :func:`songsheets.chordpro.set_header`
         """
@@ -472,11 +482,13 @@ class TestSetHeader:
         edit = set_header(text, {"composer": "Dolor"}, add_missing=True)
 
         # Assert
-        assert edit.text == _BOM + "{composer: Dolor}\r\n{start_of_verse}\r\nLorem\r\n{end_of_verse}\r\n"
+        rest = "{start_of_verse}\r\nLorem\r\n{end_of_verse}\r\n"
+        assert edit.text == _BOM + "{composer: Dolor}\r\n" + rest
 
     def test_a_last_line_with_no_ending_gets_one_before_the_new_line(self) -> None:
-        """When the field before goes on the file's last line, which has no ending,
-        set_header should end that line and then add the new one.
+        """When the field before is on a last line with no ending, set_header should end it first.
+
+        The new line is added after the ending it gives that line.
 
         Function under test: :func:`songsheets.chordpro.set_header`
         """
@@ -490,8 +502,9 @@ class TestSetHeader:
         assert edit.text == "{title: Lorem}\n{composer: Dolor}\n"
 
     def test_without_add_missing_a_missing_field_is_reported(self) -> None:
-        """When add_missing is false, set_header should change what is there and name the
-        rest as missing.
+        """When add_missing is false, set_header should change what is there and name the rest.
+
+        A field with no line is listed as missing and not added.
 
         Function under test: :func:`songsheets.chordpro.set_header`
         """
@@ -571,7 +584,7 @@ from typing import Any, Literal
 and add after `header_lines`:
 
 ```python
-HEADER_FIELDS = ("ccli", "copyright", "composer")
+HEADER_FIELDS = ("composer", "copyright", "ccli")
 """The header fields :func:`set_header` sets, in house header order."""
 
 _HOUSE_ORDER = (
@@ -620,7 +633,7 @@ def _split_lines(text: str) -> list[list[str]]:
 
 
 def _header_directive(field: str, value: str) -> str:
-    """Return the long-form directive for a header field: ``{meta: ccli N}`` or ``{name: value}``."""
+    """Return a header field's long-form directive: ``{meta: ccli N}`` or ``{name: value}``."""
     if field == "ccli":
         return _directive_text("meta", f"ccli {value}")
     return _directive_text(field, value)
@@ -706,7 +719,9 @@ def set_header(text: str, changes: Mapping[str, str], *, add_missing: bool) -> H
     new_text = "".join(content + end for content, end in pairs)
     for field in to_add:
         new_text = _insert_line(new_text, field, changes[field])
-    set_fields = {field: changes[field] for field in (*changed, *to_add)}
+    # The keys are ``Song`` field names, each value a str; ``Any`` keeps mypy from reading
+    # them as one value type for every field of ``Song``.
+    set_fields: dict[str, Any] = {field: changes[field] for field in (*changed, *to_add)}
     if read(new_text) != dataclasses.replace(before, **set_fields):
         raise ChordProError("the header edit would change more than the fields named")
     return HeaderEdit(
@@ -727,6 +742,7 @@ Expected: PASS.
 ```bash
 uv run ruff format src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 uv run ruff check src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
+uv run mypy src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 git add src/songsheets/chordpro.py tests/unit/test_chordpro_header.py
 ```
 
@@ -760,8 +776,10 @@ class TestSourceFiles:
     """Tests of :func:`songsheets.service.songs.source_files`."""
 
     def test_sources_in_the_folder_and_version_subfolders_only(self, songs: Path) -> None:
-        """When a song folder holds sources in several places, source_files should list the
-        folder's own and its version subfolders', not a mashup's or ``_backups``'.
+        """When a song folder holds sources in several places, source_files should list them.
+
+        It lists the folder's own and its version subfolders', not a mashup's or ``_backups``'.
+        The folder's own come in the case-blind order ``Path`` sorting gives on Windows.
 
         Function under test: :func:`songsheets.service.songs.source_files`
         """
@@ -776,8 +794,8 @@ class TestSourceFiles:
 
         # Assert
         assert [path.relative_to(folder).as_posix() for path in found] == [
-            "Dolor Sit.cho",
             "blues.cho",
+            "Dolor Sit.cho",
             "Lorem version/lorem.cho",
         ]
 ```
@@ -803,8 +821,10 @@ replace its docstring with:
     """
 ```
 
-Note: `sorted(place.iterdir())` sorts by full path, so `Dolor Sit.cho` sorts before
-`blues.cho` (capital letters first). Keep the code as it is; the test expects that order.
+Note: `sorted(place.iterdir())` sorts `Path` objects, and on Windows `Path` comparison ignores
+letter case, so `blues.cho` sorts before `Dolor Sit.cho`, and `Dolor Sit 2.cho` (a space sorts
+before the dot) before `Dolor Sit.cho`. Keep the code as it is; the test expects that order,
+and `plan_edits` (Task 4) takes the song source out of this list rather than relying on it.
 
 - [ ] **Step 4: Run the tests to see them pass**
 
@@ -816,6 +836,7 @@ Expected: PASS.
 ```bash
 uv run ruff format src/songsheets/service/songs.py tests/unit/test_service_songs.py
 uv run ruff check src/songsheets/service/songs.py tests/unit/test_service_songs.py
+uv run mypy src/songsheets/service/songs.py tests/unit/test_service_songs.py
 git add src/songsheets/service/songs.py tests/unit/test_service_songs.py
 ```
 
@@ -863,7 +884,7 @@ from pathlib import Path
 import pytest
 
 from songsheets.commands import CommandError
-from songsheets.commands.meta import Details, plan_edits, read_details
+from songsheets.commands.meta import Details, Edit, plan_edits, read_details
 from tests.service_tree import make_songs_tree, write_source
 
 
@@ -880,7 +901,7 @@ def write_text(path: Path, text: str) -> Path:
     return path
 
 
-def shown(edits: list) -> list[tuple[str, str]]:  # type: ignore[type-arg]
+def shown(edits: list[Edit]) -> list[tuple[str, str]]:
     """Return each edit's shown path and role."""
     return [(edit.shown, edit.role) for edit in edits]
 
@@ -971,15 +992,19 @@ class TestPlanEdits:
     """Tests of :func:`songsheets.commands.meta.plan_edits`."""
 
     def test_the_source_first_then_arrangements_and_others(self, songs: Path) -> None:
-        """When a folder holds a source, two arrangements and a stray copy, plan_edits should
-        sort them, add to the source only, and change the arrangements that hold the line.
+        """When a folder holds a source, two arrangements and a stray copy, plan_edits sorts them.
+
+        It adds a missing line to the source only, and changes the arrangements that hold the
+        line. The source comes first, then the rest in ``source_files`` order, which on Windows
+        ignores letter case (``blues.cho`` sorts before ``Dolor Sit 2.cho``).
 
         Function under test: :func:`songsheets.commands.meta.plan_edits`
         """
         # Arrange
         folder = songs / "Dolor Sit"
-        write_text(folder / "blues.cho", "{title: Dolor}\n{copyright: Old}\n{x_arrangement: blues}\n")
-        write_text(folder / "Lorem version" / "lorem.cho", "{title: Dolor}\n{x_arrangement: lorem}\n")
+        arranged = "{title: Dolor}\n{copyright: Old}\n{x_arrangement: blues}\n"
+        write_text(folder / "blues.cho", arranged)
+        write_text(folder / "Lorem version" / "lorem.cho", "{title: Dolor}\n{x_arrangement: l}\n")
         write_text(folder / "Dolor Sit 2.cho", "{title: Dolor}\n")
 
         # Act
@@ -988,11 +1013,11 @@ class TestPlanEdits:
         # Assert
         assert shown(edits) == [
             ("Dolor Sit.cho", "source"),
-            ("Dolor Sit 2.cho", "other"),
             ("blues.cho", "arrangement"),
+            ("Dolor Sit 2.cho", "other"),
             ("Lorem version/lorem.cho", "arrangement"),
         ]
-        source, other, blues, lorem = edits
+        source, blues, other, lorem = edits
         assert source.result is not None and source.result.added == ("copyright",)
         assert other.result is None and other.new == other.old
         assert blues.new == b"{title: Dolor}\n{copyright: New}\n{x_arrangement: blues}\n"
@@ -1072,7 +1097,7 @@ class TestPlanEdits:
         # Act / Assert
         with pytest.raises(
             CommandError,
-            match="two files hold the arrangement 'Blues': blues.cho; Lorem version/other.cho",
+            match=r"two files hold the arrangement 'Blues': blues\.cho; Lorem version/other\.cho",
         ):
             plan_edits(folder, {"ccli": "5"}, None)
 
@@ -1086,7 +1111,7 @@ class TestPlanEdits:
         (folder / "stray.cho").write_bytes(b"{title: L\xf6rem}\n")
 
         # Act / Assert
-        with pytest.raises(CommandError, match="stray.cho: not UTF-8 text"):
+        with pytest.raises(CommandError, match=r"stray\.cho: not UTF-8 text"):
             plan_edits(folder, {"ccli": "5"}, None)
 
     def test_a_file_that_does_not_read_is_refused(self, songs: Path) -> None:
@@ -1099,7 +1124,7 @@ class TestPlanEdits:
         write_text(folder / "stray.cho", "{title: Lorem}\n{start_of_verse}\n")
 
         # Act / Assert
-        with pytest.raises(CommandError, match="stray.cho: line 2"):
+        with pytest.raises(CommandError, match=r"stray\.cho: line 2"):
             plan_edits(folder, {"ccli": "5"}, None)
 ```
 
@@ -1143,8 +1168,6 @@ from songsheets.service.songs import SongLookupError, song_source, source_files
 _DIGITS = re.compile(r"[0-9]+")
 _SIGN = re.compile(r"(?:\N{COPYRIGHT SIGN}|\([cC]\))\s*")
 _SIGN_NOTE = "the copyright sign was left off --copyright; the build adds it"
-_ORDER = ("composer", "copyright", "ccli")
-"""``HEADER_FIELDS`` in house header order, the order ``Details.changes`` keeps."""
 
 
 @dataclass(frozen=True)
@@ -1198,9 +1221,8 @@ def read_details(ccli: str | None, copyright: str | None, composer: str | None) 
             check_value(f"--{field}", name, written)
         except ChordProError as error:
             raise CommandError(str(error)) from error
-    assert tuple(sorted(_ORDER)) == tuple(sorted(HEADER_FIELDS))
     return Details(
-        changes={field: given[field] for field in _ORDER if field in given},
+        changes={field: given[field] for field in HEADER_FIELDS if field in given},
         notes=tuple(notes),
     )
 
@@ -1322,10 +1344,6 @@ def plan_edits(
     return edits
 ```
 
-Remove the `assert tuple(sorted(_ORDER)) ...` line if ruff flags `S101`; it is only a guard
-that `_ORDER` and `HEADER_FIELDS` name the same fields (then drop the `HEADER_FIELDS`
-import too).
-
 - [ ] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py -q --no-testmon`
@@ -1354,7 +1372,6 @@ git commit -m "feat(meta): check the copyright details and work out each file's 
 - Modify: `src/songsheets/cli.py` (`COMMANDS` and its import)
 - Modify: `src/songsheets/commands/__init__.py` (docstring)
 - Modify: `tests/unit/test_command_meta.py` (append)
-- Modify: `tests/unit/test_cli.py` (only if it lists the command names; see Step 5)
 
 **Interfaces:**
 
@@ -1381,9 +1398,9 @@ from pathlib import Path
 import pytest
 
 from songsheets import files
-from songsheets.cli import main
+from songsheets.cli import COMMANDS, main
 from songsheets.commands import CommandError
-from songsheets.commands.meta import Details, plan_edits, read_details, run_meta
+from songsheets.commands.meta import Details, Edit, plan_edits, read_details, run_meta
 from songsheets.files import lock_path
 from songsheets.profile import SONGS_ENV
 from tests.service_tree import make_songs_tree, write_source
@@ -1392,9 +1409,6 @@ from tests.service_tree import make_songs_tree, write_source
 and append:
 
 ```python
-_BACKUP_DAY = "2026-12-20"
-
-
 @contextmanager
 def read_only(path: Path) -> Iterator[None]:
     """Make ``path`` Read-only for the block, then writable again."""
@@ -1430,14 +1444,15 @@ class TestRunMeta:
     """Tests of :func:`songsheets.commands.meta.run_meta`."""
 
     def test_ccli_alone_changes_one_line_after_a_backup(self, songs: Path) -> None:
-        """When --ccli is given, run_meta should back the source up and change that one line,
-        keeping a byte order mark and CRLF endings (parent 12.4, `meta --ccli` alone).
+        """When --ccli is given, run_meta should back the source up and change that one line.
+
+        A byte order mark and CRLF endings are kept (parent 12.4, `meta --ccli` alone).
 
         Function under test: :func:`songsheets.commands.meta.run_meta`
         """
         # Arrange
         folder = songs / "Dolor Sit"
-        old = "\ufeff{title: Dolor}\r\n# kept\r\n{meta: ccli 7654321}\r\n{key: G}\r\n"
+        old = chr(0xFEFF) + "{title: Dolor}\r\n# kept\r\n{meta: ccli 7654321}\r\n{key: G}\r\n"
         source = write_text(folder / "Dolor Sit.cho", old)
 
         # Act
@@ -1452,8 +1467,9 @@ class TestRunMeta:
         assert notes == ["the Word sheets are unchanged; build them again to get the new line"]
 
     def test_built_charts_are_not_touched(self, songs: Path) -> None:
-        """When the folder holds built charts, run_meta should leave their bytes alone
-        (parent 12.4, `meta` for one song with two built charts).
+        """When the folder holds built charts, run_meta should leave their bytes alone.
+
+        Parent 12.4, `meta` for one song with two built charts.
 
         Function under test: :func:`songsheets.commands.meta.run_meta`
         """
@@ -1472,8 +1488,7 @@ class TestRunMeta:
         assert "{meta: ccli 5}" in (folder / "Dolor Sit.cho").read_text(encoding="utf-8")
 
     def test_the_same_value_writes_nothing_and_makes_no_backup(self, songs: Path) -> None:
-        """When the source already holds the number, run_meta should write nothing
-        (parent 12.4).
+        """When the source already holds the number, run_meta should write nothing (parent 12.4).
 
         Function under test: :func:`songsheets.commands.meta.run_meta`
         """
@@ -1491,9 +1506,10 @@ class TestRunMeta:
         assert backups(folder) == []
 
     def test_arrangements_with_and_without_the_option(self, songs: Path) -> None:
-        """When a source and a version subfolder's arrangement both hold {copyright},
-        run_meta should change both, each with its own backup; with --arrangement, only the
-        arrangement (parent 12.4).
+        """When a source and an arrangement both hold {copyright}, run_meta should change both.
+
+        Each gets its own backup, the arrangement's in its version subfolder's ``_backups``.
+        With --arrangement, only the arrangement changes (parent 12.4).
 
         Function under test: :func:`songsheets.commands.meta.run_meta`
         """
@@ -1519,15 +1535,18 @@ class TestRunMeta:
         assert len(said_only) == 1
 
     def test_arrangement_lines_are_never_added_and_others_are_listed(self, songs: Path) -> None:
-        """When an arrangement lacks a field and another holds none, run_meta should say so,
-        and list a stray .cho as skipped.
+        """When an arrangement lacks a field and another holds none, run_meta should say so.
+
+        A stray .cho is listed as skipped. The lines come in ``source_files`` order, which on
+        Windows ignores letter case: blues, Dolor Sit 2, jazz.
 
         Function under test: :func:`songsheets.commands.meta.run_meta`
         """
         # Arrange
         folder = songs / "Dolor Sit"
+        arranged = "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
         write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
-        write_text(folder / "blues.cho", "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n")
+        write_text(folder / "blues.cho", arranged)
         write_text(folder / "jazz.cho", "{title: Dolor}\n{x_arrangement: jazz}\n")
         write_text(folder / "Dolor Sit 2.cho", "{title: Dolor}\n")
 
@@ -1537,11 +1556,11 @@ class TestRunMeta:
         # Assert
         assert code == 0
         assert said[0].startswith("changed  Dolor Sit.cho: copyright added, ccli changed (backup ")
-        assert said[1] == "skipped  Dolor Sit 2.cho: not the song source or an arrangement"
-        assert said[2].startswith(
+        assert said[1].startswith(
             "changed  blues.cho: ccli changed; copyright not added, an arrangement keeps the "
             "lines it has (backup "
         )
+        assert said[2] == "skipped  Dolor Sit 2.cho: not the song source or an arrangement"
         assert said[3] == "left     jazz.cho: holds none of copyright, ccli"
 
     def test_a_copyright_sign_note_is_given(self, songs: Path) -> None:
@@ -1613,8 +1632,9 @@ class TestRunMeta:
     def test_a_failed_final_rename_leaves_the_source_and_no_backup(
         self, songs: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """When the rename keeps failing, run_meta should stop, say the file may be open,
-        leave the source's bytes and remove its backup (parent 12.4).
+        """When the rename keeps failing, run_meta should stop and say the file may be open.
+
+        The source keeps its bytes and its backup is removed (parent 12.4).
 
         Function under test: :func:`songsheets.commands.meta.run_meta`
         """
@@ -1644,23 +1664,39 @@ class TestRunMeta:
         # Arrange
         folder = songs / "Dolor Sit"
         write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n")
-        write_text(folder / "blues.cho", "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n")
+        arranged = "{title: Dolor}\n{meta: ccli 1}\n{x_arrangement: blues}\n"
+        write_text(folder / "blues.cho", arranged)
         real = files.replace_with_backup
 
-        def fail_on_blues(target: Path, data: bytes, **kwargs: object) -> Path | None:
+        def fail_on_blues(target: Path, data: bytes, *, expected: bytes | None = None) -> Path | None:
             if target.name == "blues.cho":
                 raise files.WriteError("could not replace blues.cho")
-            return real(target, data, **kwargs)  # type: ignore[arg-type]
+            return real(target, data, expected=expected)
 
         monkeypatch.setattr(files, "replace_with_backup", fail_on_blues)
+        message = (
+            r"blues\.cho: could not replace blues\.cho\. Already changed: "
+            r"Dolor Sit\.cho \(backup _backups/.*\)\. The other files were not touched\."
+        )
 
         # Act / Assert
-        with pytest.raises(CommandError, match=r"blues.cho: could not replace .*Already changed: Dolor Sit.cho \(backup _backups/"):
+        with pytest.raises(CommandError, match=message):
             run(songs, ccli("2"))
 
 
 class TestMain:
     """Tests of `sheets meta` through :func:`songsheets.cli.main`."""
+
+    def test_the_meta_command_is_registered(self) -> None:
+        """When the command list is read, it should hold the meta command.
+
+        Function under test: :data:`songsheets.cli.COMMANDS`
+        """
+        # Act
+        names = [command.name for command in COMMANDS]
+
+        # Assert
+        assert "meta" in names
 
     def test_no_option_is_refused_before_the_songs_folder_is_read(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -1678,6 +1714,23 @@ class TestMain:
         # Assert
         assert code == 1
         assert "sheets meta: give at least one of" in capsys.readouterr().err
+
+    def test_an_unset_songs_folder_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the Songs folder variable is not set, main should say so and exit with 1.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.delenv(SONGS_ENV, raising=False)
+
+        # Act
+        code = main(["meta", "Dolor Sit", "--ccli", "5"])
+
+        # Assert
+        assert code == 1
+        assert "sheets meta: the Songs folder is not set" in capsys.readouterr().err
 
     def test_the_command_changes_the_source(
         self, songs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -1698,8 +1751,6 @@ class TestMain:
         assert out.startswith("changed  Dolor Sit.cho: composer added (backup _backups/")
 ```
 
-`_BACKUP_DAY` is not needed if no test pins the date; delete it if ruff reports it unused.
-
 - [ ] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py -q --no-testmon`
@@ -1707,37 +1758,49 @@ Expected: FAIL with `ImportError: cannot import name 'run_meta'`.
 
 - [ ] **Step 3: Write the run, the output and the command**
 
-In `src/songsheets/commands/meta.py`, change the imports to add:
+In `src/songsheets/commands/meta.py`, replace the import block (from `from __future__`
+down to the last `from songsheets...` line) with this one, which is the Task 4 imports
+plus what this task needs, in the order `ruff check` (rule `I`) wants:
 
 ```python
+from __future__ import annotations
+
 import argparse
+import re
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 
 from songsheets import files, profile
+from songsheets.chordpro import (
+    HEADER_FIELDS,
+    ChordProError,
+    HeaderEdit,
+    Song,
+    check_value,
+    read,
+    set_header,
+)
 from songsheets.commands import Command, CommandError
 from songsheets.service.songs import SongLookupError, find_song_folder, song_source, source_files
 ```
 
-(merging with the Task 4 imports), and append:
+and append:
 
 ```python
 _LATER = "the Word sheets are unchanged; build them again to get the new line"
 _KEEPS = "an arrangement keeps the lines it has"
 
 
-def _fields_text(edit: Edit) -> str:
-    """Say which fields an edit changed and added, and any an arrangement does not get."""
-    assert edit.result is not None
-    order = {field: place for place, field in enumerate(_ORDER)}
-    said = sorted(
-        [(field, "changed") for field in edit.result.changed]
-        + [(field, "added") for field in edit.result.added],
-        key=lambda pair: order[pair[0]],
-    )
-    text = ", ".join(f"{field} {what}" for field, what in said)
-    if edit.result.missing:
-        text += f"; {', '.join(edit.result.missing)} not added, {_KEEPS}"
+def _fields_text(result: HeaderEdit) -> str:
+    """Say which fields were changed and added, and any an arrangement does not get."""
+    said = {field: "changed" for field in result.changed} | {
+        field: "added" for field in result.added
+    }
+    text = ", ".join(f"{field} {said[field]}" for field in HEADER_FIELDS if field in said)
+    if result.missing:
+        text += f"; {', '.join(result.missing)} not added, {_KEEPS}"
     return text
 
 
@@ -1762,13 +1825,14 @@ def _judge(edits: list[Edit]) -> None:
             ) from error
         reason = files.refusal(edit.path)
         if reason is not None:
-            raise CommandError(f"{edit.shown}: {reason}; nothing was written")
+            # ``refusal``'s reasons already say that nothing was written.
+            raise CommandError(f"{edit.shown}: {reason}")
 
 
 def _part_way(edit: Edit, error: Exception, done: list[str]) -> str:
     """Return the message for a write that failed after ``done`` were changed."""
     changed = f" Already changed: {'; '.join(done)}." if done else ""
-    return f"{edit.shown}: {error}.{changed} The other files were not touched."
+    return f"{edit.shown}: {str(error).rstrip('.')}.{changed} The other files were not touched."
 
 
 def run_meta(
@@ -1807,11 +1871,12 @@ def run_meta(
             lines.append(f"skipped  {edit.shown}: not the song source or an arrangement")
             continue
         if edit.new == edit.old:
-            held = edit.result.changed or set(details.changes) - set(edit.result.missing)
-            if edit.role == "arrangement" and not held:
+            holds_any = any(field not in edit.result.missing for field in details.changes)
+            if edit.role == "arrangement" and not holds_any:
                 lines.append(f"left     {edit.shown}: holds none of {', '.join(details.changes)}")
             elif edit.result.missing:
-                lines.append(f"same     {edit.shown}; {', '.join(edit.result.missing)} not added, {_KEEPS}")
+                missing = ", ".join(edit.result.missing)
+                lines.append(f"same     {edit.shown}; {missing} not added, {_KEEPS}")
             else:
                 lines.append(f"same     {edit.shown}")
             continue
@@ -1820,13 +1885,16 @@ def run_meta(
         except (files.FileSafetyError, OSError) as error:
             for line in lines:
                 echo(line)
+            if done:
+                warn(_LATER)
             raise CommandError(_part_way(edit, error, done)) from error
         if backup is None:
             lines.append(f"same     {edit.shown}")
             continue
         shown_backup = backup.relative_to(folder).as_posix()
         done.append(f"{edit.shown} (backup {shown_backup})")
-        lines.append(f"changed  {edit.shown}: {_fields_text(edit)} (backup {shown_backup})")
+        fields = _fields_text(edit.result)
+        lines.append(f"changed  {edit.shown}: {fields} (backup {shown_backup})")
     for line in lines:
         echo(line)
     if done:
@@ -1883,12 +1951,9 @@ COMMAND = Command(
 
 Notes for the implementer:
 
-- In `run_meta`, the `held` expression decides whether an arrangement that did not change
-  holds any field named. Write it plainly as
-  `holds_any = bool(edit.result.changed) or any(f not in edit.result.missing for f in details.changes)`
-  if mypy objects to mixing a tuple and a set.
-- `_fields_text`'s `assert` is a type guard for mypy; if ruff flags `S101`, replace it with
-  `if edit.result is None: return ""`.
+- In `run_meta`, `holds_any` decides whether an arrangement that did not change holds any
+  field named (an unchanged file's `changed` is always empty, so a field it holds is one not
+  in `missing`).
 - The result lines for files before a failed write are echoed before the error, so the user
   sees what was changed; the error message names them too.
 
@@ -1923,8 +1988,9 @@ to
 
 - [ ] **Step 5: Run the tests to see them pass**
 
-Run: `grep -n "COMMANDS\|\"paragraphs\"\|hymnal-index" tests/unit/test_cli.py` first; if a
-test there lists the command names in order, add `"meta"` after `"paragraphs"` in it.
+`tests/unit/test_cli.py` builds its own made-up commands and does not list the real ones, so
+it needs no change; each real command's registration is tested in its own test file (here,
+`TestMain.test_the_meta_command_is_registered`).
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py tests/unit/test_cli.py -q --no-testmon`
 Expected: PASS.
@@ -1932,11 +1998,11 @@ Expected: PASS.
 - [ ] **Step 6: Lint and commit**
 
 ```bash
-uv run ruff format src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py tests/unit/test_cli.py
-uv run ruff check src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py tests/unit/test_cli.py
+uv run ruff format src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py
+uv run ruff check src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py
 uv run mypy src tests
 uv run lint-imports
-git add src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py tests/unit/test_cli.py
+git add src/songsheets/commands/meta.py src/songsheets/cli.py src/songsheets/commands/__init__.py tests/unit/test_command_meta.py
 ```
 
 ```bash
@@ -1970,6 +2036,10 @@ Change the table row for `sheets meta` (build step 2): its plan cell from "none 
 `2026-12-20-sheets-meta.md` (in backticks) and its state cell from "Not planned" to
 "Built". In **Next.**, leave the text; it names what is left by the table.
 
+The parent spec is pinned, and its `<!-- child-plans: ... -->` marker (in its preamble, under
+the Status line) is what links its plans to it: append `, 2026-12-20-sheets-meta.md` to that
+marker's list, before the marker's closing `-->`.
+
 - [ ] **Step 3: Section 12.4**
 
 In each row whose first cell starts with `meta` (in backticks), append to the
@@ -1994,15 +2064,12 @@ In `2026-12-20-sheets-meta-design.md`, change `**Status:** approved` to
 
 In `README.md`, change "The commands still planned are `sheets import`, `build`, `meta`
 and `catalog`" to "The commands still planned are `sheets import`, `build` and
-`catalog`", and add to the README's list of commands (beside `sheets paragraphs`):
+`catalog`", and add this row to the "Commands built so far" table, after the
+`sheets paragraphs` row (the table's rows are one line each):
 
 ```text
-- `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]`
-  sets a song source's copyright details, after a backup, changing only those lines; the
-  song's arrangement files that hold a line get the same change.
+| `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]` | Sets a song source's CCLI number, copyright or composer after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
 ```
-
-matching the form of the neighboring entries.
 
 - [ ] **Step 6: Commit**
 

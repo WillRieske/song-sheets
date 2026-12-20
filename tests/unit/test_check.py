@@ -324,7 +324,11 @@ class TestStripNotes:
 
         Function under test: :func:`songsheets.check.strip_notes`
         """
-        assert strip_notes(stem) == (bare, notes)
+        # Act
+        split = strip_notes(stem)
+
+        # Assert
+        assert split == (bare, notes)
 
 
 class TestKind:

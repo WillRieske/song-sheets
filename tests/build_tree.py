@@ -1,4 +1,9 @@
-"""A Lorem Songs folder for the `sheets build` tests, and a stand-in for LibreOffice."""
+"""A Lorem Songs folder for the `sheets build` tests, and stand-ins for LibreOffice.
+
+Holds ``songs_with_sample``, the ``sample_songs`` fixture built on it, ``write_song``,
+``font_width_draw`` (a drawing from the font widths) and ``NoDrawings`` (a ``Drawings``
+stand-in that uses it).
+"""
 
 from __future__ import annotations
 
@@ -39,6 +44,17 @@ def sample_songs(tmp_path: Path) -> Path:
     return songs_with_sample(tmp_path)
 
 
-def fake_draw(path: Path) -> Sequence[Page]:
+def font_width_draw(path: Path) -> Sequence[Page]:
     """Draw a Word file where the font widths put each character, without LibreOffice."""
     return drawn(read_docx(path))
+
+
+class NoDrawings:
+    """A stand-in for ``Drawings`` that draws with the font widths, never LibreOffice."""
+
+    def draw(self, docx: Path, *, images_to: object = None) -> object:
+        """Return an object whose ``pages`` are the font-width drawing of ``docx``."""
+        return type("Drawn", (), {"pages": font_width_draw(docx)})()
+
+    def close(self) -> None:
+        """Nothing to close."""

@@ -403,6 +403,11 @@ class TestFormatDifference:
                 "regular 12 pt, break regular 12 pt in this build",
             ),
             (
+                Line((Run("Lorem ipsum dolor", 12, superscript=True),), 12),
+                "line 3: superscript 12 pt, break regular 12 pt in your file, "
+                "regular 12 pt, break regular 12 pt in this build",
+            ),
+            (
                 Line((Run("Lorem ", 12, bold=True), Run("ipsum dolor", 12)), 12),
                 "line 3: bold 12 pt, regular 12 pt, break regular 12 pt in your file, "
                 "regular 12 pt, break regular 12 pt in this build",
@@ -416,6 +421,7 @@ class TestFormatDifference:
             "break size",
             "break bold",
             "break italic",
+            "superscript",
             "two formats",
         ],
     )
@@ -457,6 +463,20 @@ class TestFormatDifference:
         # Act & Assert
         assert format_difference(existing, built) == (
             "line 2: blank line (bold 7 pt) in your file, blank line (7 pt) in this build",
+        )
+
+    def test_a_blank_line_that_differs_only_in_italic_says_so(self) -> None:
+        """When a spacer's break is italic, format_difference should say so, not repeat itself.
+
+        Function under test: :func:`songsheets.compare.format_difference`
+        """
+        # Arrange
+        existing = lines_document(TITLE, Line((Run("", 7),), 7, break_italic=True), VERSE)
+        built = lines_document(TITLE, BLANK, VERSE)
+
+        # Act & Assert
+        assert format_difference(existing, built) == (
+            "line 2: blank line (italic 7 pt) in your file, blank line (7 pt) in this build",
         )
 
     def test_lines_split_differently_are_said_once(self) -> None:

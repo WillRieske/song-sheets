@@ -41,8 +41,9 @@ DRAWN_MISSES: dict[tuple[str, str, str, int], int] = {
     ("numbers", "line 35 (Duis aute)", "G/B", 1): 950,
     ("numbers", "line 47 (Cupidatat non)", "Am", 3): 950,
 }
-"""A known-defect list, tied to the follow-up in the task report: chords drawn more than
-``ALLOWANCE`` from their syllable, each with its bound in millipoints:
+"""A known-defect list (see the samples row of parent spec 12.4 and decision B12).
+
+The chords drawn more than ``ALLOWANCE`` from their syllable, each with its bound in millipoints:
 ``(chart, row place, chord, the chord's place among the line's chords from 0) -> bound``.
 LibreOffice draws a space about 11 millipoints narrower than the metrics, so a chord after
 many spaces drifts left past the allowance. Remove an entry when its cause is fixed; empty
@@ -73,6 +74,9 @@ KEY_CHANGE = """{title: Lorem Mutatio}
 {end_of_chorus}
 """
 """A song that changes key; the header lines keep the build free of notes."""
+
+EXPECTED_COMPARED = 16
+"""The chords of ``KEY_CHANGE`` over words: 4 in the verse, 6 in each of the two choruses."""
 
 
 @pytest.fixture(autouse=True)
@@ -106,15 +110,15 @@ def letters_of(text: str) -> str:
 
 def own_syllable_misses(
     song: Song, document: Document, pages: tuple[Page, ...]
-) -> list[tuple[str, str, int, int]]:
-    """Return each chord drawn more than ``ALLOWANCE`` from its own syllable.
+) -> tuple[list[tuple[str, str, int, int]], int]:
+    """Return each chord drawn more than ``ALLOWANCE`` from its own syllable, and the count.
 
-    Each result is ``(row place, chord, chord's place on the line from 0, offset)``, the
-    offset in millipoints. Every source lyric line with words is paired, in order and one to
-    one, with a drawn row of the same letters; the first source line with no such row fails
-    the test, naming it. Chord ``k``'s
-    syllable is letter ``n``, the count of non-space characters before the chord in the lyric
-    (from 0).
+    The first result is a list of ``(row place, chord, chord's place on the line from 0,
+    offset)``, the offset in millipoints; the second is how many chords were compared, so a
+    check that compares none can be seen. Every source lyric line with words is paired, in
+    order and one to one, with a drawn row of the same letters; the first source line with no
+    such row fails the test, naming it. Chord ``k``'s syllable is letter ``n``, the count of
+    non-space characters before the chord in the lyric (from 0).
 
     Source side: the line's trailing ``|`` and spaces are dropped first, as ``compose`` does,
     so a chord after the last word is not counted, and annotation marks are left out. Drawn
@@ -124,6 +128,7 @@ def own_syllable_misses(
     """
     rows = [row for row in chart_rows(document, pages, "built") if row.kind is RowKind.WORDS]
     misses: list[tuple[str, str, int, int]] = []
+    compared = 0
     position = 0
     lines = [line for item in song.body if isinstance(item, Section) for line in item.lines]
     for line in lines:
@@ -155,36 +160,40 @@ def own_syllable_misses(
         ]
         found = f"{row.place}: {len(marks)} chords drawn, {len(wanted)} in the source"
         assert len(marks) == len(wanted), found
+        compared += len(wanted)
         for number, ((name, letter), mark) in enumerate(zip(wanted, marks, strict=True)):
             off = mark.left - row.letters[letter]
             if abs(off) > ALLOWANCE:
                 misses.append((row.place, name, number, off))
-    return misses
+    return misses, compared
 
 
-def worst_offsets(
+def offsets_by_chord(
     chart: str, misses: list[tuple[str, str, int, int]]
 ) -> dict[tuple[str, str, str, int], int]:
     """Return, for each ``(chart, place, chord, number)`` that missed, its offset, unsigned."""
-    worst: dict[tuple[str, str, str, int], int] = {}
-    for place, name, number, off in misses:
-        key = (chart, place, name, number)
-        worst[key] = max(worst.get(key, 0), abs(off))
-    return worst
+    return {(chart, place, name, number): abs(off) for place, name, number, off in misses}
 
 
 class TestOwnSyllable:
-    """Every chord of a built chart within 0.8 pt of its own syllable (parent 12.4)."""
+    """Tests of the chords' places in built charts, as LibreOffice draws them.
+
+    Every chord of a built chart within 0.8 pt of its own syllable, except the sample charts'
+    pinned ``DRAWN_MISSES`` (parent 12.4, samples row).
+    """
 
     @pytest.mark.parametrize("chart", ["keyed", "numbers"])
     def test_the_sample_charts(
         self, tmp_path: Path, shared: LibreOfficeProfile, chart: str
     ) -> None:
-        """When the sample source is built and drawn, every chord should sit on its syllable.
+        """When the sample source is built and drawn, each chord should sit on its syllable.
 
-        The chords in ``DRAWN_MISSES`` are the known exceptions: exactly those miss, each
-        within its bound. Rule under test: parent spec 12.4, "Rendered positions", and the
-        samples row.
+        Every chord except the pinned ``DRAWN_MISSES`` (parent 12.4, samples row): exactly
+        those miss, each within its bound.
+
+        Function under test: :func:`songsheets.compose.keyed_chart`
+
+        Rule under test: parent spec 12.4, "Rendered positions", and the samples row.
         """
         # Arrange
         song = chordpro.read_file(SOURCE)
@@ -192,11 +201,15 @@ class TestOwnSyllable:
             built = compose.keyed_chart(song, ("G",))
         else:
             built = compose.numbers_chart(song)
-        assert built.notes == ()  # no chord was reported as crowded, so none is left out
+        assert built.notes == (), (
+            "a build note reports a crowded chord; spec section 6 of "
+            "2026-12-20-sheets-build-design.md says to assert none, so none is left out"
+        )
 
         # Act
         document, pages = draw_document(built.document, tmp_path, shared)
-        found = worst_offsets(chart, own_syllable_misses(song, document, pages))
+        misses, _ = own_syllable_misses(song, document, pages)
+        found = offsets_by_chord(chart, misses)
 
         # Assert
         pinned = {key: bound for key, bound in DRAWN_MISSES.items() if key[0] == chart}
@@ -205,6 +218,8 @@ class TestOwnSyllable:
 
     def test_the_key_change_chart(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
         """When a song changes key, both columns' chords should sit on their syllables.
+
+        Function under test: :func:`songsheets.compose.keyed_chart`
 
         Rule under test: parent spec 12.4, the `build --key G,A` key-change row (D12).
         """
@@ -218,7 +233,9 @@ class TestOwnSyllable:
 
         # Assert
         assert len(pages) == 1
-        assert own_syllable_misses(song, document, pages) == []
+        misses, compared = own_syllable_misses(song, document, pages)
+        assert misses == []
+        assert compared == EXPECTED_COMPARED
 
 
 class TestBuildAgainstDrawnFiles:
@@ -248,6 +265,8 @@ class TestBuildAgainstDrawnFiles:
     def test_same_moved_and_as(self, sample_songs: Path) -> None:
         """When rebuilt, a chart is the same; moved 3 pt, it differs; --as writes beside it.
 
+        Function under test: :func:`songsheets.commands.build.run_build`
+
         Rule under test: parent spec 12.4 rows for "the same", "one chord moved 3 pt by
         hand" and "the same build again with --as".
         """
@@ -274,6 +293,8 @@ class TestBuildAgainstDrawnFiles:
     def test_a_template_sample_is_compared_without_error(self, sample_songs: Path) -> None:
         """When the existing chart is the hand-made sample, the comparison should work.
 
+        Function under test: :func:`songsheets.commands.build.run_build`
+
         Rule under test: parent spec 12.4, "the existing chart was made before the toolkit".
         The rebuild differs from the sample (the existing integration test pins that).
         """
@@ -283,8 +304,12 @@ class TestBuildAgainstDrawnFiles:
         before = target.read_bytes()
 
         # Act
-        code, _ = self.run(sample_songs, keys=("G",))
+        code, said = self.run(sample_songs, keys=("G",))
 
         # Assert
         assert code == 1
+        assert any(
+            line.startswith(f"  {KEYED}: the existing file differs from this build")
+            for line in said
+        )
         assert target.read_bytes() == before

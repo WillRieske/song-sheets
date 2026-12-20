@@ -17,7 +17,7 @@ from songsheets.commands.build import Planned, Request, State, find, judge, plan
 from songsheets.docx_io import Footer, Line, Run, read_docx, to_bytes
 from songsheets.profile import SONGS_ENV
 from songsheets.render import RenderError
-from tests.build_tree import SONG, fake_draw, write_song
+from tests.build_tree import SONG, NoDrawings, font_width_draw, write_song
 from tests.compare_helpers import CHORD_LINE, last_chord_moved
 from tests.docx_helpers import FIXTURES
 
@@ -40,22 +40,11 @@ SIX_LINES = (
 """A source with no road map and a verse of six lines, for the notes every build gives."""
 
 
-class _NoDrawings:
-    """A stand-in for ``Drawings`` that draws with the font widths, never LibreOffice."""
-
-    def draw(self, docx: Path, *, images_to: object = None) -> object:
-        """Return an object whose ``pages`` are the font-width drawing of ``docx``."""
-        return type("Drawn", (), {"pages": fake_draw(docx)})()
-
-    def close(self) -> None:
-        """Nothing to close."""
-
-
 def build(sample_songs: Path, **options: object) -> tuple[int, list[str]]:
     """Run ``build`` on ``SONG`` (or ``song=``); return the status and every line printed."""
     said: list[str] = []
     request = Request(song=options.pop("song", SONG), **options)  # type: ignore[arg-type]
-    code = run_build(request, sample_songs, echo=said.append, draw=fake_draw)
+    code = run_build(request, sample_songs, echo=said.append, draw=font_width_draw)
     return code, said
 
 
@@ -322,6 +311,37 @@ class TestRunBuild:
         assert changed and len(changed[0].split("(")[1].split(")")[0].split()) <= 2
         assert LEGEND not in said
 
+    def test_a_changed_line_whose_words_are_not_listed_is_still_printed(
+        self, sample_songs: Path
+    ) -> None:
+        """When a lyric starts with "not listed", its changed line should still be printed.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(
+            sample_songs,
+            "Lorem",
+            "{start_of_verse: Verse 1}",
+            "not listed dolor sit",
+            "{end_of_verse}",
+        )
+        build(sample_songs, song="Lorem", lyrics=True)
+        target = sample_songs / "Lorem" / "Lorem - lyrics.docx"
+        lines = lines_of(target)
+        index = next(
+            i for i, line in enumerate(lines) if any("not listed" in run.text for run in line.runs)
+        )
+        lines[index] = replace(lines[index], runs=(Run("not listed mutatum est", 14),))
+        rewrite_first_paragraph(target, lines)
+
+        # Act
+        code, said = build(sample_songs, song="Lorem", lyrics=True)
+
+        # Assert
+        assert code == 1
+        assert any("(not listed)" in line and "the line changed" in line for line in said)
+
     def test_an_added_line_prints_the_legend_before_the_detail(self, sample_songs: Path) -> None:
         """When the existing file has an extra line, the legend should come before the detail.
 
@@ -553,14 +573,16 @@ class TestRunBuild:
         lock.write_text("x", encoding="utf-8")
 
         # Act
-        code, said = build(sample_songs, keys=("G",))
+        code, said = build(sample_songs, keys=("G",), numbers=True)
 
         # Assert
         assert code == 1
+        assert said[-1] == "nothing was written"
         assert any(lock.name in line for line in said)
         assert not any(f"{KEYED}: {KEYED}" in line for line in said)  # the name is said once
         assert lock.exists()
         assert not (sample_songs / SONG / KEYED).exists()
+        assert not (sample_songs / SONG / f"{SONG} - #.docx").exists()  # the free sheet too
 
     def test_a_lock_for_another_chart_does_not_stop_it(self, sample_songs: Path) -> None:
         """When the lock belongs to another file, run_build should write.
@@ -676,12 +698,14 @@ class TestRunBuild:
         before = target.read_bytes()
 
         # Act
-        code, _ = build(sample_songs, keys=("G",), overwrite=True)
+        code, said = build(sample_songs, keys=("G",), numbers=True, overwrite=True)
 
         # Assert
         assert code == 1
+        assert said[-1] == "nothing was written"
         assert target.read_bytes() == before
         assert not list((sample_songs / SONG).glob("*.tmp*"))
+        assert not (sample_songs / SONG / f"{SONG} - #.docx").exists()  # the free sheet too
 
     def test_overwrite_with_a_lock_beside_the_chart_makes_no_backup(
         self, sample_songs: Path
@@ -698,12 +722,14 @@ class TestRunBuild:
         before = target.read_bytes()
 
         # Act
-        code, _ = build(sample_songs, keys=("G",), overwrite=True)
+        code, said = build(sample_songs, keys=("G",), numbers=True, overwrite=True)
 
         # Assert
         assert code == 1
+        assert said[-1] == "nothing was written"
         assert target.read_bytes() == before
         assert not (sample_songs / SONG / "_backups").exists()
+        assert not (sample_songs / SONG / f"{SONG} - #.docx").exists()  # the free sheet too
 
     def test_a_write_that_fails_says_what_was_written(
         self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
@@ -731,6 +757,150 @@ class TestRunBuild:
         assert code == 1
         assert f"already written in this run: {KEYED}" in said
         assert f"not written: {SONG} - #.docx" in said
+
+    def test_a_replace_that_fails_says_what_was_written(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the second replace fails, run_build should name what was and was not replaced.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), numbers=True)
+        last_chord_moved(sample_songs / SONG / KEYED, sample_songs / SONG / KEYED)
+        numbers_path = sample_songs / SONG / f"{SONG} - #.docx"
+        title = lines_of(numbers_path)
+        title[0] = replace(title[0], runs=tuple(replace(run, size=15) for run in title[0].runs))
+        rewrite_first_paragraph(numbers_path, title)
+        real = files.replace_with_backup
+        calls: list[Path] = []
+
+        def failing(target: Path, data: bytes, *, expected: bytes | None) -> Path | None:
+            calls.append(target)
+            if len(calls) == 2:
+                raise files.WriteError(f"could not replace {target.name}: disk full")
+            return real(target, data, expected=expected)
+
+        monkeypatch.setattr(files, "replace_with_backup", failing)
+
+        # Act
+        code, said = build(sample_songs, keys=("G",), numbers=True, overwrite=True)
+
+        # Assert
+        assert code == 1
+        assert f"already written in this run: {KEYED}" in said
+        assert f"not written: {SONG} - #.docx" in said
+
+    def test_a_lock_that_cannot_be_looked_for_stops_the_run(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the folder cannot be searched for lock files, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+
+        # Arrange
+        def failing(target: Path) -> Path | None:
+            raise PermissionError(13, "Permission denied", str(target))
+
+        monkeypatch.setattr(files, "find_lock", failing)
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError, match="could not look for lock files: Permission denied"):
+            build(sample_songs, keys=("G",))
+
+        # Assert
+        assert folder_state(sample_songs) == before
+
+    def test_a_free_name_that_cannot_be_looked_for_stops_the_run(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the folder cannot be searched for a free (new) name, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        target = sample_songs / SONG / KEYED
+        last_chord_moved(target, target)
+
+        def failing(target: Path) -> files.ProposedName:
+            raise PermissionError(13, "Permission denied", str(target))
+
+        monkeypatch.setattr(files, "proposed_name", failing)
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError, match="could not look for a free name: Permission"):
+            build(sample_songs, keys=("G",))
+
+        # Assert
+        assert folder_state(sample_songs) == before
+
+    def test_a_folder_that_cannot_be_listed_stops_the_run(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the song folder cannot be listed, run_build should refuse and write nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+
+        # Arrange
+        def failing(folder: Path, found: Path) -> str:
+            raise PermissionError(13, "Permission denied", str(folder))
+
+        monkeypatch.setattr(build_module, "name_start", failing)
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError, match="the folder cannot be listed: Permission denied"):
+            build(sample_songs, keys=("G",))
+
+        # Assert
+        assert folder_state(sample_songs) == before
+
+    def test_an_arrangement_with_parentheses_is_refused_before_anything_is_written(
+        self, sample_songs: Path
+    ) -> None:
+        """When the arrangement holds parentheses, run_build should refuse and name it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", "{x_arrangement: Karen (alt)}", *SIX_LINES)
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError) as refused:
+            build(sample_songs, song="Lorem", keys=("G",), numbers=True)
+
+        # Assert
+        assert "Karen (alt)" in str(refused.value)
+        assert "rename the arrangement in the song source" in str(refused.value)
+        assert folder_state(sample_songs) == before
+
+    def test_an_arrangement_windows_cannot_hold_is_refused_before_anything_is_written(
+        self, sample_songs: Path
+    ) -> None:
+        """When the built name holds a character Windows refuses, run_build should refuse.
+
+        The first sheet is a name that would have been fine; nothing is written for it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", "{x_arrangement: a:b}", *SIX_LINES)
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError) as refused:
+            build(sample_songs, song="Lorem", numbers=True, keys=("G",))
+
+        # Assert
+        assert "'a:b'" in str(refused.value)
+        assert "a character Windows does not allow" in str(refused.value)
+        assert folder_state(sample_songs) == before
 
     def test_a_file_changed_since_it_was_judged_is_not_replaced(
         self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
@@ -801,7 +971,7 @@ class TestJudge:
         sheet = plan_one(sample_songs, keys=("G",))
 
         # Act
-        judged = judge(sheet, overwrite=False, draw=fake_draw)
+        judged = judge(sheet, overwrite=False, draw=font_width_draw)
 
         # Assert
         assert judged.state is State.MISSING
@@ -816,7 +986,7 @@ class TestJudge:
         sheet = plan_one(sample_songs, keys=("G",))
 
         # Act
-        judged = judge(sheet, overwrite=False, draw=fake_draw)
+        judged = judge(sheet, overwrite=False, draw=font_width_draw)
 
         # Assert
         assert judged.state is State.BLOCKED
@@ -850,7 +1020,7 @@ class TestJudge:
         sheet = plan_one(sample_songs, keys=("G",))
 
         # Act
-        judged = judge(sheet, overwrite=False, draw=fake_draw)
+        judged = judge(sheet, overwrite=False, draw=font_width_draw)
 
         # Assert
         assert judged.state is State.DIFFERENT
@@ -870,7 +1040,7 @@ class TestJudge:
         sheet = plan_one(sample_songs, keys=("G",))
 
         # Act
-        judged = judge(sheet, overwrite=True, draw=fake_draw)
+        judged = judge(sheet, overwrite=True, draw=font_width_draw)
 
         # Assert
         assert judged.state is State.DIFFERENT
@@ -894,8 +1064,12 @@ class TestJudge:
 
         try:
             # Act
-            locked = judge(plan_one(sample_songs, keys=("G",)), overwrite=True, draw=fake_draw)
-            read_only = judge(plan_one(sample_songs, numbers=True), overwrite=True, draw=fake_draw)
+            locked = judge(
+                plan_one(sample_songs, keys=("G",)), overwrite=True, draw=font_width_draw
+            )
+            read_only = judge(
+                plan_one(sample_songs, numbers=True), overwrite=True, draw=font_width_draw
+            )
         finally:
             numbers.chmod(stat.S_IREAD | stat.S_IWRITE)
 
@@ -914,7 +1088,7 @@ class TestJudge:
 
         # Act & Assert
         with pytest.raises(CommandError, match="cannot be read"):
-            judge(sheet, overwrite=False, draw=fake_draw)
+            judge(sheet, overwrite=False, draw=font_width_draw)
 
     def test_a_file_over_the_size_limit_is_not_read(
         self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
@@ -981,7 +1155,59 @@ class TestJudge:
 
         # Act & Assert
         with pytest.raises(CommandError, match=r"tidy the \(new\) copies"):
-            judge(sheet, overwrite=False, draw=fake_draw)
+            judge(sheet, overwrite=False, draw=font_width_draw)
+
+
+class TestWrite:
+    """Tests of :func:`songsheets.commands.build._write`."""
+
+    def test_a_blocked_sheet_is_never_replaced(self, sample_songs: Path) -> None:
+        """When the sheet was judged blocked, _write should refuse and leave the file alone.
+
+        Function under test: :func:`songsheets.commands.build._write`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        target = sample_songs / SONG / KEYED
+        last_chord_moved(target, target)
+        before = target.read_bytes()
+        judged = replace(
+            judge(plan_one(sample_songs, keys=("G",)), overwrite=True, draw=font_width_draw),
+            state=State.BLOCKED,
+        )
+
+        # Act
+        with pytest.raises(files.FileSafetyError, match="not replaced"):
+            build_module._write(judged)
+
+        # Assert
+        assert target.read_bytes() == before
+        assert not (sample_songs / SONG / "_backups").exists()
+
+    def test_a_different_sheet_without_its_bytes_is_never_replaced(
+        self, sample_songs: Path
+    ) -> None:
+        """When a different sheet has no existing bytes, _write should refuse to replace it.
+
+        Function under test: :func:`songsheets.commands.build._write`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        target = sample_songs / SONG / KEYED
+        last_chord_moved(target, target)
+        before = target.read_bytes()
+        judged = replace(
+            judge(plan_one(sample_songs, keys=("G",)), overwrite=True, draw=font_width_draw),
+            existing=None,
+        )
+
+        # Act
+        with pytest.raises(files.FileSafetyError, match="not replaced"):
+            build_module._write(judged)
+
+        # Assert
+        assert target.read_bytes() == before
+        assert not (sample_songs / SONG / "_backups").exists()
 
 
 class TestCommandLine:
@@ -1010,7 +1236,7 @@ class TestCommandLine:
         """
         # Arrange
         monkeypatch.setenv(SONGS_ENV, str(sample_songs))
-        monkeypatch.setattr("songsheets.commands.build.Drawings", _NoDrawings)
+        monkeypatch.setattr("songsheets.commands.build.Drawings", NoDrawings)
 
         # Act
         written = cli.main(["build", SONG, "--key", "G", "--lyrics"])
@@ -1051,7 +1277,7 @@ class TestCommandLine:
         """
         # Arrange
         monkeypatch.setenv(SONGS_ENV, str(sample_songs))
-        monkeypatch.setattr("songsheets.commands.build.Drawings", _NoDrawings)
+        monkeypatch.setattr("songsheets.commands.build.Drawings", NoDrawings)
 
         # Act
         code = cli.main(["build", SONG, "--key", "G,", "--skip", "Verse 2, Verse 3,"])
@@ -1079,3 +1305,20 @@ class TestCommandLine:
         # Assert
         assert code == 1
         assert "sheets build: --key: give a key" in capsys.readouterr().err
+
+    def test_a_songs_folder_that_is_not_set_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the options are fine and no Songs folder is set, build should say so.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.delenv(SONGS_ENV, raising=False)
+
+        # Act
+        code = cli.main(["build", SONG, "--key", "G"])
+
+        # Assert
+        assert code == 1
+        assert "the Songs folder is not set" in capsys.readouterr().err

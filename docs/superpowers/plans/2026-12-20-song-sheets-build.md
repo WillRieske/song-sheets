@@ -5017,4 +5017,8 @@ Written with the plan; the generated Divergence index below records only as-buil
 
 ## Resume State
 
-Not started. Next task: Task 1.
+- Last completed task: Task 10: Documentation: README, parent spec, this spec
+- Commit SHA: 8d71882
+- Checkboxes: 53/53 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: Plan-end gate run by hand (no scripts/plan_end_gate.py): ruff, mypy, lint-imports clean; 4827 passed (not local), 190 fitness, 65 local. Task 9 outcome B: 12 drawn sample chords pinned in DRAWN_MISSES; follow-up for the user: an internal placement target of 0.5 pt would reach zero misses but changes rules 2.3 item 4a. Deferred minors are in the SDD ledger for /review-will. The Template congregation sample still has a bold chorus (user's file).

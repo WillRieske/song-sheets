@@ -1322,7 +1322,7 @@ git commit -m "refactor(commands): move the drawing helper out of check for buil
   - `sheet_name(start: str, kind: SheetKind, *, keys: tuple[str, ...] = (), arrangement: str | None = None, skip: tuple[str, ...] = ()) -> str`
     (raises `ValueError` for a keyed chart with no keys)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_command_build_names.py`:
 
@@ -1619,12 +1619,12 @@ class TestNameStart:
         assert name_start(version, song) == expected
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/unit/test_command_build_names.py -q`
 Expected: ERROR (ImportError), the module does not exist.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/songsheets/commands/sheet_names.py`:
 
@@ -1772,13 +1772,13 @@ def sheet_name(
     return f"{start} - {tail}{suffix}{_SHEET_SUFFIX}"
 ```
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_command_build_names.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
 Expected: PASS, no lint error.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/sheet_names.py tests/unit/test_command_build_names.py
@@ -1787,6 +1787,8 @@ git add src/songsheets/commands/sheet_names.py tests/unit/test_command_build_nam
 ```bash
 git commit -m "feat(build): name new sheets from the folder's own"
 ```
+
+> **As built (`e423760`):** matches plan.
 
 ---
 

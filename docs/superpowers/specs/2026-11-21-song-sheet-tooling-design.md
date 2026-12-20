@@ -4,7 +4,7 @@
 
 <!-- organize-docs: pinned -->
 
-<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md -->
+<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md, 2026-12-20-sheets-meta.md -->
 
 ## Summary
 
@@ -432,7 +432,7 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 | `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Make a hymnal's index from listing pages saved from hymnary.org in a browser (`https://hymnary.org/hymnal/<CODE>`, then each `?page=N`). Never goes on line itself. `<CODE>` is a short word, the same rule as a hymnal code in a service (section 4.4): a letter, then letters or digits, up to 12 in all, and not `none`; any other code is refused and nothing is written. A saved page must be UTF-8, or the run stops and names the page. Writes `<Songs>/__About, Other/Hymnals/<CODE>.tsv`, sorted by number; replaces an index that differs only with `--overwrite`, after a backup. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped); hymnary.org's robots.txt allows these pages (5 seconds apart), and its security check refuses pages fetched by a script, so they are saved from a browser. |
 | `sheets paragraphs <notes file>` | List the paragraphs of a service's notes file for the `service-files` skill to copy from: each paragraph's number, its first two words and its hash, and nothing more of its text (rule 7.1). With a range, `sheets paragraphs <notes file> 4-6`, it prints the one hash for those paragraphs together, in the form a service description takes, `paragraphs 4-6 @3f9a` (section 4.4). It reads the file and writes nothing. |
 | `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Report rule breaks and the page count; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look, into a new temporary folder whose path it prints, never into a song or service folder. The rule set depends on the kind of sheet, which is taken from the file name (section 6); the output says which kind was assumed. A page header added by hand, and any footer beyond the one default footer (first-page, even-page or a second default one), are counted as things the file holds that the toolkit cannot carry, and break rules document 1.2 item 3. Exit status: 0 the sheet passes and, with `--against`, is the same as the other file; 1 rule breaks were found or, with `--against`, the two files differ, so a script can test "is it the same" from the status alone; 2 the file could not be checked or compared (decided 2026-12-08; the `--against` part decided 2026-12-11). |
-| `sheets meta <song> [--arrangement blues] --ccli ... --copyright ... --composer ...` | Set copyright details in the song source, after copying the source into `_backups` (section 7.2). Without `--arrangement` it changes the song's own source and every arrangement file in the folder that holds the directives named, so an arrangement does not keep an old copyright line; with it, only that arrangement. It changes only the directives named and does not touch built Word files: build again to get sheets with the new line. A source the change would leave the same is not written and not backed up. In a folder with no source it says "no song source; import one first". |
+| `sheets meta <song> [--arrangement blues] [--ccli N] [--copyright TEXT] [--composer TEXT]` | Set copyright details in the song source, after copying it into `_backups` (section 7.2). At least one of the three options is needed. Without `--arrangement` it changes the song's own source (adding a line it lacks) and every arrangement file of the song, in the song folder or a version subfolder, that holds a line named (never adding one), so an arrangement does not keep an old copyright line; with it, only that arrangement (adding a line it lacks). It changes only the lines named, keeping every other byte, and does not touch built Word files: build again to get sheets with the new line. `--ccli` takes digits only; a leading `©` in `--copyright` is left off; a value holding `CCLI` is refused. A source the change would leave the same is not written and not backed up. In a folder with no source it says "no song source; import one first". Details: `2026-12-20-sheets-meta-design.md`. |
 
 There is no `reformat` command: reformatting an old chart is `import` (if the folder has no
 source yet) and then `build`, which with `--as` writes the new chart beside the old one
@@ -1823,7 +1823,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `paragraphs` (and the `sheets` entry point) | 5 | `2026-12-08-song-sheets-paragraphs.md` | Built |
 | Rule checker (`sheets check` without `--against`) | 8 | `2026-12-08-song-sheets-rule-checker.md` | Built |
 | The chart comparison (`songsheets.compare`) and `sheets check --against`, `--all` and `--pages` | 2 | `2026-12-10-song-sheets-compare.md` | Built |
-| `sheets meta` | 2 | none yet | Not planned |
+| `sheets meta` | 2 | `2026-12-20-sheets-meta.md` | Built |
 | `sheets build`, with its report when a file already exists (it calls the chart comparison) | 2 | none yet | Not planned |
 | The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | none yet | Not planned |
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | none yet | Not planned |
@@ -2076,7 +2076,7 @@ mistakes made on 2026-12-05.
 | Case | Expected |
 |---|---|
 | `build --key G` with no CCLI details in the source; with no road map; with no tempo | builds; the chart has no such line and no placeholder text; the output names each thing left out (decision D10) |
-| `meta` for one song with two built charts | the song source's `{copyright}`, `{meta: ccli}` and `{composer}` change; both charts' bytes are unchanged |
+| `meta` for one song with two built charts | the song source's `{copyright}`, `{meta: ccli}` and `{composer}` change; both charts' bytes are unchanged (`TestRunMeta`) |
 | `check --against` on a chart and a copy with one chord moved 3 pt | reports that chord and no other |
 | `import` of a chart | the input file's bytes are unchanged afterwards |
 | Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) Known exception, measured 2026-12-10: in the numbers sample, two chords that come after their line's last word are 3.14 pt and 2.75 pt from the rebuild (line 31, chord `4`; line 67, chord `1/3`). The test names those two and holds every other chord to 2.5 pt. The `sheets build` plan decides whether a chord after the last word should be placed differently (section 14). |
@@ -2104,7 +2104,7 @@ mistakes made on 2026-12-05.
 | A song name that matches no folder, and one that matches two | error naming the song; for two, both folders listed |
 | `build` in a folder with no song source | refuses and says "no song source; import one first" |
 | `build --overwrite` on a file in a song folder | the original is copied into `_backups` in that folder under a dated name first (section 7.2); the backup is not offered as a chart by any later command |
-| `meta` on a song source | a copy of the source as it was is in `_backups`; then the directives change |
+| `meta` on a song source | a copy of the source as it was is in `_backups`; then the directives change (`TestRunMeta`) |
 | `--overwrite` twice on the same file in one day, the source changed in between | two backups, the second with the time in its name (`<name> 2026-12-05 1432.docx`, no colon); neither replaced |
 | `build --overwrite` where a `.~lock.` file sits beside the existing chart | refuses as without the flag; no backup is made; the chart's bytes are unchanged |
 | `build --overwrite` where the backup cannot be made (`_backups` is made read-only) | stops and says so; the chart's bytes are unchanged; no temporary file is left |
@@ -2196,11 +2196,11 @@ mistakes made on 2026-12-05.
 | `{capo: 2}` in a source | the built chart is the same as without it; the directive is written back unchanged |
 | `{comment_italic: instrumental: organ, last two lines of Bridge}`, built | `instrumental:` and `Bridge` bold italic; the rest italic, not bold (rules document 2.7) |
 | `{composer}` holding an apostrophe, an ampersand and accented letters | printed as written |
-| `meta --ccli` alone | only the `{meta: ccli}` line changes; every other line of the source is byte for byte the same |
-| `meta` in a folder with no song source | says "no song source; import one first"; nothing written |
-| `meta --copyright` in a folder with the song's source and a `blues` arrangement file, both holding `{copyright}`; the same with `--arrangement blues` | both files change, each after its own backup; only the arrangement file changes |
-| `meta --ccli` with the number the source already holds | nothing is written and no backup is made; the output says nothing changed |
-| `meta` where the final rename fails (the write is made to fail, as when the file is open in an editor) | stops and says the file may be open; the source's bytes are unchanged; the backup just made is removed |
+| `meta --ccli` alone | only the `{meta: ccli}` line changes; every other line of the source is byte for byte the same (`TestRunMeta`) |
+| `meta` in a folder with no song source | says "no song source; import one first"; nothing written (`TestRunMeta`, `TestPlanEdits`) |
+| `meta --copyright` in a folder with the song's source and a `blues` arrangement file, both holding `{copyright}`; the same with `--arrangement blues` | both files change, each after its own backup; only the arrangement file changes (`TestRunMeta`) |
+| `meta --ccli` with the number the source already holds | nothing is written and no backup is made; the output says nothing changed (`TestRunMeta`) |
+| `meta` where the final rename fails (the write is made to fail, as when the file is open in an editor) | stops and says the file may be open; the source's bytes are unchanged; the backup just made is removed (`TestRunMeta`) |
 | `build Psalms` and `build "Christmas songs"` (container folders); the catalog on a fixture tree with a container | "no such song" for both; the report has no row for the container and one for each song folder inside it; no `Psalms.cho` is written |
 | A folder `mashup- Lorem + Dolor` directly inside a container folder | a song folder like any other there: it gets its own source and is found by `build` |
 | Song folders named `Lorem, Ipsum`, `Lorem's Ipsum` and `Lörem (Ipsum)` | each is found by its exact name; its `.cho`, charts and shortcut are named from it |
@@ -2344,24 +2344,24 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-18. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-20. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
 `service`, `paragraphs` with the `sheets` entry point, the rule checker and the chart
-comparison (`songsheets.compare`). **Built on the `sheets service` branch, not yet merged:**
+comparison (`songsheets.compare`), and `sheets meta`. **Built on the `sheets service` branch, not yet merged:**
 `sheets service` and `sheets hymnal-index`; re-check this paragraph at the merge. Once the
-branch is merged, four commands run:
+branch is merged, five commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
 `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]` and
-`sheets hymnal-index <CODE> --from <page>... [--overwrite]`.
+`sheets hymnal-index <CODE> --from <page>... [--overwrite]` and
+`sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]`.
 
 **What to do next**, in this order:
 
-1. Write the `sheets meta` plan. It needs nothing that is not built, so it can be written
-   and built at any time.
+1. (Done 2026-12-20: `sheets meta`, plan `2026-12-20-sheets-meta.md`.)
 2. Write the `sheets build` plan, against the "For sibling plans" section of the comparison
    plan. It also takes over the acceptance test that plan leaves out: every chord of a built
    chart within 0.8 pt of its own syllable, on the rendered page (section 12.4). Two more

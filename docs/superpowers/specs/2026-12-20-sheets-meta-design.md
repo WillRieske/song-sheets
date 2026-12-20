@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20
 
-**Status:** plan written (`2026-12-20-sheets-meta.md`)
+**Status:** implemented 2026-12-20 via `2026-12-20-sheets-meta.md`
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 7.2, 11, 12.4, 14)
 

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20
 
-**Status:** approved
+**Status:** plan written (`2026-12-20-song-sheets-build.md`)
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 7.2, 9 (D7),
 11, 12.3, 12.4, 13, 14)
@@ -68,6 +68,8 @@ The run stops at the first of these that fails, prints its message to standard e
 `sheets build: <message>` (the `CommandError` path of `cli.run`), writes nothing and exits 1:
 
 1. Options alone: `--large-print` (`--large-print: large print is not built yet`); `--key`
+   with no key once empty parts are dropped (`--key: give a key`; `--key G,` is `G`, and
+   `--skip` drops empty parts the same way); `--key`
    with three or more keys (`--key G,A,B: give one key, or two for a song that changes
    key`); `--as` with more than one sheet asked for, or with none (`--as: names one sheet;
    ask for exactly one`); `--overwrite` together with `--as` (`--as never replaces a file;
@@ -185,8 +187,11 @@ name start.
 | `compose.chart_keys(song, keys: tuple[str, ...] \| None) -> tuple[str, ...]` | The keys a keyed chart of `song` is built in (`keys` None: the source's own); raises `ComposeError` as `keyed_chart` would | `chart._source_keys`, `_targets` made public through one function |
 | `compose.source_keys(song) -> tuple[str, ...]` | The source's `{key}` values in order; `ComposeError` for none or a minor one | `chart._source_keys` |
 | `compose.has_chords(song) -> bool` | exported as it is | `compose/sections.py:159` |
-| `compose.has_words(song) -> bool` | Whether any section holds a lyric line with words | new |
+| `compose.has_words(song) -> bool` | Whether any lyric line, in a section or loose in the body, holds words | new |
+| `check.strip_notes(stem) -> tuple[str, list[str]]` | A file name's stem without its trailing notes in parentheses, and those notes (lower case, spaces collapsed): the loop `kind_from_name` already runs, made public so the folder scan reads names the same way | `check.kind_from_name` |
+| `compose.chart._check_key_count(keys)` (private) | The one rule "one key, or two", used by `keyed_chart` and `chart_keys` | new |
 | `compare.format_difference(existing, built)` | Section 4 | new |
+| `compare.refuse_footer(document, name)` | Refuses a file with a page footer before anything is drawn, so `build` can check that before it starts LibreOffice | `compare._refuse_footer`, made public |
 | `songsheets.commands.drawings` | `Drawn`, `draw_file` and `Drawings` (decision B9) | moved from `commands/check.py` |
 | `songsheets.commands.build` | the command, registered in `cli.COMMANDS` after `check` | new |
 
@@ -232,11 +237,14 @@ bytes, and `replace_with_backup` gets them as `expected` (section 3):
    numbers as read from a file, not the `None` a composed document may hold.
 3. A chart: the existing bytes and the new build are written under the target's own name
    into two subfolders of one work folder (`render.process.work_folder(quiet_removal=True)`),
-   and `compare.compare_files(existing_copy, new_copy, chart=True, draw=lambda path:
-   drawings.draw(path).pages)` compares them as drawn by LibreOffice, with one `Drawings` (one
-   LibreOffice profile) for the whole run, closed in a `finally`. The reference is the
-   existing file, so "added" means only in this build. A lyrics sheet: `compare.compare_rows
-   (text_rows(existing), text_rows(built))` on the documents of step 2, with no drawing.
+   each copy is drawn (`drawings.draw(copy).pages`, one `Drawings`, so one LibreOffice
+   profile, for the whole run, closed in a `finally`), and `compare.chart_rows` reads each
+   document of step 2 with its own drawing, named by the target's full path (so an error
+   names the user's file, not the copy). The rows are compared with
+   `compare.compare_rows(built_rows, existing_rows)`: the reference is the new build, as in
+   `compare.document_difference`, so a line number counts your file's lines and "added" means
+   in your file only. A lyrics sheet: `compare.compare_rows(text_rows(built),
+   text_rows(existing))` on the documents of step 2, with no drawing.
 4. If the comparison says the same, `compare.format_difference(existing, built)` (section 4)
    runs on the two documents of step 2. Any format difference makes the file different.
 
@@ -252,8 +260,8 @@ Lorem Ipsum/
     no road map in the source, so none is printed
   Lorem Ipsum - #.docx: the same as the existing file; left alone
   Lorem Ipsum - lyrics.docx: the existing file differs from this build: 1 line changed
-    line 7 (Lorem ipsum): the line changed
     added: in your file only; removed: in this build only
+    line 7 (Lorem ipsum): the line changed
     to write this build beside it: --as "Lorem Ipsum - lyrics (new).docx"
 nothing was written
 ```
@@ -267,8 +275,9 @@ nothing was written
   `Comparison.notes(changed=...)` (for a chart the default text; for a lyrics sheet `the line
   changed`, since it has no chords), then the lines of section 4, together at most 12, then
   `and N more`, as `sheets service` caps them. `--all` does not exist here, so the "smaller
-  moves not listed; --all lists them" line is left out of what is printed. The legend line
-  follows when any line was added or removed.
+  moves not listed; --all lists them" line is left out of what is printed. When a chord or
+  line was added or removed, the legend line comes first, before the detail lines, so the
+  reader knows which way "added" and "removed" read.
 - The proposed name is `files.proposed_name(target)`, printed as the `--as` line, with its
   warning on the next line when it has one.
 - With `--overwrite`, a different sheet prints its difference, then `replaced; the old file
@@ -392,6 +401,17 @@ change; a test pins that the new fixture passes `sheets check`.
 - **Chords after the last word (decision B2).** Not placed differently. The known exception
   in the samples row (parent 12.4: line 31, chord `4`; line 67, chord `1/3`), pinned in
   `tests/integration/test_compare_rendered.py`, stays as it is.
+- **Chords the drawn page puts just past the allowance (decision B12).** The plan review
+  measured, on the drawn sample charts, 10 keyed and 2 numbers chords over words that sit
+  0.81 to 0.97 pt left of their syllable, though `compose`'s own metrics place them within
+  0.8 pt and report nothing. The plan's acceptance task first looks for the cause (where
+  LibreOffice draws the letters and chords against where `metrics` puts them). A cause that
+  is clear and small (in `compose`, `metrics` or `docx_io`) is fixed there and the test then
+  holds every chord to 0.8 pt. Otherwise the measured chords are pinned by name, each with
+  its measured distance as its bound, like the two chords after the last word, every other
+  chord is held to 0.8 pt, and the cause is recorded as a follow-up. Either way the parent
+  spec's samples row says which happened; it never claims every chord is within 0.8 pt while
+  some are pinned.
 
 ## 7. Decisions
 
@@ -408,6 +428,7 @@ change; a test pins that the new fixture passes `sheets check`.
 | B9 | Where the shared drawing helper lives | `Drawn`, `draw_file` and the private `_Drawings` move together from `commands/check.py` to `songsheets/commands/drawings.py`, the class public as `Drawings`. `commands/check.py` imports them; tests that patch `draw_file` patch it where it is looked up, and the plan moves those patches | The comparison plan's "For sibling plans" allows this when a second command needs the class; `_Drawings.draw` calls `draw_file` in the same module, so they move together |
 | B10 | A lyrics sheet's name with an arrangement, `no <section>` or `(new)` note | `check.kind_from_name` accepts any note on a lyrics name except `large print`, as it already does on a chart name; `_LYRICS_NOTES` goes. `congregation sheet` still makes it a congregation sheet | Every name `build` writes (`- lyrics (blues, no chorus 2).docx`) or proposes (`- lyrics (new).docx`) must be readable by `sheets check`, by the folder scan and by `sheets service`'s lookups. A chart name never had the limit; refusing unknown notes on lyrics names protected nothing |
 | B11 | Importing a congregation sheet with no bold chorus | Every block a verse, plus one note asking for the chorus to be labeled by hand | A congregation sheet prints each section once and, since 2026-12-10, marks no chorus; nothing on the page says which block it is. A wrong guess puts a verse's words under `C` on every slide. Import reads the folder's chart before its lyrics sheet anyway (parent 4.5), so this case is rare |
+| B12 | Chords the drawn page puts 0.81 to 0.97 pt from their syllable (measured by the plan review) | Find the cause first; fix it when clear and small, else pin the measured chords by name with their distances and record a follow-up (section 6) | The 0.8 pt allowance is the toolkit's promise (goal 7); loosening it hides drift, and claiming it while chords miss would be false. Pinning by name keeps every other chord held and makes any new miss fail |
 
 ## 8. Changes to the parent spec
 
@@ -429,8 +450,10 @@ change; a test pins that the new fixture passes `sheets check`.
   spec and its plan; the child-plans comment gains the plan.
 - 12.3: row 1996 (a `Refrain` printed bold) says on the slide lyrics sheet only; row 1997
   (`--congregation`) expects the chorus in regular type; row 1981 (a slide sheet's bold
-  chorus) is unchanged; a row for B11 is added (a congregation sheet with no bold block, and
-  one with a bold block, the `-bold` fixture).
+  chorus) is unchanged; a row for B11 is added (a congregation sheet with no bold block and a
+  block longer than six lines, so the importer reads it as a congregation sheet, and one with
+  a bold block, the `-bold` fixture). A sheet of short blocks with no markers is read as a
+  slide sheet first, and then gets no note; B11 accepts that as rare.
 - 12.4: row 2083 and row 2123 take the changed fixture, not the Template sample, as the
   oracle, and drop "choruses bold"; row 2172 now expects the old congregation sheet to be
   compared by its lines (difference printed, capped at 12 lines, `(new)` proposed, bytes

@@ -876,7 +876,7 @@ git commit -m "refactor(service): make the song folder's source file walk public
     list[Edit]` (raises `CommandError`): the song source first, then the rest in
     `source_files` order.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_command_meta.py`:
 
@@ -1134,12 +1134,12 @@ class TestPlanEdits:
             plan_edits(folder, {"ccli": "5"}, None)
 ```
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py -q --no-testmon`
 Expected: FAIL with `ModuleNotFoundError: No module named 'songsheets.commands.meta'`.
 
-- [ ] **Step 3: Write the module's first half**
+- [x] **Step 3: Write the module's first half**
 
 Create `src/songsheets/commands/meta.py`:
 
@@ -1350,12 +1350,12 @@ def plan_edits(
     return edits
 ```
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_meta.py -q --no-testmon`
 Expected: PASS.
 
-- [ ] **Step 5: Lint and commit**
+- [x] **Step 5: Lint and commit**
 
 ```bash
 uv run ruff format src/songsheets/commands/meta.py tests/unit/test_command_meta.py
@@ -1367,6 +1367,8 @@ git add src/songsheets/commands/meta.py tests/unit/test_command_meta.py
 ```bash
 git commit -m "feat(meta): check the copyright details and work out each file's change"
 ```
+
+> **As built (`39d0ca9`):** matches plan.
 
 ---
 

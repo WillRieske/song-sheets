@@ -390,7 +390,8 @@ def congregation_order(
 
     In the order each is first sung in the road map; then each section the road map never
     names, in the order written. A reading the road map does not name stays in its written
-    place, after the section written just before it.
+    place, after the section written just before it. No block is bold: the congregation sheet
+    sets a chorus like a verse (rules document 3.2 rule 2, changed 2026-12-10).
 
     Raises:
         ComposeError: as :func:`slide_order`.
@@ -418,10 +419,7 @@ def congregation_order(
             order.append(group)
         printed[group] = index
     blocks = tuple(
-        Block(
-            word_lines(found_sections[printed[group]]),
-            found_sections[printed[group]].kind is SectionKind.CHORUS,
-        )
+        Block(word_lines(found_sections[printed[group]]), False)
         for group in order
         if word_lines(found_sections[printed[group]])
     )

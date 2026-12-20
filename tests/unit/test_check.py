@@ -1,6 +1,6 @@
 """Unit tests for :mod:`songsheets.check`: the house-format rule checker.
 
-Every document here is Lorem Ipsum, built in code or read from the four fixture samples.
+Every document here is Lorem Ipsum, built in code or read from the fixture samples.
 """
 
 from __future__ import annotations
@@ -175,7 +175,7 @@ def _is_empty_line(item: Line) -> bool:
 
 
 def fixture(name: str) -> Document:
-    """Read one of the four Lorem Ipsum fixture samples."""
+    """Read one of the Lorem Ipsum fixture samples."""
     return read_docx(FIXTURES / f"lorem-sample-{name}.docx")
 
 

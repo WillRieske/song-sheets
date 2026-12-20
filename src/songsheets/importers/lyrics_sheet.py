@@ -1,7 +1,8 @@
 """Read a lyrics sheet into a words-only song source (spec sections 4.1, 4.3 and 12.3).
 
 A lyrics sheet has a title, authors, blocks of words separated by blank lines, and the CCLI
-line. A bold block is the chorus. A slide sheet (rules document 3.1) also has repeat markers,
+line. A bold block is the chorus. A congregation sheet with no bold block gets no chorus and a note
+(``NO_CHORUS_NOTE``). A slide sheet (rules document 3.1) also has repeat markers,
 ``(Chorus)``, ``(Chorus x2)`` or ``(x2)``, which become the road map; a congregation sheet
 (3.2) has none, so it gets no road map. On a slide sheet, plain blocks in a row are one verse
 until a chorus, a repeat marker or a blank-slide note ends it; on a congregation sheet each
@@ -40,6 +41,11 @@ _PARENTHESES = re.compile(r"\((?P<inner>[^()]*)\)")
 _REPEAT = re.compile(r"(?P<label>.*?)\s*(?:x\s*(?P<after>\d+)|(?P<before>\d+)\s*x)?", re.IGNORECASE)
 _LONGEST_SLIDE = 6
 _TOKEN_OF = {label: token for token, label in ROADMAP_TOKENS.items()}
+NO_CHORUS_NOTE = (
+    "no chorus found: a congregation sheet made since 2026-12-10 does not bold its chorus; "
+    "label the chorus in the song source by hand"
+)
+"""Said when a congregation sheet has no bold block, so no block could be read as a chorus."""
 
 
 @dataclass
@@ -200,6 +206,8 @@ def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Im
     if not slide:
         notes.left_out("no road map: a congregation sheet does not show repeats")
     kind = SourceKind.SLIDE_SHEET if slide else SourceKind.CONGREGATION_SHEET
+    if not slide and not any(block.bold for block in blocks):
+        notes.guessed(NO_CHORUS_NOTE)
     song = withhold_license(parenthesize_header(song, notes), options, notes)
     return Imported(song=checked_song(song), kind=kind, notes=notes.all())
 

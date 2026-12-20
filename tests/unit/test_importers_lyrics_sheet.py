@@ -6,7 +6,7 @@ from songsheets.chordpro import Line, LineKind, Section, SectionKind
 from songsheets.docx_io import Document, Run
 from songsheets.docx_io import Line as DocxLine
 from songsheets.importers.lines import word_lines
-from songsheets.importers.lyrics_sheet import read_lyrics_sheet
+from songsheets.importers.lyrics_sheet import NO_CHORUS_NOTE, read_lyrics_sheet
 from songsheets.importers.result import (
     Imported,
     ImportOptions,
@@ -126,6 +126,40 @@ class TestReadLyricsSheet:
         assert result.kind is SourceKind.CONGREGATION_SHEET
         assert result.song.roadmap is None
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED, NoteKind.LEFT_OUT]
+
+    def test_a_congregation_sheet_with_no_bold_block_says_no_chorus_was_found(self) -> None:
+        """When a congregation sheet has no bold block, read_lyrics_sheet should say so.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        verse = [
+            words(text) for text in ("Lorem", "Ipsum", "Dolor", "Sit", "Amet", "Lorem", "Ipsum")
+        ]
+        document = sheet(*verse, spacer(), words("Amet lorem"))
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.kind is SourceKind.CONGREGATION_SHEET
+        assert f"guessed: {NO_CHORUS_NOTE}" in [str(note) for note in result.notes]
+        assert all(section.kind is SectionKind.VERSE for section in result.song.body)
+
+    def test_a_slide_sheet_with_no_bold_block_gets_no_chorus_note(self) -> None:
+        """When a slide sheet has no bold block, read_lyrics_sheet should not say no chorus.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem"), marker("(x2)"))
+
+        # Act
+        result = read(document)
+
+        # Assert
+        assert result.kind is SourceKind.SLIDE_SHEET
+        assert f"guessed: {NO_CHORUS_NOTE}" not in [str(note) for note in result.notes]
 
     def test_spaced_hyphens_are_joined(self) -> None:
         """When an old sheet has spaced hyphens, read_lyrics_sheet should join the word.

@@ -1,6 +1,6 @@
 """Unit tests for the :mod:`songsheets.importers` entry points (spec sections 4.1 and 12.3).
 
-The four Lorem Ipsum samples in ``tests/fixtures`` are imported whole; other files are built
+The Lorem Ipsum samples in ``tests/fixtures`` are imported whole; other files are built
 in ``tmp_path``. A sample is copied under a chart's file name first, because the name gives a
 keyed chart its key.
 """
@@ -25,6 +25,7 @@ from songsheets.importers import (
     import_word,
 )
 from songsheets.importers.lines import TAB_MARKER, word_lines
+from songsheets.importers.lyrics_sheet import NO_CHORUS_NOTE
 from tests.chart_helpers import (
     authors,
     ccli,
@@ -201,8 +202,31 @@ class TestImportFile:
         assert [len(item.lines) for item in result.song.body] == [8, 4, 8, 8]  # type: ignore[union-attr]
         assert [found.kind for found in result.notes] == [NoteKind.GUESSED]
 
-    def test_the_congregation_sample(self, tmp_path: Path) -> None:
-        """When the congregation sample is imported, it should give one block per section.
+    def test_an_old_congregation_sample_with_a_bold_chorus_gives_one_block_per_section(
+        self, tmp_path: Path
+    ) -> None:
+        """When an old congregation sample is imported, it should give one block per section.
+
+        Function under test: :func:`songsheets.importers.import_file`
+        """
+        # Arrange
+        name = f"{SONG} - lyrics (congregation sheet).docx"
+        path = sample(tmp_path, "lorem-sample-congregation-bold.docx", name)
+
+        # Act
+        result = import_file(path)
+
+        # Assert
+        assert result.kind is SourceKind.CONGREGATION_SHEET
+        assert result.song.roadmap is None
+        assert labels(result) == ["Verse 1", "Chorus", "Verse 2", "Verse 3"]
+        assert [len(item.lines) for item in result.song.body] == [8, 4, 8, 8]  # type: ignore[union-attr]
+        assert f"guessed: {NO_CHORUS_NOTE}" not in [str(note) for note in result.notes]
+
+    def test_a_congregation_sample_with_no_bold_chorus_gives_verses_and_a_note(
+        self, tmp_path: Path
+    ) -> None:
+        """When a congregation sheet has no bold block, import_file should not guess a chorus.
 
         Function under test: :func:`songsheets.importers.import_file`
         """
@@ -215,9 +239,9 @@ class TestImportFile:
 
         # Assert
         assert result.kind is SourceKind.CONGREGATION_SHEET
+        assert labels(result) == ["Verse 1", "Verse 2", "Verse 3", "Verse 4"]
         assert result.song.roadmap is None
-        assert labels(result) == ["Verse 1", "Chorus", "Verse 2", "Verse 3"]
-        assert [len(item.lines) for item in result.song.body] == [8, 4, 8, 8]  # type: ignore[union-attr]
+        assert f"guessed: {NO_CHORUS_NOTE}" in [str(note) for note in result.notes]
 
     @pytest.mark.parametrize(
         ("fixture", "name", "options"),
@@ -227,6 +251,11 @@ class TestImportFile:
             ("lorem-sample-lyrics.docx", f"{SONG} - lyrics.docx", ImportOptions()),
             (
                 "lorem-sample-congregation.docx",
+                f"{SONG} - lyrics (congregation sheet).docx",
+                ImportOptions(),
+            ),
+            (
+                "lorem-sample-congregation-bold.docx",
                 f"{SONG} - lyrics (congregation sheet).docx",
                 ImportOptions(),
             ),

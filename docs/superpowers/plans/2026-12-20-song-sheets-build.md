@@ -2801,7 +2801,7 @@ git commit -m "feat(build): read the options, find the song, list and build its 
   - `run_build(request: Request, songs_root: Path, *, echo: Callable[[str], None], draw: Callable[[Path], Sequence[Page]]) -> int`
   - `COMMAND: Command`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_command_build_write.py`:
 
@@ -3910,12 +3910,12 @@ def fake_draw(path: Path) -> Sequence[Page]:
 the second chord line, whose one run ends in a chord; if the printed difference names no
 move of 3.3 pt, read what the run prints and adjust only that assertion.)
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/unit/test_command_build_write.py -q`
 Expected: ERROR (ImportError), `State`, `judge` and `run_build` are not importable.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Replace the import block of `commands/build.py` (Task 7's, with what this task adds) with:
 
@@ -4406,13 +4406,13 @@ The tests' `last_chord_moved` helper asserts that line 5 of the built keyed char
 `G/B   C` and rewrites only the first paragraph; the `1 chord moved` the tests look for is
 `Comparison.summary()`'s own wording.
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_command_build.py tests/unit/test_command_build_write.py tests/unit/test_command_check.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
 Expected: PASS, no lint error.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/build.py src/songsheets/cli.py tests/build_tree.py tests/unit/test_command_build_write.py
@@ -4421,6 +4421,8 @@ git add src/songsheets/commands/build.py src/songsheets/cli.py tests/build_tree.
 ```bash
 git commit -m "feat(build): judge, print and write each sheet; add sheets build"
 ```
+
+> **As built (`058eb74`):** diverged — in the overwrite Read-only test the numbers chart is made different by a title size change, not last_chord_moved (that helper fits only the keyed chart); one match is a raw string (RUF043); reason: the brief's premise did not hold for the numbers chart.
 
 ---
 
@@ -5005,6 +5007,7 @@ Written with the plan; the generated Divergence index below records only as-buil
 | 4 | `9c2ae49` | a test's match pattern became a raw string with an escaped dot; reason: ruff RUF043. |
 | 5 | `a88c663` | the drawing test stand-ins (Draws, fake_draw, the draws fixture) live once in tests/drawing_helpers.py, registered through tests/unit/conftest.py, instead of being copied into tests/unit/test_command_drawings.py; reason: task review finding (duplication), fix round 1. |
 | 7 | `fe09880` | the sample_songs fixture is defined in tests/build_tree.py and imported by tests/unit/conftest.py and a new tests/integration/conftest.py, not put in tests/conftest.py; reason: tests/fitness/test_fail_closed.py copies tests/conftest.py into a bare folder, where the import would fail. The check_options acceptance test calls it bare (mypy func-returns-value). |
+| 8 | `058eb74` | in the overwrite Read-only test the numbers chart is made different by a title size change, not last_chord_moved (that helper fits only the keyed chart); one match is a raw string (RUF043); reason: the brief's premise did not hold for the numbers chart. |
 
 ## Resume State
 

@@ -107,3 +107,4 @@ b274801 sheets-build Task 2: 414 passed (test_check, test_command_check)
 a88c663 sheets-build Task 5: 27+59 passed (check_against, drawings, check, cli)
 e423760 sheets-build Task 6: 35 passed (test_command_build_names)
 fe09880 sheets-build Task 7: 96 passed (build, build_names) + fitness fail_closed
+058eb74 sheets-build Task 8: 134 passed (build, build_write, check)

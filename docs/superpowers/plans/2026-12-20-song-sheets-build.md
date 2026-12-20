@@ -1823,7 +1823,7 @@ git commit -m "feat(build): name new sheets from the folder's own"
   - `folder_charts(folder: Path, echo: Callable[[str], None]) -> tuple[FolderChart, ...]`
   - `plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) -> list[Planned]` (raises `CommandError`)
 
-- [ ] **Step 1: Write the shared test helpers**
+- [x] **Step 1: Write the shared test helpers**
 
 Create `tests/build_tree.py`:
 
@@ -1867,7 +1867,7 @@ def sample_songs(tmp_path: Path) -> Path:
     return songs_with_sample(tmp_path)
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/unit/test_command_build.py`:
 
@@ -2518,12 +2518,12 @@ class TestFolderCharts:
         assert said[0].startswith(f"  not read for the road map lookup: {SONG} - G.docx")
 ```
 
-- [ ] **Step 3: Run them to see them fail**
+- [x] **Step 3: Run them to see them fail**
 
 Run: `uv run pytest tests/unit/test_command_build.py -q`
 Expected: ERROR (ImportError), `songsheets.commands.build` does not exist.
 
-- [ ] **Step 4: Implement**
+- [x] **Step 4: Implement**
 
 Create `src/songsheets/commands/build.py`:
 
@@ -2752,13 +2752,13 @@ If a `match` in `tests/unit/test_command_build.py` does not appear in compose's 
 (read the message the test prints), change the test's `match` to a phrase the real message
 holds and that names the option, section or rule; do not change `compose`.
 
-- [ ] **Step 5: Run the tests to see them pass**
+- [x] **Step 5: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_command_build.py tests/unit/test_command_build_names.py -q`
 Then: `uv run ruff format src tests && uv run ruff check src tests && uv run mypy && uv run lint-imports`
 Expected: PASS, no lint error.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/songsheets/commands/build.py tests/build_tree.py tests/conftest.py tests/unit/test_command_build.py
@@ -2767,6 +2767,8 @@ git add src/songsheets/commands/build.py tests/build_tree.py tests/conftest.py t
 ```bash
 git commit -m "feat(build): read the options, find the song, list and build its sheets"
 ```
+
+> **As built (`fe09880`):** diverged — the sample_songs fixture is defined in tests/build_tree.py and imported by tests/unit/conftest.py and a new tests/integration/conftest.py, not put in tests/conftest.py; reason: tests/fitness/test_fail_closed.py copies tests/conftest.py into a bare folder, where the import would fail. The check_options acceptance test calls it bare (mypy func-returns-value).
 
 ---
 
@@ -5002,6 +5004,7 @@ Written with the plan; the generated Divergence index below records only as-buil
 |---|---|---|
 | 4 | `9c2ae49` | a test's match pattern became a raw string with an escaped dot; reason: ruff RUF043. |
 | 5 | `a88c663` | the drawing test stand-ins (Draws, fake_draw, the draws fixture) live once in tests/drawing_helpers.py, registered through tests/unit/conftest.py, instead of being copied into tests/unit/test_command_drawings.py; reason: task review finding (duplication), fix round 1. |
+| 7 | `fe09880` | the sample_songs fixture is defined in tests/build_tree.py and imported by tests/unit/conftest.py and a new tests/integration/conftest.py, not put in tests/conftest.py; reason: tests/fitness/test_fail_closed.py copies tests/conftest.py into a bare folder, where the import would fail. The check_options acceptance test calls it bare (mypy func-returns-value). |
 
 ## Resume State
 

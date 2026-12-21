@@ -10,6 +10,7 @@ from songsheets.importers.result import (
     NoteKind,
     NoteList,
     SongImportError,
+    SourceKind,
     checked_song,
     place_of,
 )
@@ -31,6 +32,31 @@ class TestNote:
 
         # Assert
         assert text == "left out: line 4: CCLI line not read"
+
+
+class TestImportOptionsSheetKind:
+    """Tests of the ``sheet_kind`` check of :class:`songsheets.importers.result.ImportOptions`."""
+
+    def test_a_kind_that_is_not_a_lyrics_sheet_is_refused(self) -> None:
+        """When sheet_kind is a chart kind, making ImportOptions should raise ValueError.
+
+        Function under test: :class:`songsheets.importers.result.ImportOptions`
+        """
+        # Act / Assert
+        with pytest.raises(ValueError, match="sheet_kind"):
+            ImportOptions(sheet_kind=SourceKind.HOUSE_CHART)
+
+    @pytest.mark.parametrize("kind", [None, SourceKind.SLIDE_SHEET, SourceKind.CONGREGATION_SHEET])
+    def test_a_lyrics_sheet_kind_or_none_is_accepted(self, kind: SourceKind | None) -> None:
+        """When sheet_kind is a lyrics sheet kind or None, ImportOptions should keep it.
+
+        Function under test: :class:`songsheets.importers.result.ImportOptions`
+        """
+        # Act
+        options = ImportOptions(sheet_kind=kind)
+
+        # Assert
+        assert options.sheet_kind is kind
 
 
 class TestLicenseNumberIsNotPrinted:

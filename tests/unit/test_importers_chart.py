@@ -42,7 +42,11 @@ SHARP_SIGN = chr(0x266F)
 
 
 def imported(
-    document: Document, file_name: str = "Lorem Ipsum - G.docx", **options: str
+    document: Document,
+    file_name: str = "Lorem Ipsum - G.docx",
+    *,
+    numbers_key: str | None = None,
+    ccli_license: str | None = None,
 ) -> Imported:
     """Return what read_chart gives for a house chart."""
     return read_chart(
@@ -50,7 +54,7 @@ def imported(
         house=True,
         kind=HOUSE,
         file_name=file_name,
-        options=ImportOptions(**options),
+        options=ImportOptions(numbers_key=numbers_key, ccli_license=ccli_license),
     )
 
 

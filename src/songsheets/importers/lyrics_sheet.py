@@ -150,6 +150,36 @@ def _blocks(lines: Sequence[SourceLine], notes: NoteList) -> list[_Block]:
     return blocks
 
 
+_AS_CONGREGATION = (
+    "read as a congregation lyrics sheet, as its name says; its blocks and repeat markers "
+    "look like a slide sheet"
+)
+_AS_SLIDE = (
+    "read as a slide lyrics sheet, as its name says; it has no repeat markers and a block "
+    "longer than a slide"
+)
+
+
+def _kind(blocks: Sequence[_Block], options: ImportOptions, notes: NoteList) -> bool:
+    """Return whether the sheet is read as a slide sheet: the kind given, else a guess.
+
+    The guess: repeat markers, or no block longer than a slide, mean a slide sheet. With a
+    kind given, the note that explains the guess is left out, and one note says when the
+    kind given is not what the guess would have been.
+    """
+    marked = any(block.markers for block in blocks)
+    short = all(len(block.lines) <= _LONGEST_SLIDE for block in blocks)
+    guess = marked or short
+    if options.sheet_kind is None:
+        if short and not marked:
+            notes.guessed("read as a slide lyrics sheet: no repeat markers and no long blocks")
+        return guess
+    slide = options.sheet_kind is SourceKind.SLIDE_SHEET
+    if slide != guess:
+        notes.guessed(_AS_SLIDE if slide else _AS_CONGREGATION)
+    return slide
+
+
 def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Imported:
     """Read a lyrics sheet's lines into a words-only song source (no ``{key}``).
 
@@ -180,10 +210,7 @@ def read_lyrics_sheet(lines: Sequence[SourceLine], options: ImportOptions) -> Im
     elif ccli.license is not None and options.ccli_license not in (None, ccli.license):
         notes.left_out("the CCLI line names a different license number; it was not kept")
     blocks = _blocks(lines[start:stop], notes)
-    slide = any(block.markers for block in blocks)
-    if not slide and all(len(block.lines) <= _LONGEST_SLIDE for block in blocks):
-        notes.guessed("read as a slide lyrics sheet: no repeat markers and no long blocks")
-        slide = True
+    slide = _kind(blocks, options, notes)
     sections, roadmap = _sections(blocks, notes, join=slide)
     if not sections:
         raise SongImportError("the lyrics sheet holds no words")

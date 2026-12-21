@@ -73,11 +73,20 @@ class ImportOptions:
     ``numbers_key`` is the reference key for a numbers chart (decision D20: the key of the
     folder's most recently saved plain keyed chart); ``None`` gives C. ``ccli_license`` is the
     church's license number, to report a CCLI line that names another; ``None`` skips that. It is
-    left out of the repr, so a printed option never holds the number.
+    left out of the repr, so a printed option never holds the number. ``sheet_kind`` is the kind
+    of lyrics sheet the file's name gives (a slide or congregation sheet); ``None`` leaves the
+    kind to the guess.
     """
 
     numbers_key: str | None = None
     ccli_license: str | None = field(default=None, repr=False)
+    sheet_kind: SourceKind | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a ``sheet_kind`` that is not a kind of lyrics sheet."""
+        allowed = (None, SourceKind.SLIDE_SHEET, SourceKind.CONGREGATION_SHEET)
+        if self.sheet_kind not in allowed:
+            raise ValueError(f"sheet_kind must be a kind of lyrics sheet, not {self.sheet_kind}")
 
 
 class NoteList:

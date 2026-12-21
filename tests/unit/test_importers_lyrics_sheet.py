@@ -580,3 +580,79 @@ class TestReadLyricsSheet:
             "line 4: brackets or braces were changed to parentheses",
             "the title line held brackets or braces; changed to parentheses",
         ]
+
+    def test_a_given_congregation_kind_overrides_a_slide_guess(self) -> None:
+        """When the kind given is congregation, read_lyrics_sheet should not read a slide sheet.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem ipsum"), spacer(), words("Dolor sit"))
+        options = ImportOptions(sheet_kind=SourceKind.CONGREGATION_SHEET)
+
+        # Act
+        result = read_lyrics_sheet(word_lines(document), options)
+
+        # Assert
+        texts = [found.text for found in result.notes]
+        assert result.kind is SourceKind.CONGREGATION_SHEET
+        assert [item.kind for item in sections_of(result.song)] == [
+            SectionKind.VERSE,
+            SectionKind.VERSE,
+        ]
+        assert result.song.roadmap is None
+        assert (
+            "read as a congregation lyrics sheet, as its name says; its blocks and repeat "
+            "markers look like a slide sheet"
+        ) in texts
+        assert not any(
+            text.startswith("read as a slide lyrics sheet: no repeat markers") for text in texts
+        )
+
+    def test_a_given_slide_kind_overrides_a_congregation_guess(self) -> None:
+        """When the kind given is slide, read_lyrics_sheet should not read a congregation sheet.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        verse = [
+            words(text)
+            for text in ("Lorem", "Ipsum", "Dolor", "Sit", "Amet", "Sed", "Do", "Eiusmod")
+        ]
+        document = sheet(*verse)
+        options = ImportOptions(sheet_kind=SourceKind.SLIDE_SHEET)
+
+        # Act
+        result = read_lyrics_sheet(word_lines(document), options)
+
+        # Assert
+        assert result.kind is SourceKind.SLIDE_SHEET
+        assert (
+            "read as a slide lyrics sheet, as its name says; it has no repeat markers and a "
+            "block longer than a slide"
+        ) in [found.text for found in result.notes]
+
+    @pytest.mark.parametrize("kind", [SourceKind.SLIDE_SHEET, SourceKind.CONGREGATION_SHEET])
+    def test_a_given_kind_equal_to_the_guess_changes_nothing(self, kind: SourceKind) -> None:
+        """When the kind given is the guessed kind, read_lyrics_sheet should give the same song.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        if kind is SourceKind.SLIDE_SHEET:
+            body = [words("Lorem ipsum"), spacer(), words("Dolor sit")]
+        else:
+            body = [
+                words(text)
+                for text in ("Lorem", "Ipsum", "Dolor", "Sit", "Amet", "Sed", "Do", "Eiusmod")
+            ]
+        lines_ = word_lines(sheet(*body))
+
+        # Act
+        guessed = read_lyrics_sheet(lines_, ImportOptions())
+        given = read_lyrics_sheet(lines_, ImportOptions(sheet_kind=kind))
+
+        # Assert
+        assert guessed.kind is kind
+        assert given.song == guessed.song
+        assert not any(found.text.startswith("read as a") for found in given.notes)

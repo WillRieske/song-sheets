@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from songsheets.chords import ChordError
 from songsheets.commands import CommandError
+from songsheets.commands import import_song as import_module
 from songsheets.commands.import_song import (
     Place,
     Request,
@@ -21,38 +22,20 @@ from songsheets.commands.import_song import (
     sheet_hint,
 )
 from songsheets.importers import SourceKind
-from songsheets.importers.names import source_key
+from songsheets.service.songs import song_folders
 from tests.docx_helpers import copy_sample
-from tests.service_tree import make_songs_tree
+from tests.import_helpers import listing, lorem_songs, refuse_key, saved, sourceless
 
 
 @pytest.fixture
 def songs(tmp_path: Path) -> Path:
     """A Lorem Songs folder; every song folder in it has a source."""
-    return make_songs_tree(tmp_path)
-
-
-def listing(folder: Path) -> list[str]:
-    """Return the names in ``folder``, sorted."""
-    return sorted(path.name for path in folder.iterdir())
-
-
-def saved(path: Path, stamp: int) -> Path:
-    """Set the saved time of ``path`` to ``stamp`` seconds and return it."""
-    os.utime(path, (stamp, stamp))
-    return path
+    return lorem_songs(tmp_path)
 
 
 def keyed(folder: Path, name: str, stamp: int = 1_000_000) -> Path:
     """Put a Lorem keyed chart called ``name`` in ``folder``, saved at ``stamp``."""
     return saved(copy_sample(folder, name, "keyed"), stamp)
-
-
-def sourceless(songs: Path, relative: str = "Lorem Ipsum") -> Path:
-    """Delete the song source of a song folder and return the folder."""
-    folder = songs / relative
-    (folder / f"{folder.name}.cho").unlink()
-    return folder
 
 
 class TestFindPlace:
@@ -435,6 +418,88 @@ class TestFindPlace:
         # Assert
         assert place.target == folder.resolve() / "Lorem Ipsum (import).cho"
 
+    def test_a_songs_folder_that_cannot_be_listed_is_refused(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the Songs folder cannot be listed, find_place should refuse and write nothing.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+
+        def failing(root: Path) -> Iterator[Path]:
+            raise OSError("denied")
+
+        monkeypatch.setattr("songsheets.commands.import_song.song_folders", failing)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="could not be listed: denied"):
+            find_place(Request(file), songs)
+        assert listing(folder) == before
+
+    def test_a_folder_that_cannot_be_listed_for_the_source_is_refused(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the folder cannot be listed to look for the source, find_place should refuse.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+        real_song_folders = song_folders
+        real_iterdir = Path.iterdir
+        armed: list[bool] = []
+
+        def song_folders_then_arm(root: Path) -> Iterator[Path]:
+            found = list(real_song_folders(root))
+            armed.append(True)
+            return iter(found)
+
+        def failing_iterdir(self: Path) -> object:
+            if armed and self == folder.resolve():
+                raise OSError("denied")
+            return real_iterdir(self)
+
+        monkeypatch.setattr("songsheets.commands.import_song.song_folders", song_folders_then_arm)
+        monkeypatch.setattr(Path, "iterdir", failing_iterdir)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="could not be listed: denied"):
+            find_place(Request(file), songs)
+        monkeypatch.undo()
+        assert listing(folder) == before
+
+    def test_a_file_that_cannot_be_checked_is_refused(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When checking the file raises an operating system error, find_place should refuse.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+        real_is_file = Path.is_file
+
+        def failing_is_file(self: Path) -> bool:
+            if self.name == file.name:
+                raise OSError("denied")
+            return real_is_file(self)
+
+        monkeypatch.setattr(Path, "is_file", failing_is_file)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"Lorem Ipsum - #\.docx: cannot be read: denied"):
+            find_place(Request(file), songs)
+        monkeypatch.undo()
+        assert listing(folder) == before
+
 
 class TestPlainKeyedCharts:
     """Tests of :func:`songsheets.commands.import_song.plain_keyed_charts`."""
@@ -563,6 +628,7 @@ class TestReferenceKey:
         ("name", "expected"),
         [
             ("Lorem Ipsum - Bm.docx", "Bm"),
+            ("Lorem Ipsum - G#.docx", "G#"),
             ("Lorem Ipsum - D,E.docx", "D"),
             ("Lorem Ipsum - G.doc", "G"),
         ],
@@ -615,12 +681,7 @@ class TestReferenceKey:
         keyed(tmp_path, "Lorem Ipsum - G.docx", 1_000_000)
         keyed(tmp_path, "Lorem Ipsum - A.docx", 2_000_000)
 
-        def refuse(written: str) -> tuple[str, bool]:
-            if written == "A":
-                raise ChordError("lorem ipsum")
-            return source_key(written)
-
-        monkeypatch.setattr("songsheets.commands.import_song.source_key", refuse)
+        monkeypatch.setattr(import_module, "source_key", refuse_key("A"))
         lines: list[str] = []
 
         # Act

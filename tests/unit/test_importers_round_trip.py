@@ -15,9 +15,11 @@ from songsheets.chordpro import LineKind, Section, Song
 from songsheets.docx_io import from_bytes, to_bytes
 from songsheets.importers import ImportOptions, import_word
 from songsheets.importers.lines import TAB_MARKER
-from songsheets.profile import CCLI_LICENSE_ENV
 from tests.compose_helpers import LICENSE, with_format
 from tests.docx_helpers import FIXTURES
+from tests.import_helpers import KEY_CHANGE
+
+pytestmark = pytest.mark.usefixtures("lorem_license")
 
 SOURCE = FIXTURES / "lorem_sample_source.cho"
 HEADER = (
@@ -29,37 +31,6 @@ HEADER = (
     "{tempo: 60}",
     "{x_roadmap: V1}",
 )
-KEY_CHANGE = """{title: Lorem Mutatio}
-{composer: Consectetur Adipiscing}
-{copyright: 0000 Lorem Ipsum Publishing}
-{meta: ccli 0000000}
-{key: G}
-{tempo: 64}
-{x_roadmap: V1-C-C}
-
-{start_of_verse: Verse 1}
-[G]Lorem ipsum dolor [C]sit amet
-[D]Consectetur [G]adipiscing elit
-{end_of_verse}
-
-{start_of_chorus}
-[C]Dolor [D]sit amet [Em]lorem
-[C]Ut enim [D]ad minim [G]veniam
-{end_of_chorus}
-
-{key: A}
-{start_of_chorus}
-[D]Dolor [E]sit amet [F#m]lorem
-[D]Ut enim [E]ad minim [A]veniam
-{end_of_chorus}
-"""
-"""A song that changes key; the header lines keep the build free of notes."""
-
-
-@pytest.fixture(autouse=True)
-def license_number(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Set the CCLI license variable to the Lorem number."""
-    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
 
 
 def build(song: Song, *, numbers: bool) -> compose.Built:
@@ -148,7 +119,8 @@ def source_lines(draw: st.DrawFn) -> str:
         spaces = max(gap, 1) if name == "|" else gap
         text += " " * spaces + (name if name == "|" else f"[{name}]")
     if draw(st.booleans()):
-        text += " " * draw(st.integers(min_value=1, max_value=4)) + "[*^unus ictus]"
+        cue = draw(st.sampled_from(("[*^unus ictus]", "[*} last time x3]")))
+        text += " " * draw(st.integers(min_value=1, max_value=4)) + cue
     if lead_in:
         text = f"[{draw(st.sampled_from(CHORDS))}] {text}"
     return text

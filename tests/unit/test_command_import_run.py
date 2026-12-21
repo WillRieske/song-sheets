@@ -4,35 +4,39 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import os
 import re
 import shutil
 import zipfile
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from songsheets import chordpro, cli, compose, files
 from songsheets.chordpro import LineKind, Section
-from songsheets.chords import ChordError
 from songsheets.commands import CommandError
 from songsheets.commands import import_song as import_module
 from songsheets.commands.build import LEGEND
 from songsheets.commands.import_song import Request, run_import
-from songsheets.docx_io import Footer, Run, read_docx, to_bytes
 from songsheets.docx_io import Line as DocxLine
+from songsheets.docx_io import Run, to_bytes
 from songsheets.importers import import_file
-from songsheets.importers.names import source_key
 from songsheets.render import Page, RenderError, process
 from tests.build_tree import font_width_draw
 from tests.chart_helpers import authors, ccli, chart, spacer, title
-from tests.compare_helpers import CHORD_LINE, last_chord_moved
+from tests.compare_helpers import last_chord_moved
 from tests.compose_helpers import LICENSE
 from tests.docx_helpers import FIXTURES, copy_sample, write_docx
-from tests.import_helpers import OPTIONS, write_built
-from tests.service_tree import make_songs_tree
+from tests.import_helpers import (
+    OPTIONS,
+    add_footer,
+    add_line_the_build_lacks,
+    lorem_songs,
+    refuse_key,
+    saved,
+    sourceless,
+    write_built,
+)
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -48,7 +52,7 @@ CHORDS_TEXT = "Lorem Ipsum\nDolor Sit\n\nVerse 1\nG         C\nLorem ipsum dolor
 @pytest.fixture
 def songs(tmp_path: Path) -> Path:
     """A Lorem Songs folder; every song folder in it has a source."""
-    return make_songs_tree(tmp_path)
+    return lorem_songs(tmp_path)
 
 
 def copy_as_docx(source: Path, folder: Path) -> Path:
@@ -56,16 +60,6 @@ def copy_as_docx(source: Path, folder: Path) -> Path:
     path = folder / f"{source.stem}.docx"
     shutil.copy(FIXTURES / "lorem-sample-keyed.docx", path)
     return path
-
-
-def lyric_lines(root: Path) -> list[str]:
-    """Return the lyric lines of every song source (``.cho``) under ``root``."""
-    found: list[str] = []
-    for path in root.rglob("*.cho"):
-        for item in chordpro.read_file(path).body:
-            lines = item.lines if isinstance(item, Section) else (item,)
-            found += [line.lyric for line in lines if line.kind is LineKind.LYRIC]
-    return found
 
 
 def quoted_three_words(printed: list[str], lyrics: list[str]) -> list[str]:
@@ -124,26 +118,13 @@ def run(
         draw=draw,
         to_docx=to_docx,
     )
-    assert quoted_three_words(printed, lyric_lines(songs)) == []
+    lyrics: list[str] = []
+    for path in songs.rglob("*.cho"):
+        for item in chordpro.read_file(path).body:
+            lines = item.lines if isinstance(item, Section) else (item,)
+            lyrics += [line.lyric for line in lines if line.kind is LineKind.LYRIC]
+    assert quoted_three_words(printed, lyrics) == []
     return status, printed
-
-
-def sourceless(songs: Path, relative: str = "Lorem Ipsum") -> Path:
-    """Delete the song source of a song folder and return the folder."""
-    folder = songs / relative
-    (folder / f"{folder.name}.cho").unlink()
-    return folder
-
-
-def with_extra_runs(path: Path, runs_xml: str) -> None:
-    """Save the Word file at ``path`` with ``runs_xml`` added at the end of its first paragraph."""
-    with zipfile.ZipFile(path) as archive:
-        members = {name: archive.read(name) for name in archive.namelist()}
-    body = members["word/document.xml"].decode("utf-8")
-    members["word/document.xml"] = body.replace("</w:p>", f"{runs_xml}</w:p>", 1).encode("utf-8")
-    with zipfile.ZipFile(path, "w") as archive:
-        for name, data in members.items():
-            archive.writestr(name, data)
 
 
 def lyrics_sheet(path: Path, *blocks: Sequence[str]) -> Path:
@@ -258,6 +239,19 @@ class TestRunImport:
                 "Lorem Ipsum - Bm.docx",
                 "  key: D, from Bm, the key of Lorem Ipsum - Bm.docx "
                 "(the folder's newest plain keyed chart)",
+            ),
+            (
+                "Lorem Ipsum - G#.docx",
+                "  key: Ab, from G#, the key of Lorem Ipsum - G#.docx "
+                "(the folder's newest plain keyed chart)",
+            ),
+            (
+                "Lorem Ipsum - D,E.docx",
+                "  key: D, from Lorem Ipsum - D,E.docx (the folder's newest plain keyed chart)",
+            ),
+            (
+                "Lorem Ipsum - G.doc",
+                "  key: G, from Lorem Ipsum - G.doc (the folder's newest plain keyed chart)",
             ),
             (None, "  key: C (the folder has no plain keyed chart)"),
         ],
@@ -422,10 +416,16 @@ class TestRunImport:
         # Arrange
         folder = sourceless(songs)
         chart_path = write_built(folder, numbers=False)
-        with_extra_runs(
-            chart_path,
-            "<w:r><w:drawing/></w:r><w:r><w:commentReference w:id='0'/></w:r><w:r><w:tab/></w:r>",
+        runs_xml = (
+            "<w:r><w:drawing/></w:r><w:r><w:commentReference w:id='0'/></w:r><w:r><w:tab/></w:r>"
         )
+        with zipfile.ZipFile(chart_path) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        body = members["word/document.xml"].decode("utf-8")
+        members["word/document.xml"] = body.replace("</w:p>", f"{runs_xml}</w:p>", 1).encode()
+        with zipfile.ZipFile(chart_path, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
 
         # Act
         _, printed = run(songs, chart_path)
@@ -719,8 +719,7 @@ class TestRunImport:
         # Arrange
         folder = sourceless(songs)
         chart_path = write_built(folder, numbers=False)
-        footer = Footer(center=(Run("Lorem", 8),), page_number_size=None)
-        chart_path.write_bytes(to_bytes(replace(read_docx(chart_path), footer=footer)))
+        add_footer(chart_path)
 
         # Act
         status, printed = run(songs, chart_path)
@@ -738,12 +737,7 @@ class TestRunImport:
         # Arrange
         folder = sourceless(songs)
         chart_path = write_built(folder, numbers=False)
-        document = read_docx(chart_path)
-        paragraph = document.paragraphs[0]
-        last = paragraph.lines[CHORD_LINE + 1]
-        extra = replace(last, runs=(replace(last.runs[0], text="Lorem additum"),))
-        longer = replace(paragraph, lines=(*paragraph.lines, extra))
-        chart_path.write_bytes(to_bytes(replace(document, paragraphs=(longer,))))
+        add_line_the_build_lacks(chart_path)
 
         # Act
         _, printed = run(songs, chart_path)
@@ -797,15 +791,10 @@ class TestRunImport:
         chart_path = write_built(folder, numbers=True)
         older = copy_sample(folder, KEYED, "keyed")
         newer = copy_sample(folder, "Lorem Ipsum - A.docx", "keyed")
-        for path, stamp in ((older, 1_000_000), (newer, 2_000_000)):
-            os.utime(path, (stamp, stamp))
+        saved(older, 1_000_000)
+        saved(newer, 2_000_000)
 
-        def refuse(written: str) -> tuple[str, bool]:
-            if written == "A":
-                raise ChordError("lorem ipsum")
-            return source_key(written)
-
-        monkeypatch.setattr(import_module, "source_key", refuse)
+        monkeypatch.setattr(import_module, "source_key", refuse_key("A"))
 
         # Act
         _, printed = run(songs, chart_path)
@@ -825,12 +814,7 @@ class TestRunImport:
         chart_path = write_built(folder, numbers=False)
         copy_sample(folder, "Lorem Ipsum - A.docx", "keyed")
 
-        def refuse(written: str) -> tuple[str, bool]:
-            if written == "A":
-                raise ChordError("lorem ipsum")
-            return source_key(written)
-
-        monkeypatch.setattr(import_module, "source_key", refuse)
+        monkeypatch.setattr(import_module, "source_key", refuse_key("A"))
 
         # Act
         _, printed = run(songs, chart_path)
@@ -838,7 +822,9 @@ class TestRunImport:
         # Assert
         assert not any(line.startswith("  not used for the key") for line in printed)
 
-    def test_an_old_doc_chart_is_converted_and_read(self, songs: Path) -> None:
+    def test_an_old_doc_chart_is_converted_and_read(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """When a .doc chart is imported, run_import should read its converted copy.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
@@ -848,6 +834,7 @@ class TestRunImport:
         old = folder / "Lorem Ipsum - G.doc"
         old.write_bytes(b"lorem ipsum")
         before = sorted(path.name for path in folder.iterdir())
+        made = spy_on_work_folders(monkeypatch)
 
         # Act
         status, printed = run(songs, old)
@@ -857,6 +844,9 @@ class TestRunImport:
         assert printed[1] == (
             "  read: Lorem Ipsum - G.doc (house chart, converted from .doc by LibreOffice)"
         )
+        assert len(made) == 1
+        assert not made[0].exists()
+        assert any(line.startswith("  round trip: built again") for line in printed)
         assert old.read_bytes() == b"lorem ipsum"
         assert (folder / "Lorem Ipsum.cho").is_file()
         assert not (folder / KEYED).exists()
@@ -1197,23 +1187,35 @@ class TestQuotedThreeWords:
     """Tests of the rule 7.1 check the tests of this file use."""
 
     def test_three_words_in_a_row_of_a_lyric_line_are_found(self) -> None:
-        """When a printed line holds three words of a lyric line, the check should return it."""
+        """When a printed line holds three words of a lyric line, the check should return it.
+
+        Function under test: :func:`tests.unit.test_command_import_run.quoted_three_words`
+        """
         assert quoted_three_words(["  ipsum dolor sit"], ["Lorem ipsum dolor sit amet"]) == [
             "  ipsum dolor sit"
         ]
 
     def test_two_words_of_a_lyric_line_are_allowed(self) -> None:
-        """When a printed line holds two words of a lyric line, the check should return none."""
+        """When a printed line holds two words of a lyric line, the check should return none.
+
+        Function under test: :func:`tests.unit.test_command_import_run.quoted_three_words`
+        """
         assert quoted_three_words(["  Lorem ipsum - G.docx"], ["Lorem ipsum dolor sit"]) == []
 
     def test_three_words_inside_parentheses_are_found(self) -> None:
-        """When a quote sits inside parentheses, the check should return the line."""
+        """When a quote sits inside parentheses, the check should return the line.
+
+        Function under test: :func:`tests.unit.test_command_import_run.quoted_three_words`
+        """
         assert quoted_three_words(
             ["  line 7 (Lorem ipsum dolor sit)"], ["Lorem ipsum dolor sit amet"]
         ) == ["  line 7 (Lorem ipsum dolor sit)"]
 
     def test_two_words_inside_parentheses_are_allowed(self) -> None:
-        """When only two words sit inside parentheses, the check should return none."""
+        """When only two words sit inside parentheses, the check should return none.
+
+        Function under test: :func:`tests.unit.test_command_import_run.quoted_three_words`
+        """
         assert quoted_three_words(["  line 7 (Lorem ipsum)"], ["Lorem ipsum dolor sit amet"]) == []
 
 

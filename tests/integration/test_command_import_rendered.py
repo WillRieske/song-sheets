@@ -9,11 +9,10 @@ from pathlib import Path
 import pytest
 
 from songsheets import chordpro, compose
-from songsheets.check import numbered_lines
 from songsheets.commands.drawings import Drawings
 from songsheets.commands.import_song import Request, run_import
 from songsheets.commands.round_trip import round_trip
-from songsheets.docx_io import read_docx, to_bytes
+from songsheets.docx_io import to_bytes
 from songsheets.importers import ImportOptions, import_file
 from songsheets.profile import CCLI_LICENSE_ENV
 from songsheets.render import convert
@@ -21,7 +20,7 @@ from tests.build_tree import SONG, songs_with_sample
 from tests.compare_helpers import last_chord_moved
 from tests.compose_helpers import LICENSE
 from tests.docx_helpers import FIXTURES
-from tests.import_helpers import OPTIONS, write_built
+from tests.import_helpers import KEY_CHANGE, OPTIONS, write_built
 
 pytestmark = pytest.mark.xdist_group(name="render")
 
@@ -29,31 +28,6 @@ SAMPLE_ALLOWANCE = 2500
 """How far an imported chart may sit from the hand-made sample, in millipoints (design
 section 9): 2.5 pt."""
 
-KEY_CHANGE = """{title: Lorem Mutatio}
-{composer: Consectetur Adipiscing}
-{copyright: 0000 Lorem Ipsum Publishing}
-{meta: ccli 0000000}
-{key: G}
-{tempo: 64}
-{x_roadmap: V1-C-C}
-
-{start_of_verse: Verse 1}
-[G]Lorem ipsum dolor [C]sit amet
-[D]Consectetur [G]adipiscing elit
-{end_of_verse}
-
-{start_of_chorus}
-[C]Dolor [D]sit amet [Em]lorem
-[C]Ut enim [D]ad minim [G]veniam
-{end_of_chorus}
-
-{key: A}
-{start_of_chorus}
-[D]Dolor [E]sit amet [F#m]lorem
-[D]Ut enim [E]ad minim [A]veniam
-{end_of_chorus}
-"""
-"""A song that changes key; the header lines keep the import free of notes."""
 
 KEY_CHANGE_CHART = f"{SONG} - G,A.docx"
 
@@ -158,7 +132,9 @@ class TestToolkitBuiltChartsComeBack:
         listed = [line for line in printed if "pt right" in line or "pt left" in line]
         assert code == 0
         assert len(listed) == 1
-        assert "G/B" in listed[0] or "C" in listed[0]
+        assert "C" in listed[0]
+        assert " moved 3.3" in listed[0]
+        assert "pt right" in listed[0]
 
 
 class TestHandMadeSamplesComeBack:
@@ -168,7 +144,7 @@ class TestHandMadeSamplesComeBack:
     def test_the_hand_made_samples_come_back_within_the_sample_allowance(
         self, tmp_path: Path, drawings: Drawings, sample: str
     ) -> None:
-        """When a hand-made sample is imported, it should come back within 2.5 pt.
+        """When a hand-made sample is imported, it should come back within 2.5 pt, no line changed.
 
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
         """
@@ -197,16 +173,7 @@ class TestHandMadeSamplesComeBack:
         assert comparison.largest <= SAMPLE_ALLOWANCE
         assert comparison.lines_added == ()
         assert comparison.lines_removed == ()
-        ccli_line = [
-            n
-            for n in numbered_lines(read_docx(chart))
-            if "".join(r.text for r in n.line.runs).strip()
-        ][-1]
-        assert all(
-            note.place.startswith(f"line {ccli_line.number} ")
-            or note.place == f"line {ccli_line.number}"
-            for note in comparison.lines_changed
-        )
+        assert comparison.lines_changed == ()
         assert code == 0
 
 
@@ -225,7 +192,6 @@ class TestOldDocChart:
         drop_source(folder)
         built = write_built(tmp_path, numbers=False)
         old = convert(built, folder, "doc")
-        old = old.rename(folder / f"{SONG} - G.doc") if old.name != f"{SONG} - G.doc" else old
         before = old.read_bytes()
 
         # Act

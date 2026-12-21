@@ -383,6 +383,21 @@ class TestPairLine:
         assert line.lyric == "Lorem ipsum  "
         assert line.chords == (ChordMark(0, "G"), ChordMark(13, "} last time x3", True))
 
+    def test_a_repeat_brace_after_the_last_chord_comes_after_it(self) -> None:
+        """When a brace cue follows the last chord, pair_line should place it after that chord.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G    D", "Lorem   } last time x3")
+
+        # Assert
+        assert line.chords == (
+            ChordMark(0, "G"),
+            ChordMark(5, "D"),
+            ChordMark(8, "} last time x3", True),
+        )
+
     def test_a_hyphen_with_no_spaces_is_kept(self) -> None:
         """When a word holds a hyphen with no spaces, pair_line should keep it.
 

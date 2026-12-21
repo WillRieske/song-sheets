@@ -11,12 +11,11 @@ import pytest
 from songsheets import chordpro
 from songsheets.commands.build import LEGEND
 from songsheets.commands.round_trip import not_run, round_trip
-from songsheets.docx_io import Footer, Run, read_docx, to_bytes
 from songsheets.importers import import_file
 from songsheets.render import Page, RenderError
 from tests.build_tree import SAMPLE_SOURCE, font_width_draw
-from tests.compare_helpers import CHORD_LINE, last_chord_moved
-from tests.import_helpers import OPTIONS, write_built
+from tests.compare_helpers import last_chord_moved
+from tests.import_helpers import OPTIONS, add_footer, add_line_the_build_lacks, write_built
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -110,12 +109,7 @@ class TestRoundTrip:
         # Arrange
         chart = write_built(tmp_path, numbers=False)
         imported = import_file(chart, OPTIONS)
-        document = read_docx(chart)
-        paragraph = document.paragraphs[0]
-        last = paragraph.lines[CHORD_LINE + 1]
-        extra = replace(last, runs=(replace(last.runs[0], text="Lorem additum"),))
-        longer = replace(paragraph, lines=(*paragraph.lines, extra))
-        chart.write_bytes(to_bytes(replace(document, paragraphs=(longer,))))
+        add_line_the_build_lacks(chart)
 
         # Act
         result = round_trip(imported, chart, draw=font_width_draw)
@@ -180,8 +174,7 @@ class TestRoundTrip:
         # Arrange
         chart = write_built(tmp_path, numbers=False)
         imported = import_file(chart, OPTIONS)
-        footer = Footer(center=(Run("Lorem", 8),), page_number_size=None)
-        chart.write_bytes(to_bytes(replace(read_docx(chart), footer=footer)))
+        add_footer(chart)
 
         # Act
         result = round_trip(imported, chart, draw=font_width_draw)

@@ -2060,7 +2060,7 @@ git commit -m "feat: sheets import writes a song source and reports the round tr
 - Consumes: `run_import`, `Request`, `commands.drawings.Drawings`, `render.convert`,
 `tests.build_tree.songs_with_sample`, `tests.compare_helpers.last_chord_moved`.
 
-- [ ] **Step 1: Write the tests.** Module setup as
+- [x] **Step 1: Write the tests.** Module setup as
 `tests/integration/test_command_build_rendered.py`:
 `pytestmark = pytest.mark.xdist_group(name="render")`, the autouse license fixture, and
 one module-scoped `Drawings()` closed at teardown, passed as
@@ -2094,13 +2094,13 @@ building charts from it. Build charts with `write_built` and import options from
   status 0, the `read:` line ends `converted from .doc by LibreOffice)`, the `.doc`
   bytes are unchanged, and the folder holds exactly the `.doc` and the new `.cho`.
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run (in the background, with a 20 minute limit; LibreOffice starts are slow):
 `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_command_import_rendered.py -q`
 Expected: PASS.
 
-- [ ] **Step 3: If a hand-made sample measures over 2.5 pt, or lists a changed line other
+- [x] **Step 3: If a hand-made sample measures over 2.5 pt, or lists a changed line other
 than the CCLI line, find the cause before touching the test.** Print the comparison's
 notes for the failing sample (Lorem only, so printing is allowed) and name each chord and
 its move. A chord after a line's last word is the importer's rule of Task 2: check it
@@ -2109,7 +2109,7 @@ stop and report the measurements, the lines, and what you believe the cause is; 
 raise the bound and do not pin a chord without the controller's ruling (spec section 9
 says a pinned chord needs its measured distance and its cause recorded in parent 12.4).
 
-- [ ] **Step 4: The checks of Global Constraints, then commit**
+- [x] **Step 4: The checks of Global Constraints, then commit**
 
 ```bash
 git add tests/integration/test_command_import_rendered.py
@@ -2118,6 +2118,8 @@ git add tests/integration/test_command_import_rendered.py
 ```bash
 git commit -m "test: sheets import round trips as LibreOffice draws them" -- tests/integration/test_command_import_rendered.py
 ```
+
+> **As built (`f379f24`):** matches plan.
 
 ---
 

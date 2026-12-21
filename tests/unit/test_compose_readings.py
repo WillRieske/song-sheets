@@ -7,7 +7,12 @@ from dataclasses import replace
 import pytest
 
 from songsheets.compose.model import ComposeError
-from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
+from songsheets.compose.readings import (
+    has_part_for_all,
+    lyrics_heading,
+    section_lines,
+    text_lines,
+)
 from songsheets.docx_io import Line
 from songsheets.profile import PACKET, PACKET_LARGE_PRINT, PACKET_LYRICS
 from songsheets.service.model import Reading, ServiceSection
@@ -196,6 +201,62 @@ class TestSectionLines:
         assert [run.text for run in lines[2].runs] == ["All: ", "Dolor sit."]
         assert len(lines) == 3
 
+    def test_a_bare_reading_with_a_part_for_everyone_is_a_responsive_reading(self) -> None:
+        """When a bare reading has an All: paragraph, section_lines should head it Responsive Reading.
+
+        Function under test: :func:`songsheets.compose.readings.section_lines`
+        """  # noqa: E501
+        # Arrange
+        section = ServiceSection(line=3, heading="Reading", reading=READING)
+
+        # Act
+        lines = section_lines(section, ["Lorem ipsum.", "all: Dolor sit."], PACKET)
+
+        # Assert
+        assert formats(lines[0])[0] == ("Responsive Reading:", 12, True, False)
+
+    def test_an_item_line_headed_reading_is_a_bare_reading(self) -> None:
+        """When an item line is headed Reading, section_lines should treat it as a bare reading.
+
+        Function under test: :func:`songsheets.compose.readings.section_lines`
+        """
+        # Arrange: ``item Reading | reading ...`` gives the same section as a bare reading line
+        section = ServiceSection(line=3, heading="Reading", reading=READING, lyrics_heading=True)
+
+        # Act
+        lines = section_lines(section, ["All: Dolor sit."], PACKET)
+
+        # Assert
+        assert formats(lines[0])[0] == ("Responsive Reading:", 12, True, False)
+
+    def test_a_named_section_keeps_its_heading_whatever_its_reading(self) -> None:
+        """When an item line names the section, section_lines should keep that heading.
+
+        Function under test: :func:`songsheets.compose.readings.section_lines`
+        """
+        # Arrange
+        section = ServiceSection(line=3, heading="Benediction", reading=READING)
+
+        # Act
+        lines = section_lines(section, ["All: Dolor sit."], PACKET)
+
+        # Assert
+        assert formats(lines[0])[0] == ("Benediction:", 12, True, False)
+
+    def test_a_bare_reading_with_no_part_for_everyone_stays_a_reading(self) -> None:
+        """When no paragraph of a bare reading starts with All:, section_lines should head it Reading.
+
+        Function under test: :func:`songsheets.compose.readings.section_lines`
+        """  # noqa: E501
+        # Arrange
+        section = ServiceSection(line=3, heading="Reading", reading=READING)
+
+        # Act
+        lines = section_lines(section, ["All of us, lorem.", "Dolor said to all: sit."], PACKET)
+
+        # Assert
+        assert formats(lines[0])[0] == ("Reading:", 12, True, False)
+
     def test_a_bare_reading_prints_the_reading_label(self) -> None:
         """When a bare reading line has the heading Reading, section_lines should print it.
 
@@ -288,6 +349,45 @@ class TestSectionLines:
         # Act & Assert
         with pytest.raises(ComposeError, match="translation size"):
             section_lines(section, [], sheet)
+
+
+class TestHasPartForAll:
+    """Tests of :func:`songsheets.compose.readings.has_part_for_all`."""
+
+    @pytest.mark.parametrize(
+        "paragraphs",
+        [
+            ["Lorem ipsum.", "All: Dolor sit."],
+            ["  all:Dolor sit."],
+            ["ALL: Dolor."],
+        ],
+    )
+    def test_a_paragraph_starting_with_the_label_is_a_part_for_all(
+        self, paragraphs: list[str]
+    ) -> None:
+        """When a paragraph starts with All:, has_part_for_all should say the reading has a part.
+
+        Function under test: :func:`songsheets.compose.readings.has_part_for_all`
+        """
+        assert has_part_for_all(paragraphs)
+
+    @pytest.mark.parametrize(
+        "paragraphs",
+        [
+            [],
+            ["Lorem ipsum."],
+            ["All of us, lorem."],
+            ["Lorem said to all: ipsum."],
+        ],
+    )
+    def test_no_paragraph_starting_with_the_label_is_no_part_for_all(
+        self, paragraphs: list[str]
+    ) -> None:
+        """When no paragraph starts with All:, has_part_for_all should say the reading has none.
+
+        Function under test: :func:`songsheets.compose.readings.has_part_for_all`
+        """
+        assert not has_part_for_all(paragraphs)
 
 
 class TestLyricsHeading:

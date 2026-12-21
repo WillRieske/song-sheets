@@ -17,6 +17,7 @@ from pathlib import Path
 from songsheets.chords import ChordError, Key, key_pitch, parse_key
 from songsheets.service.hymnal import NONE, HymnalError, check_code
 from songsheets.service.model import (
+    READING_HEADING,
     Paragraphs,
     Reading,
     Service,
@@ -331,7 +332,7 @@ def _section(reader: _Reader, number: int, kind: str, parts: list[str]) -> None:
     options = _options(reader, number, kind, rest, allowed)
     if options is None:
         return
-    heading = value if kind == "item" else "Reading"
+    heading = value if kind == "item" else READING_HEADING
     written = options.get("reading") if kind == "item" else value
     if written is None:
         for name in ("paragraphs", "text:"):

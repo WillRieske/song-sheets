@@ -36,7 +36,7 @@ pieces with plans of their own, and stay out (section 8).
 | Term | Meaning |
 |---|---|
 | Word piece | The letters of a word on one side of a chord. `r[D]ise` has the pieces `r` and `ise`. A word ends at a space or a hyphen. |
-| Snap | Import moving a chord to the start of a word, because one of its word pieces has no vowel and so cannot be a syllable. |
+| Snap | Import moving a chord to the nearest syllable start, because one of its word pieces has no vowel and so cannot be a syllable. The place it goes to may be inside the word. |
 | Distance cue | A key-change cue that says how far, not which key: `modulate up a step`. |
 | Starred token | A road map token with a `*`, such as `C*`, for a section labeled `Chorus*`. |
 | Numbered verse line | A line of words that starts with its verse number: `3. Lorem ipsum`. |
@@ -65,40 +65,60 @@ reported as text that was not read.
 
 ### Snapping (decision S1)
 
-After a chord's letter is chosen as today (parent section 5 rule 8), and only for a chord strictly
-inside a word (not at its first letter, and not past the words):
+There is no rule that a chord lands at the start of a word. Chords often belong to a syllable in
+the middle of one, because of the rhythm of the song (the user, 2026-12-21), and every place where
+a syllable can start is left alone. Only a place where none can is corrected, and the chord goes to
+the **nearest syllable start**, which may be inside the word.
 
-1. The piece before the chord has no vowel: the chord goes to the word's first letter.
-   `r[D]ise` becomes `[D]rise`; `str[D]ength` becomes `[D]strength`.
-2. Else the piece after the chord has no vowel: the chord goes to the first letter of the next
-   word on the line. `loru[G]m ipsum` becomes `lorum [G]ipsum`. A piece that is only punctuation
-   counts as having no vowel.
+The rule is decided on the line **as typed**, before spaced hyphens are joined: in `lo - rem` each
+typed syllable counts as a word here. After a chord's letter is chosen as today (parent section 5
+rule 8), and only for a chord strictly inside a word (not at its first letter, not past the words):
+
+1. The piece before the chord has no vowel: the word's first syllable starts at its first letter,
+   so the chord goes there. `r[D]ise` becomes `[D]rise`; `str[D]ength` becomes `[D]strength`.
+2. Else the piece after the chord cannot be a syllable: the chord is over the end of the word's
+   last one. It goes to whichever is nearer to where it stands on the chart, by measured width:
+   the start of that last syllable, or the start of the next word (a tie goes to the last
+   syllable). After the line's last word, "the next word" is the place just past the words. If
+   another mark blocks the nearer place, the other is used.
 3. Else it stays. `a[G]men`, `lo[G]rem` and every other possible syllable start is untouched.
 
-The vowels are a, e, i, o, u and y, in either case, with or without an accent; a digit counts as
-one, since it is sung as a word. A chord is left where it is when:
+A chord on a hyphen inside a word goes to the letter after it.
 
-- the piece after it holds an apostrophe with a letter on each side, or starts with an
-  apostrophe and a letter (`could[G]n't`), or is `sm` or `thm` (`rhy[G]thm`): these are sung as
-  syllables without a vowel;
-- rule 2 applies and the line has no next word;
-- the move would put it on or past the next mark, or on or before the mark before it.
+**Which pieces cannot be a syllable.** A piece with no vowel, a piece that is only punctuation, and
+a last piece that is one silent `e` (`com[G]e`). The vowels are a, e, i, o, u and y, in either case,
+with or without an accent. `y` is not a vowel at the start of a word before a vowel (`y[G]ou`), nor
+as the whole last piece after a vowel (`da[G]y`). A digit counts as a vowel, since it is sung as a
+word. A last piece of `n't`, `sm`, `thm`, or `v'n` and its like (`heav'n`) is sung as a syllable
+with no vowel, so a chord at its start stays.
 
-Only chords snap. A cue on the chord line stays where it was typed.
+**Where the last syllable starts**: at the consonant before the word's last run of vowels (both
+letters of `ch`, `gh`, `ph`, `qu`, `sh`, `th`, `wh`), a silent final `e` not counted; at that run
+when a vowel stands before it; at the word's first letter when it has only one run.
 
-Each line with a snap gets one note, `changed: Verse 1, line 12: 2 chords moved to the start of a
-word`. The rule holds for Word charts and text files, house and loose. The round trip then lists
-those chords as moved, which is right: the source is better than the chart. A chart the toolkit
-built from a source with a chord in such a place (the Lorem sample has two, `l[G]orem` and
+**Order.** Marks are taken left to right. A move is not made when it would put a chord on or before
+the mark before it (at its new place) or on or past the mark after it (at its typed place). A
+chord with no free place stays where it was.
+
+Only chords move by this rule. A cue on the chord line stays where it was typed.
+
+Each line with a move gets one note, `changed: Verse 1, line 12: 2 chords moved to the nearest
+syllable`. The rule holds for Word charts and text files, house and loose. The round trip then
+lists those chords as moved, which is right: the source is better than the chart. A chart the
+toolkit built from a source with a chord in such a place (the Lorem sample has two, `l[G]orem` and
 `l[Am]au`) no longer comes back exactly the same; the acceptance tests name those two.
 
 ### Bars (decision S2)
 
-A bar inside the last word of a line is written past the words, and every mark after it with it,
-by the existing rule for marks past the words. It is then an ordinary `|`, not `[*|]`, so it does
-not cut a word in two. A bar inside any other word goes to the start of the next word, under the
-same "never on or past another mark" rule. The note `a bar line over the words is kept as an
-annotation` stays for that second case.
+A bar inside a word goes with the chord after it, when that chord is in the same word or at the
+start of the next word or just past the words: it is written on the same letter, before the chord.
+So a measure that starts on a syllable in the middle of a word stays there (`lo[*|][G]rem`), and
+when the chord moves the bar moves with it. The source already allows `[*|][C]ipsum`, and it
+builds as `|` then `C`. With no such chord, the bar goes to the start of the next word, or past the
+words, unless another mark is in the way; then it stays. A bar past the words is an ordinary `|`.
+So a bar and a chord typed over the end of a line's last word come out as the word, then the bar and the chord, which
+does not cut the word in two. The note `a bar line over the words is kept as an annotation` stays
+for bars still over the words.
 
 ## 2. Import: key changes
 
@@ -117,8 +137,12 @@ optional `half` or `whole`, and `step` or `steps`: `up a step`, `a step`, `one s
 step, which is how the user's charts use it. Letter case is ignored.
 
 - **The new key** is spelled as the first key of that pitch in `chords.KEYS`.
+- **Where it starts.** The new key, for reading numbers as well, starts at the next section, or at
+  the section whose label carries the cue. When chords follow the cue in its own section, a note
+  says they were read in the old key.
 - **The file name's second key** (`- C,D`) is used for the first change of a keyed chart with a
-  distance cue. If it is not the key the distance gives, the file name wins, since the chords
+  distance cue, through `source_key`, and never when the name has a capo (its second key is then
+  the capo's shape). If it is not the key the distance gives, the file name wins, since the chords
   are written in it, and a note says both.
 - **What is left of the cue** is kept as a comment, as today: `modulate up a step; lorem` leaves
   `lorem`. The build prints its own cue.
@@ -138,32 +162,42 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
 - **Authors with the tempo.** A header line with a tempo or a `Key:`, no road map, and other text
   is the authors line plus those parts, when the line may be an authors line today (italic and
   not bold on a house chart; any on a loose one) and no authors were read yet. The other text,
-  trimmed of spaces and `,;~`, becomes `{composer}`. A `capo N` in it is taken out and noted as
-  not kept (a capo belongs to a Sunday). A road map line may still follow: each of road map,
+  trimmed of spaces and `,;~`, becomes `{composer}` when it still holds a word. A `capo N`, a time
+  signature (`3/4`) and text in parentheses are taken out first, and text that starts with `tune:`
+  or `vv.` is not authors; whatever is not kept is noted. A road map line may still follow: each of road map,
   tempo and key is taken from the first header line that has it.
-- **Starred tokens.** A road map token may end in `*`, so `V1-C-V2-C*` is read. `compose` already
-  resolves such a token.
+- **Starred tokens and labels.** A road map token may end in `*`, so `V1-C-V2-C*` is read. A `*`
+  straight after a label word belongs to the label, even in italic type (most of the user's charts
+  set it so): `Chorus*`, not `Chorus` with a cue `*`. In `compose`, a token that mixes plain and
+  starred letters is read letter by letter, `CC*` as `C` then `C*`, but is printed as written
+  unless one of its sections is skipped. A starred token with no starred section means the plain
+  section, with a note. Without these three, a road map that is read for the first time would stop
+  lyrics sheets that build today.
 - **Numbered verse lines** (decision S3). A line that starts with a number, a period and words
-  (not a CCLI line), directly under a chord line or a blank line, is words, however it is
-  formatted. It starts the section `Verse <number>`, with the chord line above it as that
-  section's first, and the number is left out of the words. One note per file says so. Its bold
+  (not a CCLI line), directly under a chord line, a blank line or a note that is not itself
+  numbered, is words, however it is formatted. It starts the section `Verse <number>`, with the chord line above it as that
+  section's first, and the number is left out of the words. A note directly above becomes the
+  verse's first comment, and a chord typed over the number goes to the first letter. One note per
+  file says so. Its bold
   or italic type is ignored, so the line is not taken for a cue.
 - **Trailing dots.** `...` or the one-character form, alone or straight after a chord on a chord
   line, no longer stops the line from being a chord line. The dots are left out and noted.
 - **The title** (decision S4). When the title and the song folder's name have the same letters
   and digits, ignoring case, spaces and punctuation, the source takes the folder's spelling, and
   a note says so if they differ. The title is kept when it holds a character a folder name cannot
-  (`? : " / \ | < > *`), since the folder then has less. The first line of a **text file** that is
-  wholly in parentheses is not a title: the folder's name is used and the line is noted as left
-  out, as is each line after it up to the first blank line. `sheets import` passes the name in a
+  (`? : " / \ | < > *`), since the folder then has less. When a **text file**'s first line
+  opens a parenthesis, the lines up to the one that closes it are a remark, not a title, and never
+  run past a blank, chord, label or CCLI line. They are noted as left out, the folder's name is the
+  title, and the header is read from the next line as usual. `sheets import` passes the name in a
   new `ImportOptions.song_name`; with none given nothing changes.
-- **Unlabeled verses.** When a chart has two or more blocks of words with no label, or one beside
-  a labeled verse, they are named `Verse 1`, `Verse 2`, ... in order, passing over numbers
-  already used. A single one stays `Verse`, which road map token `V` names.
+- **Unlabeled verses.** In a chart with no label at all and two or more blocks of words, the blocks
+  are named `Verse 1`, `Verse 2`, ... and the note calls it a guess. Any other unlabeled block stays
+  `Verse`, as today: beside labels it is more often the rest of a chorus.
 - **Credits.** Today the body ends at the last CCLI line. It now ends at the first CCLI line that
   has no chord line or label after it. The credits' CCLI lines are read together: the first song
   number and the first copyright found are used. Other lines there: when no authors were read, the
-  first becomes `{composer}` with a note; the rest are noted as not placed. So `CCLI Song # N`,
+  first becomes `{composer}` with a note, unless it speaks of use or permission or holds what
+  `ccli.py` refuses (`_LEFTOVER`); the rest are noted as not placed. So `CCLI Song # N`,
   then the authors, then `© ...` is read whole.
 
 ## 4. Import: text files and the command
@@ -172,7 +206,7 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   `6^7/#1` as `67/#1`, wherever chords are read: a `^` with something before it is dropped if the
   result is a chord. A `^` that starts a word still starts a cue.
 - **A line that looks like chords but was kept as words** is noted: on a chart read by its
-  content, a line of words of at least two words, half or more of them chord-line words.
+  content, a line of words below the header, of at least two words, half or more of them chord-line words.
   `guessed: line 7: looks like a chord line but was read as words; an item on it is not a chord
   this tool knows`.
 - **`<file>` and `--words` may be relative to the Songs folder.** A relative path is looked for
@@ -185,20 +219,24 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
 ## 5. Build and service: two chart options
 
 Both options are a change to the song before it is built: a function that takes a `Song` and
-gives a new `Song`. They live in a new module, `compose/arrange.py`, so every builder works on the
-result unchanged and large print will get them for nothing.
+gives a new `Song`. They live in a new module, `compose/arrange.py`, so large print will get them for nothing.
+`--repeat-chorus` also takes the skip names, which refer to the source as written: it gives back
+the arranged song, with the skipped sections and their tokens gone, and the notes on what was
+dropped, worded as today; the builder is then given no skip. File names use the skip as asked, and
+lyrics sheets built in the same run use the song as written. `service` keeps replacing the dropped
+notes for its road map.
 
 ### One key throughout (decision S5)
 
 `sheets build <song> --key A --no-key-change`, and `song Lorem | key A | no-key-change`.
 
-- Every section after a later `{key}` is rewritten into the song's first key by its numbers (as
+- Every section, and every line outside the sections, after a later `{key}` is rewritten into the song's first key by its numbers (as
   `chords.transpose` does), its chords, chord-only lines, lead-ins and chords in comments alike,
   and the later `{key}` is dropped. So no cue is printed and there is no second column.
 - It is refused with two keys (`--no-key-change: give one key`) and on a source with no key
   change (`the song source has no key change`).
-- With `--numbers` it leaves the cue out. With lyrics sheets only it changes nothing and is
-  accepted.
+- With `--numbers` it leaves the cue out. It is refused whatever the sheets when the source has
+  no key change; a lyrics sheet is the same with it as without.
 - The file name's note is `no key change`, after the arrangement and before the skipped sections:
   `Lorem - A (no key change, no verse 2).docx`. Lyrics sheets do not carry it.
 - `build --key A,A` is refused, as `key A,A` already is on a service line, with a message that
@@ -211,9 +249,13 @@ order: a section of the chorus kind each time the road map comes to it, every ot
 first time only.
 
 - `skip` is applied first, and its sections are gone from both the chart and the road map.
-- A chorus due twice running (`CC`, or `C-C`) is printed once; the road map line says how often.
-- A section the road map never names is printed after the section written before it, or first.
-- A note between sections stays after the section it was written after.
+- A chorus is not printed when the section printed just before it is that same chorus (`CC`, `C-C`,
+  or `C-B-C` the second time, when the bridge is not printed again); the road map line says how
+  often it is sung.
+- Other sections print once, a pre-chorus included.
+- A section the road map never names, and a line between sections, stays after the section it was
+  written after, at that section's first printing; if that one is not printed, after the nearest
+  earlier one that is, else first.
 - A source whose chorus is already written out after each verse gives the same chart as before.
   Two copies with different chords are both kept: each is printed at its own turn, and when the
   copies run out the last one is repeated.
@@ -221,7 +263,8 @@ first time only.
   `O`); a source that changes key, unless `no-key-change` is given too, since the key a repeated
   chorus belongs in would be a guess.
 - Only charts change. Lyrics sheets already follow the road map. The file name's note is
-  `chorus repeated`, after `no key change`.
+  `chorus repeated`, after `no key change`. A chart named `no key change` joins the partial charts
+  that `passed_over` lists, since it lacks its key change.
 
 On a `chart:` line (a pasted chart) either option is an error naming the line.
 
@@ -229,8 +272,9 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
 
 - **Chords in a cue inside a section.** A comment inside a section that holds chords in square
   brackets prints them as a note between sections already does: transposed or numbered, bold,
-  typeset, the rest in the cue's type. This holds for a section's first comment, which stays on
-  the label's line, and for any other. A bracket that is not a chord is an error naming the
+  typeset, the rest in italic. It is printed on a line of its own, a section's first comment
+  included: on the label's line, `check` would read it as neither a label nor chords and import
+  would lose the brackets. A bracket that is not a chord is an error naming the
   section and line, as it is between sections. Import never writes one.
 - **A skip that doubles the chorus.** When skipping a section leaves the same token twice running
   where the source's road map did not, the road map is printed as it is and a note says `skipping
@@ -244,19 +288,22 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
   `_backups/written.json`, as `service` does for combined files. `--as <name> --overwrite` is then
   allowed for a name that exists when the file still holds what the tool wrote there; it is
   judged, backed up and replaced like any sheet. A file edited since, or not written by the tool,
-  is refused, and the message says which. Without `--overwrite`, `--as` on an existing name is
+  is refused, and the message says which. `check_as_name` is shared with `import`, so `build` words
+  its own refusal. Without `--overwrite`, `--as` on an existing name is
   refused as today. `import --as` is unchanged: a source is never replaced.
 - **An `--as` name `sheets check` cannot read** is accepted with a note: `sheets check will not
   know what kind of sheet this name is; a name like "Lorem - G (one key).docx" can be checked`.
 - **`build --out <folder>`** writes the sheets there instead of beside the source, under the names
   they would have, for a trial. The folder must exist and may not be in the Songs folder.
-  Everything else (judging, `--as`, `--overwrite`) works on that folder.
+  The test is made on resolved paths. The start of the names and the older-folder rule come from
+  the source's folder; judging, `--as` and `--overwrite` work on the `--out` folder.
 - **`sheets meta --hymnal "TWC 77"`** sets the `{meta: hymnal TWC 77}` line: changes the line of
   that hymnal, or adds one after the other header lines, keeping other hymnals' lines. The code is
-  checked by `check_code` and the number is digits only. Arrangement files that hold a line for
+  checked by `check_code` and the number is digits only. Two lines for one hymnal are refused, as
+  `song_number` refuses them. `chordpro.set_header` sets only three fields today and gains this one. Arrangement files that hold a line for
   that hymnal get the same change.
-- **A public domain song** (its copyright text is a public domain credit, as rule 6.6 of `check`
-  reads it) no longer gets the note that it has no `{meta: ccli}`.
+- **A public domain song** (its copyright text is a public domain credit, the words rule 6.6 of `check`
+  accepts, without the sign the source leaves off) no longer gets the note that it has no `{meta: ccli}`.
 - **Layout warnings** are printed last, under a line `check the layout:`, after a sheet's other
   notes in `build` and after all other notes in `service`. They are the notes that a line or chord
   line is wider than its column.
@@ -271,6 +318,7 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
 | Parent 4.1, "Key change" row | Add what import reads (section 2) and `--no-key-change` |
 | Parent 4.1, "Intro, outro" row | A note's chords print as chords inside a section too |
 | Parent 4.1, "A first line holding road map" row | Authors with the tempo; starred tokens |
+| Parent 4.1, token table and label rows | Mixed starred tokens; a starred token with no starred section; an italic `*` in a label |
 | Parent 4.1, hymnal row | `sheets meta --hymnal` sets it |
 | Parent 4.1, `--skip Bridge` bullet | The doubled-token note |
 | Parent 4.3, `import`, `build`, `meta` rows | The new options; `--as` with `--overwrite` |
@@ -298,12 +346,14 @@ The README's command table and the service options change with them.
 
 ## 9. Decisions
 
-- **S1. A chord moves only off a place where no syllable can start.** The log suggested "within
+- **S1. A chord moves only off a place where no syllable can start, and to the nearest syllable, not
+  to the start of a word.** The user's rule: rhythm often puts a chord on a syllable inside a word.
+  The log suggested "within
   about one letter of a word start". That would move `a[G]men` and `a[G]gain`, which are right.
   The vowel test fixes the reported cases and cannot touch a chord on a true syllable start,
   apart from the few vowelless syllables listed. It leaves some misplaced chords
   (`wande[D]red`) for a person.
-- **S2. A bar never stands inside a word.** It marks a measure, not a syllable.
+- **S2. A bar goes with its chord.** A measure can start on a syllable inside a word.
 - **S3. A numbered line is a verse.** The number is the label the chart has.
 - **S4. The folder's spelling of a title wins** when the letters are the same. The user names
   folders with care, and old charts often lack the commas.
@@ -322,9 +372,18 @@ All on Lorem Ipsum. Unit tests for each rule and each refusal above, and these i
 | Case | Expected |
 |---|---|
 | `l[G]orem`, `str[G]orem`, `loru[G]m ipsum`, `lorem[G], ipsum` | Moved to `[G]lorem`, `[G]strorem`, `lorum [G]ipsum`, `lorem, [G]ipsum`; one note a line |
-| `a[G]men`, `ip[G]sum`, `couldn't` with the chord on `n`, last word of a line | Not moved |
+| `a[G]men`, `ip[G]sum`, `couldn't` with the chord on `n` | Not moved |
+| A chord over the last letter of a word's last syllable: next word nearer; last syllable nearer; no next word | The next word; the last syllable, inside the word; the last syllable |
 | Two chords that would land on one letter | The first keeps its place |
-| A bar inside the last word, then a chord | The bar and the chord past the words, and a rebuild with no hyphen in the word |
+| A bar then a chord over the end of the last word | Both past the words, and a rebuild with no hyphen in the word |
+| A bar then a chord on a syllable inside a word; a bar before the next word's chord | Both on that syllable; the bar on the chord's letter |
+| `y[G]ou`, `da[G]y`, `com[G]e`, a chord on a hyphen, chords in `lo - rem` | As section 1 says |
+| `Chorus*` with an italic star; `CC*` with and without a starred section | The label; both sections, or the plain one with a note |
+| A text file whose first line is a remark, then a label with no blank line; a remark over two lines | Every verse read; the folder's name as title |
+| `Tune: lorem  72 bpm`; authors, `3/4` and a tempo | No authors; the authors alone |
+| A numbered line under an italic cue | The cue is the verse's first comment |
+| A distance cue inside a section, chords after it | Those chords in the old key, noted; the next section in the new one |
+| A keyed chart named with a capo, with a distance cue | The key the distance gives |
 | `modulate up a step` on a numbers chart in C | `{key: D}`; the same numbers rebuild; the cue reads `modulate up a whole step` |
 | The same on a `- C,D` keyed chart; on a `- C,Eb` one | `{key: D}`; `{key: Eb}` and a note |
 | `modulate & repeat` | Kept as a comment and noted |
@@ -333,6 +392,8 @@ All on Lorem Ipsum. Unit tests for each rule and each refusal above, and these i
 | A text chart with `5^7`, a lone CCLI number, authors and a copyright line | Every chord line read; number, authors and copyright in the header |
 | `--no-key-change` on a source in D then E, built in A | Every chord as in an A chart; no cue; one column; the name's note |
 | `--repeat-chorus` with `V1-C-V2-C-V3-CC` | The three verses in order, the chorus once after each |
+| `--no-key-change` with an outro note of chords after the change | The note's chords in the one key |
+| `--repeat-chorus` with `V1-C-B-C-B-C`; a note after the chorus | The chorus not printed twice running; the note once |
 | `--repeat-chorus` with `skip` | The skipped verse gone, and its chorus printed at each remaining turn |
 | A cue with `[Bb]` in a section, keyed and numbers | Chords typeset, no brackets |
 | `--as X --overwrite`: as written; edited since; never written by the tool | Replaced after a backup; refused; refused |

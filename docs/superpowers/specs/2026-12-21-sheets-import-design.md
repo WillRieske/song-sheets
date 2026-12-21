@@ -225,7 +225,9 @@ chart is not large print:
    lines of `Comparison.notes()` (each moved chord, then chords and lines only one file
    has), 12 at most, then `and N more` (the cap `sheets build` uses). The line about
    `--all` is left out, as in `build`. Found in the local try of 2026-12-21: with the
-   largest move among the capped lines, a real chart's 20 moved chords hid it.
+   largest move among the capped lines, a real chart's 20 moved chords hid it. The largest
+   move is of chords and bars only; a cue's words that moved are listed as `cue word ...
+   moved` and counted apart in the summary.
 
 A round trip that cannot run is said in one line, `round trip: not run: <reason>`, and the
 import goes on: a build `compose` refuses (`ComposeError`), a chart that cannot be compared
@@ -386,6 +388,14 @@ Corrected (decision I8):
   the chord above it, and the build prints an annotation's text as written.
 - A cue on a chord line over the words is unchanged: it goes to the letter under it,
   without a caret (parent 12.3, the `^one beat` row).
+
+### A superscript in a cue is noted
+
+An italic cue's text is flattened, so a superscript in it (the `nd` of `2nd`) is put on the
+line like the rest. A cue on a chord line, on a chord-only line or at the end of a lyric line
+that holds a superscript character adds one note for the line, `a superscript in a cue was put
+on the line` (a change). A superscript inside a chord (the `7` of `A7`) is not a cue and
+gets no note.
 
 ### A key named `C#`
 

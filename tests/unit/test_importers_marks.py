@@ -335,8 +335,8 @@ class TestPairLine:
         assert line.lyric == "Lorem ipsum   "
         assert line.chords == (ChordMark(14, "cresc.", annotation=True),)
 
-    def test_a_pointing_cue_goes_to_the_letter_under_its_caret(self) -> None:
-        """When a ``^`` cue sits under a point of the line, pair_line should go to that letter.
+    def test_an_end_of_line_cue_keeps_its_caret_and_its_spaces(self) -> None:
+        """When a ``^`` cue ends a lyric line, pair_line should keep its caret and its spaces.
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
@@ -353,7 +353,7 @@ class TestPairLine:
 
         # Assert
         assert plain.chords == (ChordMark(0, "G"), ChordMark(6, "C"))
-        assert with_cue.chords[-1] == ChordMark(14, "unus ictus", annotation=True)
+        assert with_cue.chords[-1] == ChordMark(14, "^unus ictus", annotation=True)
 
     def test_a_repeat_brace_is_an_annotation_at_the_end(self) -> None:
         """When a lyric line ends with a brace and words, pair_line should make one annotation.
@@ -551,6 +551,176 @@ class TestPairLine:
 
         # Assert
         assert line.chords == (ChordMark(6, "one beat", annotation=True),)
+
+    def test_later_marks_past_the_words_are_measured_from_the_last_letter(self) -> None:
+        """When two chords stand past the words, pair_line should measure both from the words.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange: Am starts at column 5, the last letter's right edge; D starts 6
+        # columns past the last letter.
+        chord_line = styled("G    Am    D", [BOLD] * 12)
+        lyric = styled("Lorem", [PLAIN] * 5, number=2)
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.lyric == "Lorem      "
+        assert line.chords == (ChordMark(0, "G"), ChordMark(5, "Am"), ChordMark(11, "D"))
+
+    def test_marks_a_space_apart_past_the_words_are_written_as_a_run(self) -> None:
+        """When marks past the words stand a space apart, pair_line should write a run.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G    A E | D", "Lorem")
+
+        # Assert
+        assert line.lyric == "Lorem  | "
+        assert line.chords == (
+            ChordMark(0, "G"),
+            ChordMark(5, "A"),
+            ChordMark(6, "E"),
+            ChordMark(9, "D"),
+        )
+        assert write(Song(body=(line,))) == "[G]Lorem[A] [E] | [D]\n"
+
+    def test_a_first_mark_at_the_minimum_gap_takes_the_count_that_stays_left(self) -> None:
+        """When the first mark past the words is two spaces after a chord, it should not round up.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange: D is two spaces after G ends and 1.6 spaces past the last letter.
+        lyric = SourceLine(2, "Lorem", tuple(range(0, 6000, 1000)), (PLAIN,) * 5, 1000, 800)
+        chord_line = SourceLine(1, "G D", (0, 4600, 6600, 7300), (BOLD,) * 3, 1000, 800)
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(6, "D"))
+
+    def test_a_first_mark_at_the_minimum_gap_after_a_lead_in_takes_the_count_that_stays_left(
+        self,
+    ) -> None:
+        """When the first mark past the words is two spaces after a lead-in, it should not round up.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange: D is two spaces after the lead-in and 1.70 spaces past the last letter.
+        offsets = (0, 3336, 6672, 11172, 15672, 20172, 24672)
+        lyric = SourceLine(2, "  nisi", offsets, (PLAIN,) * 6, 3336, 800)
+        chord_line = SourceLine(
+            1, "Am7 D", (0, 8000, 16000, 23669, 30341, 31000), (BOLD,) * 5, 3336, 800
+        )
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.lead_in == ChordMark(0, "Am7")
+        assert line.chords == (ChordMark(5, "D"),)
+
+    def test_a_mark_not_at_the_minimum_gap_keeps_the_nearest_count(self) -> None:
+        """When a mark past the words stands far from the chord before it, it keeps its count.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G          D", "Lorem")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(5 + 6, "D"))
+
+    def test_a_double_bar_past_the_words_is_rebuilt_as_two_bars_with_a_note(self) -> None:
+        """When a ``||`` stands past the words, pair_line should write it and note the rebuild.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line, lyric_line = text_lines("G     ||\nLorem")
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert line.lyric == "Lorem ||"
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (
+                NoteKind.CHANGED,
+                "Verse 1, line 1: a double bar is rebuilt as two bars a space apart",
+            )
+        ]
+
+    def test_an_italic_cue_past_the_last_chord_is_placed_by_its_distance_and_noted(self) -> None:
+        """When an italic cue follows the last chord past the words, it should be placed and noted.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line = styled("G     x2", [BOLD] * 6 + [BOLD_ITALIC] * 2)
+        lyric = styled("Lorem", [PLAIN] * 5, number=2)
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(6, "x2", annotation=True))
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (
+                NoteKind.GUESSED,
+                "Verse 1, line 1: a cue after the last chord moves to the end of the lyric line",
+            )
+        ]
+
+    def test_an_end_of_line_cue_comes_after_the_chords_past_the_words(self) -> None:
+        """When chords stand past the words, an end-of-line cue should come after the last one.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("G    Am    D", [BOLD] * 12)
+        lyric = styled("Lorem   ^unus ictus", [PLAIN] * 8 + [BOLD_ITALIC] * 11, 2)
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.chords[-2:] == (
+            ChordMark(11, "D"),
+            ChordMark(11 + 3, "^unus ictus", annotation=True),
+        )
+
+    def test_an_end_of_line_cue_with_no_chord_past_the_words_counts_from_the_words(self) -> None:
+        """When no chord stands past the words, an end-of-line cue should count from the words.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G", "Lorem ipsum   ^unus ictus")
+
+        # Assert
+        assert line.chords == (
+            ChordMark(0, "G"),
+            ChordMark(14, "^unus ictus", annotation=True),
+        )
+
+    def test_an_end_of_line_cue_after_a_bar_counts_from_one_past_the_bar(self) -> None:
+        """When a bar stands past the words, an end-of-line cue should count from one past it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G     |", "Lorem  ^unus")
+
+        # Assert
+        bar_index = 5 + 1
+        assert line.lyric.index("|") == bar_index
+        assert line.chords[-1] == ChordMark(bar_index + 1 + 2, "^unus", annotation=True)
 
     def test_brackets_and_braces_in_the_words_become_parentheses_with_one_note(self) -> None:
         """When the words hold brackets and braces, pair_line should change them and note once.

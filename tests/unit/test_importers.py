@@ -154,7 +154,7 @@ class TestImportFile:
         )
         text = write(song)
         assert "[C]Dolor [D]sit amet [G]lorem  [*adde dolor, sit amet]\n" in text
-        assert "[G]lorem[Am] [*unus ictus] | [Em]  [C]\n" in text
+        assert "[G]lorem[Am] | [Em]            [C]    [*^unus ictus]\n" in text
         assert result.notes == ()
         assert result.left_behind == {}
 

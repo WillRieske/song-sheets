@@ -15,6 +15,7 @@ from songsheets.commands import (
     build,
     check,
     hymnal_index,
+    import_song,
     meta,
     paragraphs,
     service,
@@ -23,6 +24,7 @@ from songsheets.commands import (
 COMMANDS: tuple[Command, ...] = (
     check.COMMAND,
     build.COMMAND,
+    import_song.COMMAND,
     paragraphs.COMMAND,
     meta.COMMAND,
     service.COMMAND,

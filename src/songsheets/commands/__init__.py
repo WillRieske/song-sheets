@@ -37,3 +37,8 @@ class Command:
     description: str
     add_arguments: Callable[[argparse.ArgumentParser], None]
     run: Callable[[argparse.Namespace], int]
+
+
+def why(error: OSError) -> str:
+    """Return the operating system's reason for ``error``, or the error's own text."""
+    return error.strerror or str(error)

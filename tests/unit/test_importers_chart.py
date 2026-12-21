@@ -42,7 +42,11 @@ SHARP_SIGN = chr(0x266F)
 
 
 def imported(
-    document: Document, file_name: str = "Lorem Ipsum - G.docx", **options: str
+    document: Document,
+    file_name: str = "Lorem Ipsum - G.docx",
+    *,
+    numbers_key: str | None = None,
+    ccli_license: str | None = None,
 ) -> Imported:
     """Return what read_chart gives for a house chart."""
     return read_chart(
@@ -50,7 +54,7 @@ def imported(
         house=True,
         kind=HOUSE,
         file_name=file_name,
-        options=ImportOptions(**options),
+        options=ImportOptions(numbers_key=numbers_key, ccli_license=ccli_license),
     )
 
 
@@ -314,6 +318,29 @@ class TestReadChart:
         # Assert
         assert result.song.key == "Ab"
         assert (NoteKind.CHANGED, "reference key Ab, from G#") in notes_of(result)
+
+    def test_a_c_sharp_key_in_the_name_is_respelled_and_noted(self) -> None:
+        """When the file name gives the key C#, read_chart should respell it as Db.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "Db"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - C#.docx")
+
+        # Assert
+        assert result.song.key == "Db"
+        assert (NoteKind.CHANGED, "reference key Db, from C#") in notes_of(result)
 
     def test_a_lowercase_key_line_falls_back_to_the_file_name(self) -> None:
         """When the ``Key:`` line holds a lowercase letter, read_chart should use the name's key.

@@ -18,6 +18,7 @@ from songsheets.service.songs import (
     song_folders,
     song_source,
     source_files,
+    version_subfolder_of,
 )
 from tests.service_tree import SONG_FOLDERS, make_songs_tree, write_source
 
@@ -375,3 +376,57 @@ class TestSourceFiles:
             "Dolor Sit.cho",
             "Lorem version/lorem.cho",
         ]
+
+
+class TestVersionSubfolderOf:
+    """Tests of :func:`songsheets.service.songs.version_subfolder_of`."""
+
+    def test_a_version_subfolder_gives_its_song_folder(self, songs: Path) -> None:
+        """When a folder is a version subfolder, version_subfolder_of should give its song folder.
+
+        Function under test: :func:`songsheets.service.songs.version_subfolder_of`
+        """
+        # Act
+        found = version_subfolder_of(songs / "Dolor Sit" / "Lorem version", songs)
+
+        # Assert
+        assert found == songs / "Dolor Sit"
+
+    @pytest.mark.parametrize(
+        "relative",
+        [
+            "Dolor Sit/_backups",
+            "Dolor Sit/mashup- Lorem + Ipsum",
+            "Dolor Sit/mashup- Lorem + Ipsum/mashup- Inner",
+            "Dolor Sit",
+        ],
+    )
+    def test_a_folder_that_is_no_version_subfolder_gives_none(
+        self, songs: Path, relative: str
+    ) -> None:
+        """When a folder is a never-read, mashup or song folder, it should give None.
+
+        Function under test: :func:`songsheets.service.songs.version_subfolder_of`
+        """
+        # Act
+        found = version_subfolder_of(songs / relative, songs)
+
+        # Assert
+        assert found is None
+
+    def test_a_folder_outside_the_songs_folder_gives_none(
+        self, songs: Path, tmp_path: Path
+    ) -> None:
+        """When a folder is outside the Songs folder, version_subfolder_of should give None.
+
+        Function under test: :func:`songsheets.service.songs.version_subfolder_of`
+        """
+        # Arrange
+        outside = tmp_path / "Lorem version"
+        outside.mkdir()
+
+        # Act
+        found = version_subfolder_of(outside, songs)
+
+        # Assert
+        assert found is None

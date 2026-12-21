@@ -117,3 +117,12 @@ fe09880 sheets-build Task 7: 96 passed (build, build_names) + fitness fail_close
 3a017fb sheets-build Task 9: 5 passed (integration build rendered)
 fa76f42 sheets-build Task 10: docs; 55 passed (doc pytest), markdownlint clean
 1a4e311 sheets-build plan end: full gate 4827 passed (not local), 190 fitness, 65 local; ruff, mypy, lint-imports clean
+524cf69 task 1 (sheets import plan): 141 passed
+e4e9599 task 2 (sheets import plan): 183 passed
+a7353b5 task 3 (sheets import plan): 80 passed
+8d18607 task 4 (sheets import plan): 136 passed
+6a4bf79 task 5 (sheets import plan): 99 passed
+c460d43 task 6 (sheets import plan): 70 passed
+f379f24 task 7 (sheets import plan): 7 passed (rendered)
+c01916c task 8 (sheets import plan): docs
+fd5d387..f6d2913 review fixes; final gate (sheets import plan): 5188 passed

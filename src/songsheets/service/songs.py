@@ -153,6 +153,27 @@ def source_files(folder: Path) -> list[Path]:
     ]
 
 
+def version_subfolder_of(folder: Path, songs_root: Path) -> Path | None:
+    """Return the song folder that ``folder`` is a version subfolder of, or None.
+
+    A version subfolder is a folder directly in a song folder that is not a mashup folder
+    and not on the never-read list; a folder inside a mashup folder is not one (mashups do
+    not nest, spec section 4.3).
+
+    Raises:
+        OSError: a folder cannot be listed.
+
+    """
+    never = {_fold(name) for name in NEVER_READ_FOLDERS}
+    if _fold(folder.name) in never or _is_mashup(folder):
+        return None
+    parent = folder.resolve().parent
+    for song in song_folders(songs_root):
+        if song.resolve() == parent:
+            return None if _is_mashup(song) else song
+    return None
+
+
 def find_variant_chart(folder: Path, variant: str) -> Path:
     """Return the chart in ``folder`` whose name carries the variant note ``variant``.
 

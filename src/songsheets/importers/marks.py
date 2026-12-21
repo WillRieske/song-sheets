@@ -2,16 +2,19 @@
 
 Each chord goes to the letter nearest its position; a chord exactly between two letters goes
 to the earlier one. A chord that starts left of the first letter, over the line's indent, is a
-lead-in. A chord, bar or cue past the end of the words keeps its distance in whole spaces: the
-lyric is followed by that many spaces and then the mark, and each later mark follows the one
-before it by its own distance, at least one space; a bar line there is a ``|`` in the lyric
-(``lorem  [A] [E] | [D]``). The words are cleaned by :func:`clean_lyric`.
+lead-in. A chord, bar or cue past the end of the words keeps its distance from the last letter's
+right edge, in whole spaces (spec section 6), so each later mark is measured from the words,
+not from the mark before it; a mark at the build's minimum gap after the mark before it is
+written as close as the source allows, which the build then pushes back out (``lorem  [A] [E]
+| [D]``). An end-of-line cue on the lyric line comes after every mark, counted from the last
+mark, bar or word by the spaces typed, and keeps its ``^``.
+The words are cleaned by :func:`clean_lyric`.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from songsheets.chordpro import ChordMark, Line, LineKind
@@ -31,6 +34,7 @@ from songsheets.importers.result import (
     note_parenthesized,
     parenthesized,
 )
+from songsheets.profile import MIN_CHORD_GAP_SPACES, TIGHT_CHORD_GAP_SPACES
 
 _BAR = re.compile(r"\|+")
 _REPEAT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
@@ -103,9 +107,10 @@ class Token:
     start: int
     end: int
     kind: Literal["chord", "bar", "cue"]
-    positioned: bool = True
     position: int = 0
     """Where the item stands on its chord line, counting from 1 (0 for a cue on a lyric line)."""
+    superscript: bool = False
+    """Whether a cue has a superscript character (the ``nd`` of ``2nd``); never a chord."""
 
 
 def _cue_has_brackets(token: Token) -> bool:
@@ -139,7 +144,14 @@ def chord_tokens(line: SourceLine) -> list[Token]:
             while text[stop - 1].isspace():
                 stop -= 1
             tokens.append(
-                Token(text[position:stop], xs[position], xs[stop], "cue", position=len(tokens) + 1)
+                Token(
+                    text[position:stop],
+                    xs[position],
+                    xs[stop],
+                    "cue",
+                    position=len(tokens) + 1,
+                    superscript=any(style.superscript for style in styles[position:stop]),
+                )
             )
         else:
             while end < len(text) and not text[end].isspace() and not styles[end].italic:
@@ -150,7 +162,16 @@ def chord_tokens(line: SourceLine) -> list[Token]:
                 kind = "bar"
             elif _REPEAT.fullmatch(word):
                 kind = "cue"
-            tokens.append(Token(word, xs[position], xs[end], kind, position=len(tokens) + 1))
+            tokens.append(
+                Token(
+                    word,
+                    xs[position],
+                    xs[end],
+                    kind,
+                    position=len(tokens) + 1,
+                    superscript=kind == "cue" and any(s.superscript for s in styles[position:end]),
+                )
+            )
         position = end
     return tokens
 
@@ -180,7 +201,7 @@ def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
         line.xs[cue_start],
         line.xs[cue_start + len(cue)],
         "cue",
-        positioned=False,  # a cue stands after the words, so it always lands at the end
+        superscript=any(style.superscript for style in styles[cue_start : cue_start + len(cue)]),
     )
     return words_end, token
 
@@ -188,6 +209,71 @@ def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
 def _spaces(distance: int, space: int, least: int) -> int:
     """Return ``distance`` in whole spaces, a half rounded down, and at least ``least``."""
     return max(least, (2 * distance + space - 1) // (2 * space)) if distance > 0 else least
+
+
+def _end_cue(text: str) -> str:
+    """Return an end-of-line cue as annotation text: its ``^`` or ``}`` kept, no brackets."""
+    return text.strip().replace("[", "(").replace("]", ")")
+
+
+@dataclass
+class _Tail:
+    """The marks past a line's words, written at their distance from the last letter.
+
+    ``text`` is the lyric so far, padded with spaces up to each mark; ``free`` is the first
+    index right of every mark and bar written (the end of the words at the start).
+    """
+
+    text: str
+    space: int
+    marks: list[ChordMark] = field(default_factory=list)
+    base: int = field(init=False)
+    free: int = field(init=False)
+    started: bool = False
+    after_bar: bool = False
+
+    def __post_init__(self) -> None:
+        """Remember where the words end."""
+        self.base = self.free = len(self.text)
+
+    def add(self, token: Token, name: str, distance: int, gap: int | None) -> None:
+        """Write one chord, bar or chord-line cue past the words (spec section 6).
+
+        ``distance`` is from the last letter's right edge to the token's left edge; ``gap``
+        is from the right edge of the mark before it (a lead-in chord included), or None
+        when nothing stands before it.
+        """
+        count = _spaces(distance, self.space, 0)
+        minimum = TIGHT_CHORD_GAP_SPACES if self.started else MIN_CHORD_GAP_SPACES
+        if gap is not None and gap <= minimum * self.space:
+            # At the build's minimum gap the build puts the mark back where it was, so it
+            # is written as close as the source allows, never right of where it is.
+            if self.started:
+                count = self.free + (1 if self.after_bar else 0) - self.base
+            else:
+                count = max(0, distance // self.space)
+        if token.kind == "bar":
+            count = max(count, 1)
+        index = self.base + count
+        if self.started:
+            index = max(index, self.free)
+        self.text += " " * (index - len(self.text))
+        if token.kind == "bar":
+            self.text += token.text
+            self.free = index + len(token.text)
+        else:
+            self.marks.append(ChordMark(index, name, annotation=token.kind != "chord"))
+            self.free = index + 1
+        self.started = True
+        self.after_bar = token.kind == "bar"
+
+    def add_end_cue(self, text: str, typed: int) -> None:
+        """Write an end-of-line cue ``typed`` spaces after the last mark, bar or word."""
+        after_mark = self.started and not self.after_bar
+        start = self.free - 1 if after_mark else self.free
+        index = start + (max(typed, 1) if after_mark else typed)
+        self.text += " " * (index - len(self.text))
+        self.marks.append(ChordMark(index, _end_cue(text), annotation=True))
 
 
 def pair_line(
@@ -212,19 +298,17 @@ def pair_line(
     if clean.end_hyphen:
         notes.guessed(f"{where}: the line ends in a hyphen; nothing was joined across it")
     items = chord_tokens(chords) if chords is not None else []
-    if cue is not None:
-        items.append(cue)
     items.sort(key=lambda token: token.start)
-    if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in items):
+    cues = [*items, *([cue] if cue is not None else [])]
+    if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in cues):
         note_parenthesized(notes, where)
+    _note_cue_superscript(cues, notes, where)
     over: list[ChordMark] = []
     lead_in: ChordMark | None = None
-    text = clean.text
-    tail_marks: list[ChordMark] = []
-    in_tail = False
+    tail = _Tail(clean.text, lyric.space)
     bar_noted = False
     chord_seen = False
-    previous_end = 0
+    previous_end: int | None = None
     number = chords.number if chords is not None else lyric.number
     letters = [index for index in range(first, last) if not raw[index].isspace()]
     for token in items:
@@ -238,29 +322,36 @@ def pair_line(
         chord_seen = chord_seen or token.kind == "chord"
         if is_lead_in:
             lead_in = ChordMark(0, name)
+            previous_end = token.end
             continue
-        if token.positioned:
-            nearest = min([*letters, last], key=lambda i: (abs(xs[i] - token.start), i))
-        else:
-            nearest = last
+        nearest = min([*letters, last], key=lambda i: (abs(xs[i] - token.start), i))
         if nearest < last:
             if token.kind == "bar" and not bar_noted:
                 notes.guessed(f"{where}: a bar line over the words is kept as an annotation")
                 bar_noted = True
             over.append(ChordMark(clean.index[nearest], name, annotation=token.kind != "chord"))
         else:
-            if in_tail:
-                gap = _spaces(token.start - previous_end, lyric.space, 1)
-            else:
-                gap = _spaces(token.start - xs[last], lyric.space, 1 if token.kind == "bar" else 0)
-            in_tail = True
-            text += " " * gap
-            if token.kind == "bar":
-                text += token.text
-            else:
-                tail_marks.append(ChordMark(len(text), name, annotation=token.kind != "chord"))
+            gap = None if previous_end is None else token.start - previous_end
+            tail.add(token, name, token.start - xs[last], gap)
+            if token.kind == "bar" and len(token.text) > 1:
+                notes.changed(f"{where}: a double bar is rebuilt as two bars a space apart")
+            if token.kind == "cue":
+                notes.guessed(
+                    f"{where}: a cue after the last chord moves to the end of the lyric line"
+                )
         previous_end = token.end
-    return Line(kind=LineKind.LYRIC, lyric=text, chords=(*over, *tail_marks), lead_in=lead_in)
+    if cue is not None:
+        cue_start = words_end
+        while lyric.text[cue_start].isspace():
+            cue_start += 1
+        tail.add_end_cue(cue.text, cue_start - words_end)
+    return Line(kind=LineKind.LYRIC, lyric=tail.text, chords=(*over, *tail.marks), lead_in=lead_in)
+
+
+def _note_cue_superscript(tokens: list[Token], notes: NoteList, where: str) -> None:
+    """Note once a line whose cue holds a superscript, which is put on the line like the rest."""
+    if any(token.superscript for token in tokens):
+        notes.changed(f"{where}: a superscript in a cue was put on the line")
 
 
 def _name(token: Token, spelling: Spelling, number: int) -> str:
@@ -279,6 +370,7 @@ def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, whe
     found = chord_tokens(chords)
     if any(_cue_has_brackets(token) for token in found):
         note_parenthesized(notes, where)
+    _note_cue_superscript(found, notes, where)
     for token in found:
         name = _name(token, spelling, chords.number)
         tokens.append(name if token.kind == "chord" else "|" if token.kind == "bar" else "*" + name)

@@ -46,13 +46,17 @@ class RowKind(enum.Enum):
 
 @dataclass(frozen=True)
 class Mark:
-    """One chord, bar or cue word on a chord line.
+    """One word on a chord line: a chord, a bar, a cue word, a repeat count or another word.
 
     ``left`` is where it starts, in millipoints from the left edge of the column it is in.
+    ``chord`` is True for a chord (in letters or numbers) and for a bar line that is not part
+    of an italic cue, and False for a cue word, a repeat count (``x2``) and any other word
+    (named ``word <n>``).
     """
 
     name: str
     left: int
+    chord: bool = True
 
 
 @dataclass(frozen=True)
@@ -237,7 +241,8 @@ def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
         word = found.group()
         cue = all(italic[found.start() : found.end()])
         printable = cue or _is_chord(word) or _REPEAT_COUNT.fullmatch(word)
-        marks.append(Mark(word if printable else f"word {number}", lefts[drawn]))
+        chord = _is_chord(word) and not cue
+        marks.append(Mark(word if printable else f"word {number}", lefts[drawn], chord))
         drawn += len(word)
     return tuple(marks)
 
@@ -328,15 +333,17 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
 
 @dataclass(frozen=True)
 class Moved:
-    """A chord that is in both sheets but not in the same place.
+    """A mark that is in both sheets but not in the same place.
 
     ``millipoints`` is how far right of its place in the reference sheet it starts (negative:
-    left), measured from the same letter of the lyric in both.
+    left), measured from the same letter of the lyric in both. ``chord`` is the mark's own
+    (see ``Mark``): False for a cue word, a repeat count or another word on a chord line.
     """
 
     place: str
     name: str
     millipoints: int
+    chord: bool = True
 
 
 @dataclass(frozen=True)
@@ -351,11 +358,14 @@ class Noted:
 class Comparison:
     """How a sheet differs from a reference sheet.
 
-    ``moved`` holds every chord that is not exactly where the reference has it, however
-    little. ``added`` and ``lines_added`` are in the sheet only, ``removed`` and
-    ``lines_removed`` in the reference only; ``lines_changed`` are lines that differ, whose
-    chords are then not compared. Every place is the sheet's line number except in
-    ``removed`` and ``lines_removed``, which are the reference's.
+    ``moved`` holds every mark (a chord, or a cue word, repeat count or other word on a chord
+    line) that is not exactly where the reference has it, however little. Chords are counted
+    and measured apart from the other marks: ``largest`` and the ``largest move`` line are of
+    chords only, and ``summary`` counts cue words separately, but a cue word that moved past
+    the allowance still makes two charts differ. ``added`` and ``lines_added`` are in the
+    sheet only, ``removed`` and ``lines_removed`` in the reference only; ``lines_changed`` are
+    lines that differ, whose chords are then not compared. Every place is the sheet's line
+    number except in ``removed`` and ``lines_removed``, which are the reference's.
     """
 
     moved: tuple[Moved, ...] = ()
@@ -366,17 +376,23 @@ class Comparison:
     lines_removed: tuple[Noted, ...] = ()
 
     def over(self, allowance: int = profile.ALLOWANCE) -> tuple[Moved, ...]:
-        """Return the chords that moved more than ``allowance`` millipoints (0.8 pt)."""
+        """Return the marks (chords or not) that moved more than ``allowance`` millipoints."""
         return tuple(move for move in self.moved if abs(move.millipoints) > allowance)
 
     @property
     def largest(self) -> int:
-        """The largest move in millipoints, without its direction; 0 when nothing moved."""
-        return max((abs(move.millipoints) for move in self.moved), default=0)
+        """The largest move of a chord in millipoints, without its direction; 0 when none moved.
+
+        A cue word, a repeat count or another word that moved is not counted.
+        """
+        return max((abs(move.millipoints) for move in self.moved if move.chord), default=0)
 
     @property
     def same(self) -> bool:
-        """Whether nothing differs: no chord moved past the allowance, and nothing else at all."""
+        """Whether nothing differs: no mark moved past the allowance, and nothing else at all.
+
+        A cue word that moved past the allowance counts as much as a chord.
+        """
         return not (
             self.over()
             or self.added
@@ -387,12 +403,16 @@ class Comparison:
         )
 
     def summary(self) -> str:
-        """Say what differs in one line: ``3 chords moved, 1 line changed``, or ``the same``.
+        """Say what differs in one line: ``3 chords moved, 2 cue words moved, 1 line changed``.
 
-        Only the moves past the allowance are counted; the smaller ones are not.
+        Chords that moved and other marks that moved (cue words, repeat counts) are counted
+        apart. Only the moves past the allowance are counted; the smaller ones are not. A
+        comparison with nothing different is ``the same``.
         """
+        over = self.over()
         counts = (
-            (len(self.over()), "chord", "moved"),
+            (sum(1 for move in over if move.chord), "chord", "moved"),
+            (sum(1 for move in over if not move.chord), "cue word", "moved"),
             (len(self.added), "chord", "added"),
             (len(self.removed), "chord", "removed"),
             (len(self.lines_changed), "line", "changed"),
@@ -414,20 +434,22 @@ class Comparison:
     ) -> list[str]:
         """Return the lines that say what differs, without the summary.
 
-        Each chord that moved more than the allowance, then the largest move, then the count
-        of smaller moves, then the chords only one sheet has (removed ones before added ones),
-        then the lines that changed or only one sheet has. ``show_all`` lists the smaller
-        moves too, which the summary does not count. ``changed`` is what is said of a line
-        whose text changed.
+        Each mark that moved more than the allowance (a chord prints as ``C moved 3.34 pt
+        right``, a cue word or repeat count as ``cue word 2nd moved ...``, and another word on
+        a chord line as ``word 3 moved ...``), then the largest move of a chord, printed when
+        any chord moved at all, then the count of every smaller move, then the chords only one
+        sheet has (removed ones before added ones), then the lines that changed or only one
+        sheet has. ``show_all`` lists the smaller moves too, which the summary does not count.
+        ``changed`` is what is said of a line whose text changed.
         """
         over = self.over()
         listed = self.moved if show_all else over
         printed = [
-            f"  {move.place}: {move.name} moved {_points(abs(move.millipoints))} "
+            f"  {move.place}: {_mark_name(move)} moved {_points(abs(move.millipoints))} "
             f"{'right' if move.millipoints > 0 else 'left'}"
             for move in listed
         ]
-        if self.moved:
+        if any(move.chord for move in self.moved):
             printed.append(f"  largest move: {_points(self.largest)}")
         smaller = len(self.moved) - len(over)
         if smaller and not show_all:
@@ -441,6 +463,13 @@ class Comparison:
         printed.extend(f"  {note.place}: line added" for note in self.lines_added)
         printed.extend(f"  {note.place}: line removed" for note in self.lines_removed)
         return printed
+
+
+def _mark_name(move: Moved) -> str:
+    """Name a moved mark: a chord by itself, a ``word <n>`` mark as it is, else ``cue word``."""
+    if move.chord or re.fullmatch(r"word \d+", move.name):
+        return move.name
+    return f"cue word {move.name}"
 
 
 def _points(millipoints: int) -> str:
@@ -487,7 +516,7 @@ def _compare_marks(
                 before -= reference.letters[letter]
                 after -= sheet.letters[letter]
             if after != before:
-                moved.append(Moved(sheet.place, new.name, after - before))
+                moved.append(Moved(sheet.place, new.name, after - before, new.chord))
 
 
 def compare_rows(reference: Sequence[Row], sheet: Sequence[Row]) -> Comparison:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -69,7 +71,7 @@ class TestFindPlace:
         place = find_place(Request(chart), songs)
 
         # Assert
-        assert place == Place(folder.resolve(), folder.resolve() / "Lorem Ipsum.cho")
+        assert place == Place(folder.resolve(), folder.resolve() / "Lorem Ipsum.cho", folder)
 
     @pytest.mark.parametrize("name", ["Lorem Ipsum - #.DOCX", "Lorem Ipsum.doc", "notes.txt"])
     def test_a_docx_doc_or_txt_name_is_accepted(self, songs: Path, name: str) -> None:
@@ -160,10 +162,12 @@ class TestFindPlace:
         """
         # Arrange
         file = copy_sample(tmp_path, "Lorem - #.docx", "numbers")
+        before = listing(tmp_path)
 
         # Act / Assert
         with pytest.raises(CommandError, match="not inside a song folder of the Songs folder"):
             find_place(Request(file), songs)
+        assert listing(tmp_path) == before
 
     def test_a_file_in_a_version_subfolder_is_refused(self, songs: Path) -> None:
         """When the file is in a version subfolder, find_place should say it is not built yet.
@@ -203,7 +207,7 @@ class TestFindPlace:
         place = find_place(Request(file), songs)
 
         # Assert
-        assert place == Place(folder.resolve(), folder.resolve() / f"{folder.name}.cho")
+        assert place == Place(folder.resolve(), folder.resolve() / f"{folder.name}.cho", folder)
 
     def test_a_relative_file_path_is_resolved_against_the_current_folder(
         self, songs: Path, monkeypatch: pytest.MonkeyPatch
@@ -232,10 +236,12 @@ class TestFindPlace:
         folder = sourceless(songs)
         file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
         request = Request(file, words=folder / "Missing - lyrics.docx")
+        before = listing(folder)
 
         # Act / Assert
         with pytest.raises(CommandError, match=r"--words.*no such file"):
             find_place(request, songs)
+        assert listing(folder) == before
 
     def test_a_words_file_that_is_not_a_docx_is_refused(self, songs: Path) -> None:
         """When the --words file is a .txt, find_place should say it must be a .docx sheet.
@@ -247,10 +253,123 @@ class TestFindPlace:
         file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
         words = folder / "words.txt"
         words.write_text("Lorem ipsum\n", encoding="utf-8")
+        before = listing(folder)
 
         # Act / Assert
         with pytest.raises(CommandError, match=r"--words.*must be a \.docx lyrics sheet"):
             find_place(Request(file, words=words), songs)
+        assert listing(folder) == before
+
+    def test_a_words_path_that_is_a_folder_is_refused(self, songs: Path) -> None:
+        """When the --words path is a folder, find_place should refuse it as not a file.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        words = folder / "Lorem words"
+        words.mkdir()
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"--words .*Lorem words: not a file"):
+            find_place(Request(file, words=words), songs)
+        assert listing(folder) == before
+
+    def test_a_file_directly_in_the_songs_folder_is_refused(self, songs: Path) -> None:
+        """When the file is directly in the Songs folder, find_place should refuse it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        file = copy_sample(songs, "Lorem - #.docx", "numbers")
+        before = listing(songs)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="not inside a song folder of the Songs folder"):
+            find_place(Request(file), songs)
+        assert listing(songs) == before
+
+    def test_a_source_in_another_letter_case_counts_as_the_source(self, songs: Path) -> None:
+        """When the source's name differs in letter case, find_place should treat it as the source.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Lorem Ipsum"
+        (folder / "Lorem Ipsum.cho").rename(folder / "lOREM iPSUM.cho")
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"already has a song source, lOREM iPSUM\.cho"):
+            find_place(Request(file), songs)
+        assert listing(folder) == before
+
+    def test_the_file_is_checked_before_the_words_file(self, songs: Path) -> None:
+        """When the file is in no song folder and --words is missing, the file should be refused.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Christmas songs"
+        file = copy_sample(folder, "Lorem - #.docx", "numbers")
+        request = Request(file, words=folder / "Missing - lyrics.docx")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="not inside a song folder of the Songs folder"):
+            find_place(request, songs)
+        assert listing(folder) == before
+
+    @pytest.mark.parametrize("as_name", [None, "Lorem Ipsum (import).cho"])
+    def test_a_folder_named_like_the_source_is_refused(
+        self, songs: Path, as_name: str | None
+    ) -> None:
+        """When a folder is named like the source, find_place should refuse, with or without --as.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        (folder / "Lorem Ipsum.cho").mkdir()
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"Lorem Ipsum\.cho: is a folder, not a song source"):
+            find_place(Request(file, as_name=as_name), songs)
+        assert listing(folder) == before
+
+    def test_a_song_folder_reached_through_a_link_is_named_by_its_entry(
+        self, songs: Path, tmp_path: Path
+    ) -> None:
+        """When a song folder is a link, find_place should name the source after the link.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        real = tmp_path / "elsewhere" / "Real Name"
+        real.mkdir(parents=True)
+        entry = songs / "Linked Name"
+        try:
+            entry.symlink_to(real, target_is_directory=True)
+        except OSError:
+            if sys.platform != "win32":
+                pytest.skip("links cannot be made here")
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(entry), str(real)],
+                check=True,
+                capture_output=True,
+            )
+        file = copy_sample(entry, "Linked Name - #.docx", "numbers")
+
+        # Act
+        place = find_place(Request(file), songs)
+
+        # Assert
+        assert place == Place(real.resolve(), real.resolve() / "Linked Name.cho", entry)
 
     def test_a_folder_with_a_source_is_not_changed_without_as(self, songs: Path) -> None:
         """When the folder has a source and no --as is given, find_place should refuse and say --as.
@@ -343,6 +462,38 @@ class TestPlainKeyedCharts:
         # Arrange
         keyed(tmp_path, "Lorem Ipsum - A.docx")
         keyed(tmp_path, "Lorem Ipsum - G.docx")
+
+        # Act
+        found = plain_keyed_charts(tmp_path)
+
+        # Assert
+        assert [path.name for path in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
+
+    def test_a_same_second_tie_ignores_letter_case(self, tmp_path: Path) -> None:
+        """When two charts were saved in the same second, the later name should win ignoring case.
+
+        Function under test: :func:`songsheets.commands.import_song.plain_keyed_charts`
+        """
+        # Arrange
+        keyed(tmp_path, "a Lorem - G.docx")
+        keyed(tmp_path, "B Lorem - A.docx")
+
+        # Act
+        found = plain_keyed_charts(tmp_path)
+
+        # Assert
+        assert [path.name for path in found] == ["B Lorem - A.docx", "a Lorem - G.docx"]
+
+    def test_the_fraction_of_a_second_does_not_order_charts(self, tmp_path: Path) -> None:
+        """When two charts differ only in a fraction of a second, the name should order them.
+
+        Function under test: :func:`songsheets.commands.import_song.plain_keyed_charts`
+        """
+        # Arrange
+        first = copy_sample(tmp_path, "Lorem Ipsum - A.docx", "keyed")
+        second = copy_sample(tmp_path, "Lorem Ipsum - G.docx", "keyed")
+        os.utime(first, (1_000_000.9, 1_000_000.9))
+        os.utime(second, (1_000_000.1, 1_000_000.1))
 
         # Act
         found = plain_keyed_charts(tmp_path)
@@ -544,7 +695,7 @@ class TestSheetHint:
         "name", ["Lorem Ipsum - lyrics.docx", "Lorem Ipsum - G.docx", "notes.txt", "Odd name.docx"]
     )
     def test_a_name_that_settles_nothing_gives_none(self, tmp_path: Path, name: str) -> None:
-        """When a plain lyrics sheet stands alone, or the file is a chart or an odd name, give None.
+        """When a lone plain lyrics sheet, a chart or an odd name is given, it should give None.
 
         Function under test: :func:`songsheets.commands.import_song.sheet_hint`
         """

@@ -404,7 +404,7 @@ class TestVersionSubfolderOf:
     def test_a_folder_that_is_no_version_subfolder_gives_none(
         self, songs: Path, relative: str
     ) -> None:
-        """When a folder is a never-read, mashup or song folder, version_subfolder_of gives None.
+        """When a folder is a never-read, mashup or song folder, it should give None.
 
         Function under test: :func:`songsheets.service.songs.version_subfolder_of`
         """

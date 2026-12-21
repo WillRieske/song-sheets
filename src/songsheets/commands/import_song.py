@@ -58,10 +58,20 @@ class Request:
 
 @dataclass(frozen=True)
 class Place:
-    """Where the import goes: the song folder of the file, and the source to write."""
+    """Where the import goes: the song folder of the file, and the source to write.
+
+    ``folder`` is the resolved folder the file is in, where the source is written; ``entry``
+    is the song folder as the Songs folder lists it, which names the song and the source.
+    """
 
     folder: Path
     target: Path
+    entry: Path
+
+    @property
+    def name(self) -> str:
+        """Return the song folder's name as the Songs folder lists it."""
+        return self.entry.name
 
 
 def _why(error: OSError) -> str:
@@ -69,28 +79,37 @@ def _why(error: OSError) -> str:
     return error.strerror or str(error)
 
 
-def _song_folder(file: Path, songs_root: Path) -> Path:
-    """Return the song folder ``file`` is directly in, resolved.
+def _song_folder(file: Path, songs_root: Path) -> tuple[Path, Path]:
+    """Return the folder ``file`` is directly in, resolved, and its entry in the Songs folder.
 
     Raises:
         CommandError: the file is in a version subfolder, or in no song folder, or a folder
             cannot be listed.
 
     """
-    folder = file.resolve().parent
+    folder = file.parent.resolve()
     try:
-        if any(song.resolve() == folder for song in song_folders(songs_root)):
-            return folder
-        song = version_subfolder_of(folder, songs_root)
+        for song in song_folders(songs_root):
+            if song.resolve() == folder:
+                return folder, song
+        version_of = version_subfolder_of(folder, songs_root)
     except OSError as error:
         where = error.filename or songs_root
         raise CommandError(f"{where}: could not be listed: {_why(error)}") from error
-    if song is not None:
+    if version_of is not None:
         raise CommandError(
-            f"{file.name}: in a version subfolder of {song.name}; importing an arrangement "
+            f"{file.name}: in a version subfolder of {version_of.name}; importing an arrangement "
             "is not built yet"
         )
     raise CommandError(f"{file}: not inside a song folder of the Songs folder")
+
+
+def _same_name_entries(folder: Path, name: str) -> list[Path]:
+    """Return the entries of ``folder`` called ``name``, ignoring letter case."""
+    try:
+        return [path for path in folder.iterdir() if path.name.casefold() == name.casefold()]
+    except OSError as error:
+        raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
 
 
 def find_place(request: Request, songs_root: Path) -> Place:
@@ -108,32 +127,39 @@ def find_place(request: Request, songs_root: Path) -> Place:
         raise CommandError(f"{file}: not a file")
     if file.suffix.lower() not in _TYPES:
         raise CommandError(f"{file.name}: import reads .docx, .doc and .txt files only")
-    folder = _song_folder(file, songs_root)
+    folder, entry = _song_folder(file, songs_root)
     words = request.words
     if words is not None:
-        if not words.is_file():
+        if not words.exists():
             raise CommandError(f"--words {words}: no such file")
+        if not words.is_file():
+            raise CommandError(f"--words {words}: not a file")
         if words.suffix.lower() != ".docx":
             raise CommandError(f"--words {words.name}: must be a .docx lyrics sheet")
-    source = folder / f"{folder.name}{_SOURCE_SUFFIX}"
+    source_name = f"{entry.name}{_SOURCE_SUFFIX}"
+    same = _same_name_entries(folder, source_name)
+    if any(path.is_dir() for path in same):
+        raise CommandError(f"{source_name}: is a folder, not a song source")
+    source = folder / source_name
+    has_source = any(path.is_file() for path in same)
     if request.as_name is None:
-        if source.is_file():
+        if has_source:
             raise CommandError(
-                f"{folder.name}: already has a song source, {source.name}, which was not "
+                f"{entry.name}: already has a song source, {same[0].name}, which was not "
                 "changed; to write this import beside it for merging by hand, give "
                 "--as <file name>.cho"
             )
-        return Place(folder, source)
-    if not source.is_file():
+        return Place(folder, source, entry)
+    if not has_source:
         raise CommandError(
-            f"--as: {folder.name} has no song source yet; leave out --as and the import "
+            f"--as: {entry.name} has no song source yet; leave out --as and the import "
             "becomes its source"
         )
     try:
         target = files.check_as_name(request.as_name, folder=folder, suffix=_SOURCE_SUFFIX)
     except files.AsNameError as error:
         raise CommandError(str(error)) from error
-    return Place(folder, target)
+    return Place(folder, target, entry)
 
 
 def plain_keyed_charts(folder: Path) -> list[Path]:
@@ -388,7 +414,7 @@ def _joined(chords: _Read, words: _Read) -> tuple[Imported, list[str]]:
 
 
 def _round_trip(
-    read: _Read, request: Request, folder: Path, draw: Callable[[Path], Sequence[Page]]
+    read: _Read, request: Request, song_name: str, draw: Callable[[Path], Sequence[Page]]
 ) -> RoundTrip:
     """Run the round trip where there is one, else say why not (spec section 4)."""
     if request.words is not None:
@@ -397,7 +423,7 @@ def _round_trip(
         return not_run("the source has no chords")
     if read.imported.kind is SourceKind.TEXT_CHART:
         return not_run("a text file has no drawn chart to compare with")
-    reason = passed_over(read.name, folder.name)
+    reason = passed_over(read.name, song_name)
     if reason is not None and reason.startswith("a large print chart"):
         return not_run(_LARGE_PRINT_REASON)
     return round_trip(read.imported, read.compared, draw=draw)
@@ -436,9 +462,9 @@ def run_import(
             sheet_kind=hint,
         )
         read = _read(request.file, options, to_docx, stack)
-        lines = [f"{folder.relative_to(songs_root.resolve()).as_posix()}/"]
+        lines = [f"{place.entry.relative_to(songs_root).as_posix()}/"]
         lines.append(_read_line(read, hint is not None))
-        warning = passed_over(read.name, folder.name)
+        warning = passed_over(read.name, place.name)
         if warning is not None and read.imported.kind not in _LYRICS_KINDS:
             lines.append(f"  warning: {warning}")
         if read.imported.numbers:
@@ -470,7 +496,7 @@ def run_import(
         chords = _count_chords(song)
         lines.append(f"  sections: {sections}; " + (f"chords: {chords}" if chords else "no chords"))
         lines += body
-        trip = _round_trip(read, request, folder, draw)
+        trip = _round_trip(read, request, place.name, draw)
         lines.append(f"  {trip.heading}")
         lines += [f"    {line}" for line in trip.lines]
     for line in lines:

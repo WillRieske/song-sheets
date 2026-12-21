@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 
-**Status:** design; not yet planned
+**Status:** approved for planning under `/one-shot`, 2026-12-21 (spec review applied)
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 4.5, 5 rule 8,
 6, 7.2, 11, 12.3, 12.4, 14). It follows the decisions of `2026-12-20-sheets-build-design.md`
@@ -26,7 +26,7 @@ this spec adds the command around it:
 4. **The round trip.** A chart read from a Word file is built again from the new source and
    compared with the original, chord by chord. The result is printed; it never stops the
    import.
-5. **Two corrections to the importer**, found by running the round trip on the Lorem Ipsum
+5. **Corrections to the importer and one new option**, found by running the round trip on the Lorem Ipsum
    samples on 2026-12-21. A chart the toolkit built itself did not come back the same: chords
    after a line's last word moved up to 5.56 pt, and a cue at the end of a lyric line lost its
    caret and its place. Section 6 fixes both, so such a chart comes back with every chord
@@ -38,7 +38,7 @@ this spec adds the command around it:
 |---|---|
 | Song source | The song's ChordPro file, `<folder name>.cho`, in its song folder (parent 4.1). |
 | Song folder | A folder directly in the Songs folder or in a container folder, or a mashup folder inside one (parent 4.3; `service.songs.song_folders`). |
-| Version subfolder | Any other folder inside a song folder: it holds a version of the same song (parent 4.3). |
+| Version subfolder | A folder inside a song folder that is not a mashup folder and not on `profile.NEVER_READ_FOLDERS`: it holds a version of the same song (parent 4.3; `service.songs.source_files`). A folder inside a mashup folder is not one. |
 | Reference key | The key a numbers chart's chords are written in when they become letters (parent decision D20). |
 | Plain keyed chart | A chart named just `<Song> - <Key>` or `<Song> - <Key>,<Key>`, with no note (parent 4.5). |
 | Older folder | A song folder that holds a `- PPT lyrics` sheet. There the plain `- lyrics` sheet is the congregation sheet (decision B13). |
@@ -67,14 +67,16 @@ The run stops at the first of these that fails, prints its message to standard e
    (decision I9).
 2. `<file>`: it exists and is a file; its type is `.docx`, `.doc` or `.txt`; its folder is a
    song folder (compared as resolved paths). A file in a version subfolder is refused with a
-   message of its own (decision I4); any other place is `<file>: not inside a song folder of
-   the Songs folder`.
+   message of its own (decision I4); any other place (a folder inside a mashup folder and
+   `_backups` included) is `<file>: not inside a song folder of the Songs folder`. A folder
+   that cannot be listed here or in section 2 stops the run: `<folder>: could not be listed:
+   <reason>`.
 3. `--words`, when given: the file exists, is a file, and is a `.docx`.
 4. The target (section 5): a folder that has a source and no `--as`; `--as` in a folder with
    no source; an `--as` name `files.check_as_name` refuses.
 5. Reading: `importers.import_file` on `<file>` and on the `--words` sheet
-   (`SongImportError`), the `.doc` conversion (`RenderError`), and joining the two files
-   (`SongImportError`).
+   (`SongImportError`), the `.doc` conversion (`RenderError`, `OSError`), and joining the
+   two files (`SongImportError`).
 
 Steps 1 to 4 read no file's contents, so a refusal costs nothing. After step 5 the import
 cannot be refused; the folder comparison and the round trip (sections 2 and 4) only add to
@@ -86,8 +88,12 @@ what is printed.
 - **`.doc`** (decision I3): a copy is converted to `.docx` by LibreOffice in a temporary
   folder (`render.convert(path, folder, "docx")`), and the copy is imported under the
   original's name with `.docx`, so a key in the file name is still read. The `.doc` and its
-  folder are not changed. A conversion that fails stops the run: `<name>: could not be
-  converted from .doc: <reason>`.
+  folder are not changed. A conversion that fails (`RenderError`, or an `OSError` from the
+  copy) stops the run: `<name>: could not be converted from .doc: <reason>`. A message the
+  importer starts with the copy's `.docx` name is printed with the `.doc` name instead. The
+  copy is kept until the round trip is over, then removed with its folder. The conversion
+  and the round trip's drawings each make a LibreOffice profile of their own; a `.doc`
+  import is rare, so the extra start-up time is accepted.
 - The options passed are `ImportOptions(numbers_key=..., ccli_license=..., sheet_kind=...)`,
   from section 2.
 
@@ -98,30 +104,51 @@ Each of these reads the song folder of `<file>` and nothing outside it.
 ### The reference key of a numbers chart (parent decision D20)
 
 `ImportOptions.numbers_key` is the key of the folder's most recently saved plain keyed
-chart: the first sheet of `commands.sheet_names.folder_sheets(folder)` (newest first) whose
-name `importers.names.read_chart_name` reads as plain, not numbers, with a key. Its first
-key is used (`- D,E` gives D), turned into the major key it stands for
-(`importers.names.major_key`: `- Bm` gives D). With no such chart the key is C, and the
-importer's own note says so. Only `.docx` charts are looked at; an old `.doc` keyed chart
-does not set the key. The folder is listed whatever the file's kind, but the key is used
-only when the chart is in numbers.
+chart. The command lists the folder's `.docx` and `.doc` files itself (an old `.doc` chart
+counts like any other, parent 4.5; only its name is read), leaving out Word's `~$` owner
+files, newest first: saved times compared to the second, and of two saved in the same
+second the later name in alphabetical order first, ignoring letter case (the order of
+`commands.sheet_names.folder_sheets`). The first file that passes all of these gives the
+key:
 
-The printed `key:` line names where the key came from: `key: D, from Lorem - Bm.docx (the
-folder's newest plain keyed chart)`, `key: C (the folder has no plain keyed chart)`, or for
-a keyed chart the importer's `key_origin` (`key: G, from the Key: line`).
+- `importers.names.read_chart_name` reads its name as a keyed chart (not numbers) with no
+  note after the key;
+- it has no variant note before the key either: `importers.names.variant_note(file name,
+  folder name)` (new) returns the note in parentheses that stands just before the `- <key>` part
+  when those parentheses are not part of the folder's own name (`Lorem (blues) - G.docx` in
+  the folder `Lorem` gives `blues`; `Forever (Johnson) - G.docx` in `Forever (Johnson)`
+  gives none; parent 4.5), and a chart with one is a variant, which decision D20 does not
+  use;
+- `importers.names.source_key(written)` (new) can turn its first key (`- D,E` gives D) into
+  the key a source holds: the major key it stands for (`Bm` gives D), respelled where the
+  importer respells it (`G#` gives `Ab`). `importers.chart` uses the same function for
+  every key it reads, so the two cannot disagree. A key it refuses (`ChordError`) passes
+  the chart over with one printed line, `not used for the key: <name>: <reason>`, and the
+  next chart is tried.
+
+The command passes the key as written (`Bm`) and the importer converts it, so the
+importer's own note and `key_origin` say "D, from Bm". With no such chart the key is C, and
+the importer's note says so. The folder is listed whatever the file's kind, but the key is
+used only when the chart is in numbers.
+
+The printed `key:` line names where the key came from: `key: D, from Bm, the key of Lorem -
+Bm.docx (the folder's newest plain keyed chart)`, `key: C (the folder has no plain keyed
+chart)`, for a keyed chart the importer's `key_origin` (`key: G, from the Key: line`), and
+for a words-only source `key: none (words only)`.
 
 ### The kind of a lyrics sheet (decisions B3, B13)
 
 The importer decides slide sheet or congregation sheet from the sheet's content. The name
 is better evidence where it says anything, so the command passes a hint,
-`ImportOptions.sheet_kind` (new, section 6), worked out with `check.kind_from_path`:
+`ImportOptions.sheet_kind` (new, section 6), worked out with `check.kind_from_path` and
+`check.is_ppt_lyrics_name`:
 
 | The name and folder say | Hint |
 |---|---|
-| A congregation sheet: `- lyrics (congregation sheet)`, or a plain `- lyrics` beside a `- PPT lyrics` sheet (decision B13) | congregation sheet |
-| `- PPT lyrics` | slide sheet |
-| A plain `- lyrics` in a folder with no `- PPT lyrics` sheet (decision B3: nothing settles it) | none: the importer's own guess |
-| A name `check.kind_from_name` refuses, or any chart name | none |
+| `kind_from_path` gives a congregation lyrics sheet: `- lyrics (congregation sheet)`, or a plain `- lyrics` beside a `- PPT lyrics` sheet (decision B13) | congregation sheet |
+| It gives a slide lyrics sheet and `is_ppt_lyrics_name(name)` is true: `- PPT lyrics` | slide sheet |
+| It gives a slide lyrics sheet otherwise: a plain `- lyrics` in a folder with no `- PPT lyrics` sheet (decision B3: nothing settles it) | none: the importer's own guess |
+| It gives a chart or a combined file, or raises `CheckError` (a name it refuses) | none |
 
 The hint is used only when the file holds no chord lines. The same rule gives the hint for
 a `--words` sheet and for the folder's lyrics sheet below.
@@ -132,8 +159,10 @@ When `<file>` is a chart with words and `--words` is not given, the command look
 folder's lyrics sheet: among `folder_sheets(folder)`, newest first, with each sheet's kind
 from `check.kind_from_path`, the first slide lyrics sheet, else the first congregation
 lyrics sheet. It imports that sheet and prints each line
-`importers.lines_divided_by(chart song, sheet song)` returns. A sheet that cannot be
-imported is passed over with one line (`not compared with <name>: <reason>`). Slides are
+`importers.lines_divided_by(chart song, sheet song)` returns, or `compared with <name>: no
+line divided` when there is none. That import's own notes are not printed. A sheet that
+cannot be imported gets one line (`not compared with <name>: <reason>`), and no other
+sheet is tried. Slides are
 what the report is for, so the slide sheet is preferred; in an older folder that is the
 `PPT lyrics` one.
 
@@ -141,9 +170,10 @@ what the report is for, so the slide sheet is preferred; in an older folder that
 
 A chart whose name carries `large print`, `chorus only`, `short`, `no bridge` or `compact`
 is still imported, since the user named the file, with one warning line: a large print
-chart puts its cut lines into the source, and a partial chart lacks sections. The test is a
-new function in `importers.names`, `passed_over(name: ChartName) -> str | None`, returning
-the reason (`a large print chart: its line cuts go into the source`, `a partial chart: the
+chart puts its cut lines into the source, and a partial chart lacks sections. The words are
+looked for in the note after the key and in the variant note before it (`variant_note`,
+above), in any letter case. The test is a new function in `importers.names`,
+`passed_over(file name, folder name) -> str | None`, returning the reason (`a large print chart: its line cuts go into the source`, `a partial chart: the
 source lacks the sections it leaves out`), so `sheets catalog` can use the same list.
 
 ## 3. `--words`
@@ -166,26 +196,33 @@ Emmanuel case of parent 4.3).
 - Words that do not match stop the run with `merge_words`'s message, which names the
   section and line number and never the words.
 - The notes of the two imports and of the join are printed in three groups, each under the
-  name of the file it is about (section 4, "What is printed").
+  name of the file it is about (section 4, "What is printed"). Each file's `left behind:`
+  line follows its own group. The `key:` line is the chords file's.
 - No round trip is run and no folder lyrics sheet is compared.
 
 ## 4. The round trip, and what is printed
 
 ### The round trip
 
-Run when `<file>` is a Word chart (`.docx` or `.doc`) and `--words` is not given:
+Run when `<file>` is a Word chart (`.docx` or `.doc`), `--words` is not given, and the
+chart is not large print:
 
 1. Build the chart again from the imported song: `compose.numbers_chart(song)` when the
    chart was in numbers, else `compose.keyed_chart(song, compose.chart_keys(song, None))`,
    which is the source's own key or keys.
-2. Write the build into a temporary work folder (`render.process.work_folder`) under the
-   original's name. Nothing is written in the song folder.
-3. `compare.compare_files(reference=<the original>, sheet=<the build>, chart=True,
-   draw=...)`, drawing both with LibreOffice through `commands.drawings.Drawings`, as
-   `sheets check --against` does. For a `.doc` the reference is the converted copy.
-4. Print the result: the summary, the largest move, and the detail lines of
-   `Comparison.notes()`, 12 at most, then `and N more` (the cap `sheets build` uses). The
-   line about `--all` is left out, as in `build`.
+2. Write the build into a temporary work folder (`render.process.work_folder`), in a
+   subfolder of its own, under the compared file's name (the `.docx` name), as
+   `commands.build._rows` does. Nothing is written in the song folder.
+3. `compare.compare_files(reference=<the build>, sheet=<the original>, chart=True,
+   draw=...)`, drawing both with LibreOffice through `commands.drawings.Drawings`. With the
+   original as the sheet, every line number printed is the original's, as in `sheets
+   build`, and a move is how far the original's chord sits from the rebuilt one. For a
+   `.doc` the original is the converted copy.
+4. Print the summary, then the lines of `Comparison.notes()` (each moved chord, then the
+   largest move, then chords and lines only one file has), 12 at most, then `and N more`
+   (the cap `sheets build` uses). The line about `--all` is left out, as in `build`. When a
+   chord or line is added or removed, the legend `added: in your file only; removed: in
+   this build only` comes first.
 
 A round trip that cannot run is said in one line, `round trip: not run: <reason>`, and the
 import goes on: a build `compose` refuses (`ComposeError`), a chart that cannot be compared
@@ -193,17 +230,19 @@ import goes on: a build `compose` refuses (`ComposeError`), a chart that cannot 
 missing or failing (`RenderError`), or the disk (`OSError`). The other cases print the same
 line with their own reason: `a text file has no drawn chart to compare with`, `the source
 has no chords` (a lyrics sheet), `the chords and the words came from two files`
-(`--words`).
+(`--words`), and `a large print chart is laid out at 14 pt, which is not built yet` (a
+chart whose name carries `large print`, by `passed_over`).
 
 The round trip never stops the import and never changes the exit status (decision I5). It
 is a report: a hand-made chart can sit up to half a space from its syllables, so moves of
 up to 2.5 pt are expected there (parent section 5 rule 7), and `sheets check --against` is
-the command whose status says "the same".
+the command whose status says "the same". A hand-made chart's CCLI line nearly always
+shows as `the line changed`, since the build writes the license number from the profile.
 
 ### What is printed
 
-Everything goes to standard output, in this order. Nothing printed holds more of the file
-than a note does (rule 7.1).
+Everything goes to standard output, as `sheets build` prints, in this order. Nothing
+printed holds more of the file than a note does (rule 7.1).
 
 ```text
 Lorem Ipsum/
@@ -229,7 +268,8 @@ Lorem Ipsum/
   chart. A `.doc` adds `, converted from .doc by LibreOffice`. A lyrics sheet whose kind
   came from the hint adds `, by its name`.
 - `sections:` counts the sections of the song; `chords:` counts every chord in it (lead-ins
-  and chord-only lines included, annotations and bars not). A words-only source prints
+  and chord-only lines included; annotations, bars and chords written inside a note such as
+  `intro: [G] [C]` are not). A words-only source prints
   `sections: 4; no chords`.
 - `notes:` lists every `Note` as the importer words it. With none, the line is `notes:
   none`. With `--words` there are three groups, headed `notes on <chords file>:`, `notes on
@@ -238,7 +278,9 @@ Lorem Ipsum/
   `docx_io` gives it, except `tabs`, which a note already covers. With none, the line is
   left out.
 - The passed-over warning of section 2, when there is one, comes right after `read:`.
-- The last line is `<name>: written`.
+- The last line is `<name>: written`. After a write that fails it is the failure's message,
+  then `nothing was written`.
+- `import` comes after `build` in `cli.COMMANDS`, so `sheets --help` lists it there.
 
 Exit status: 0 when the source was written; 1 when the run was refused or the write failed.
 
@@ -279,22 +321,44 @@ last letter, in whole spaces, and the build reads the source that way
 (`compose/chordline.py`: a mark at index `i` past the words is wanted `(i - len(words))`
 spaces after them). The importer (`importers/marks.py`, `pair_line`) measures only the
 first such mark from the last letter. Each later one it measures from the end of the mark
-before it, so the widths of the marks between are lost: `nisi[Am7]  [G/B]` is rebuilt with
-`G/B` one space left of where it was.
+before it, so the widths of the marks between are lost: a chart line with `Am7` at the end
+of the words and `G/B` two spaces after `Am7` is rebuilt with `G/B` one space left of where
+it was.
 
-Corrected rule, for every chord and bar past the words:
+Corrected rule, for every chord, bar and chord-line cue past the words:
 
 - Its index is the end of the words plus its distance from the last letter's right edge to
-  its own left edge, in whole spaces.
-- The count is the nearest whole number of spaces, a half rounding down, as today. The one
-  exception keeps a rebuilt chart exact: a mark that stands no more than the build's
-  minimum gap after the mark before it takes the largest whole count that does not put it
-  right of where it is. The build then pushes it out to its minimum gap, which is where it
-  was. The minimum gaps are the build's own (`placement`): two spaces between the first
-  mark past the words and a chord before it, one space between two marks past the words.
-- A later mark is always at least one character after the mark before it, and a bar at
-  least one space after the words, so order and the bar's own character survive.
+  its own left edge, in whole spaces: the nearest whole count, a half rounding down, as
+  today, and never below zero (a bar: one). The lyric is padded with spaces to each new
+  index, as today, since `chordpro.write` refuses a mark outside the lyric.
+- The one exception keeps a rebuilt chart exact. A mark that stands no more than the
+  build's minimum gap after the mark before it is written as close as the source allows:
+  the first mark past the words takes the largest whole count that does not put it right of
+  where it is; a later mark goes one character after a chord or cue before it, or two after
+  a bar (`[A] [E] | [D]`, the form parent section 5 rule 3 gives for such a run). The build
+  then pushes it out to its minimum gap, which is where it was.
+- The minimum gaps are the build's own (`placement`): two spaces between the first mark
+  past the words and the chord before it, which is a chord or cue over the words, or the
+  line's lead-in chord when nothing else stands before it; one space between two marks past
+  the words. The importer therefore keeps the lead-in chord's right edge as the edge of
+  "the mark before".
+- A later mark is always at least one character after the mark before it, so order
+  survives.
+- A double bar typed `||` is written as two bars, as today; the build draws them one space
+  apart, and the import notes it (`<where>: a double bar is rebuilt as two bars a space
+  apart`).
+- A cue on the chord line past the words (a repeat `x2`, italic text after the last chord)
+  is placed by the same rule. The build prints any annotation past the words at the end of
+  the lyric line, so the import notes it (`<where>: a cue after the last chord moves to the
+  end of the lyric line`).
 - The words and the chords over them are not touched.
+
+Checked on 2026-12-21 with a scratch copy of `pair_line` holding this rule: the Lorem keyed
+and numbers charts came back with no line different (5 each today) and gave back every
+lyric line of `lorem_sample_source.cho`; 4,500 random Lorem lines with one to four marks
+past the words, lead-ins and cues came back exact; without the minimum-gap exception 208
+of 1,500 did not. `compose` never cuts a line in two or moves chords to a chord-only line
+(it reports a wide line and leaves it), so a toolkit-built chart holds neither.
 
 ### An end-of-line cue keeps its caret and its place
 
@@ -302,23 +366,30 @@ Today a cue on the lyric line is sorted in among the chords above it by its posi
 puts a lyric-line position into the chord line's spacing, and its leading `^` is removed.
 Corrected (decision I8):
 
-- An end-of-line cue is written after every chord and bar of its line.
-- Its index is the index of the last chord past the words (or one past the last bar, or the
-  end of the words, whichever is furthest right) plus the number of spaces between the
-  words and the cue on the chart's lyric line. That is the count the build prints back
-  (`compose/chordline.py`, `_lyric_runs`).
+- An end-of-line cue is written after every chord, bar and cue of its line.
+- Its index counts from the furthest right of the end of the words, the last mark past the
+  words (chord or annotation) and one past the last bar, plus the number of spaces between
+  the words and the cue on the chart's lyric line. The build prints that many spaces back,
+  and at least two (`compose/chordline.py`, `_lyric_runs`).
 - It keeps a leading `^`, as it already keeps `}`: `[*^unus ictus]`. The caret points at
   the chord above it, and the build prints an annotation's text as written.
-- A cue on a chord line is unchanged: it goes to the letter under it, without a caret
-  (parent 12.3, the `^one beat` row).
+- A cue on a chord line over the words is unchanged: it goes to the letter under it,
+  without a caret (parent 12.3, the `^one beat` row).
+
+### A key named `C#`
+
+`importers.names.source_key` (section 2) holds the importer's respellings, moved from
+`importers/chart.py` (`_RESPELLED`), and adds `C#`, written `Db`. Today a keyed chart
+named `- C#` cannot be imported at all.
 
 ### A lyrics sheet's kind may be given
 
 `ImportOptions` gets `sheet_kind: SourceKind | None = None`. `read_lyrics_sheet` reads the
 sheet as that kind when it is `SLIDE_SHEET` or `CONGREGATION_SHEET`, and guesses as today
-when it is `None`. When the kind given differs from the guess, one note says so (`read as a
-congregation sheet, as its name says; its blocks and repeat markers look like a slide
-sheet`, or the other way around). Any other value is a `ValueError`.
+when it is `None`. With a kind given, the notes that explain the guess are left out; when
+the kind given differs from the guess, one note says so (`read as a congregation sheet, as
+its name says; its blocks and repeat markers look like a slide sheet`, or the other way
+around). `ImportOptions.__post_init__` raises `ValueError` for any other value.
 
 ## 7. Decisions
 
@@ -327,7 +398,7 @@ sheet`, or the other way around). Any other value is a `ValueError`.
 | I1 | How is the song named? | By the file's path. The song folder is the file's own folder, which must be a song folder under `SONGSHEETS_SONGS` | The parent's command row takes `<file>` and says a file outside a song folder is an error. One path names both the song and the file to read |
 | I2 | Which module holds the command? | `songsheets/commands/import_song.py` (the command) and `songsheets/commands/round_trip.py` (build again and compare) | `import` is a Python keyword. The round trip is its own unit because `sheets catalog` runs it for every folder |
 | I3 | An old `.doc` | Converted to a `.docx` copy by LibreOffice in a temporary folder, then imported; the round trip compares with the copy | Parent 4.5 tested all 19 `.doc` charts this way, and 8 folders have nothing else. `render.convert` already does it. The importer's own refusal of `.doc` stays, for callers that have not converted |
-| I4 | A file in a version subfolder | Refused: `<file>: in a version subfolder of <song>; importing an arrangement is not built yet` | Its source would be an arrangement (`{x_arrangement}`, its own name rules, parent 4.5), which belongs with the catalog conversion. Writing a plain source there would make a file no command reads |
+| I4 | A file in a version subfolder | Refused: `<file>: in a version subfolder of <song>; importing an arrangement is not built yet`. A folder inside a mashup folder is not a version subfolder and gets the general message | Its source would be an arrangement (`{x_arrangement}`, its own name rules, parent 4.5), which belongs with the catalog conversion. Writing a plain source there would make a file no command reads |
 | I5 | Does a round trip with differences stop the import? | No. It is printed; the source is written; exit status 0 | The source never replaces anything and the differences are the report the user wants. A hand-made chart nearly always differs a little. `check --against` is the command with a "same" status |
 | I6 | Is a lyrics sheet or a text file round-tripped? | No | The parent defines the round trip for charts as drawn. A text file has no drawn chart, and a hand-made lyrics sheet rebuilt in blocks of four differs by design |
 | I7 | `--words`: header fields the lyrics sheet lacks | Filled from the chords file, and said | A chart given as the chords file holds the road map and tempo, which a congregation sheet never has. Nothing the words sheet has is replaced |
@@ -335,19 +406,27 @@ sheet`, or the other way around). Any other value is a `ValueError`.
 | I9 | Is the CCLI license number needed? | Yes: `profile.ccli_license()` must be set, or the run is refused | Without it a license number that got past the CCLI line reader could reach the source (rule 7.1a's backstop), and every chart build needs it anyway |
 | I10 | Which lyrics sheet is a chart compared with? | The newest slide sheet, else the newest congregation sheet, kinds by `check.kind_from_path` | The report is about slides (parent 4.1). In an older folder the slide sheet is the `PPT lyrics` one (decision B13) |
 | I11 | Is a large print or partial chart refused? | No: imported with a warning | The user named the file. The catalog passes such charts over because it picks for itself |
-| I12 | Rounding a mark past the words | Nearest whole space, except at the build's minimum gap, where it rounds down | Nearest is the best reading of a hand-made chart. At the minimum gap rounding up would move the rebuilt chord right by up to half a space, and rounding down lets the build's minimum gap restore it exactly |
+| I12 | Rounding a mark past the words | Nearest whole space, except at the build's minimum gap: the first such mark rounds down, a later one is written one character on (two after a bar) | Nearest is the best reading of a hand-made chart. At the minimum gap rounding up would move the rebuilt chord right by up to half a space; the closest form lets the build's minimum gap restore it exactly, and keeps the source form `[A] [E] \| [D]` of parent section 5 rule 3 |
+| I13 | A large print chart's round trip | Not run | `compose` has no large print yet (build step 7), so the rebuild would be a 12 pt chart and nearly every row would differ |
+| I14 | The round trip's direction | The build is the reference and the original the sheet | Line numbers are then the user's file's, as in `sheets build`; the temporary build is gone by the time the report is read |
 
 ## 8. Changes to the parent spec
 
 - **4.1**, the row "Cue at the end of a lyric line": the annotation is written after every
-  chord and bar of the line and keeps a leading `^` or `}`.
+  chord and bar of the line and keeps a leading `^` or `}`. The row "Cue at a point in a
+  chord line, or `^one beat`" says "on a chord line".
+- **2026-12-20 build spec, decision B3**: "the importer keeps its own guess" is narrowed:
+  `sheets import` gives the kind where the name settles it (`ImportOptions.sheet_kind`).
+- **4.5 and decision D20**: an old `.doc` keyed chart's name can set the reference key; a
+  chart with a variant note before the key is not plain.
 - **4.3**, the `sheets import` row: `<file>` is a path; `.doc` is converted; the reference
   key, the kind hint, the lyrics sheet comparison, the passed-over warning and the round
   trip are named; it needs `SONGSHEETS_SONGS` and the license number; a version subfolder is
   refused; exit statuses. The paragraph above the table names `commands.import_song` and
   `commands.round_trip`.
 - **5, rule 8**: the distance of a mark past the words is from the last letter to the
-  mark's own left edge, for every such mark, with the rounding of decision I12.
+  mark's own left edge, for every such mark, with the rounding of decision I12. A cue on
+  the chord line past the words is placed the same way.
 - **6**, the "Round trip" row: built, with `sheets import`.
 - **11**: the plans table row for `sheets import` names its plan and state; the "Next"
   paragraph moves on to the `song-chart` skill.
@@ -372,16 +451,28 @@ test):
 
 - A chord line `Am7  G/B` after the words: both marks at their distance from the last
   letter; the existing tests of a single mark past the words still pass.
-- A run of chords and bars one space apart after the words (`A E | D`): imported, built and
-  imported again gives the same line.
-- A mark at the minimum gap whose nearest count would round up: imported at the lower
-  count, and the rebuilt chord line is the same run for run.
+- A run of chords and bars one space apart after the words (`A E | D`): the source line
+  ends `[A] [E] | [D]`; built and imported again it is the same line.
+- A first mark past the words at the minimum gap whose nearest count would round up:
+  imported at the lower count, and the rebuilt chord line is the same run for run. The same
+  with a lead-in chord as the only chord before it (`[Am7] nisi[D]`).
 - A property test (`hypothesis`): for a Lorem line with one to four chords and bars past
-  the words, at gaps of zero to twelve spaces, building, importing and building again gives
-  the same chord line and lyric line, run for run.
+  the words, at gaps of zero to twelve spaces, with and without a lead-in chord, with and
+  without a wide chord over the last word, and with and without an end-of-line cue:
+  building, importing and building again gives the same chord line and lyric line, run for
+  run.
 - An end-of-line cue with a caret, under chords past the words: imported after them, the
-  caret kept, as many spaces on as the chart has; a brace cue the same; a chord-line cue
-  still loses its caret and goes to its letter.
+  caret kept, as many spaces on as the chart has; one with no chord past the words; one
+  after a bar; a brace cue the same; a chord-line cue over the words still loses its caret
+  and goes to its letter.
+- An italic `x2` on the chord line after the last chord: placed by its distance, and noted
+  as moving to the end of the lyric line. A `||` past the words: two bars and the note.
+- The Lorem keyed and numbers charts built by the toolkit, imported: every lyric line of
+  the song equals the line in `lorem_sample_source.cho`.
+- `source_key`: `Bm` gives D, `G#` gives `Ab`, `C#` gives `Db`, a name that is no key is a
+  `ChordError`; a keyed chart named `- C#` imports with `{key: Db}`.
+- `variant_note`: `Lorem (blues) - G.docx` in `Lorem`, `Forever (Johnson) - G.docx` in
+  `Forever (Johnson)`, and a name with no parentheses.
 - The Lorem sample source built as a keyed chart, a numbers chart and (with the key-change
   source of `tests/integration/test_command_build_rendered.py`) a key-change chart; each
   imported and built again: the second build is the same document as the first, run for
@@ -389,8 +480,8 @@ test):
 - `ImportOptions.sheet_kind`: a sheet the guess reads as a slide sheet, given as a
   congregation sheet, has each block as its own verse, no road map, and the note; the
   reverse; `None` is today's behavior; a chart kind is a `ValueError`.
-- `importers.names.passed_over`: each of the five notes, in any letter case, and plain
-  names.
+- `importers.names.passed_over`: each of the five notes, in any letter case, after the key
+  and before it (`Lorem (large print) - G.docx`), and plain names.
 
 **The command** (`tests/unit/test_command_import.py`, on a Lorem Songs folder in
 `tmp_path`):
@@ -406,26 +497,39 @@ test):
   and a folder in a container folder work the same way.
 - A folder whose source has words, with `--as`: the second file is written, the source's
   bytes are unchanged, and the new file holds no `{x_arrangement}`.
-- The reference key: the newest plain keyed chart's key; `- Bm` gives D; `- D,E` gives D; a
-  chart with a note is not used; no keyed chart gives C; a keyed chart ignores it. The
-  `key:` line for each.
+- The reference key: the newest plain keyed chart's key; `- Bm` gives D; `- G#` gives `Ab`;
+  `- D,E` gives D; a `.doc` keyed chart counts; a chart with a note after the key or a
+  variant note before it is not used; a chart whose key cannot be read is passed over with
+  its line and the next is used; no keyed chart gives C; a keyed chart ignores it. The
+  `key:` line for each, and for a words-only source.
 - The kind hint: a plain `- lyrics` beside a `- PPT lyrics` sheet is read as a congregation
   sheet; a `- PPT lyrics` sheet as a slide sheet; a plain `- lyrics` alone by the guess.
 - The folder's lyrics sheet: a chart with a packed line beside a slide sheet that divides
-  it prints the line's place; the slide sheet is preferred to a newer congregation sheet;
-  a sheet that cannot be imported prints `not compared with`.
+  it prints the line's place; one that divides none prints `no line divided`; the slide
+  sheet is preferred to a newer congregation sheet; a sheet that cannot be imported prints
+  `not compared with`.
 - `--words`: the Emmanuel shape (short fragments in a text file, longer lines on the sheet)
   writes the merged source; words that do not match are refused by section and line number;
   a `<file>` with no chords and a `--words` file with chords are each refused; a header
   field the sheet lacks is filled and said; three note groups are printed.
 - The round trip with the font-width drawing: a toolkit-built chart prints `the same` and
   no moved chord; a chart with one chord moved by one fine space prints that chord and no
-  other (parent 12.3); a chart with a page footer, and a draw that raises `RenderError`,
-  each print `round trip: not run:` and the source is still written with status 0; a text
-  file, a lyrics sheet and `--words` print their own reasons.
+  other, by the original's line number, with status 0 (parent 12.3); a chart with a line
+  the build lacks prints the legend; a chart with a page footer, and a draw that raises
+  `RenderError`, each print `round trip: not run:` and the source is still written with
+  status 0; a text file, a lyrics sheet, `--words` and a large print chart print their own
+  reasons.
+- A `.doc` whose conversion fails (the converter made to raise `RenderError`, and
+  `OSError`): refused, naming the `.doc`; nothing written. One that converts (the converter
+  stood in for by a copy of a `.docx` fixture): `read:` says `converted from .doc by
+  LibreOffice`.
+- The `read:` line for each kind (`in numbers`, `by its name`), the `sections:` and
+  `chords:` counts (a chord inside an intro note is not counted), and `left behind:` with
+  and without counts.
 - A chart named `(large print)` and one named `chorus only` print the warning and are
   imported.
-- A write that fails (`files.write_new` made to raise) exits 1 and leaves no file.
+- A write that fails (`files.write_new` made to raise) exits 1, prints `nothing was
+  written` and leaves no file.
 - What is printed: every line of every case above holds no more than the first two words of
   any line of its fixture (rule 7.1), tested as the other commands test it.
 - `sheets --help` lists `import`; `cli.COMMANDS` holds it.
@@ -438,8 +542,9 @@ test):
 - A toolkit-built chart with one chord moved right by one 8 pt space (about 2.2 pt): the
   round trip lists that chord with its move and no other.
 - The two hand-made samples (`lorem-sample-numbers.docx`, `lorem-sample-keyed.docx`, copied
-  in as `Lorem Ipsum - #.docx` and `Lorem Ipsum - G.docx`): every chord the round trip
-  lists is more than 0.8 pt from the sample, and every move is at most 2.5 pt. A chord
+  in as `Lorem Ipsum - #.docx` and `Lorem Ipsum - G.docx`): the largest move is at most
+  2.5 pt, and the CCLI line is the only line reported as changed (the build writes the
+  profile's license number). A chord
   measured further than that is not accepted silently: the plan's acceptance task finds the
   cause, and either fixes it or pins the chord by name with its measured distance and the
   cause, as parent 12.4 does for the chords of decisions B2 and B12.

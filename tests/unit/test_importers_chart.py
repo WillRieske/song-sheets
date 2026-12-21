@@ -315,6 +315,29 @@ class TestReadChart:
         assert result.song.key == "Ab"
         assert (NoteKind.CHANGED, "reference key Ab, from G#") in notes_of(result)
 
+    def test_a_c_sharp_key_in_the_name_is_respelled_and_noted(self) -> None:
+        """When the file name gives the key C#, read_chart should respell it as Db.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            title("Lorem"),
+            roadmap("V1"),
+            spacer(),
+            label("Verse 1"),
+            chords("Lorem", {0: "Db"}),
+            lyric("Lorem"),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - C#.docx")
+
+        # Assert
+        assert result.song.key == "Db"
+        assert (NoteKind.CHANGED, "reference key Db, from C#") in notes_of(result)
+
     def test_a_lowercase_key_line_falls_back_to_the_file_name(self) -> None:
         """When the ``Key:`` line holds a lowercase letter, read_chart should use the name's key.
 

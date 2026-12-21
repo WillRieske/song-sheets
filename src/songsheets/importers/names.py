@@ -98,3 +98,70 @@ def same_key(first: str, second: str) -> bool:
     except ChordError:
         return first == second
     return len({"F#" if major == "Gb" else major for major in majors}) == 1
+
+
+# A sharp or flat major key the house list spells another way (``G#`` is ``Ab``).
+_RESPELLED = {
+    "G#": "Ab",
+    "D#": "Eb",
+    "A#": "Bb",
+    "C#": "Db",
+    "Cb": "B",
+    "E#": "F",
+    "B#": "C",
+    "Fb": "E",
+}
+_LARGE_PRINT = "large print"
+_PARTIAL = ("chorus only", "short", "no bridge", "compact")
+_BEFORE_KEY = re.compile(r"\(([^()]*)\)\s*$")
+
+
+def source_key(written: str) -> tuple[str, bool]:
+    """Return the key a song source holds for a written key, and whether it was changed.
+
+    A minor key gives its relative major (``Bm`` gives ``("D", True)``); a major key the
+    house list spells another way is respelled (``G#`` gives ``("Ab", True)``).
+
+    Raises:
+        ChordError: ``written`` is not a key.
+
+    """
+    try:
+        return major_key(written)
+    except ChordError:
+        if written not in _RESPELLED:
+            raise
+        return _RESPELLED[written], True
+
+
+def variant_note(file_name: str, folder_name: str) -> str | None:
+    """Return the note in parentheses just before a chart name's `` - <key>`` part.
+
+    ``Lorem (blues) - G.docx`` in the folder ``Lorem`` gives ``blues``. Parentheses that are
+    part of the folder's own name are no note (``Forever (Johnson) - G.docx`` in
+    ``Forever (Johnson)``); the folder's name is compared without regard to letter case.
+    """
+    stem = _SEPARATOR.sub(" - ", PurePath(file_name).stem)
+    head, separator, _ = stem.rpartition(" - ")
+    if not separator or head.strip().casefold() == folder_name.strip().casefold():
+        return None
+    found = _BEFORE_KEY.search(head)
+    return found[1].strip() or None if found else None
+
+
+def passed_over(file_name: str, folder_name: str) -> str | None:
+    """Return why the catalog conversion passes a chart over, or None (spec section 4.5).
+
+    A large print chart would put its cut lines into the source; a partial chart lacks
+    sections. The words are looked for in the note after the key and in the variant note
+    before it, in any letter case.
+    """
+    name = read_chart_name(file_name)
+    notes = " ".join(
+        note for note in (name.note if name else None, variant_note(file_name, folder_name)) if note
+    ).casefold()
+    if _LARGE_PRINT in notes:
+        return "a large print chart: its line cuts go into the source"
+    if any(re.search(rf"\b{re.escape(word)}\b", notes) for word in _PARTIAL):
+        return "a partial chart: the source lacks the sections it leaves out"
+    return None

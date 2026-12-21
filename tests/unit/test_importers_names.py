@@ -3,7 +3,15 @@
 import pytest
 
 from songsheets.chords import ChordError
-from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key
+from songsheets.importers.names import (
+    ChartName,
+    major_key,
+    passed_over,
+    read_chart_name,
+    same_key,
+    source_key,
+    variant_note,
+)
 
 EN = chr(0x2013)
 EM = chr(0x2014)
@@ -152,3 +160,127 @@ class TestSameKey:
 
         # Assert
         assert found is expected
+
+
+class TestSourceKey:
+    """Tests of :func:`songsheets.importers.names.source_key`."""
+
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [
+            ("G", ("G", False)),
+            ("Bm", ("D", True)),
+            ("G#", ("Ab", True)),
+            ("C#", ("Db", True)),
+            ("Fb", ("E", True)),
+        ],
+    )
+    def test_a_written_key_gives_the_key_a_source_holds(
+        self, written: str, expected: tuple[str, bool]
+    ) -> None:
+        """When a key is written on a chart, source_key should give the source's key for it.
+
+        Function under test: :func:`songsheets.importers.names.source_key`
+        """
+        assert source_key(written) == expected
+
+    def test_a_name_that_is_no_key_is_refused(self) -> None:
+        """When the text is no key, source_key should raise ChordError.
+
+        Function under test: :func:`songsheets.importers.names.source_key`
+        """
+        with pytest.raises(ChordError):
+            source_key("H")
+
+
+class TestVariantNote:
+    """Tests of :func:`songsheets.importers.names.variant_note`."""
+
+    @pytest.mark.parametrize(
+        ("file_name", "folder_name", "expected"),
+        [
+            ("Lorem (blues) - G.docx", "Lorem", "blues"),
+            ("Lorem (Large Print) - #.docx", "Lorem", "Large Print"),
+        ],
+    )
+    def test_a_note_before_the_key_is_given(
+        self, file_name: str, folder_name: str, expected: str
+    ) -> None:
+        """When a name has parentheses before its key, variant_note should give their text.
+
+        Function under test: :func:`songsheets.importers.names.variant_note`
+        """
+        assert variant_note(file_name, folder_name) == expected
+
+    @pytest.mark.parametrize(
+        ("file_name", "folder_name"),
+        [
+            ("Forever (Johnson) - G.docx", "Forever (Johnson)"),
+            ("Forever (Johnson) - G.docx", "FOREVER (johnson)"),
+            ("Lorem - G.docx", "Lorem"),
+            ("Lorem.docx", "Lorem"),
+        ],
+    )
+    def test_a_name_without_a_note_gives_none(self, file_name: str, folder_name: str) -> None:
+        """When a name has no note of its own, variant_note should give None.
+
+        Function under test: :func:`songsheets.importers.names.variant_note`
+        """
+        assert variant_note(file_name, folder_name) is None
+
+
+class TestPassedOver:
+    """Tests of :func:`songsheets.importers.names.passed_over`."""
+
+    @pytest.mark.parametrize(
+        "file_name",
+        [
+            "Lorem - G (large print).docx",
+            "Lorem - G (LARGE PRINT).docx",
+            "Lorem (large print) - G.docx",
+        ],
+    )
+    def test_a_large_print_chart_is_passed_over(self, file_name: str) -> None:
+        """When a chart is large print, passed_over should say its cuts go into the source.
+
+        Function under test: :func:`songsheets.importers.names.passed_over`
+        """
+        assert (
+            passed_over(file_name, "Lorem")
+            == "a large print chart: its line cuts go into the source"
+        )
+
+    @pytest.mark.parametrize(
+        "file_name",
+        [
+            "Lorem - # chorus only.docx",
+            "Lorem - G short.docx",
+            "Lorem - G (no bridge).docx",
+            "Lorem - C compact.docx",
+        ],
+    )
+    def test_a_partial_chart_is_passed_over(self, file_name: str) -> None:
+        """When a chart leaves out sections, passed_over should say the source lacks them.
+
+        Function under test: :func:`songsheets.importers.names.passed_over`
+        """
+        assert (
+            passed_over(file_name, "Lorem")
+            == "a partial chart: the source lacks the sections it leaves out"
+        )
+
+    @pytest.mark.parametrize(
+        "file_name",
+        [
+            "Lorem - G.docx",
+            "Lorem - C alt. 2.docx",
+            "Lorem - Bb (C capo 3).docx",
+            "Lorem - lyrics.docx",
+        ],
+    )
+    def test_any_other_chart_is_not_passed_over(self, file_name: str) -> None:
+        """When a chart is neither large print nor partial, passed_over should give None.
+
+        Function under test: :func:`songsheets.importers.names.passed_over`
+        """
+        assert passed_over(file_name, "Lorem") is None

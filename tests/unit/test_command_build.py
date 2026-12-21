@@ -653,6 +653,7 @@ class TestPlanSheetsOlderFolder:
         """
         # Arrange
         folder = sample_songs / SONG
+        # Empty files are enough: only the names are read.
         (folder / f"{SONG} - PPT lyrics.docx").write_bytes(b"")
         (folder / f"{SONG} - lyrics.docx").write_bytes(b"")
 
@@ -671,7 +672,7 @@ class TestPlanSheetsOlderFolder:
 
         Function under test: :func:`songsheets.commands.build.plan_sheets`
         """
-        # Arrange
+        # Arrange (an empty file is enough: only the name is read)
         (sample_songs / SONG / f"{SONG} -  PPT Lyrics.docx").write_bytes(b"")
 
         # Act

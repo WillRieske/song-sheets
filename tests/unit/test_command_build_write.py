@@ -1359,12 +1359,13 @@ CONGREGATION = f"{SONG} - lyrics (congregation sheet).docx"
 
 
 def sheet_bytes(sample_songs: Path, **options: object) -> bytes:
-    """Return the bytes ``build`` writes for the one lyrics sheet asked, leaving no file."""
+    """Build the one lyrics sheet asked, return its bytes and delete the file it wrote.
+
+    ``congregation=True`` reads ``CONGREGATION``; otherwise the sheet is ``LYRICS``.
+    """
     build(sample_songs, **options)
-    names = [LYRICS, CONGREGATION]
-    written = next(
-        sample_songs / SONG / name for name in names if (sample_songs / SONG / name).exists()
-    )
+    name = CONGREGATION if options.get("congregation") else LYRICS
+    written = sample_songs / SONG / name
     data = written.read_bytes()
     written.unlink()
     return data
@@ -1503,3 +1504,47 @@ class TestOlderFolders:
         assert sorted(path.name for path in folder.glob("*.docx")) == [name]
         (backup,) = (folder / "_backups").iterdir()
         assert backup.read_bytes() == congregation
+
+    def test_a_different_plain_file_stops_a_congregation_build(self, sample_songs: Path) -> None:
+        """When the plain lyrics file differs, run_build should propose its (new) name only.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        self.older_folder(sample_songs, slide=slide, plain=slide)
+        before = folder_state(sample_songs)
+
+        # Act
+        code, said = build(sample_songs, congregation=True)
+
+        # Assert
+        assert code == 1
+        assert any(line.startswith(f"  {LYRICS}: the existing file differs") for line in said)
+        assert f'    to write this build beside it: --as "{SONG} - lyrics (new).docx"' in said
+        assert said[-1] == "nothing was written"
+        assert folder_state(sample_songs) == before
+
+    def test_a_folder_that_cannot_be_listed_for_the_target_stops_the_run(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When lyrics_target cannot list the folder, run_build should refuse, writing nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        self.older_folder(sample_songs, slide=slide, plain=None)
+
+        def failing(folder: Path, *_: object, **__: object) -> Path:
+            raise PermissionError(13, "Permission denied", str(folder))
+
+        monkeypatch.setattr(build_module, "lyrics_target", failing)
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError, match="the folder cannot be listed: Permission denied"):
+            build(sample_songs, lyrics=True)
+
+        # Assert
+        assert folder_state(sample_songs) == before

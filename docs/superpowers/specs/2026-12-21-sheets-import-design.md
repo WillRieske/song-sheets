@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 
-**Status:** approved for planning under `/one-shot`, 2026-12-21 (spec review applied)
+**Status:** plan written (`2026-12-21-sheets-import.md`)
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 4.5, 5 rule 8,
 6, 7.2, 11, 12.3, 12.4, 14). It follows the decisions of `2026-12-20-sheets-build-design.md`
@@ -387,9 +387,11 @@ named `- C#` cannot be imported at all.
 `ImportOptions` gets `sheet_kind: SourceKind | None = None`. `read_lyrics_sheet` reads the
 sheet as that kind when it is `SLIDE_SHEET` or `CONGREGATION_SHEET`, and guesses as today
 when it is `None`. With a kind given, the notes that explain the guess are left out; when
-the kind given differs from the guess, one note says so (`read as a congregation sheet, as
-its name says; its blocks and repeat markers look like a slide sheet`, or the other way
-around). `ImportOptions.__post_init__` raises `ValueError` for any other value.
+the kind given differs from the guess, one note says so (`read as a congregation lyrics
+sheet, as its name says; its blocks and repeat markers look like a slide sheet`, and the
+reverse, `read as a slide lyrics sheet, as its name says; it has no repeat markers and a
+block longer than a slide`). `ImportOptions.__post_init__` raises `ValueError` for any
+other value.
 
 ## 7. Decisions
 
@@ -513,7 +515,7 @@ test):
   a `<file>` with no chords and a `--words` file with chords are each refused; a header
   field the sheet lacks is filled and said; three note groups are printed.
 - The round trip with the font-width drawing: a toolkit-built chart prints `the same` and
-  no moved chord; a chart with one chord moved by one fine space prints that chord and no
+  no moved chord; a chart with one chord moved by one 12 pt space prints that chord and no
   other, by the original's line number, with status 0 (parent 12.3); a chart with a line
   the build lacks prints the legend; a chart with a page footer, and a draw that raises
   `RenderError`, each print `round trip: not run:` and the source is still written with
@@ -539,7 +541,7 @@ test):
 - The Lorem keyed, numbers and key-change charts built by the toolkit, each imported with
   `sheets import` in a Lorem Songs folder: the round trip prints a largest move of 0.00 pt
   and lists no chord (parent 12.3).
-- A toolkit-built chart with one chord moved right by one 8 pt space (about 2.2 pt): the
+- A toolkit-built chart with one chord moved right by one 12 pt space (3.34 pt): the
   round trip lists that chord with its move and no other.
 - The two hand-made samples (`lorem-sample-numbers.docx`, `lorem-sample-keyed.docx`, copied
   in as `Lorem Ipsum - #.docx` and `Lorem Ipsum - G.docx`): the largest move is at most

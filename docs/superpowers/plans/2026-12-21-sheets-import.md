@@ -13,9 +13,9 @@ lyrics sheet kind hint in `ImportOptions`). Then two command modules:
 `commands/import_song.py` is the command (checks, what the folder adds, reading, printing,
 writing). Rendered acceptance tests and the documentation close the plan.
 
-**Task order:** 1 to 8 in order. Task 4 needs nothing from Tasks 1 to 3 but its rendered
-results do (Task 7). Task 5 needs Tasks 1 and 3. Task 6 needs Tasks 4 and 5. Task 7 needs
-Tasks 2 and 6. Task 8 documents what Task 7 measured.
+**Task order:** 1 to 8 in order. Task 4's tests need Task 2 (a toolkit-built chart comes
+back the same only with it). Task 5 needs Tasks 1 and 3. Task 6 needs Tasks 4 and 5.
+Task 7 needs Tasks 2 and 6. Task 8 documents what Task 7 measured.
 
 **Tech Stack:** Python 3.12, uv, pytest (xdist groups, testmon, hypothesis), ruff, mypy,
 import-linter; LibreOffice and Ghostscript for the render tests.
@@ -90,6 +90,7 @@ and stage what it changed.
 | `src/songsheets/commands/import_song.py` | create | the `import` command |
 | `src/songsheets/cli.py` | modify | register the command after `build` |
 | `tests/unit/test_importers_names.py`, `test_importers_chart.py`, `test_importers_marks.py`, `test_importers_lyrics_sheet.py`, `test_importers_result.py`, `test_importers.py` | modify | the importer changes |
+| `tests/import_helpers.py` | create | `OPTIONS` and `write_built`, shared by the import tests |
 | `tests/unit/test_importers_round_trip.py` | create | build, import, build again (font widths) |
 | `tests/unit/test_command_round_trip.py`, `tests/unit/test_command_import.py`, `tests/unit/test_command_import_run.py` | create | the command |
 | `tests/integration/test_command_import_rendered.py` | create | drawn by LibreOffice |
@@ -247,9 +248,9 @@ def passed_over(file_name: str, folder_name: str) -> str | None:
     return None
 ```
 
-In `chart.py` delete `_RESPELLED`, import `source_key` from `names`, and replace the
-`try: key, minor = major_key(written) ... key, minor = _RESPELLED[written], True` block
-of `_reference_key` with:
+In `chart.py` delete `_RESPELLED`, import `source_key` from `names`, and replace lines
+178-187 of `chart.py` (from `try:` through the final `return key, f"{key}, from {origin}"`)
+with:
 
 ```python
     try:
@@ -262,7 +263,7 @@ of `_reference_key` with:
     return key, f"{key}, from {origin}"
 ```
 
-Remove the `major_key` import from `chart.py` if nothing else there uses it.
+Keep the `major_key` import: the key-change path (about line 242) still uses it.
 
 - [ ] **Step 4: Run the tests and the checks**
 
@@ -286,9 +287,10 @@ git commit -m "feat: importers read a C# key, variant notes and passed-over char
 **Files:**
 
 - Modify: `src/songsheets/importers/marks.py` (`pair_line`, lines 193-263; the module
-docstring; `_annotation`)
+docstring)
 
 - Test: `tests/unit/test_importers_marks.py`
+- Modify: `tests/unit/test_importers.py`
 - Create: `tests/unit/test_importers_round_trip.py`
 
 **Interfaces:**
@@ -316,7 +318,8 @@ The model:
 
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
-        # Arrange: Am ends the words' column 5; D starts 6 columns past the last letter.
+        # Arrange: Am starts at column 5, the last letter's right edge; D starts 6
+        # columns past the last letter.
         chord_line = styled("G    Am    D", [BOLD] * 12)
         lyric = styled("Lorem", [PLAIN] * 5, number=2)
 
@@ -334,21 +337,21 @@ ChordPro text from `chordpro.write` or as `Line` fields):
 - `"G    A E | D"` over `"Lorem"`: A starts at the last letter's right edge, the rest one
   space apart. Expected lyric `"Lorem  | "` and chords `A` at 5, `E` at 6, `D` at 9: the
   run form `[A] [E] | [D]`.
-- First mark at the minimum gap, where the nearest count would round up. Build both
-  lines as `SourceLine` values by hand (`space=1000`, `allowance=800`): the lyric
-  `"Lorem"` with `xs` 0, 1000, ... 5000; a chord line whose `G` token spans 0 to 4600 and
-  whose `D` token starts at 6600. `D` is exactly two spaces after `G` ends and 1.6 spaces
-  past the last letter: the nearest count is 2, the rule gives 1. Assert `D` at index 6.
-- The same with a lead-in chord as the only chord before it, with the widths of
-  `[Am7] nisi[D]` as the build draws it (`space=3336`): the lyric `"  nisi"` with its
-  first letter at 6672 and its last letter's right edge at 24672; a chord line whose
-  first token spans 0 to 23669 (the lead-in) and whose `D` starts at 30341. `D` is two
-  spaces after the lead-in and 1.70 spaces past the last letter. Assert the lead-in is
-  `ChordMark(0, "Am7")` and `D` is at index `len("nisi") + 1`.
+- Case A, first mark at the minimum gap, where the nearest count would round up. Build
+  both lines as `SourceLine` values by hand: the lyric
+  `SourceLine(2, "Lorem", tuple(range(0, 6000, 1000)), (PLAIN,) * 5, 1000, 800)` and the
+  chords `SourceLine(1, "G D", (0, 4600, 6600, 7300), (BOLD,) * 3, 1000, 800)`. `D` is
+  exactly two spaces after `G` ends and 1.6 spaces past the last letter: the nearest
+  count is 2, the rule gives 1. Assert `D` at index 6.
+- Case B, the same with a lead-in chord as the only chord before it, with the widths of
+  `[Am7] nisi[D]` as the build draws it: the lyric
+  `SourceLine(2, "  nisi", (0, 3336, 6672, 11172, 15672, 20172, 24672), (PLAIN,) * 6, 3336, 800)`
+  and the chords
+  `SourceLine(1, "Am7 D", (0, 8000, 16000, 23669, 30341, 31000), (BOLD,) * 5, 3336, 800)`.
+  `D` is two spaces after the lead-in and 1.70 spaces past the last letter. Assert the
+  lead-in is `ChordMark(0, "Am7")` and `D` is at index 5.
 - A mark not at the minimum gap keeps the nearest count: `"G          D"` (D ten units
   after G ends) over `"Lorem"`: D at index 5 + 6.
-- A bar past the words is at least one space after them: `"G    |"` over `"Lorem"`
-  gives lyric `"Lorem |"`.
 - A `||` past the words: lyric ends `"||"` and one note
   `changed: Verse 1, line 1: a double bar is rebuilt as two bars a space apart`.
 - An italic `x2` on the chord line after the last chord past the words: an annotation
@@ -361,10 +364,13 @@ ChordPro text from `chordpro.write` or as `Line` fields):
   `"Lorem ipsum   ^unus ictus"`: `ChordMark(14, "^unus ictus", annotation=True)`.
 - End-of-line cue after a bar: chord line `"G     |"`, lyric `"Lorem  ^unus"`: the cue's
   index is the bar's index + 1 + 2.
-- A brace cue: `"Lorem ipsum  } last time x3"` keeps `} last time x3` and its two spaces.
 - A caret cue on the chord line over the words is unchanged (the existing test
   `test_a_pointing_cue_on_the_chord_line_goes_to_the_letter_under_its_caret` passes
   untouched).
+
+The existing tests `test_a_bar_at_the_end_of_the_words_follows_a_space` and
+`test_a_repeat_brace_is_an_annotation_at_the_end` cover a bar and a brace cue and pass
+untouched.
 
 Update the existing tests whose expectation the spec changes, and no others:
 `test_a_pointing_cue_goes_to_the_letter_under_its_caret` now expects
@@ -372,6 +378,11 @@ Update the existing tests whose expectation the spec changes, and no others:
 `test_an_end_of_line_cue_keeps_its_caret_and_its_spaces` and fix its docstring). If
 another existing test fails after Step 3, read it against spec section 6: change it only
 if the spec changes what it asserts, and list each such test in your report.
+
+In `tests/unit/test_importers.py`, `TestImportFile::test_the_numbers_sample` (about line
+157) expects the old placing of the cue among the chords. Change its expected line to
+`"[G]lorem[Am] | [Em]            [C]    [*^unus ictus]\n"` (12 spaces between `[Em]` and
+`[C]`), notes still `()`.
 
 Create `tests/unit/test_importers_round_trip.py`:
 
@@ -646,11 +657,11 @@ only what the spec changes; report each). Then the checks of Global Constraints.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/songsheets/importers/marks.py tests/unit/test_importers_marks.py tests/unit/test_importers_round_trip.py
+git add src/songsheets/importers/marks.py tests/unit/test_importers_marks.py tests/unit/test_importers.py tests/unit/test_importers_round_trip.py
 ```
 
 ```bash
-git commit -m "fix: imported marks past the words keep their distance from the last letter" -- src/songsheets/importers/marks.py tests/unit/test_importers_marks.py tests/unit/test_importers_round_trip.py
+git commit -m "fix: imported marks past the words keep their distance from the last letter" -- src/songsheets/importers/marks.py tests/unit/test_importers_marks.py tests/unit/test_importers.py tests/unit/test_importers_round_trip.py
 ```
 
 (Add any other test file Step 4 made you change to both commands.)
@@ -782,6 +793,7 @@ git commit -m "feat: a lyrics sheet can be imported as the kind its name gives" 
 - Modify: `src/songsheets/commands/build.py` (`_MAX_DIFFERENCES` becomes `MAX_DIFFERENCES`,
 `_LEGEND` becomes `LEGEND`, at their definitions and every use)
 
+- Create: `tests/import_helpers.py`
 - Test: `tests/unit/test_command_round_trip.py`
 
 **Interfaces:**
@@ -816,10 +828,39 @@ name>`(or`a keyed chart`), or`round trip: not run: <reason>`.`lines` are uninden
 
 - [ ] **Step 1: Write the failing tests** in `tests/unit/test_command_round_trip.py`. Draw
 with `tests.build_tree.font_width_draw`. Set the license variable as
-`tests/unit/test_importers_round_trip.py` does. Helper: build a chart from
-`FIXTURES / "lorem_sample_source.cho"` with `compose`, write it into `tmp_path` as
-`Lorem Ipsum - G.docx` or `- #.docx`, import it with `importers.import_file(path,
-ImportOptions(numbers_key="G", ccli_license=LICENSE))`.
+`tests/unit/test_importers_round_trip.py` does. `OPTIONS` and `write_built` come from
+`tests.import_helpers`, which the command tests of Tasks 4, 6 and 7 share. Create
+`tests/import_helpers.py` with:
+
+```python
+"""Helpers the `sheets import` tests share: a toolkit-built Lorem chart and import options."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from songsheets import chordpro, compose
+from songsheets.docx_io import to_bytes
+from songsheets.importers import ImportOptions
+from tests.build_tree import SAMPLE_SOURCE
+from tests.compose_helpers import LICENSE
+
+OPTIONS = ImportOptions(numbers_key="G", ccli_license=LICENSE)
+
+
+def write_built(folder: Path, *, numbers: bool) -> Path:
+    """Write the toolkit's chart of the Lorem sample source into ``folder``; return its path."""
+    song = chordpro.read(SAMPLE_SOURCE.read_text(encoding="utf-8"))
+    if numbers:
+        built = compose.numbers_chart(song)
+    else:
+        built = compose.keyed_chart(song, compose.chart_keys(song, None))
+    path = folder / ("Lorem Ipsum - #.docx" if numbers else "Lorem Ipsum - G.docx")
+    path.write_bytes(to_bytes(built.document))
+    return path
+```
+
+Import a written chart with `importers.import_file(path, OPTIONS)`.
 
 The model:
 
@@ -831,7 +872,7 @@ class TestRoundTrip:
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
         """
         # Arrange
-        chart = built_chart(tmp_path, numbers=False)
+        chart = write_built(tmp_path, numbers=False)
         imported = import_file(chart, OPTIONS)
 
         # Act
@@ -848,11 +889,14 @@ class TestRoundTrip:
 Cases:
 
 - the numbers chart: heading says `a numbers chart`, lines as above;
-- a chart with its last chord moved by one fine space
-  (`tests.compare_helpers.last_chord_moved(source, target, fine=True)`; read its
-  docstring for what it moves): `lines[0] == "1 chord moved"`, exactly one line holds
-  `moved`, and that line starts `line` with the original's line number (compare with
-  `result.comparison.moved[0].place`), then `largest move: ...`;
+- `last_chord_moved(chart, target)` (`tests.compare_helpers`; no `fine`; it works on a
+  keyed chart built from the sample only): `result.lines == ("1 chord moved",
+  "line 7 (Lorem ipsum): C moved 3.34 pt right", "largest move: 3.34 pt")` and
+  `result.comparison.moved[0].place == "line 7 (Lorem ipsum)"`;
+- `last_chord_moved(chart, target, fine=True)` (a 2 pt space, 0.56 pt, under the 0.8 pt
+  allowance): `result.lines == ("the same", "largest move: 0.56 pt")`; no line ends
+  `--all lists them`, although `Comparison.notes()` holds such a line. This is the case
+  that tests the filter;
 - a chart with a line the build lacks (append a lyric line to the written chart with
   `tests/chart_helpers.py` or by editing the `Document` and writing it with `to_bytes`):
   `lines[1] == LEGEND`;
@@ -860,12 +904,11 @@ Cases:
   source, then compare against an import of a different Lorem source by passing an
   `Imported` whose song has other words): the lines end `and N more` and hold 12 detail
   lines between the summary (and legend) and it;
-- no line of `lines` ends `--all lists them`;
 - `ComposeError` (an `Imported` whose song has `key=None` and chords): heading starts
   `round trip: not run:`, `lines == ()`, `comparison is None`;
 - a chart with a page footer (`CompareError`; find how
   `tests/unit/test_command_build_write.py` makes one), a `draw` that raises
-  `render.RenderFailedError("stopped")`, and a `draw` that raises `OSError("disk")`: each
+  `render.RenderError("stopped")`, and a `draw` that raises `OSError("disk")`: each
   `not run:` with the error's text;
 - `not_run("a text file has no drawn chart to compare with").heading ==
   "round trip: not run: a text file has no drawn chart to compare with"`;
@@ -981,11 +1024,11 @@ Expected: PASS. Then the checks of Global Constraints.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/unit/test_command_round_trip.py
+git add src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/import_helpers.py tests/unit/test_command_round_trip.py
 ```
 
 ```bash
-git commit -m "feat: the round trip builds an imported chart again and compares it" -- src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/unit/test_command_round_trip.py
+git commit -m "feat: the round trip builds an imported chart again and compares it" -- src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/import_helpers.py tests/unit/test_command_round_trip.py
 ```
 
 ---
@@ -1032,12 +1075,22 @@ def folder_lyrics_sheet(folder: Path) -> Path | None: ...                 # OSEr
 
 `reference_key` returns `(key as written, chart file name)` of the newest plain keyed
 chart whose key `source_key` accepts, or `None`; it echoes
-`not used for the key: <name>: <reason>` for each chart it passes over.
+`not used for the key: <name>: <reason>` for each chart it passes over, given unindented
+(the caller indents it).
 
 - [ ] **Step 1: Write the failing tests** in `tests/unit/test_command_import.py`. Fixture:
-`songs = make_songs_tree(tmp_path)` (`tests/service_tree.py`: every song folder there
+the test file defines the fixture (`tests/service_tree.py`: every song folder there
 already has a source; delete `Lorem Ipsum/Lorem Ipsum.cho` where a test needs a folder
-with none). Put charts in folders with `tests.docx_helpers.copy_sample(folder, name,
+with none):
+
+```python
+@pytest.fixture
+def songs(tmp_path: Path) -> Path:
+    """A Lorem Songs folder; every song folder in it has a source."""
+    return make_songs_tree(tmp_path)
+```
+
+Put charts in folders with `tests.docx_helpers.copy_sample(folder, name,
 sample)`(`sample`is`"keyed"`,`"numbers"`,`"lyrics"`,`"congregation"`; read the
 helper). Set a file's saved time with `os.utime(path, (stamp, stamp))`.
 
@@ -1094,11 +1147,12 @@ Cases for `plain_keyed_charts` and `reference_key`:
 - `- Bm.docx` only: `("Bm", ...)`; `- D,E.docx`: `("D", ...)`; a `- G.doc`: counts;
 - `- G (large print).docx`, `- C alt. 2.docx`, `Lorem Ipsum (blues) - G.docx`, `- #.docx`
   and `~$rem Ipsum - G.docx`: none is used; with only these, `None`;
-- a newest plain keyed chart whose key `source_key` refuses, with `- G.docx` older:
-  `("G", "Lorem Ipsum - G.docx")` and one echoed line starting
-  `not used for the key:`. Try `- E#m.docx`; if `source_key` accepts every key
-  `read_chart_name` reads, make `source_key` raise for one name with `monkeypatch`
-  instead.
+- a newest plain keyed chart whose key is refused, with `- G.docx` older: `source_key`
+  accepts every key `read_chart_name` reads, so use
+  `monkeypatch.setattr("songsheets.commands.import_song.source_key", refuse)`, where
+  `refuse` raises `ChordError` for `A` and otherwise calls the real function; with
+  `- A.docx` newest the result is `("G", "Lorem Ipsum - G.docx")` and one echoed line
+  starts `not used for the key: Lorem Ipsum - A.docx`.
 - no chart at all: `None`.
 
 Cases for `sheet_hint`: `- lyrics (congregation sheet).docx` gives
@@ -1276,8 +1330,8 @@ def plain_keyed_charts(folder: Path) -> list[Path]:
 def reference_key(folder: Path, echo: Callable[[str], None]) -> tuple[str, str] | None:
     """Return the key, as written, and the name of the folder's newest plain keyed chart.
 
-    A chart whose key cannot be read is passed over with a line to ``echo``. None when the
-    folder has no such chart (decision D20: the key is then C).
+    A chart whose key cannot be read is passed over with a line to ``echo``, given
+    unindented. None when the folder has no such chart (decision D20: the key is then C).
 
     Raises:
         OSError: the folder cannot be listed.
@@ -1291,7 +1345,7 @@ def reference_key(folder: Path, echo: Callable[[str], None]) -> tuple[str, str] 
         try:
             source_key(written)
         except ChordError as error:
-            echo(f"  not used for the key: {path.name}: {error}")
+            echo(f"not used for the key: {path.name}: {error}")
             continue
         return written, path.name
     return None
@@ -1339,7 +1393,10 @@ def folder_lyrics_sheet(folder: Path) -> Path | None:
     return congregation
 ```
 
-Imports needed: `from songsheets import files`, `from songsheets.check import CheckError,
+Imports needed: `from __future__ import annotations`,
+`from collections.abc import Callable`, `from dataclasses import dataclass`,
+`from pathlib import Path`, `from songsheets import files`,
+`from songsheets.check import CheckError,
 Sheet, is_ppt_lyrics_name, kind_from_path`,`from songsheets.chords import ChordError`,
 `from songsheets.commands import CommandError`, `from songsheets.commands.sheet_names
 import folder_sheets`,`from songsheets.importers import SourceKind`,
@@ -1406,11 +1463,13 @@ folder (`render.convert(source, folder, "docx")` in the command; a stand-in in t
 helper runs the command and returns the status and the printed lines:
 
 ```python
-def run(songs: Path, file: Path, **options: object) -> tuple[int, list[str]]:
+def run(
+    songs: Path, file: Path, *, words: Path | None = None, as_name: str | None = None
+) -> tuple[int, list[str]]:
     """Run the import of ``file`` with the font-width drawing; return status and lines."""
     printed: list[str] = []
     status = run_import(
-        Request(file, **options),  # type: ignore[arg-type]
+        Request(file, words, as_name),
         songs,
         license_number=LICENSE,
         echo=printed.append,
@@ -1423,8 +1482,16 @@ def run(songs: Path, file: Path, **options: object) -> tuple[int, list[str]]:
 `copy_as_docx(source, folder)` copies `FIXTURES / "lorem-sample-keyed.docx"` to
 `folder / f"{source.stem}.docx"` and returns it (a stand-in for LibreOffice; a `.doc`
 test file is any bytes named `.doc`). Set the license variable with `monkeypatch` as in
-Task 2, since the round trip builds a chart. Toolkit-built charts come from the helper
-of Task 4's tests (build from `lorem_sample_source.cho`, write into the song folder).
+Task 2, since the round trip builds a chart. `write_built` (and `OPTIONS`) come from
+`tests.import_helpers` (Task 4); it writes a toolkit-built chart into the song folder.
+Like Task 5's test file, this one defines a fixture:
+
+```python
+@pytest.fixture
+def songs(tmp_path: Path) -> Path:
+    """A Lorem Songs folder; every song folder in it has a source."""
+    return make_songs_tree(tmp_path)
+```
 
 The model:
 
@@ -1500,15 +1567,22 @@ Cases:
   `Lorem Ipsum - # chorus only.docx` prints the partial warning and runs the round trip;
 - the round trip: a toolkit-built chart prints `round trip: built again as ...`, then
   `the same` and `largest move: 0.00 pt`; a chart with one chord moved
-  (`last_chord_moved`) prints that chord and status is 0; a `draw` that raises
-  `render.RenderFailedError` prints `round trip: not run: ...`, and the source is
-  written with status 0; a `.txt` chart prints
+  (`last_chord_moved(chart, target)`, without `fine`, on the keyed chart) prints that
+  chord and status is 0; a `draw` that raises `render.RenderError("stopped")` prints
+  `round trip: not run: ...`, and the source is written with status 0; a chart with a
+  page footer prints `round trip: not run:`, the source is written, status 0; a chart
+  with a line the build lacks prints the legend line (`LEGEND` from `commands.build`)
+  under the round trip heading; a `.txt` chart prints
   `round trip: not run: a text file has no drawn chart to compare with`; a lyrics
   sheet `... not run: the source has no chords`;
+- the reference key's skipped charts: a numbers chart in a folder whose newest plain keyed
+  chart's key is refused (monkeypatch `source_key` as in Task 5) prints
+  `not used for the key: <name>: ...` right after the `read:` line, indented two spaces; a
+  keyed chart in the same folder prints no such line;
 - `.doc`: `Lorem Ipsum - G.doc` prints
   `read: Lorem Ipsum - G.doc (house chart, converted from .doc by LibreOffice)` and
   writes the source; the `.doc` bytes are unchanged; a `to_docx` that raises
-  `render.RenderFailedError("stopped")`, and one that raises `OSError`, are each a
+  `render.RenderError("stopped")`, and one that raises `OSError`, are each a
   `CommandError` matching `Lorem Ipsum - G.doc: could not be converted from .doc`, with
   nothing written; an import error on the copy names the `.doc`, not the `.docx`;
 - `--words` (the Emmanuel shape: a `.txt` of chords over short fragments and a lyrics
@@ -1529,20 +1603,72 @@ Cases:
   `files.WriteError("could not write x")`): status 1, the last two lines are the message
   indented two spaces and `nothing was written`, and no `.cho` appears;
 - rule 7.1: no printed line of any case above quotes more than the first two words of
-  a fixture line. Read how `tests/unit/test_command_build_write.py` or
-  `tests/unit/test_command_check.py` tests this rule and use the same helper.
+  a fixture line. Define in the test file:
+
+```python
+def quoted_three_words(printed: list[str], lyrics: list[str]) -> list[str]:
+    """Return each printed line that holds three words in a row of one lyric line."""
+    triples = {
+        tuple(words[index : index + 3])
+        for words in (line.lower().split() for line in lyrics)
+        for index in range(len(words) - 2)
+    }
+    return [
+        line
+        for line in printed
+        if any(
+            tuple(words[index : index + 3]) in triples
+            for words in [line.lower().split()]
+            for index in range(len(words) - 2)
+        )
+    ]
+```
+
+  and assert it returns `[]` for the printed lines of each case against the lyric lines
+  of the imported song (`line.lyric` of every lyric line).
+
 - `TestCommand` (through `cli.run(["import", ...], cli.COMMANDS)` with
   `monkeypatch.setenv`): no `SONGSHEETS_SONGS` exits 1 with `sheets import:` on standard
-  error; `SONGSHEETS_CCLI_LICENSE` unset exits 1 naming the variable; `--as` and
-  `--words` reach the request; in `tests/unit/test_cli.py`, `sheets --help` lists
-  `import`, and `import` follows `build` in `COMMANDS`.
+  error; `SONGSHEETS_CCLI_LICENSE` unset exits 1 naming the variable. Monkeypatch
+  `import_song.run_import` with a stand-in that records the `Request` and returns 0, so
+  no test starts LibreOffice through `Drawings`; the two missing-variable cases never
+  reach it; `--as` and `--words` reach the recorded request; in `tests/unit/test_cli.py`,
+  `sheets --help` lists `import`, and `import` follows `build` in `COMMANDS`.
 
 - [ ] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_import_run.py tests/unit/test_cli.py -q`
 Expected: FAIL, `ImportError: cannot import name 'run_import'`.
 
-- [ ] **Step 3: Implement** the second half of `import_song.py`:
+- [ ] **Step 3: Implement** the second half of `import_song.py`. Add these imports (ruff
+sorts them):
+
+```python
+import argparse
+import contextlib
+from collections.abc import Sequence
+from dataclasses import replace
+
+from songsheets import profile
+from songsheets.chordpro import LineKind, Section, Song, write
+from songsheets.commands import Command
+from songsheets.commands.drawings import Drawings
+from songsheets.commands.round_trip import RoundTrip, not_run, round_trip
+from songsheets.compose import has_words
+from songsheets.importers import (
+    Imported,
+    ImportOptions,
+    SongImportError,
+    import_file,
+    lines_divided_by,
+    merge_words,
+)
+from songsheets.importers.names import passed_over
+from songsheets.render import Page, RenderError, convert
+from songsheets.render.process import work_folder
+```
+
+Then the code:
 
 ```python
 _LYRICS_KINDS = (SourceKind.SLIDE_SHEET, SourceKind.CONGREGATION_SHEET)
@@ -1743,9 +1869,10 @@ def run_import(
     """
     place = find_place(request, songs_root)
     folder = place.folder
+    skipped: list[str] = []
     with contextlib.ExitStack() as stack:
         try:
-            key_chart = reference_key(folder, echo)
+            key_chart = reference_key(folder, skipped.append)
             hint = sheet_hint(request.file.resolve())
         except OSError as error:
             raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
@@ -1758,8 +1885,10 @@ def run_import(
         lines = [f"{folder.relative_to(songs_root.resolve()).as_posix()}/"]
         lines.append(_read_line(read, hint is not None))
         warning = passed_over(read.name, folder.name)
-        if warning is not None:
+        if warning is not None and read.imported.kind not in _LYRICS_KINDS:
             lines.append(f"  warning: {warning}")
+        if read.imported.numbers:
+            lines += [f"  {line}" for line in skipped]
         result = read.imported
         if request.words is None:
             lines.append(_key_line(result, key_chart))
@@ -1795,8 +1924,12 @@ def run_import(
     data = write(song).encode("utf-8")
     try:
         files.write_new(place.target, data)
-    except (files.FileSafetyError, OSError) as error:
+    except files.FileSafetyError as error:
         echo(f"  {error}")
+        echo("nothing was written")
+        return 1
+    except OSError as error:
+        echo(f"  {place.target.name}: could not be written: {_why(error)}")
         echo("nothing was written")
         return 1
     echo(f"  {place.target.name}: written")
@@ -1805,8 +1938,6 @@ def run_import(
 
 Notes for the implementer:
 
-- `echo` lines from `reference_key` (`not used for the key`) come out before the
-  folder line; that is accepted (they are rare), but keep them indented as given.
 - `merge_words` returns an `Imported` whose `left_behind` is empty, so the join's group
   prints no `left behind:` line.
 - `count += <bool>` adds 0 or 1; if mypy objects, wrap it in `int(...)`.
@@ -1924,7 +2055,8 @@ one module-scoped `Drawings()` closed at teardown, passed as
 `draw=lambda path: drawings.draw(path).pages`. `to_docx` is
 `lambda source, folder: convert(source, folder, "docx")`. Each test makes its own Songs
 tree with `songs_with_sample(tmp_path)` and removes `Lorem Ipsum/Lorem Ipsum.cho` after
-building charts from it.
+building charts from it. Build charts with `write_built` and import options from
+`OPTIONS` (`tests.import_helpers`).
 
 - `test_a_toolkit_built_chart_comes_back_with_no_chord_moved`, parametrized over the
   keyed chart, the numbers chart (with the keyed chart beside it for the reference key)
@@ -1932,10 +2064,10 @@ building charts from it.
   chart named `Lorem Ipsum - G,A.docx`): the printed lines hold
   `largest move: 0.00 pt` and `the same`, and no line holds `moved`.
 - `test_one_moved_chord_is_the_only_one_listed`: a toolkit-built keyed chart with its
-  last chord moved (`last_chord_moved(..., fine=True)`; if a fine space is under the
-  0.8 pt allowance as drawn, use `fine=False`, which moves it a whole space, and say
-  which in the test's docstring): exactly one printed line holds `moved`, it names
-  that chord, and status is 0.
+  last chord moved (`last_chord_moved(...)` with no `fine`: one 12 pt space, 3.34 pt,
+  since a fine space is 0.56 pt, under the allowance): exactly one printed line holds
+  `moved` followed by a distance in pt (the summary line `1 chord moved` also holds the
+  word, so match `pt right` or `pt left`), it names that chord, and status is 0.
 - `test_the_hand_made_samples_come_back_within_the_sample_allowance`, parametrized over
   `lorem-sample-numbers.docx` (copied in as `Lorem Ipsum - #.docx`, with
   `lorem-sample-keyed.docx` as `Lorem Ipsum - G.docx` beside it) and
@@ -2114,9 +2246,6 @@ git commit -m "docs: sheets import is built; the round trip and the importer cor
 - Tests are given as cases with one written-out model per task, not as code for every
 case (the build plan ran to 5,000 lines the other way). The implementer writes one test
 per case.
-
-- The `not used for the key` lines are printed before the folder's line, since the key is
-worked out before anything else is printed.
 
 - `commands/build.py`'s two private constants become public so the round trip prints with
 the same cap and legend.

@@ -389,6 +389,26 @@ class TestHasPptLyricsSheet:
         # Act & Assert
         assert not has_ppt_lyrics_sheet(tmp_path)
 
+    def test_a_refused_name_is_passed_over(self, tmp_path: Path) -> None:
+        """When kind_from_name refuses a PPT lyrics name, has_ppt_lyrics_sheet should skip it.
+
+        A lyrics name may not carry ``large print``, so ``kind_from_name`` raises for it; the
+        folder test passes over it rather than failing, and finds the valid sheet beside it.
+
+        Function under test: :func:`songsheets.check.has_ppt_lyrics_sheet`
+        """
+        # Arrange
+        refused = tmp_path / "Lorem - PPT lyrics (large print).docx"
+        refused.write_bytes(b"")
+        alone = has_ppt_lyrics_sheet(tmp_path)
+        (tmp_path / "Ipsum - PPT lyrics.docx").write_bytes(b"")
+
+        # Act
+        beside = has_ppt_lyrics_sheet(tmp_path)
+
+        # Assert
+        assert (alone, beside) == (False, True)
+
 
 class TestKindFromPath:
     """Tests of :func:`songsheets.check.kind_from_path`."""

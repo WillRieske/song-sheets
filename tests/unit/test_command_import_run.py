@@ -750,7 +750,7 @@ class TestRunImport:
 
         # Assert
         heading = next(line for line in printed if line.startswith("  round trip: built again"))
-        assert printed[printed.index(heading) + 2] == f"    {LEGEND}"
+        assert printed[printed.index(heading) + 3] == f"    {LEGEND}"
 
     def test_a_text_file_has_no_drawn_chart_to_compare_with(self, songs: Path) -> None:
         """When a text chart is imported, run_import should say it has nothing to compare with.

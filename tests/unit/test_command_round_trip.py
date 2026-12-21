@@ -77,8 +77,8 @@ class TestRoundTrip:
         # Assert
         assert result.lines == (
             "1 chord moved",
-            "line 7 (Lorem ipsum): C moved 3.34 pt right",
             "largest move: 3.34 pt",
+            "line 7 (Lorem ipsum): C moved 3.34 pt right",
         )
         assert result.comparison is not None
         assert result.comparison.moved[0].place == "line 7 (Lorem ipsum)"
@@ -122,7 +122,7 @@ class TestRoundTrip:
 
         # Assert
         assert result.lines[0].endswith("added")
-        assert result.lines[1] == LEGEND
+        assert result.lines[2] == LEGEND
 
     def test_more_than_twelve_detail_lines_end_with_how_many_more(self, tmp_path: Path) -> None:
         """When more than 12 lines differ, round_trip should print 12 and count the rest.

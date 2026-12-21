@@ -19,7 +19,8 @@ from songsheets.importers import Imported
 from songsheets.render import Page, RenderError
 from songsheets.render.process import work_folder
 
-_NOTHING_MOVED = "largest move: 0.00 pt"
+_LARGEST = "largest move: "
+_NOTHING_MOVED = f"{_LARGEST}0.00 pt"
 
 
 @dataclass(frozen=True)
@@ -37,24 +38,27 @@ def not_run(reason: str) -> RoundTrip:
 
 
 def _lines(comparison: Comparison) -> tuple[str, ...]:
-    """Return the summary, the legend when a chord or line is in one file only, and the detail.
+    """Return the summary, the largest move, the legend when one is needed, and the detail.
 
-    The detail is ``Comparison.notes()`` without its ``--all`` line, ``MAX_DIFFERENCES`` lines
-    at most, then how many more there are. A comparison with no chord moved at all says so
-    first, outside that count.
+    The largest move always comes second, so the cap never hides it; a comparison with no
+    chord moved at all says ``0.00 pt``. The legend follows when a chord or line is in one
+    file only. The detail is the rest of ``Comparison.notes()`` without its ``--all`` line,
+    ``MAX_DIFFERENCES`` lines at most, then how many more there are.
     """
+    notes = [line.strip() for line in comparison.notes()]
+    largest = next((line for line in notes if line.startswith(_LARGEST)), _NOTHING_MOVED)
     detail = [
-        line.strip() for line in comparison.notes() if not line.strip().endswith("--all lists them")
+        line
+        for line in notes
+        if not line.startswith(_LARGEST) and not line.endswith("--all lists them")
     ]
     shown = detail[:MAX_DIFFERENCES]
     if len(detail) > len(shown):
         shown.append(f"and {len(detail) - len(shown)} more")
-    if not comparison.moved:
-        shown.insert(0, _NOTHING_MOVED)
     one_sided = (
         comparison.added or comparison.removed or comparison.lines_added or comparison.lines_removed
     )
-    return (comparison.summary(), *((LEGEND,) if one_sided else ()), *shown)
+    return (comparison.summary(), largest, *((LEGEND,) if one_sided else ()), *shown)
 
 
 def round_trip(

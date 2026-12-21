@@ -219,11 +219,13 @@ chart is not large print:
    original as the sheet, every line number printed is the original's, as in `sheets
    build`, and a move is how far the original's chord sits from the rebuilt one. For a
    `.doc` the original is the converted copy.
-4. Print the summary, then the lines of `Comparison.notes()` (each moved chord, then the
-   largest move, then chords and lines only one file has), 12 at most, then `and N more`
-   (the cap `sheets build` uses). The line about `--all` is left out, as in `build`. When a
-   chord or line is added or removed, the legend `added: in your file only; removed: in
-   this build only` comes first.
+4. Print the summary, then the largest move (always the second line, so the cap never
+   hides it; `0.00 pt` when no chord moved), then the legend `added: in your file only;
+   removed: in this build only` when a chord or line is added or removed, then the other
+   lines of `Comparison.notes()` (each moved chord, then chords and lines only one file
+   has), 12 at most, then `and N more` (the cap `sheets build` uses). The line about
+   `--all` is left out, as in `build`. Found in the local try of 2026-12-21: with the
+   largest move among the capped lines, a real chart's 20 moved chords hid it.
 
 A round trip that cannot run is said in one line, `round trip: not run: <reason>`, and the
 import goes on: a build `compose` refuses (`ComposeError`), a chart that cannot be compared
@@ -260,8 +262,8 @@ Lorem Ipsum/
     Verse 2, line 3: the lyrics sheet divides this line in two
   round trip: built again as a numbers chart and compared with Lorem Ipsum - #.docx
     2 chords moved
-    line 31 (Dolor sit): 4 moved 1.67 pt right
     largest move: 1.67 pt
+    line 31 (Dolor sit): 4 moved 1.67 pt right
   Lorem Ipsum.cho: written
 ```
 

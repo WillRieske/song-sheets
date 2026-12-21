@@ -24,6 +24,11 @@ LETTERS = Spelling(numbers=False, key="G")
 NUMBERS_IN_G = Spelling(numbers=True, key="G")
 BOLD = Style(bold=True)
 BOLD_ITALIC = Style(bold=True, italic=True)
+BOLD_ITALIC_SUPER = Style(bold=True, italic=True, superscript=True)
+ITALIC_SUPER = Style(italic=True, superscript=True)
+ITALIC = Style(italic=True)
+BOLD_SUPER = Style(bold=True, superscript=True)
+SUPERSCRIPT_NOTE = "Verse 1, line 1: a superscript in a cue was put on the line"
 DEGREE_SIGN = chr(0xB0)
 
 
@@ -794,6 +799,101 @@ class TestPairLine:
         assert line.lyric == "Lorem (ipsum)  "
         assert line.chords == (ChordMark(15, "(cresc.)", annotation=True),)
         assert [note.kind for note in notes.all()] == [NoteKind.CHANGED]
+
+
+class TestSuperscriptInACue:
+    """Tests of the note for a superscript in a cue, in pair_line and chord_only_line."""
+
+    def test_a_superscript_in_a_chord_line_cue_is_noted_once(self) -> None:
+        """When a chord-line cue holds a superscript, pair_line should note the line once.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line = styled(
+            "G     2nd time: 3rd",
+            [BOLD] * 6
+            + [BOLD_ITALIC, BOLD_ITALIC_SUPER, BOLD_ITALIC_SUPER]
+            + [BOLD_ITALIC] * 7
+            + [BOLD_ITALIC, BOLD_ITALIC_SUPER, BOLD_ITALIC_SUPER],
+        )
+        (lyric,) = text_lines("Lorem ipsum")
+
+        # Act
+        pair_line(chord_line, lyric, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (NoteKind.CHANGED, SUPERSCRIPT_NOTE)
+        ]
+
+    def test_a_cue_with_no_superscript_gets_no_note(self) -> None:
+        """When a chord-line cue has no superscript, pair_line should make no such note.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line = styled("G     2nd time:", [BOLD] * 6 + [BOLD_ITALIC] * 9)
+        (lyric,) = text_lines("Lorem ipsum")
+
+        # Act
+        pair_line(chord_line, lyric, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert not notes.all()
+
+    def test_a_superscript_in_an_end_of_line_cue_is_noted(self) -> None:
+        """When an end-of-line cue holds a superscript, pair_line should note the line.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        lyric = styled("Lorem 2nd", [PLAIN] * 6 + [ITALIC, ITALIC_SUPER, ITALIC_SUPER])
+
+        # Act
+        pair_line(None, lyric, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (NoteKind.CHANGED, SUPERSCRIPT_NOTE)
+        ]
+
+    def test_a_superscript_in_a_chord_is_not_a_cue_and_gets_no_note(self) -> None:
+        """When a chord's 7 is a superscript, pair_line should make no note.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line = styled("A7", [BOLD, BOLD_SUPER])
+        (lyric,) = text_lines("Lorem ipsum")
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "A7"),)
+        assert not notes.all()
+
+    def test_a_superscript_in_a_chord_only_line_cue_is_noted(self) -> None:
+        """When a chord-only line's cue holds a superscript, chord_only_line should note it.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        notes = NoteList()
+        line = styled("G 2nd", [BOLD] * 2 + [BOLD_ITALIC, BOLD_ITALIC_SUPER, BOLD_ITALIC_SUPER])
+
+        # Act
+        chord_only_line(line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (NoteKind.CHANGED, SUPERSCRIPT_NOTE)
+        ]
 
 
 class TestChordOnlyLine:

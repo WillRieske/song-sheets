@@ -109,6 +109,8 @@ class Token:
     kind: Literal["chord", "bar", "cue"]
     position: int = 0
     """Where the item stands on its chord line, counting from 1 (0 for a cue on a lyric line)."""
+    superscript: bool = False
+    """Whether a cue has a superscript character (the ``nd`` of ``2nd``); never a chord."""
 
 
 def _cue_has_brackets(token: Token) -> bool:
@@ -142,7 +144,14 @@ def chord_tokens(line: SourceLine) -> list[Token]:
             while text[stop - 1].isspace():
                 stop -= 1
             tokens.append(
-                Token(text[position:stop], xs[position], xs[stop], "cue", position=len(tokens) + 1)
+                Token(
+                    text[position:stop],
+                    xs[position],
+                    xs[stop],
+                    "cue",
+                    position=len(tokens) + 1,
+                    superscript=any(style.superscript for style in styles[position:stop]),
+                )
             )
         else:
             while end < len(text) and not text[end].isspace() and not styles[end].italic:
@@ -153,7 +162,16 @@ def chord_tokens(line: SourceLine) -> list[Token]:
                 kind = "bar"
             elif _REPEAT.fullmatch(word):
                 kind = "cue"
-            tokens.append(Token(word, xs[position], xs[end], kind, position=len(tokens) + 1))
+            tokens.append(
+                Token(
+                    word,
+                    xs[position],
+                    xs[end],
+                    kind,
+                    position=len(tokens) + 1,
+                    superscript=kind == "cue" and any(s.superscript for s in styles[position:end]),
+                )
+            )
         position = end
     return tokens
 
@@ -183,6 +201,7 @@ def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
         line.xs[cue_start],
         line.xs[cue_start + len(cue)],
         "cue",
+        superscript=any(style.superscript for style in styles[cue_start : cue_start + len(cue)]),
     )
     return words_end, token
 
@@ -283,6 +302,7 @@ def pair_line(
     cues = [*items, *([cue] if cue is not None else [])]
     if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in cues):
         note_parenthesized(notes, where)
+    _note_cue_superscript(cues, notes, where)
     over: list[ChordMark] = []
     lead_in: ChordMark | None = None
     tail = _Tail(clean.text, lyric.space)
@@ -328,6 +348,12 @@ def pair_line(
     return Line(kind=LineKind.LYRIC, lyric=tail.text, chords=(*over, *tail.marks), lead_in=lead_in)
 
 
+def _note_cue_superscript(tokens: list[Token], notes: NoteList, where: str) -> None:
+    """Note once a line whose cue holds a superscript, which is put on the line like the rest."""
+    if any(token.superscript for token in tokens):
+        notes.changed(f"{where}: a superscript in a cue was put on the line")
+
+
 def _name(token: Token, spelling: Spelling, number: int) -> str:
     """Return a token's name in the song source: a chord's letter name, or a cue's text."""
     if token.kind == "chord":
@@ -344,6 +370,7 @@ def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, whe
     found = chord_tokens(chords)
     if any(_cue_has_brackets(token) for token in found):
         note_parenthesized(notes, where)
+    _note_cue_superscript(found, notes, where)
     for token in found:
         name = _name(token, spelling, chords.number)
         tokens.append(name if token.kind == "chord" else "|" if token.kind == "bar" else "*" + name)

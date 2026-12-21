@@ -1,0 +1,626 @@
+"""Tests of `sheets import` up to writing: the request, the place and what the folder adds."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from songsheets.chords import ChordError
+from songsheets.commands import CommandError
+from songsheets.commands.import_song import (
+    Place,
+    Request,
+    find_place,
+    folder_lyrics_sheet,
+    plain_keyed_charts,
+    reference_key,
+    sheet_hint,
+)
+from songsheets.importers import SourceKind
+from songsheets.importers.names import source_key
+from tests.docx_helpers import copy_sample
+from tests.service_tree import make_songs_tree
+
+
+@pytest.fixture
+def songs(tmp_path: Path) -> Path:
+    """A Lorem Songs folder; every song folder in it has a source."""
+    return make_songs_tree(tmp_path)
+
+
+def listing(folder: Path) -> list[str]:
+    """Return the names in ``folder``, sorted."""
+    return sorted(path.name for path in folder.iterdir())
+
+
+def saved(path: Path, stamp: int) -> Path:
+    """Set the saved time of ``path`` to ``stamp`` seconds and return it."""
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+def keyed(folder: Path, name: str, stamp: int = 1_000_000) -> Path:
+    """Put a Lorem keyed chart called ``name`` in ``folder``, saved at ``stamp``."""
+    return saved(copy_sample(folder, name, "keyed"), stamp)
+
+
+def sourceless(songs: Path, relative: str = "Lorem Ipsum") -> Path:
+    """Delete the song source of a song folder and return the folder."""
+    folder = songs / relative
+    (folder / f"{folder.name}.cho").unlink()
+    return folder
+
+
+class TestFindPlace:
+    """Tests of :func:`songsheets.commands.import_song.find_place`."""
+
+    def test_a_folder_with_no_source_gets_one_named_after_it(self, songs: Path) -> None:
+        """When the song folder has no source, find_place should target <folder name>.cho.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        chart = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+
+        # Act
+        place = find_place(Request(chart), songs)
+
+        # Assert
+        assert place == Place(folder.resolve(), folder.resolve() / "Lorem Ipsum.cho")
+
+    @pytest.mark.parametrize("name", ["Lorem Ipsum - #.DOCX", "Lorem Ipsum.doc", "notes.txt"])
+    def test_a_docx_doc_or_txt_name_is_accepted(self, songs: Path, name: str) -> None:
+        """When the file is a .docx, .doc or .txt in any letter case, find_place should accept it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, name, "numbers")
+
+        # Act
+        place = find_place(Request(file), songs)
+
+        # Assert
+        assert place.folder == folder.resolve()
+
+    def test_a_missing_file_is_refused(self, songs: Path) -> None:
+        """When the file does not exist, find_place should refuse it as no such file.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        before = listing(songs / "Lorem Ipsum")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="no such file"):
+            find_place(Request(songs / "Lorem Ipsum" / "Missing.docx"), songs)
+        assert listing(songs / "Lorem Ipsum") == before
+
+    def test_a_folder_given_as_the_file_is_refused(self, songs: Path) -> None:
+        """When the file is a folder, find_place should refuse it as not a file.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        before = listing(songs / "Lorem Ipsum")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="not a file"):
+            find_place(Request(songs / "Lorem Ipsum"), songs)
+        assert listing(songs / "Lorem Ipsum") == before
+
+    def test_another_file_type_is_refused(self, songs: Path) -> None:
+        """When the file is a .pdf, find_place should say import reads three types only.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Lorem Ipsum"
+        file = folder / "notes.pdf"
+        file.write_bytes(b"")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"import reads \.docx, \.doc and \.txt files only"):
+            find_place(Request(file), songs)
+        assert listing(folder) == before
+
+    @pytest.mark.parametrize(
+        "relative",
+        [
+            "Christmas songs",
+            "Dolor Sit/_backups",
+            "__About, Other/Template",
+            "Dolor Sit/mashup- Lorem + Ipsum/mashup- Inner",
+        ],
+    )
+    def test_a_file_outside_every_song_folder_is_refused(self, songs: Path, relative: str) -> None:
+        """When the file is in a folder that is no song folder, find_place should refuse it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / relative
+        file = copy_sample(folder, "Lorem - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="not inside a song folder of the Songs folder"):
+            find_place(Request(file), songs)
+        assert listing(folder) == before
+
+    def test_a_file_outside_the_songs_folder_is_refused(self, songs: Path, tmp_path: Path) -> None:
+        """When the file is outside the Songs folder, find_place should refuse it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        file = copy_sample(tmp_path, "Lorem - #.docx", "numbers")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="not inside a song folder of the Songs folder"):
+            find_place(Request(file), songs)
+
+    def test_a_file_in_a_version_subfolder_is_refused(self, songs: Path) -> None:
+        """When the file is in a version subfolder, find_place should say it is not built yet.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit" / "Lorem version"
+        file = copy_sample(folder, "Dolor Sit - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=(
+                "in a version subfolder of Dolor Sit; importing an arrangement is not built yet"
+            ),
+        ):
+            find_place(Request(file), songs)
+        assert listing(folder) == before
+
+    @pytest.mark.parametrize(
+        "relative", ["Dolor Sit/mashup- Lorem + Ipsum", "Christmas songs/Amet Consectetur"]
+    )
+    def test_a_mashup_or_container_song_folder_is_the_place(
+        self, songs: Path, relative: str
+    ) -> None:
+        """When the file is in a mashup or a container's song folder, find_place should use it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs, relative)
+        file = copy_sample(folder, "Lorem - #.docx", "numbers")
+
+        # Act
+        place = find_place(Request(file), songs)
+
+        # Assert
+        assert place == Place(folder.resolve(), folder.resolve() / f"{folder.name}.cho")
+
+    def test_a_relative_file_path_is_resolved_against_the_current_folder(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file path is relative, find_place should resolve it against the current folder.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        monkeypatch.chdir(folder)
+
+        # Act
+        place = find_place(Request(Path("Lorem Ipsum - #.docx")), songs)
+
+        # Assert
+        assert place.folder == folder.resolve()
+
+    def test_a_missing_words_file_is_refused(self, songs: Path) -> None:
+        """When the --words file does not exist, find_place should refuse it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        request = Request(file, words=folder / "Missing - lyrics.docx")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"--words.*no such file"):
+            find_place(request, songs)
+
+    def test_a_words_file_that_is_not_a_docx_is_refused(self, songs: Path) -> None:
+        """When the --words file is a .txt, find_place should say it must be a .docx sheet.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        words = folder / "words.txt"
+        words.write_text("Lorem ipsum\n", encoding="utf-8")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"--words.*must be a \.docx lyrics sheet"):
+            find_place(Request(file, words=words), songs)
+
+    def test_a_folder_with_a_source_is_not_changed_without_as(self, songs: Path) -> None:
+        """When the folder has a source and no --as is given, find_place should refuse and say --as.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Lorem Ipsum"
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"already has a song source, Lorem Ipsum\.cho, which was not changed.*--as",
+        ):
+            find_place(Request(file), songs)
+        assert listing(folder) == before
+
+    def test_as_in_a_folder_with_no_source_is_refused(self, songs: Path) -> None:
+        """When --as is given and the folder has no source, find_place should refuse.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match="--as: Lorem Ipsum has no song source yet"):
+            find_place(Request(file, as_name="Lorem Ipsum (import).cho"), songs)
+        assert listing(folder) == before
+
+    @pytest.mark.parametrize("as_name", ["sub/x.cho", "x.txt", "Lorem Ipsum.cho"])
+    def test_a_bad_as_name_is_refused(self, songs: Path, as_name: str) -> None:
+        """When --as names a path, another type or an existing file, find_place should refuse.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Lorem Ipsum"
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        before = listing(folder)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"^--as"):
+            find_place(Request(file, as_name=as_name), songs)
+        assert listing(folder) == before
+
+    def test_as_gives_the_target_beside_the_source(self, songs: Path) -> None:
+        """When --as names a new .cho in a folder with a source, find_place should target it.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Lorem Ipsum"
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+
+        # Act
+        place = find_place(Request(file, as_name="Lorem Ipsum (import).cho"), songs)
+
+        # Assert
+        assert place.target == folder.resolve() / "Lorem Ipsum (import).cho"
+
+
+class TestPlainKeyedCharts:
+    """Tests of :func:`songsheets.commands.import_song.plain_keyed_charts`."""
+
+    def test_the_newest_chart_comes_first(self, tmp_path: Path) -> None:
+        """When two keyed charts were saved at different times, the newer should come first.
+
+        Function under test: :func:`songsheets.commands.import_song.plain_keyed_charts`
+        """
+        # Arrange
+        keyed(tmp_path, "Lorem Ipsum - G.docx", 1_000_000)
+        keyed(tmp_path, "Lorem Ipsum - A.docx", 2_000_000)
+
+        # Act
+        found = plain_keyed_charts(tmp_path)
+
+        # Assert
+        assert [path.name for path in found] == ["Lorem Ipsum - A.docx", "Lorem Ipsum - G.docx"]
+
+    def test_charts_saved_in_the_same_second_come_later_name_first(self, tmp_path: Path) -> None:
+        """When two charts were saved in the same second, the later name should come first.
+
+        Function under test: :func:`songsheets.commands.import_song.plain_keyed_charts`
+        """
+        # Arrange
+        keyed(tmp_path, "Lorem Ipsum - A.docx")
+        keyed(tmp_path, "Lorem Ipsum - G.docx")
+
+        # Act
+        found = plain_keyed_charts(tmp_path)
+
+        # Assert
+        assert [path.name for path in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Lorem Ipsum - G (large print).docx",
+            "Lorem Ipsum - C alt. 2.docx",
+            "Lorem Ipsum (blues) - G.docx",
+            "Lorem Ipsum - #.docx",
+            "~$rem Ipsum - G.docx",
+        ],
+    )
+    def test_a_chart_with_a_note_or_no_key_is_not_plain(self, tmp_path: Path, name: str) -> None:
+        """When a chart's name has a note, no key or Word's lock prefix, it should be left out.
+
+        Function under test: :func:`songsheets.commands.import_song.plain_keyed_charts`
+        """
+        # Arrange
+        keyed(tmp_path, name)
+
+        # Act
+        found = plain_keyed_charts(tmp_path)
+
+        # Assert
+        assert found == []
+
+
+class TestReferenceKey:
+    """Tests of :func:`songsheets.commands.import_song.reference_key`."""
+
+    def test_the_newest_plain_keyed_chart_gives_the_key(self, tmp_path: Path) -> None:
+        """When two keyed charts exist, reference_key should give the newer one's key.
+
+        Function under test: :func:`songsheets.commands.import_song.reference_key`
+        """
+        # Arrange
+        keyed(tmp_path, "Lorem Ipsum - G.docx", 1_000_000)
+        keyed(tmp_path, "Lorem Ipsum - A.docx", 2_000_000)
+
+        # Act
+        found = reference_key(tmp_path, echo=lambda _: None)
+
+        # Assert
+        assert found == ("A", "Lorem Ipsum - A.docx")
+
+    def test_two_charts_saved_in_the_same_second_give_the_later_name(self, tmp_path: Path) -> None:
+        """When two charts were saved in the same second, reference_key should use the later name.
+
+        Function under test: :func:`songsheets.commands.import_song.reference_key`
+        """
+        # Arrange
+        keyed(tmp_path, "Lorem Ipsum - A.docx")
+        keyed(tmp_path, "Lorem Ipsum - G.docx")
+
+        # Act
+        found = reference_key(tmp_path, echo=lambda _: None)
+
+        # Assert
+        assert found == ("G", "Lorem Ipsum - G.docx")
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("Lorem Ipsum - Bm.docx", "Bm"),
+            ("Lorem Ipsum - D,E.docx", "D"),
+            ("Lorem Ipsum - G.doc", "G"),
+        ],
+    )
+    def test_a_minor_key_a_key_pair_and_a_doc_chart_count(
+        self, tmp_path: Path, name: str, expected: str
+    ) -> None:
+        """When the only chart has a minor key, two keys or a .doc type, it should be used.
+
+        Function under test: :func:`songsheets.commands.import_song.reference_key`
+        """
+        # Arrange
+        keyed(tmp_path, name)
+
+        # Act
+        found = reference_key(tmp_path, echo=lambda _: None)
+
+        # Assert
+        assert found == (expected, name)
+
+    def test_charts_that_are_not_plain_give_no_key(self, tmp_path: Path) -> None:
+        """When no chart is a plain keyed chart, reference_key should give None.
+
+        Function under test: :func:`songsheets.commands.import_song.reference_key`
+        """
+        # Arrange
+        for name in (
+            "Lorem Ipsum - G (large print).docx",
+            "Lorem Ipsum - C alt. 2.docx",
+            "Lorem Ipsum (blues) - G.docx",
+            "Lorem Ipsum - #.docx",
+            "~$rem Ipsum - G.docx",
+        ):
+            keyed(tmp_path, name)
+
+        # Act
+        found = reference_key(tmp_path, echo=lambda _: None)
+
+        # Assert
+        assert found is None
+
+    def test_a_key_the_source_refuses_is_passed_over_with_a_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the newest chart's key is refused, reference_key should echo why and use the next.
+
+        Function under test: :func:`songsheets.commands.import_song.reference_key`
+        """
+        # Arrange
+        keyed(tmp_path, "Lorem Ipsum - G.docx", 1_000_000)
+        keyed(tmp_path, "Lorem Ipsum - A.docx", 2_000_000)
+
+        def refuse(written: str) -> tuple[str, bool]:
+            if written == "A":
+                raise ChordError("lorem ipsum")
+            return source_key(written)
+
+        monkeypatch.setattr("songsheets.commands.import_song.source_key", refuse)
+        lines: list[str] = []
+
+        # Act
+        found = reference_key(tmp_path, echo=lines.append)
+
+        # Assert
+        assert found == ("G", "Lorem Ipsum - G.docx")
+        assert len(lines) == 1
+        assert lines[0].startswith("not used for the key: Lorem Ipsum - A.docx")
+
+    def test_a_folder_with_no_chart_gives_none(self, tmp_path: Path) -> None:
+        """When the folder holds no chart, reference_key should give None.
+
+        Function under test: :func:`songsheets.commands.import_song.reference_key`
+        """
+        # Act
+        found = reference_key(tmp_path, echo=lambda _: None)
+
+        # Assert
+        assert found is None
+
+
+class TestSheetHint:
+    """Tests of :func:`songsheets.commands.import_song.sheet_hint`."""
+
+    def test_a_congregation_sheet_by_its_name(self, tmp_path: Path) -> None:
+        """When the name says congregation sheet, sheet_hint should give CONGREGATION_SHEET.
+
+        Function under test: :func:`songsheets.commands.import_song.sheet_hint`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, "Lorem Ipsum - lyrics (congregation sheet).docx", "lyrics")
+
+        # Act
+        hint = sheet_hint(path)
+
+        # Assert
+        assert hint is SourceKind.CONGREGATION_SHEET
+
+    def test_a_plain_lyrics_sheet_beside_a_ppt_lyrics_sheet_is_a_congregation_sheet(
+        self, tmp_path: Path
+    ) -> None:
+        """When a plain lyrics sheet is beside a PPT sheet, sheet_hint should say congregation.
+
+        Function under test: :func:`songsheets.commands.import_song.sheet_hint`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, "Lorem Ipsum - lyrics.docx", "lyrics")
+        copy_sample(tmp_path, "Lorem Ipsum - PPT lyrics.docx", "lyrics")
+
+        # Act
+        hint = sheet_hint(path)
+
+        # Assert
+        assert hint is SourceKind.CONGREGATION_SHEET
+
+    def test_a_ppt_lyrics_sheet_is_a_slide_sheet(self, tmp_path: Path) -> None:
+        """When the name ends in PPT lyrics, sheet_hint should give SLIDE_SHEET.
+
+        Function under test: :func:`songsheets.commands.import_song.sheet_hint`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, "Lorem Ipsum - PPT lyrics.docx", "lyrics")
+
+        # Act
+        hint = sheet_hint(path)
+
+        # Assert
+        assert hint is SourceKind.SLIDE_SHEET
+
+    @pytest.mark.parametrize(
+        "name", ["Lorem Ipsum - lyrics.docx", "Lorem Ipsum - G.docx", "notes.txt", "Odd name.docx"]
+    )
+    def test_a_name_that_settles_nothing_gives_none(self, tmp_path: Path, name: str) -> None:
+        """When a plain lyrics sheet stands alone, or the file is a chart or an odd name, give None.
+
+        Function under test: :func:`songsheets.commands.import_song.sheet_hint`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, name, "lyrics")
+
+        # Act
+        hint = sheet_hint(path)
+
+        # Assert
+        assert hint is None
+
+
+class TestFolderLyricsSheet:
+    """Tests of :func:`songsheets.commands.import_song.folder_lyrics_sheet`."""
+
+    def test_a_slide_sheet_wins_over_a_newer_congregation_sheet(self, tmp_path: Path) -> None:
+        """When both kinds exist, folder_lyrics_sheet should give the slide sheet.
+
+        Function under test: :func:`songsheets.commands.import_song.folder_lyrics_sheet`
+        """
+        # Arrange
+        slide = saved(copy_sample(tmp_path, "Lorem Ipsum - lyrics.docx", "lyrics"), 1_000_000)
+        saved(
+            copy_sample(tmp_path, "Lorem Ipsum - lyrics (congregation sheet).docx", "lyrics"),
+            2_000_000,
+        )
+
+        # Act
+        found = folder_lyrics_sheet(tmp_path)
+
+        # Assert
+        assert found == slide
+
+    def test_in_an_older_folder_the_ppt_lyrics_sheet_is_the_slide_sheet(
+        self, tmp_path: Path
+    ) -> None:
+        """When a folder holds PPT lyrics and plain lyrics, folder_lyrics_sheet gives PPT lyrics.
+
+        Function under test: :func:`songsheets.commands.import_song.folder_lyrics_sheet`
+        """
+        # Arrange
+        slide = saved(copy_sample(tmp_path, "Lorem Ipsum - PPT lyrics.docx", "lyrics"), 1_000_000)
+        saved(copy_sample(tmp_path, "Lorem Ipsum - lyrics.docx", "lyrics"), 2_000_000)
+
+        # Act
+        found = folder_lyrics_sheet(tmp_path)
+
+        # Assert
+        assert found == slide
+
+    def test_only_a_congregation_sheet_is_given(self, tmp_path: Path) -> None:
+        """When only a congregation sheet exists, folder_lyrics_sheet should give it.
+
+        Function under test: :func:`songsheets.commands.import_song.folder_lyrics_sheet`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, "Lorem Ipsum - lyrics (congregation sheet).docx", "lyrics")
+        keyed(tmp_path, "Lorem Ipsum - G.docx")
+
+        # Act
+        found = folder_lyrics_sheet(tmp_path)
+
+        # Assert
+        assert found == path
+
+    def test_no_lyrics_sheet_gives_none(self, tmp_path: Path) -> None:
+        """When the folder holds no lyrics sheet, folder_lyrics_sheet should give None.
+
+        Function under test: :func:`songsheets.commands.import_song.folder_lyrics_sheet`
+        """
+        # Arrange
+        keyed(tmp_path, "Lorem Ipsum - G.docx")
+
+        # Act
+        found = folder_lyrics_sheet(tmp_path)
+
+        # Assert
+        assert found is None

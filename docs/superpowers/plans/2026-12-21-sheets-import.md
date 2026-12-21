@@ -1469,7 +1469,7 @@ COMMAND: Command   # name "import"
 `to_docx(doc path, existing empty folder)` returns the path of a `.docx` copy in that
 folder (`render.convert(source, folder, "docx")` in the command; a stand-in in tests).
 
-- [ ] **Step 1: Write the failing tests** in `tests/unit/test_command_import_run.py`. A
+- [x] **Step 1: Write the failing tests** in `tests/unit/test_command_import_run.py`. A
 helper runs the command and returns the status and the printed lines:
 
 ```python
@@ -1645,12 +1645,12 @@ def quoted_three_words(printed: list[str], lyrics: list[str]) -> list[str]:
   reach it; `--as` and `--words` reach the recorded request; in `tests/unit/test_cli.py`,
   `sheets --help` lists `import`, and `import` follows `build` in `COMMANDS`.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_import_run.py tests/unit/test_cli.py -q`
 Expected: FAIL, `ImportError: cannot import name 'run_import'`.
 
-- [ ] **Step 3: Implement** the second half of `import_song.py`. Add these imports (ruff
+- [x] **Step 3: Implement** the second half of `import_song.py`. Add these imports (ruff
 sorts them):
 
 ```python
@@ -2028,14 +2028,14 @@ COMMAND = Command(
 In `cli.py`: add `import_song` to the `from songsheets.commands import (...)` list and
 `import_song.COMMAND` after `build.COMMAND` in `COMMANDS`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_import.py tests/unit/test_command_import_run.py tests/unit/test_cli.py tests/unit/test_command_build_write.py tests/unit/test_command_check.py -q`
 Expected: PASS (a test elsewhere that pins the list of commands may need `import` added;
 change only that). Then the checks of Global Constraints, and
 `uv run sheets import --help` prints the description.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/import_song.py src/songsheets/cli.py tests/unit/test_command_import_run.py tests/unit/test_cli.py
@@ -2044,6 +2044,8 @@ git add src/songsheets/commands/import_song.py src/songsheets/cli.py tests/unit/
 ```bash
 git commit -m "feat: sheets import writes a song source and reports the round trip" -- src/songsheets/commands/import_song.py src/songsheets/cli.py tests/unit/test_command_import_run.py tests/unit/test_cli.py
 ```
+
+> **As built (`c460d43`):** matches plan.
 
 ---
 

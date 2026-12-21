@@ -119,3 +119,4 @@ fa76f42 sheets-build Task 10: docs; 55 passed (doc pytest), markdownlint clean
 1a4e311 sheets-build plan end: full gate 4827 passed (not local), 190 fitness, 65 local; ruff, mypy, lint-imports clean
 524cf69 task 1 (sheets import plan): 141 passed
 e4e9599 task 2 (sheets import plan): 183 passed
+a7353b5 task 3 (sheets import plan): 80 passed

@@ -1037,7 +1037,7 @@ git add src/songsheets/commands/round_trip.py src/songsheets/commands/build.py t
 git commit -m "feat: the round trip builds an imported chart again and compares it" -- src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/import_helpers.py tests/unit/test_command_round_trip.py
 ```
 
-> **As built (`8d18607`):** matches plan.
+> **As built (`8d18607`):** diverged — review fixes `6c88db6`, `fd5d387` and `193d950` changed `_lines` (the largest move is always the second line, outside the 12-line cap) and the not-run reasons (no temporary or full paths); reason: per-task review and the local try, recorded in spec section 4.
 
 ---
 
@@ -1428,7 +1428,7 @@ git commit -m "feat: sheets import finds its song folder, target and reference k
 
 (Add the `service/songs` test file to both commands.)
 
-> **As built (`6a4bf79`):** matches plan.
+> **As built (`6a4bf79`):** diverged — review fixes `b25b35d`, `f6b7037` and `193d950` added `Place.entry` (the source is named after the song folder as listed), a `folder_name` parameter on `plain_keyed_charts` and `reference_key`, pairs from `plain_keyed_charts`, and refusals for a folder named like the source and for paths that cannot be read; reason: per-task and branch review, recorded in spec sections 1, 2 and 5.
 
 ---
 
@@ -2045,7 +2045,7 @@ git add src/songsheets/commands/import_song.py src/songsheets/cli.py tests/unit/
 git commit -m "feat: sheets import writes a song source and reports the round trip" -- src/songsheets/commands/import_song.py src/songsheets/cli.py tests/unit/test_command_import_run.py tests/unit/test_cli.py
 ```
 
-> **As built (`c460d43`):** matches plan.
+> **As built (`c460d43`):** diverged — review fixes `f6b7037` and `193d950` make the source's bytes before anything is printed, re-check the joined song, and use `names.is_large_print`; reason: per-task and branch review, recorded in spec sections 4 and 5.
 
 ---
 
@@ -2273,6 +2273,9 @@ the same cap and legend.
 | Task | SHA | Divergence |
 |---|---|---|
 | 3 | `a7353b5` | `tests/unit/test_importers_chart.py` also changed: its `imported()` helper takes keyword-only `numbers_key` and `ccli_license` instead of `**options: str`; reason: mypy refused `**options` once `ImportOptions` had a non-string field. |
+| 4 | `8d18607` | review fixes `6c88db6`, `fd5d387` and `193d950` changed `_lines` (the largest move is always the second line, outside the 12-line cap) and the not-run reasons (no temporary or full paths); reason: per-task review and the local try, recorded in spec section 4. |
+| 5 | `6a4bf79` | review fixes `b25b35d`, `f6b7037` and `193d950` added `Place.entry` (the source is named after the song folder as listed), a `folder_name` parameter on `plain_keyed_charts` and `reference_key`, pairs from `plain_keyed_charts`, and refusals for a folder named like the source and for paths that cannot be read; reason: per-task and branch review, recorded in spec sections 1, 2 and 5. |
+| 6 | `c460d43` | review fixes `f6b7037` and `193d950` make the source's bytes before anything is printed, re-check the joined song, and use `names.is_large_print`; reason: per-task and branch review, recorded in spec sections 4 and 5. |
 | 8 | `c01916c` | the plan file's own Status line and ticks were set by the controller, not in the docs commit; reason: the controller owns the plan file during execution. |
 
 ## Resume State

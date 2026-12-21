@@ -240,8 +240,9 @@ chart whose name carries `large print`, by `passed_over`).
 The round trip never stops the import and never changes the exit status (decision I5). It
 is a report: a hand-made chart can sit up to half a space from its syllables, so moves of
 up to 2.5 pt are expected there (parent section 5 rule 7), and `sheets check --against` is
-the command whose status says "the same". A hand-made chart's CCLI line nearly always
-shows as `the line changed`, since the build writes the license number from the profile.
+the command whose status says "the same". A hand-made chart's header lines can show as `the line changed` or as lines
+added (in the local try of 2026-12-21, a road map line typed with its tempo, and CCLI lines
+the importer could not read).
 
 ### What is printed
 

@@ -146,7 +146,24 @@ def variant_note(file_name: str, folder_name: str) -> str | None:
     if not separator or head.strip().casefold() == folder_name.strip().casefold():
         return None
     found = _BEFORE_KEY.search(head)
-    return found[1].strip() or None if found else None
+    return (found[1].strip() or None) if found else None
+
+
+def _notes_of(file_name: str, folder_name: str) -> str:
+    """Return the note after the key and the variant note before it, joined, in lower case."""
+    name = read_chart_name(file_name)
+    return " ".join(
+        note for note in (name.note if name else None, variant_note(file_name, folder_name)) if note
+    ).casefold()
+
+
+def is_large_print(file_name: str, folder_name: str) -> bool:
+    """Return whether a chart's name says it is large print (spec section 4.5).
+
+    The words are looked for in the note after the key and in the variant note before it, in
+    any letter case.
+    """
+    return _LARGE_PRINT in _notes_of(file_name, folder_name)
 
 
 def passed_over(file_name: str, folder_name: str) -> str | None:
@@ -156,12 +173,9 @@ def passed_over(file_name: str, folder_name: str) -> str | None:
     sections. The words are looked for in the note after the key and in the variant note
     before it, in any letter case.
     """
-    name = read_chart_name(file_name)
-    notes = " ".join(
-        note for note in (name.note if name else None, variant_note(file_name, folder_name)) if note
-    ).casefold()
-    if _LARGE_PRINT in notes:
+    if is_large_print(file_name, folder_name):
         return "a large print chart: its line cuts go into the source"
+    notes = _notes_of(file_name, folder_name)
     if any(re.search(rf"\b{re.escape(word)}\b", notes) for word in _PARTIAL):
         return "a partial chart: the source lacks the sections it leaves out"
     return None

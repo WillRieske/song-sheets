@@ -5,6 +5,7 @@ import pytest
 from songsheets.chords import ChordError
 from songsheets.importers.names import (
     ChartName,
+    is_large_print,
     major_key,
     passed_over,
     read_chart_name,
@@ -288,3 +289,37 @@ class TestPassedOver:
         Function under test: :func:`songsheets.importers.names.passed_over`
         """
         assert passed_over(file_name, "Lorem") is None
+
+
+class TestIsLargePrint:
+    """Tests of :func:`songsheets.importers.names.is_large_print`."""
+
+    @pytest.mark.parametrize(
+        "file_name",
+        [
+            "Lorem - G (large print).docx",
+            "Lorem - G (LARGE PRINT).docx",
+            "Lorem (large print) - G.docx",
+        ],
+    )
+    def test_a_large_print_name_is_found(self, file_name: str) -> None:
+        """When the note after or before the key says large print, is_large_print should be true.
+
+        Function under test: :func:`songsheets.importers.names.is_large_print`
+        """
+        assert is_large_print(file_name, "Lorem") is True
+
+    @pytest.mark.parametrize(
+        ("file_name", "folder_name"),
+        [
+            ("Lorem - G.docx", "Lorem"),
+            ("Lorem - G (chorus only).docx", "Lorem"),
+            ("Lorem (large print) - G.docx", "Lorem (large print)"),
+        ],
+    )
+    def test_any_other_name_is_not_large_print(self, file_name: str, folder_name: str) -> None:
+        """When no note says large print, or the words are the folder's own, it should be false.
+
+        Function under test: :func:`songsheets.importers.names.is_large_print`
+        """
+        assert is_large_print(file_name, folder_name) is False

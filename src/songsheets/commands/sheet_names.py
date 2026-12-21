@@ -40,6 +40,18 @@ class FolderSheet:
     kind: Kind
 
 
+def newest_first_key(path: Path) -> tuple[int, str]:
+    """Return the sort key for newest first: saved time to the second, then name ignoring case.
+
+    Sort with ``reverse=True``.
+
+    Raises:
+        OSError: the file's saved time cannot be read.
+
+    """
+    return int(path.stat().st_mtime), path.name.casefold()
+
+
 def folder_sheets(folder: Path) -> list[FolderSheet]:
     """Return the charts and lyrics sheets directly in ``folder``, newest first.
 
@@ -52,7 +64,7 @@ def folder_sheets(folder: Path) -> list[FolderSheet]:
         OSError: the folder cannot be listed.
 
     """
-    found: list[tuple[int, str, FolderSheet]] = []
+    found: list[tuple[tuple[int, str], FolderSheet]] = []
     for path in folder.iterdir():
         if (
             path.name.startswith(WORD_LOCK_PREFIX)
@@ -66,9 +78,9 @@ def folder_sheets(folder: Path) -> list[FolderSheet]:
             continue
         if kind.is_combined:
             continue
-        found.append((int(path.stat().st_mtime), path.name.casefold(), FolderSheet(path, kind)))
-    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return [item[2] for item in found]
+        found.append((newest_first_key(path), FolderSheet(path, kind)))
+    found.sort(key=lambda item: item[0], reverse=True)
+    return [item[1] for item in found]
 
 
 def start_of(name: str) -> str:

@@ -452,7 +452,7 @@ class TestPlainKeyedCharts:
         found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
-        assert [path.name for path in found] == ["Lorem Ipsum - A.docx", "Lorem Ipsum - G.docx"]
+        assert [path.name for path, _ in found] == ["Lorem Ipsum - A.docx", "Lorem Ipsum - G.docx"]
 
     def test_charts_saved_in_the_same_second_come_later_name_first(self, tmp_path: Path) -> None:
         """When two charts were saved in the same second, the later name should come first.
@@ -467,7 +467,7 @@ class TestPlainKeyedCharts:
         found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
-        assert [path.name for path in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
+        assert [path.name for path, _ in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
 
     def test_a_same_second_tie_ignores_letter_case(self, tmp_path: Path) -> None:
         """When two charts were saved in the same second, the later name should win ignoring case.
@@ -482,7 +482,7 @@ class TestPlainKeyedCharts:
         found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
-        assert [path.name for path in found] == ["B Lorem - A.docx", "a Lorem - G.docx"]
+        assert [path.name for path, _ in found] == ["B Lorem - A.docx", "a Lorem - G.docx"]
 
     def test_the_fraction_of_a_second_does_not_order_charts(self, tmp_path: Path) -> None:
         """When two charts differ only in a fraction of a second, the name should order them.
@@ -499,7 +499,7 @@ class TestPlainKeyedCharts:
         found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
-        assert [path.name for path in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
+        assert [path.name for path, _ in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
 
     @pytest.mark.parametrize(
         "name",

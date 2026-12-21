@@ -16,7 +16,7 @@ from pathlib import Path
 
 from songsheets import files, profile
 from songsheets.chordpro import ChordProError, Section, Song, read_file
-from songsheets.commands import Command, CommandError
+from songsheets.commands import Command, CommandError, why
 from songsheets.commands.drawings import Drawings
 from songsheets.commands.sheet_names import (
     SheetKind,
@@ -116,11 +116,6 @@ class Found:
     song: Song
 
 
-def _why(error: OSError) -> str:
-    """Return the operating system's reason for ``error``, or the error's own text."""
-    return error.strerror or str(error)
-
-
 def find(request: Request, songs_root: Path) -> Found:
     """Find the song folder, its source (or the arrangement's) and read it.
 
@@ -140,7 +135,7 @@ def find(request: Request, songs_root: Path) -> Found:
         raise CommandError(str(error)) from error
     except OSError as error:
         where = error.filename or request.song
-        raise CommandError(f"{where}: cannot be read: {_why(error)}") from error
+        raise CommandError(f"{where}: cannot be read: {why(error)}") from error
     return Found(folder, source, song)
 
 
@@ -238,7 +233,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
         charts = folder_charts(folder, echo) if lyrics else ()
         older = is_older_folder(folder) if lyrics else False
     except OSError as error:
-        reason = _why(error)
+        reason = why(error)
         raise CommandError(f"{folder}: the folder cannot be listed: {reason}") from error
     planned: list[Planned] = []
     song, skip = found.song, request.skip
@@ -283,7 +278,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
                         older=True,
                     )
                 except OSError as error:
-                    reason = _why(error)
+                    reason = why(error)
                     raise CommandError(
                         f"{folder}: the folder cannot be listed: {reason}"
                     ) from error
@@ -415,7 +410,7 @@ def _lock_reason(target: Path) -> str | None:
         lock = files.find_lock(target)
     except OSError as error:
         raise CommandError(
-            f"{target.parent}: could not look for lock files: {_why(error)}; "
+            f"{target.parent}: could not look for lock files: {why(error)}; "
             "clear the cause and run again"
         ) from error
     return files.lock_message(lock) if lock is not None else None
@@ -434,7 +429,7 @@ def _proposed(target: Path) -> files.ProposedName:
         raise CommandError(f"{error}; tidy the (new) copies and run again") from error
     except OSError as error:
         raise CommandError(
-            f"{target.parent}: could not look for a free name: {_why(error)}"
+            f"{target.parent}: could not look for a free name: {why(error)}"
         ) from error
 
 
@@ -458,7 +453,7 @@ def _read_existing(target: Path) -> bytes | None:
         return target.read_bytes()
     except OSError as error:
         raise CommandError(
-            f"{target}: cannot be read: {_why(error)}; clear the cause and run again"
+            f"{target}: cannot be read: {why(error)}; clear the cause and run again"
         ) from error
 
 
@@ -496,7 +491,7 @@ def judge(planned: Planned, *, overwrite: bool, draw: Callable[[Path], Sequence[
             "LibreOffice and Ghostscript and run again, or write this build beside it with --as"
         ) from error
     except OSError as error:
-        raise CommandError(f"{target.name}: could not compare it: {_why(error)}") from error
+        raise CommandError(f"{target.name}: could not compare it: {why(error)}") from error
     if difference is None:
         return Judged(planned, State.SAME)
     if overwrite:

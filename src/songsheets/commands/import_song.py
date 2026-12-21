@@ -3,9 +3,10 @@
 Design: ``2026-12-21-sheets-import-design.md`` (sections 1 to 5). The command reads the
 user's file and never changes it, and it never replaces a file: every write is
 ``files.write_new``. The first half finds the request's place (the song folder and the source to
-write) and what the folder adds: the reference key and the lyrics sheet that tells which
-kind of lyrics sheet a file is. The second half reads the file, prints what was found and
-the round trip, writes the source and defines the command line.
+write) and what the folder adds: the reference key, the kind hint taken from the file's own
+name and folder, and the lyrics sheet a chart is compared with. The second half reads the
+file, prints what was found and the round trip, writes the source and defines the command
+line.
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ from songsheets import files, profile
 from songsheets.check import CheckError, Sheet, is_ppt_lyrics_name, kind_from_path
 from songsheets.chordpro import ChordProError, LineKind, Section, Song, write
 from songsheets.chords import ChordError
-from songsheets.commands import Command, CommandError
+from songsheets.commands import Command, CommandError, why
 from songsheets.commands.drawings import Drawings
 from songsheets.commands.round_trip import RoundTrip, not_run, round_trip
-from songsheets.commands.sheet_names import folder_sheets
+from songsheets.commands.sheet_names import folder_sheets, newest_first_key
 from songsheets.compose import has_words
 from songsheets.importers import (
     Imported,
@@ -34,7 +35,14 @@ from songsheets.importers import (
     lines_divided_by,
     merge_words,
 )
-from songsheets.importers.names import passed_over, read_chart_name, source_key, variant_note
+from songsheets.importers.names import (
+    ChartName,
+    is_large_print,
+    passed_over,
+    read_chart_name,
+    source_key,
+    variant_note,
+)
 from songsheets.importers.result import checked_song
 from songsheets.render import Page, RenderError, convert
 from songsheets.render.process import work_folder
@@ -75,11 +83,6 @@ class Place:
         return self.entry.name
 
 
-def _why(error: OSError) -> str:
-    """Return the operating system's reason for ``error``, or the error's own text."""
-    return error.strerror or str(error)
-
-
 def _resolved(path: Path) -> Path:
     """Return ``path`` resolved.
 
@@ -90,7 +93,7 @@ def _resolved(path: Path) -> Path:
     try:
         return path.resolve()
     except OSError as error:
-        raise CommandError(f"{path}: cannot be read: {_why(error)}") from error
+        raise CommandError(f"{path}: cannot be read: {why(error)}") from error
 
 
 def _song_folder(file: Path, songs_root: Path) -> tuple[Path, Path]:
@@ -109,7 +112,7 @@ def _song_folder(file: Path, songs_root: Path) -> tuple[Path, Path]:
         version_of = version_subfolder_of(folder, songs_root)
     except OSError as error:
         where = error.filename or songs_root
-        raise CommandError(f"{where}: could not be listed: {_why(error)}") from error
+        raise CommandError(f"{where}: could not be listed: {why(error)}") from error
     if version_of is not None:
         raise CommandError(
             f"{file.name}: in a version subfolder of {version_of.name}; importing an arrangement "
@@ -123,7 +126,7 @@ def _same_name_entries(folder: Path, name: str) -> list[Path]:
     try:
         return [path for path in folder.iterdir() if path.name.casefold() == name.casefold()]
     except OSError as error:
-        raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
+        raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
 
 
 def find_place(request: Request, songs_root: Path) -> Place:
@@ -135,27 +138,36 @@ def find_place(request: Request, songs_root: Path) -> Place:
 
     """
     file = request.file
-    if not file.exists():
-        raise CommandError(f"{file}: no such file")
-    if not file.is_file():
-        raise CommandError(f"{file}: not a file")
+    try:
+        if not file.exists():
+            raise CommandError(f"{file}: no such file")
+        if not file.is_file():
+            raise CommandError(f"{file}: not a file")
+    except OSError as error:
+        raise CommandError(f"{file}: cannot be read: {why(error)}") from error
     if file.suffix.lower() not in _TYPES:
         raise CommandError(f"{file.name}: import reads .docx, .doc and .txt files only")
     folder, entry = _song_folder(file, songs_root)
     words = request.words
     if words is not None:
-        if not words.exists():
-            raise CommandError(f"--words {words}: no such file")
-        if not words.is_file():
-            raise CommandError(f"--words {words}: not a file")
+        try:
+            if not words.exists():
+                raise CommandError(f"--words {words}: no such file")
+            if not words.is_file():
+                raise CommandError(f"--words {words}: not a file")
+        except OSError as error:
+            raise CommandError(f"{words}: cannot be read: {why(error)}") from error
         if words.suffix.lower() != ".docx":
             raise CommandError(f"--words {words.name}: must be a .docx lyrics sheet")
     source_name = f"{entry.name}{_SOURCE_SUFFIX}"
     same = _same_name_entries(folder, source_name)
-    if any(path.is_dir() for path in same):
-        raise CommandError(f"{source_name}: is a folder, not a song source")
+    try:
+        if any(path.is_dir() for path in same):
+            raise CommandError(f"{source_name}: is a folder, not a song source")
+        has_source = any(path.is_file() for path in same)
+    except OSError as error:
+        raise CommandError(f"{folder / source_name}: cannot be read: {why(error)}") from error
     source = folder / source_name
-    has_source = any(path.is_file() for path in same)
     if request.as_name is None:
         if has_source:
             raise CommandError(
@@ -176,8 +188,8 @@ def find_place(request: Request, songs_root: Path) -> Place:
     return Place(folder, target, entry)
 
 
-def plain_keyed_charts(folder: Path, folder_name: str) -> list[Path]:
-    """Return the folder's plain keyed charts (`.docx` and `.doc`), newest first.
+def plain_keyed_charts(folder: Path, folder_name: str) -> list[tuple[Path, ChartName]]:
+    """Return the folder's plain keyed charts (`.docx` and `.doc`) with their names, newest first.
 
     Plain: the name gives a key, no note after it and no variant note before it (spec
     section 2; ``folder_name`` is the song folder's name, which tells a variant note from the
@@ -189,7 +201,7 @@ def plain_keyed_charts(folder: Path, folder_name: str) -> list[Path]:
         OSError: the folder cannot be listed.
 
     """
-    found: list[tuple[int, str, Path]] = []
+    found: list[tuple[tuple[int, str], Path, ChartName]] = []
     for path in folder.iterdir():
         if (
             path.name.startswith(files.WORD_LOCK_PREFIX)
@@ -202,9 +214,9 @@ def plain_keyed_charts(folder: Path, folder_name: str) -> list[Path]:
             continue
         if variant_note(path.name, folder_name) is not None:
             continue
-        found.append((int(path.stat().st_mtime), path.name.casefold(), path))
-    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return [item[2] for item in found]
+        found.append((newest_first_key(path), path, name))
+    found.sort(key=lambda item: item[0], reverse=True)
+    return [(path, name) for _, path, name in found]
 
 
 def reference_key(
@@ -219,10 +231,7 @@ def reference_key(
         OSError: the folder cannot be listed.
 
     """
-    for path in plain_keyed_charts(folder, folder_name):
-        name = read_chart_name(path.name)
-        if name is None:  # plain_keyed_charts lists only names that read
-            continue
+    for path, name in plain_keyed_charts(folder, folder_name):
         written = name.keys[0]
         try:
             source_key(written)
@@ -309,7 +318,7 @@ def _read(
             raise CommandError(f"{path.name}: could not be converted from .doc: {error}") from error
         except OSError as error:
             raise CommandError(
-                f"{path.name}: could not be converted from .doc: {_why(error)}"
+                f"{path.name}: could not be converted from .doc: {why(error)}"
             ) from error
     try:
         imported = import_file(compared, options)
@@ -444,8 +453,7 @@ def _round_trip(
         return not_run("the source has no chords")
     if read.imported.kind is SourceKind.TEXT_CHART:
         return not_run("a text file has no drawn chart to compare with")
-    reason = passed_over(read.name, song_name)
-    if reason is not None and reason.startswith("a large print chart"):
+    if is_large_print(read.name, song_name):
         return not_run(_LARGE_PRINT_REASON)
     return round_trip(read.imported, read.compared, draw=draw)
 
@@ -475,7 +483,7 @@ def run_import(
         try:
             key_chart = reference_key(folder, place.name, skipped.append)
         except OSError as error:
-            raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
+            raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
         hint = sheet_hint(_resolved(request.file))
         options = ImportOptions(
             numbers_key=key_chart[0] if key_chart else None,
@@ -498,7 +506,7 @@ def run_import(
                 try:
                     body += _divided(result, folder, license_number)
                 except OSError as error:
-                    raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
+                    raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
         else:
             words_hint = sheet_hint(_resolved(request.words))
             words_options = ImportOptions(ccli_license=license_number, sheet_kind=words_hint)
@@ -535,7 +543,7 @@ def run_import(
         echo("nothing was written")
         return 1
     except OSError as error:
-        echo(f"  {place.target.name}: could not be written: {_why(error)}")
+        echo(f"  {place.target.name}: could not be written: {why(error)}")
         echo("nothing was written")
         return 1
     echo(f"  {place.target.name}: written")

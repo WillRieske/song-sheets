@@ -2093,7 +2093,7 @@ mistakes made on 2026-12-05.
 | `meta` for one song with two built charts | the song source's `{copyright}`, `{meta: ccli}` and `{composer}` change; both charts' bytes are unchanged (`TestRunMeta`) |
 | `check --against` on a chart and a copy with one chord moved 3 pt | reports that chord and no other |
 | `import` of a chart | the input file's bytes are unchanged afterwards |
-| Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable, except the chords pinned below. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) Known exception, measured 2026-12-10: in the numbers sample, two chords that come after their line's last word are 3.14 pt and 2.75 pt from the rebuild (line 31, chord `4`; line 67, chord `1/3`). The test names those two and holds every other chord to 2.5 pt. Decided 2026-12-20 (decision B2): not placed differently; the exception stays. Known exception, found 2026-12-20: 12 chords of the rebuilt samples (10 of the keyed chart, 2 of the numbers chart) sit 0.81 to 0.97 pt left of their syllable on the rendered page; the test pins them (`DRAWN_MISSES`, each by name with its measured distance rounded up to the next 50 millipoints as its bound) and holds every other chord to 0.8 pt; the key-change chart has none. Cause, measured: LibreOffice draws each chord-line space about 11 to 16 thousandths of a point narrower than the font's advance, and that adds up across a line (the metrics' per-mille rounding of Arial's space, 3.336 pt against the exact 3.334 pt, explains only 2 of those). Follow-up, the user's decision: an internal placement target of 0.5 pt would bring every drawn chord within 0.8 pt, but it changes rules document 2.3 item 4a (whole spaces within 0.8 pt are taken as they are) and 10 placement test expectations, so it was not made. |
+| Lorem Ipsum numbers and keyed samples rebuilt from source | every chord within 0.8 pt of its syllable, except the chords pinned below. Against the current sample files: within 2.5 pt, and every chord more than 0.8 pt from the sample is listed. (The samples were made with whole spaces only, so a sample chord can be up to half a space, 1.67 pt, from its syllable, and the rebuilt one up to 0.8 pt the other way.) Known exception, measured 2026-12-10: in the numbers sample, two chords that come after their line's last word are 3.14 pt and 2.75 pt from the rebuild (line 31, chord `4`; line 67, chord `1/3`). The test names those two and holds every other chord to 2.5 pt. Decided 2026-12-20 (decision B2): not placed differently; the exception stays. Known exception, found 2026-12-20: 12 chords of the rebuilt samples (10 of the keyed chart, 2 of the numbers chart) sit 0.81 to 0.97 pt left of their syllable on the rendered page; the test pins them (`DRAWN_MISSES`, each by name with its measured distance rounded up to the next 50 millipoints as its bound) and holds every other chord to 0.8 pt; the key-change chart has none. Cause, measured: LibreOffice draws each chord-line space about 11 to 16 thousandths of a point narrower than the font's advance, and that adds up across a line (the metrics' per-mille rounding of Arial's space, 3.336 pt against the exact 3.334 pt, explains only 2 of those). An internal placement target of 0.5 pt would bring every drawn chord within 0.8 pt, but it changes rules document 2.3 item 4a (whole spaces within 0.8 pt are taken as they are) and 10 placement test expectations. Decided 2026-12-21: not made. The user compared renders of the 12 chords both ways and found the difference too small to see, so the placement and the pinned list stay. |
 | Lorem Ipsum lyrics samples rebuilt, slide sheet and congregation sheet | same lines and formatting as the fixtures, run for run (the congregation fixture now has a regular chorus; `lorem-sample-congregation-bold.docx` keeps the old bold one) |
 | One real song imported from its numbers chart and built in two keys | every uncrowded chord within 0.8 pt of its syllable in both builds, and within 2.5 pt of its position in the numbers chart (a hand-made chart, as in the samples row above); every chord more than 0.8 pt from the numbers chart is listed, crowded ones included |
 | 2026-11-22 service, regular size | 3 pages; each song starts in the column it does in the hand-edited `11-22-26 chords.docx`: songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3 then song 4; page 3 left song 5, right song 6 |
@@ -2358,7 +2358,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-20. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-21. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
@@ -2376,11 +2376,8 @@ and `sheets build` (both 2026-12-20). Six commands run:
 
 **What to do next**, in this order:
 
-1. Fix the 0.81 to 0.97 pt leftward drift of 12 chords of the sample charts that `sheets
-   build`'s rendered test pins (`DRAWN_MISSES`), found 2026-12-20. It needs the user's
-   decision on an internal placement target (section 12.4, the samples row).
-2. Then `sheets import` and the round trip, and the `song-chart` skill (section 11).
-3. Plan `fit` and large print, starting from the findings at the end of section 4.4's
+1. `sheets import` and the round trip, and the `song-chart` skill (section 11).
+2. Plan `fit` and large print, starting from the findings at the end of section 4.4's
    "Fitting in two passes".
 
 **Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.
@@ -2395,5 +2392,11 @@ print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
   `SONGSHEETS_SONGS` (section 10). Read by `profile.songs_root()`.
 - **Settled since, 2026-12-18: combined files are compared.** `compare.document_difference` reads two
   combined files, footer included; `sheets service` uses it.
+- **Settled since, 2026-12-21: the 12 drawn chords just past 0.8 pt stay as they are.** The user
+  compared renders with a 0.5 pt placement target and kept today's placement (section 12.4, the
+  samples row; 2026-12-20 spec, decision B12).
+- **Settled since, 2026-12-21: older folders name lyrics sheets the old way.** A plain
+  `- lyrics` beside a `- PPT lyrics` sheet is the congregation sheet, for `build` and `check`
+  (2026-12-20 spec, decision B13).
 - **Settled since, 2026-12-20: the congregation lyrics sheet's chorus is no longer bold.** Done by
   the `sheets build` plan (2026-12-20 spec, section 5).

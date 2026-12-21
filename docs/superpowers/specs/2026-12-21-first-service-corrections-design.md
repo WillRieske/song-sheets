@@ -72,7 +72,9 @@ the **nearest syllable start**, which may be inside the word.
 
 The rule is decided on the line **as typed**, before spaced hyphens are joined: in `lo - rem` each
 typed syllable counts as a word here. After a chord's letter is chosen as today (parent section 5
-rule 8), and only for a chord strictly inside a word (not at its first letter, not past the words):
+rule 8), and only for a chord strictly inside a word (not past the words, and not at the word's
+first letter; an opening quote mark or parenthesis is not a letter, so the chord in `([G]lorem` is
+at the first letter)::
 
 1. The piece before the chord has no vowel: the word's first syllable starts at its first letter,
    so the chord goes there. `r[D]ise` becomes `[D]rise`; `str[D]ength` becomes `[D]strength`.
@@ -105,8 +107,9 @@ Only chords move by this rule. A cue on the chord line stays where it was typed.
 Each line with a move gets one note, `changed: Verse 1, line 12: 2 chords moved to the nearest
 syllable`. The rule holds for Word charts and text files, house and loose. The round trip then
 lists those chords as moved, which is right: the source is better than the chart. A chart the
-toolkit built from a source with a chord in such a place (the Lorem sample has two, `l[G]orem` and
-`l[Am]au`) no longer comes back exactly the same; the acceptance tests name those two.
+toolkit built from a source with a chord in such a place (the Lorem sample has four, `l[G]orem`,
+`m[G/B]inim`, `i[G/B]n` and `l[Am]au`) no longer comes back exactly the same; the acceptance tests name those
+four.
 
 ### Bars (decision S2)
 
@@ -168,8 +171,8 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   tempo and key is taken from the first header line that has it.
 - **Starred tokens and labels.** A road map token may end in `*`, so `V1-C-V2-C*` is read. A `*`
   straight after a label word belongs to the label, even in italic type (most of the user's charts
-  set it so): `Chorus*`, not `Chorus` with a cue `*`. In `compose`, a token that mixes plain and
-  starred letters is read letter by letter, `CC*` as `C` then `C*`, but is printed as written
+  set it so): `Chorus*`, not `Chorus` with a cue `*`. In `compose`, a token that mixes one letter
+  plain and starred is read letter by letter, `CC*` as `C` then `C*`, but is printed as written
   unless one of its sections is skipped. A starred token with no starred section means the plain
   section, with a note. Without these three, a road map that is read for the first time would stop
   lyrics sheets that build today.

@@ -61,7 +61,8 @@ Task 12 closes.
 - Modify: `src/songsheets/importers/marks.py` (`pair_line`, module docstring)
 - Test: `tests/unit/test_importers_syllables.py` (new), `tests/unit/test_importers_marks.py`,
   `tests/unit/test_importers.py`, `tests/unit/test_importers_chart.py`,
-  `tests/unit/test_importers_round_trip.py`
+  `tests/unit/test_importers_round_trip.py`, `tests/unit/test_command_round_trip.py`,
+  `tests/unit/test_command_import_run.py`, `tests/integration/test_command_import_rendered.py`
 
 **Interfaces:**
 
@@ -93,7 +94,10 @@ class TestCorrected:
 
 Cases:
 
-- `("lorem", 1)`, `("strorem", 3)`, `("you", 1)`, `("\u201clorem", 1)`: `Fix(0, False)`.
+- `("lorem", 1)`, `("strorem", 3)`, `("you", 1)`: `Fix(0, False)`.
+- The first letter after punctuation is a syllable start: `("\u201clorem", 1)`, `("(lorem)", 1)`,
+  `("'tis", 1)`, `("...lorem", 3)`: `None`. The punctuation before it, `("(lorem", 0)`: `None`.
+  `("\u201clorem", 2)`: `Fix(1, False)`.
 - `("lorum", 4)`: `Fix(2, True)`. `("lorem,", 5)`: `Fix(2, True)`. `("sit", 2)`: `Fix(0, True)`.
 - `("day", 2)`: `Fix(0, True)`. `("come", 3)`: `Fix(0, True)`. `("it's", 3)`: `Fix(0, True)`.
 - Digraph: `("mothen", 5)`: `Fix(2, True)`. A vowel before the last run cannot occur (runs are
@@ -191,6 +195,11 @@ def _ends_word(word: str, cut: int) -> bool:
     return any(_is_vowel(word, index) for index in range(cut, len(word)))
 
 
+def _first_letter(word: str) -> int:
+    """Return the index of the first letter or digit, or 0 for a word with none."""
+    return next((index for index, char in enumerate(word) if char.isalnum()), 0)
+
+
 def _last_syllable(word: str) -> int:
     """Return the index where the word's last syllable starts."""
     runs = _runs(word)
@@ -198,7 +207,7 @@ def _last_syllable(word: str) -> int:
     if len(runs) > 1 and runs[-1] == (letters - 1, letters) and word[letters - 1] == "e":
         runs.pop()
     if len(runs) < 2:
-        return 0
+        return _first_letter(word)
     start = runs[-1][0]
     if not word[start - 1].isalpha():
         return start
@@ -216,12 +225,13 @@ def corrected(text: str, index: int) -> Fix | None:
             after += 1
         return Fix(after, False) if after < len(text) else None
     start, end = word_bounds(text, index)
-    if index == start:
-        return None
     word = "".join(_plain(char) for char in text[start:end])
     cut = index - start
+    first = _first_letter(word)
+    if cut <= first:
+        return None
     if not any(_is_vowel(word, place) for place in range(cut)):
-        return Fix(start, False)
+        return Fix(start + first, False)
     if _ends_word(word, cut):
         return None
     return Fix(start + _last_syllable(word), True)
@@ -232,7 +242,7 @@ Tidy the two `strip` expressions into one helper if you can make it read better;
 - [ ] **Step 4: Run the new file; expect PASS.** Add a hypothesis test: for any word of Lorem
   letters and any index, a `Fix` never names a place after `index` when `next_word` is False
   and the character is not a hyphen, and `corrected(text, fix.last)` is `None` or `fix.last` is
-  the word's first letter.
+  the word's first letter (its first letter or digit, never punctuation before it).
 
 - [ ] **Step 5: Write the failing `pair_line` tests** in `test_importers_marks.py`
 
@@ -299,7 +309,7 @@ def _settle_places(
             continue
         following = _next_word(raw, places[i], last)
         ceiling = settled[i + 1] if i + 1 < len(tokens) else last + 1
-        if i + 1 < len(tokens) and tokens[i + 1].kind == "chord" and ceiling <= following:
+        if i + 1 < len(tokens) and tokens[i + 1].kind != "cue" and ceiling <= following:
             settled[i] = ceiling
         elif following < ceiling or following == last == ceiling:
             settled[i] = following
@@ -311,16 +321,31 @@ def _next_word(raw: str, index: int, last: int) -> int:
     _, end = word_bounds(raw, index)
     while end < last and (raw[end].isspace() or raw[end] == "-"):
         end += 1
+    while end < last and not raw[end].isalnum() and not raw[end].isspace():
+        end += 1
     return min(end, last)
 ```
+
+The lead-in chord is not in `tokens` or `places`: it is set aside before a letter is looked for.
+Two bars in a row before a chord both go with it.
 
 If a mark ends up in `tail`, every later token must too; assert that in the hypothesis test. Count
 a chord as moved only when its place changed.
 
-- [ ] **Step 7: Run the four older test files named above**; update expected places that section 1
-  changes and check each by hand against the rule. `lorem_sample_source.cho` has `l[G]orem` and
-  `l[Am]au`, which now come back as `[G]lorem` and `[Am]lau`: name those two in the round trip
-  tests rather than loosening them.
+- Word and loose charts: one chart with measured Arial widths (`chart_helpers.chart`) and one loose
+  chart, each with a chord a letter inside a word.
+- A bar and a chord over the end of the last word: import, `compose.keyed_chart`, and the lyric line
+  holds the word whole, with no spaced hyphen.
+
+- [ ] **Step 7: Run the seven older test files named above** and update what section 1 changes,
+  checking each by hand against the rule. `tests/fixtures/lorem_sample_source.cho` has four chords
+  that move: `l[G]orem`, `m[G/B]inim`, `i[G/B]n` and `l[Am]au`, each to its word's first letter.
+  Do not edit that file: `test_compose_samples` compares it with the hand-made sheets. Put in
+  `tests/import_helpers.py` a function `sample_after_import(source: Song) -> Song` that moves
+  those four, and compare with it wherever a test compared with the source. The "comes back the
+  same" tests now expect exactly `4 chords moved` and those four listed. The hand-made samples'
+  allowance test leaves those four out by section, line and chord, asserts that they are the only
+  ones left out, and keeps `SAMPLE_ALLOWANCE` for the rest.
 
 - [ ] **Step 8: Format, lint, mypy, commit** (`uv run ruff format . && uv run ruff check . && uv
   run lint-imports && uv run mypy`): `feat: import puts a chord on the nearest syllable`
@@ -374,7 +399,8 @@ def test_a_numbers_chart_takes_a_distance_cue_as_a_key_change(self) -> None:
   chart with `modulate to E` not applied, noted; a keyed chart `- C,D` and `- C,Eb` (file name wins,
   note names both); `- Bb (C capo 3)` uses the distance; a bare cue kept and noted with the text of
   section 2; a cue in an annotation noted and kept; chords after a cue in the same section read
-  in the old key, noted; two distance cues add up; a numbers chart rebuilds with the same numbers
+  in the old key, noted; two distance cues add up; a bare cue on a `- C,D` chart gives the bare cue's note and not the
+  two-keys note, which stays for a chart with no cue at all; a numbers chart rebuilds with the same numbers
   (`compose.numbers_chart`) and prints `modulate up a whole step`.
 
 - [ ] **Step 2: Run; expect failures. Step 3: Implement**
@@ -414,7 +440,8 @@ _BARE = re.compile(r"\bmodulate\b|\bkey\s+change\b", re.IGNORECASE)
 
 **Interfaces:**
 
-- Produces: `HeaderLine.rest: str` (the text left when the parts are taken out, trimmed);
+- Produces: `HeaderLine.rest: str = field(default="", compare=False)`, the last field, so the
+  existing positional tests stand (the text left when the parts are taken out, trimmed);
   `header.authors_in(rest: str) -> tuple[str | None, bool]` (the authors, and whether anything was
   dropped).
 - `compose.roadmap.Token` gains `whole: str | None = None`: for a part of a mixed token, the token
@@ -425,7 +452,8 @@ _BARE = re.compile(r"\bmodulate\b|\bkey\s+change\b", re.IGNORECASE)
   - `authors_in`: `"A. Lorem, B. Ipsum"` whole; with `Capo 3`, `3/4`, `(dolor)` taken out;
     `Tune: Lorem`, `vv. 1-3 Lorem`, `~`, `""` give no authors.
   - `read_chart`: authors and tempo then a road map line, all three kept; authors with `Key: G`; a
-    bold italic line is not authors on a house chart; a second authors line noted; each of road
+    bold italic line is not authors on a house chart; a second authors line noted; a note
+    for each thing left out of the authors (`capo`, `3/4`, parentheses); each of road
     map, tempo and key from the first line that has it.
   - Labels: `Chorus` bold then `*` italic gives the label `Chorus*` and no comment; `Chorus*
     cresc.` with an italic cue keeps the cue.
@@ -449,7 +477,10 @@ def test_a_mixed_starred_token_is_two_tokens(self) -> None:
 - [ ] **Step 2: Run; expect failures. Step 3: Implement.** `_TOKEN` in `header.py` becomes
   `(?:[A-Z]+\d*\*?|[A-Z][a-z]{1,2}\d*|(?:[A-Z]\*?)+)`; check the look-ahead still ends a road map
   at white space. In `parse_roadmap`, a part that matches `(?:[A-Z]\*?){2,}`, holds a `*` and is not
-  one piece repeated is split on `[A-Z]\*?`. `kept_roadmap` groups the parts of one `whole` and
+  one piece repeated is split on `[A-Z]\*?`,
+  but only when its letters are all the same (`CC*`, `C*C`): `PC*` is a starred Pre-Chorus and stays
+  one token (add that case). In `Resolver.resolve`, a starred table token that finds no section is
+  tried again without its star, and `_note` says `road map token C* is taken to mean Chorus`. `kept_roadmap` groups the parts of one `whole` and
   prints `whole` when all are kept, else the kept parts. `_read_header` merges `HeaderLine`s with
   `dataclasses.replace` instead of keeping the first.
 
@@ -556,6 +587,9 @@ def test_a_numbered_line_starts_its_verse(self) -> None:
   - `located`: found from the working directory, else in the Songs folder, else the message
     `<file>: no such file, here or in the Songs folder`; a full path is not looked for twice; the
     same for `--words`.
+  - `read_chart`: `changed: the title takes the song folder's spelling` when they differ, no note when
+    they are the same, and nothing at all with `song_name=None`. The Title Case note, with section
+    4's text, on the title finally kept, once.
   - The run passes `Place.name` as `song_name`, for the `--words` file too.
 
   Model:
@@ -604,7 +638,8 @@ def test_credits_on_three_lines_are_read_together(self) -> None:
     number (`E/G#` is `D/F#`, `B#` after `{key: E}` keeps its number's accidental); chords over
     words, lead-ins, chord-only tokens, `[E]` in comments and lines outside sections after the
     change; annotations and bars untouched; no `Section.key` left; no key change raises `the song
-    source has no key change`; `keyed_chart(in_one_key(song), ("A",))` has no `modulate` cue and one
+    source has no key change` (a later `{key}` is checked by `source_keys`, so a song with no
+    `{key}` or a bad one raises its message); `keyed_chart(in_one_key(song), ("A",))` has no `modulate` cue and one
     paragraph.
   - `with_repeated_chorus`: section 5's cases and section 10's rows: `V1-C-V2-C-V3-CC`;
     `V1-C-B-C-B-C`; skip a verse; skip `Chorus#2`; two written copies with different chords, then a
@@ -646,7 +681,8 @@ def test_the_chorus_follows_every_verse(self) -> None:
   section and each loose line after the first printing of the nearest earlier written section that
   is printed, else first. The result's `roadmap` is `kept_roadmap(song, skipped)`; its notes are
   `dropped_notes(song, skipped)` and the resolver's. In `in_one_key`, a chord name is moved with
-  `format_chord(transpose(parse_letters(name), key, first))`; the key in force follows
+  `format_chord(transpose(parse_letters(name), key, first))`, a
+  `ChordError` raised again as `ComposeError` naming the section; the key in force follows
   `song.body` order, loose lines included.
 
 - [ ] **Step 4: Run; expect PASS. Step 5: Commit**
@@ -734,18 +770,21 @@ def test_a_cue_in_a_section_prints_its_chords(self) -> None:
 
 - [ ] **Step 1: Write the failing tests.**
   - `check_options`: `--key A,A` refused with `--key A,A: the same key twice; for one key
-    throughout give --key A --no-key-change` (also `F#,Gb`, by pitch); `--no-key-change` with two
+    throughout give --key A --no-key-change` (also `F#,Gb`, by pitch; a key that is not a major key keeps today's message); `--no-key-change` with two
     keys; `--as` with `--overwrite` now accepted.
   - Names: `(no key change)`, `(chorus repeated)`, `(blues, no key change, chorus repeated, no verse
     2)`; lyrics sheets carry neither; `check.kind_from_name` and `read_chart_name` read each back;
     `passed_over` calls `no key change` partial.
+  - `--no-key-change` with `--numbers` (no cue); with only `--lyrics` on a source with no key change
+    (refused); both chart options on a source that changes key (built, both notes in the name).
   - `--repeat-chorus` with lyrics sheets in the same run: the lyrics are the same as without it.
   - `--as X --overwrite`: written by the tool and untouched (replaced, backed up, recorded again);
-    the same (left alone); edited (refused: `X was changed since sheets build wrote it`); never
+    the same (left alone); edited, but equal to the build (left alone, not refused); edited (refused: `X was changed since sheets build wrote it`); never
     written (refused: `X was not written by sheets build --as`); missing (written). `--as X` alone on
     an existing file refused as today. Only `--as` files are recorded.
   - The unreadable-name note, once, for a name `kind_from_name` refuses.
-  - `--out`: not there; a file; in the Songs folder, also through a relative path; elsewhere, with
+  - `--out`: not there; a file; in the Songs folder, also through a relative path, another letter
+    case and a junction; elsewhere, with
     the song folder's listing unchanged; with `--as`; a differing file there; name start and older
     folder rule from the source's folder.
   - Layout notes last, under `check the layout:` (indented like a note), only when there are some, both when it stops
@@ -778,8 +817,20 @@ def test_an_as_sheet_the_tool_wrote_can_be_rebuilt(self, tmp_path: Path) -> None
 - [ ] **Step 2: Run; expect failures. Step 3: Implement.** Make the arranged songs once in
   `plan_sheets`: charts take `with_repeated_chorus(in_one_key(song), skip)` as asked, then build
   with no `skip` when it was arranged; lyrics take the source. Put the arranged notes before the
-  sheet's own. `_write` records after a write or replace when the sheet came from `--as`; a record
-  that fails prints one line and does not fail the run.
+  sheet's own. File safety, in full:
+  - `plan_sheets` calls `check_as_name(..., allow_existing=request.overwrite)`. `Planned` gains
+    `as_sheet: bool`.
+  - `judge` treats an `as_sheet` target like any other until it is there and differs: equal bytes or
+    an equal comparison is SAME and left alone, recorded or not. When it differs, it is replaced
+    only if `files.judge_written(target)` is `UNCHANGED`; `EDITED` and `NEVER` are BLOCKED with the
+    reasons above. An unreadable record reads as `NEVER`.
+  - `_write` calls `record_written` for an `as_sheet` after a write or a replace, and also when
+    `replace_with_backup` gives `None` because the file became this build. A record that fails
+    prints one line and does not fail the run.
+  - `--out`: `out.resolve()` is an existing folder, is not `songs_root.resolve()` and is not under it
+    (`is_relative_to`); checked before anything is built. Only `target`'s folder changes.
+  - The old case in `test_command_build.py` that refuses `--as` with `--overwrite` becomes the
+    accepted case.
 - [ ] **Step 4: Run the five files; expect PASS.**
 - [ ] **Step 5: Commit** `feat: sheets build --no-key-change, --repeat-chorus and --out`
 
@@ -873,10 +924,14 @@ def test_another_hymnals_line_is_kept(self) -> None:
     assert edit.text == "{title: Lorem}\n{meta: hymnal ABC 5}\n{meta: hymnal TWC 77}\n"
 ```
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement** beside `set_header`, sharing
+- [ ] **Step 2: Run; expect failures. Step 3: Implement** beside `set_header`. `read` keeps
+  a hymnal line as an `Extra` with no line number, so find it in `_split_lines`: a line before the
+  first section whose stripped text is `{meta: hymnal ...}` in any letter case, never a `#` line. A
+  new line goes after the last header or hymnal line. Share
   `_split_lines`, `_replace_directive` and its read-back check. `Details` gains `hymnal:
   tuple[str, str] | None`, `read_details` a `hymnal` parameter, and `_edit` applies `set_hymnal` to
-  `set_header`'s text and joins the two results.
+  `set_header`'s text and joins the two results. `plan_edits` takes the hymnal as a fourth argument, and a run with
+  `--hymnal` alone has empty `changes` and still edits.
 - [ ] **Step 4: Run both files plus `test_service_hymnal.py`; expect PASS.**
 - [ ] **Step 5: Commit** `feat: sheets meta sets a song's hymnal number`
 
@@ -898,8 +953,9 @@ def test_another_hymnals_line_is_kept(self) -> None:
 - [ ] **Step 1: Write the failing tests:** a stream that raises each error on its second write; the
   command after it still runs to its end and its status is returned; `errno.ENOSPC` is raised;
   `encoding`, `isatty` and `reconfigure` reach the stream; both streams are put back after `run`.
-  One test starts the real program with `subprocess` (`sheets --help` piped to a reader that closes
-  after one line, `timeout=60`) and expects no traceback.
+  One test starts the real program with `subprocess` (`sheets --help`, its output closed by the test with
+  `proc.stdout.close()` right after it starts, `timeout=60`) and expects status 0 and no
+  `Traceback` on standard error.
 
   Model:
 
@@ -922,7 +978,9 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 ```
 
 - [ ] **Step 2: Run; expect an import error. Step 3: Implement** with
-  `contextlib.redirect_stdout` and `redirect_stderr` around `command.run`. At exit Python flushes the real
+  `contextlib.redirect_stdout` and `redirect_stderr` around all of `run`, `parse_args`
+  included, since `--help` prints there and leaves by `SystemExit`; do the next step in a
+  `finally`. At exit Python flushes the real
   stream again: after a closed reader, point file descriptor 1 at `os.devnull`, as the Python
   documentation's note on `SIGPIPE` shows.
 - [ ] **Step 4: Run; expect PASS. Step 5: Commit** `fix: a command finishes when its reader closes`
@@ -940,13 +998,14 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
   `docs/superpowers/specs/2026-12-21-sheets-import-design.md`,
   `docs/superpowers/specs/2026-12-21-first-service-corrections-design.md`
 
-- [ ] **Step 1: Rendered tests.** The toolkit-built chart comes back with exactly the two chords of
+- [ ] **Step 1: Rendered tests.** The toolkit-built chart comes back with exactly the four chords of
   section 1 moved and every other at 0.00 pt. One build with `--repeat-chorus` and one with
   `--no-key-change` pass `sheets check` and every chord is within 0.8 pt of its syllable (use the
   file's existing measure). Run:
   `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_command_import_rendered.py tests/integration/test_command_build_rendered.py -q -n 4`
-- [ ] **Step 2: The catalog probe**, a script in the session's scratch folder, never committed. Six
-  worker processes. It imports every chart of the real Songs folder, read-only, with the code of
+- [ ] **Step 2: The catalog probe**, a script in the session's scratch folder, never committed. At most
+  six worker processes, in a pool with a time limit that ends them; `main`'s code comes from `git
+  archive main` unpacked in the scratch folder, not from a second worktree. It imports every chart of the real Songs folder, read-only, with the code of
   `main` and of this branch, and reports only counts: charts that import on `main` and not here
   (must be 0); charts whose count of chords fell (must be 0); chords left on a place `corrected`
   would move (list the reasons); road maps read, before and after; charts whose lyrics sheet builds

@@ -1,10 +1,10 @@
 # Song sheet tooling: design spec
 
-**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The chart comparison and `sheets check --against`, `--all` and `--pages` are built (2026-12-10). `sheets meta` and `sheets build` are built (2026-12-20). Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
+**Status:** the foundation and the seven wave-1 plans are built and merged (2026-12-09). The chart comparison and `sheets check --against`, `--all` and `--pages` are built (2026-12-10). `sheets meta` and `sheets build` are built (2026-12-20). `sheets import` is built (2026-12-21). Section 11's table lists each piece, built or not; section 14 says where things stand and what to do next
 
 <!-- organize-docs: pinned -->
 
-<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md, 2026-12-20-sheets-meta.md, 2026-12-20-song-sheets-build.md -->
+<!-- child-plans: 2026-12-06-song-sheets-foundation.md, 2026-12-08-song-sheets-files.md, 2026-12-08-song-sheets-render.md, 2026-12-08-song-sheets-compose.md, 2026-12-08-song-sheets-importers.md, 2026-12-08-song-sheets-service.md, 2026-12-08-song-sheets-paragraphs.md, 2026-12-08-song-sheets-rule-checker.md, 2026-12-10-song-sheets-compare.md, 2026-12-17-song-sheets-service-command.md, 2026-12-20-sheets-meta.md, 2026-12-20-song-sheets-build.md, 2026-12-21-sheets-import.md -->
 
 ## Summary
 
@@ -2047,7 +2047,7 @@ All at 12 pt.
 | A CCLI line in a shape the importer does not know | left out of the source whole and reported; nothing from it lands in `{copyright}` |
 | A fixture chart with a picture, a comment, highlighted text and underlined text | the source has the chords and words; the import prints a count of each kind left behind |
 | File types `.DOC` and `.Docx` | read like `.doc` and `.docx` |
-| Fixture chart with one chord 2 pt right of a letter's left edge | imported at that letter; the round trip lists that chord with its move, and no other chord (`tests/integration/test_command_import_rendered.py`) |
+| Fixture chart built by the toolkit with one chord moved one space (3.34 pt) right | imported at that letter; the round trip lists that chord with its move, and no other chord (`tests/integration/test_command_import_rendered.py`) |
 | Fixture chart built by the toolkit itself from a Lorem source, imported and built again | the round trip gives a largest move of 0.00 pt and lists no chord (`tests/integration/test_command_import_rendered.py`). (A hand-made chart cannot promise this: a chord up to 0.8 pt from its letter one way can be rebuilt up to 0.8 pt the other way.) |
 | `^one beat` on a chord line over a point of the words | an annotation `[*one beat]` at that letter |
 | `^one beat` at the end of a lyric line, under a chord past the words | `[*^one beat]` after every chord and bar of the line, as many spaces on as the chart has; built again, the caret and its place are back |
@@ -2155,7 +2155,7 @@ mistakes made on 2026-12-05.
 | A command stopped while writing a file (the write is made to fail halfway) | no file of the final name exists, and no temporary file is left in the folder; a later run writes it normally |
 | `import` into a folder with no source, and into one whose source has words | the first writes `<folder name>.cho`; the second refuses, and with `--as` writes that second file and leaves the source alone (`tests/unit/test_command_import.py`, `tests/unit/test_command_import_run.py`) |
 | `import --as` naming a file that exists; a name not ending in `.cho`; a name with a folder in it; `--as` in a folder with no source; a `<file>` outside any song folder | each is refused with a message naming the option or the file; nothing is written (`tests/unit/test_command_import.py`) |
-| `import` with `--words` on a file with no chords, and with a `--words` sheet that holds chord lines; with `--words` naming a folder | each is refused with a message naming the file or the option; nothing is written (`tests/unit/test_command_import_run.py`) |
+| `import` with `--words` on a file with no chords, and with a `--words` sheet that holds chord lines; with `--words` naming a folder | each is refused with a message naming the file or the option; nothing is written (`tests/unit/test_command_import_run.py`, `tests/unit/test_command_import.py`) |
 | `import` of an old `.doc` (the converter stood in for by a copy of a `.docx`); and one whose conversion fails | the first reads the converted copy, says `converted from .doc by LibreOffice`, leaves the `.doc` and its folder as they were apart from the new `.cho`, and removes the work folder; the second is refused naming the `.doc`, and writes nothing |
 | `import` of a file in a version subfolder | refused: `in a version subfolder of <song>; importing an arrangement is not built yet`; nothing is written |
 | `import` of a chart whose round trip cannot run (a page footer; a drawing that fails) | prints `round trip: not run:` and the reason; the source is still written and the status is 0 |

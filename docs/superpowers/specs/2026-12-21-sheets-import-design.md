@@ -555,8 +555,8 @@ test):
   round trip lists that chord with its move and no other.
 - The two hand-made samples (`lorem-sample-numbers.docx`, `lorem-sample-keyed.docx`, copied
   in as `Lorem Ipsum - #.docx` and `Lorem Ipsum - G.docx`): the largest move is at most
-  2.5 pt, and the CCLI line is the only line reported as changed (the build writes the
-  profile's license number). A chord
+  2.5 pt, and, as measured, no line is reported as changed (the compare treats the
+  CCLI line as the same). A chord
   measured further than that is not accepted silently: the plan's acceptance task finds the
   cause, and either fixes it or pins the chord by name with its measured distance and the
   cause, as parent 12.4 does for the chords of decisions B2 and B12.

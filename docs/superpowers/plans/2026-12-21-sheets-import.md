@@ -20,7 +20,7 @@ Task 7 needs Tasks 2 and 6. Task 8 documents what Task 7 measured.
 **Tech Stack:** Python 3.12, uv, pytest (xdist groups, testmon, hypothesis), ruff, mypy,
 import-linter; LibreOffice and Ghostscript for the render tests.
 
-**Spec:** `docs/superpowers/specs/2026-12-21-sheets-import-design.md` (section numbers below
+**Spec:** `2026-12-21-sheets-import-design.md` (section numbers below
 are its sections unless "parent" is said). Parent spec:
 `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`.
 

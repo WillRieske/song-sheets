@@ -2269,3 +2269,11 @@ the same cap and legend.
 | Task | SHA | Divergence |
 |---|---|---|
 | 3 | `a7353b5` | `tests/unit/test_importers_chart.py` also changed: its `imported()` helper takes keyword-only `numbers_key` and `ccli_license` instead of `**options: str`; reason: mypy refused `**options` once `ImportOptions` had a non-string field. |
+
+## Resume State
+
+- Last completed task: Task 6: `sheets import`: reading, printing, writing and the command line
+- Commit SHA: 1d2a3c1
+- Checkboxes: 30/39 ticked
+- Next task: Task 7
+- Known-failing tests / caveats: ['Stopped on a usage limit, not on a failure. Tasks 1-6 built; Tasks 1-5 reviewed; Task 6 (c460d43, 6c88db6) not yet reviewed.', "Task 5 review fixes still to apply in commands/import_song.py and tests: name the target from the matched song folder entry (junction case); use file.parent.resolve(); '--words <path>: not a file' for a folder; refuse a folder named <folder>.cho in find_place; tests for a file in the Songs folder itself, a different-case source, check order, same-second tie ignoring case, listing-unchanged assertions; two docstrings lacking 'should'.", 'Then Task 7 (rendered acceptance), Task 8 (docs), the full gate, the local try on a scratch copy of a real song folder, /review-will and a draft PR. Nothing is pushed.']

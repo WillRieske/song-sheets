@@ -106,3 +106,14 @@ eccf57b Task 3 (6181c4c): 43 passed in task files
 87472c4 Task 4 (39d0ca9): 23 passed in task files
 cc8daf7 Task 5 (f11ac68): 51 passed in task files
 ec74d73 Task 6 (ec74d73): docs; markdownlint clean. Plan end: 4750 passed; ruff, format, mypy, lint-imports clean
+73d0dd6 sheets-build Task 1: 633 passed (compose lyrics/roadmap/samples, importers, check, fitness lorem)
+b274801 sheets-build Task 2: 414 passed (test_check, test_command_check)
+8615635 sheets-build Task 3: 113 passed (compose chart, sections)
+9c2ae49 sheets-build Task 4: 147 passed (compare, compare_documents)
+a88c663 sheets-build Task 5: 27+59 passed (check_against, drawings, check, cli)
+e423760 sheets-build Task 6: 35 passed (test_command_build_names)
+fe09880 sheets-build Task 7: 96 passed (build, build_names) + fitness fail_closed
+058eb74 sheets-build Task 8: 134 passed (build, build_write, check)
+3a017fb sheets-build Task 9: 5 passed (integration build rendered)
+fa76f42 sheets-build Task 10: docs; 55 passed (doc pytest), markdownlint clean
+1a4e311 sheets-build plan end: full gate 4827 passed (not local), 190 fitness, 65 local; ruff, mypy, lint-imports clean

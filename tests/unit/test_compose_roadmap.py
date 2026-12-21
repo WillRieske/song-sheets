@@ -890,7 +890,7 @@ class TestCongregationOrder:
             "Amet lorem",
             "Excepteur sint",
         ]
-        assert [block.bold for block in blocks] == [False, True, False, False]
+        assert [block.bold for block in blocks] == [False, False, False, False]
 
     def test_an_eight_line_verse_stays_one_block(self) -> None:
         """When a verse has eight lines, congregation_order should keep it one block.

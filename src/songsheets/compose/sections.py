@@ -156,16 +156,30 @@ def section_keys(song: Song) -> tuple[str | None, ...]:
     return tuple(result)
 
 
-def has_chords(song: Song) -> bool:
-    """Whether any line of the song carries a chord (annotations do not count)."""
-    lines = [
+def _lines_of(song: Song) -> list[Line]:
+    """Return every line of the song's body, whether in a section or loose."""
+    return [
         line
         for item in song.body
         for line in (item.lines if isinstance(item, Section) else (item,))
     ]
+
+
+def has_chords(song: Song) -> bool:
+    """Whether any line of the song carries a chord (annotations do not count)."""
+    lines = _lines_of(song)
     return any(
         line.lead_in is not None
         or any(not mark.annotation for mark in line.chords)
         or any(token != "|" and not token.startswith("*") for token in line.tokens)
         for line in lines
     )
+
+
+def has_words(song: Song) -> bool:
+    """Whether any lyric line of the song holds words, in a section or loose in the body.
+
+    A reading's text counts.
+    """
+    lines = _lines_of(song)
+    return any(line.kind is LineKind.LYRIC and line.lyric.strip() for line in lines)

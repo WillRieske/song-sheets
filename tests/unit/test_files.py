@@ -1953,6 +1953,38 @@ class TestRefusal:
         assert reason is None
 
 
+class TestNameProblem:
+    """Tests of :func:`songsheets.files.name_problem`."""
+
+    @pytest.mark.parametrize(
+        ("name", "message"),
+        [
+            pytest.param("Lorem - G (a:b).docx", "Windows does not allow", id="colon"),
+            pytest.param("Lorem/ipsum.docx", "without a folder", id="slash"),
+            pytest.param("Lorem .docx ", "a space", id="trailing space"),
+            pytest.param("NUL.docx", "a device", id="device"),
+        ],
+    )
+    def test_a_name_windows_cannot_hold(self, name: str, message: str) -> None:
+        """When the name breaks a Windows rule, name_problem should say why.
+
+        Function under test: :func:`songsheets.files.name_problem`
+        """
+        # Act
+        problem = files.name_problem(name)
+
+        # Assert
+        assert problem is not None and message in problem
+
+    def test_a_name_with_parentheses_is_fine(self) -> None:
+        """When the name is plain, name_problem should return None.
+
+        Function under test: :func:`songsheets.files.name_problem`
+        """
+        # Act, Assert
+        assert files.name_problem("Lorem - G (no bridge).docx") is None
+
+
 class TestCheckAsName:
     """Tests of :func:`songsheets.files.check_as_name`."""
 

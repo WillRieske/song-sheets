@@ -460,6 +460,59 @@ class TestIsKeyChangeCue:
         assert result is expected
 
 
+class TestIsServiceDirective:
+    """Tests of is_service_directive."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("lyrics-file: skip last 2 songs", True, id="skip two songs"),
+            pytest.param("lyrics-file: skip last 1 song", True, id="skip one song"),
+            pytest.param("  lyrics-file: skip last 9 songs  ", True, id="surrounding spaces"),
+            pytest.param("lyrics-file: none", True, id="none"),
+            pytest.param(
+                "lyrics-file: skip last 2 songs lorem ipsum dolor", False, id="extra words"
+            ),
+            pytest.param("Lorem ipsum dolor sit amet", False, id="ordinary line"),
+        ],
+    )
+    def test_directive_only(self, text: str, expected: bool) -> None:
+        """When a line holds only a lyrics-file directive, is_service_directive should be True.
+
+        Function under test: :func:`check_no_song_words.is_service_directive`
+        """
+        # Arrange & Act
+        result = check.is_service_directive(text)
+
+        # Assert
+        assert result is expected
+
+    def test_line_key_returns_none_for_a_directive(self) -> None:
+        """When a line is a directive, line_key should return None.
+
+        Function under test: :func:`check_no_song_words.line_key`
+        """
+        # Arrange & Act
+        result = check.line_key("lyrics-file: skip last 2 songs")
+
+        # Assert
+        assert result is None
+
+    def test_word_windows_ignore_a_directive_line(self) -> None:
+        """When a directive sits between short lines, word_windows should give no window.
+
+        Function under test: :func:`check_no_song_words.word_windows`
+        """
+        # Arrange
+        lines = ["Lorem ipsum", "lyrics-file: skip last 2 songs", "dolor sit"]
+
+        # Act
+        windows = check.word_windows(lines)
+
+        # Assert
+        assert windows == set()
+
+
 class TestFindMatchesCue:
     """Tests of find_matches with a key change cue line in a song file."""
 

@@ -2,12 +2,14 @@
 
 import pytest
 
+from songsheets import compose
 from songsheets.compose.model import ComposeError
 from songsheets.compose.sections import (
     check_repeated_labels,
     dropped_notes,
     groups,
     has_chords,
+    has_words,
     lyric_words,
     removed_groups,
     section_keys,
@@ -382,3 +384,44 @@ class TestHasChords:
 
         # Act & Assert
         assert has_chords(song) is expected
+
+
+class TestHasWords:
+    """Tests of :func:`songsheets.compose.sections.has_words`."""
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            (("{start_of_verse: Verse 1}", "[G]Lorem ipsum", "{end_of_verse}"), True),
+            (("{start_of_verse: Reading 1}", "Lorem ipsum dolor", "{end_of_verse}"), True),
+            (("Lorem ipsum",), True),
+            (("{start_of_verse: Intro}", "[G] [C] | [D]", "{end_of_verse}"), False),
+            (("{comment_italic: intro: [G] [C]}",), False),
+        ],
+        ids=["lyric", "reading", "loose lyric line", "chord-only", "note only"],
+    )
+    def test_words_are_lyric_lines_with_text(self, body: tuple[str, ...], expected: bool) -> None:
+        """When a source has a lyric line with words, in a section or loose, has_words says so.
+
+        Function under test: :func:`songsheets.compose.sections.has_words`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{key: G}", *body)
+
+        # Act & Assert
+        assert has_words(song) is expected
+
+
+class TestPackageExports:
+    """Tests of the names :mod:`songsheets.compose` exports."""
+
+    def test_what_a_source_can_build_is_public(self) -> None:
+        """When a command asks what a source can build, compose should offer all four names.
+
+        Function under test: :mod:`songsheets.compose`
+        """
+        # Arrange
+        names = ("chart_keys", "has_chords", "has_words", "source_keys")
+
+        # Act & Assert
+        assert all(callable(getattr(compose, name)) for name in names)

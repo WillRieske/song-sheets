@@ -72,18 +72,50 @@ def keyed_chart(
             two keys on a source with one ``{key}``, or a move that gives no major key.
 
     """
+    _check_key_count(keys)
+    return _chart(song, keys, skip, key_change_columns, CHART)
+
+
+def _check_key_count(keys: tuple[str, ...]) -> None:
+    """Refuse a ``keys`` of no key or of more than two.
+
+    Raises:
+        ComposeError: ``keys`` is not one key, or two for a song that changes key.
+
+    """
     if len(keys) not in (1, 2):
         raise ComposeError(
             f"--key {','.join(keys)}: give one key, or two for a song that changes key"
         )
-    return _chart(song, keys, skip, key_change_columns, CHART)
 
 
-def _source_keys(song: Song) -> tuple[str, ...]:
+def chart_keys(song: Song, keys: tuple[str, ...] | None) -> tuple[str, ...]:
+    """Return the keys a keyed chart of ``song`` is built in, one per ``{key}``.
+
+    ``None`` gives the source's own keys. One key moves every ``{key}`` by the same distance
+    (``G`` on a source in D then E gives ``G, A``); two keys are used as given.
+
+    Raises:
+        ComposeError: as :func:`keyed_chart` for the same ``keys``.
+
+    """
+    found = source_keys(song)
+    if keys is None:
+        return found
+    _check_key_count(keys)
+    return tuple(key for key in _targets(found, keys) if key is not None)
+
+
+def source_keys(song: Song) -> tuple[str, ...]:
     """Return the song's key, then each later ``{key}``, every one checked.
 
     A later ``{key}`` must change the key: one naming the key already in force (the same
     pitch, however spelled) has no key-change cue to print, so it is an error (decision 6).
+
+    Raises:
+        ComposeError: no ``{key}``, a key that is not a major key, or a later ``{key}`` naming
+            the key already in force.
+
     """
     keys: list[tuple[str | None, str | None]] = [(None, song.key)]
     keys += [(section.label, section.key) for section in sections(song) if section.key is not None]
@@ -102,23 +134,23 @@ def _source_keys(song: Song) -> tuple[str, ...]:
     return tuple(checked)
 
 
-def _targets(source_keys: tuple[str, ...], keys: tuple[str, ...] | None) -> tuple[str | None, ...]:
+def _targets(found_keys: tuple[str, ...], keys: tuple[str, ...] | None) -> tuple[str | None, ...]:
     """Return the key each source key is written in; None throughout for numbers."""
     if keys is None:
-        return (None,) * len(source_keys)
+        return (None,) * len(found_keys)
     try:
         wanted = [check_key(key) for key in keys]
     except ChordError as error:
         raise ComposeError(f"--key {','.join(keys)}: {error}") from error
     if len(wanted) == 2:
-        if len(source_keys) != 2:
+        if len(found_keys) != 2:
             raise ComposeError(
                 f"--key {','.join(keys)}: two keys need a song source with two {{key}} "
-                f"directives, and this one has {len(source_keys)}"
+                f"directives, and this one has {len(found_keys)}"
             )
         return tuple(wanted)
-    first = source_keys[0]
-    return tuple(_moved(key, first, wanted[0]) for key in source_keys)
+    first = found_keys[0]
+    return tuple(_moved(key, first, wanted[0]) for key in found_keys)
 
 
 def _moved(key: str, first: str, target: str) -> str:
@@ -207,8 +239,8 @@ def _chart(
         raise ComposeError(
             "the song source has no chords, so it has no chart; build a lyrics sheet instead"
         )
-    source_keys = _source_keys(song)
-    targets = _targets(source_keys, keys)
+    found_keys = source_keys(song)
+    targets = _targets(found_keys, keys)
     cue_keys = _cue_keys(targets, packet.minor if packet is not None else ())
     skipped = skipped_sections(song, skip)
     notes = missing_notes(song)
@@ -227,9 +259,7 @@ def _chart(
     if top is not None:
         header.append(top)
     header.append(spacer(sheet))
-    first, second, lead = _body(
-        song, source_keys, targets, cue_keys, skipped, columns, sheet, notes
-    )
+    first, second, lead = _body(song, found_keys, targets, cue_keys, skipped, columns, sheet, notes)
     paragraphs = [header + first]
     if second:
         if not is_blank(paragraphs[0][-1]):
@@ -270,7 +300,7 @@ def _words_between(before: str, after: str) -> str:
 
 def _body(
     song: Song,
-    source_keys: tuple[str, ...],
+    found_keys: tuple[str, ...],
     targets: tuple[str | None, ...],
     cue_keys: tuple[str | None, ...],
     skipped: frozenset[int],
@@ -313,16 +343,16 @@ def _body(
             if index in skipped:
                 continue
             modulate: str | None = None
-            if printed_key is not None and _PITCH[source_keys[key_number]] != _PITCH[printed_key]:
-                modulate = _modulate_cue(printed_key, source_keys[key_number], cue_keys[key_number])
+            if printed_key is not None and _PITCH[found_keys[key_number]] != _PITCH[printed_key]:
+                modulate = _modulate_cue(printed_key, found_keys[key_number], cue_keys[key_number])
                 if columns and current is first:
                     current = second
-            printed_key = source_keys[key_number]
-            spelling = Spelling(source_keys[key_number], targets[key_number])
+            printed_key = found_keys[key_number]
+            spelling = Spelling(found_keys[key_number], targets[key_number])
             current.extend(_section(item, spelling, sheet, modulate, labels, names[index], notes))
             labeled = True
         else:
-            spelling = Spelling(source_keys[key_number], targets[key_number])
+            spelling = Spelling(found_keys[key_number], targets[key_number])
             loose += 1
             printed = _loose(item, spelling, sheet, labels, loose, notes)
             current.extend(printed)

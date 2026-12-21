@@ -696,12 +696,15 @@ class ProposedName:
     warning: str | None
 
 
-def _as_name_problem(name: str, suffix: str) -> str | None:
-    """Return why ``name`` cannot be an ``--as`` name ending in ``suffix``, or None."""
+def name_problem(name: str) -> str | None:
+    """Return why ``name`` cannot be the name of a file Windows can hold unchanged, or None.
+
+    This covers the characters, a leading or trailing space, the prefixes this tool keeps for
+    lock and temporary files, and the names Windows keeps for devices. It says nothing about
+    the suffix or whether the file exists.
+    """
     if "/" in name or "\\" in name:
         return "give a file name only, without a folder"
-    if not name.lower().endswith(suffix.lower()) or len(name) <= len(suffix):
-        return f"the name must end in {suffix}"
     if any(ord(character) < 32 or character in _NOT_IN_A_WINDOWS_NAME for character in name):
         return (
             "the name holds a character Windows does not allow "
@@ -718,6 +721,15 @@ def _as_name_problem(name: str, suffix: str) -> str | None:
     if name.split(".")[0].rstrip().upper() in _WINDOWS_DEVICE_NAMES:
         return "the name is one Windows keeps for a device"
     return None
+
+
+def _as_name_problem(name: str, suffix: str) -> str | None:
+    """Return why ``name`` cannot be an ``--as`` name ending in ``suffix``, or None."""
+    if "/" in name or "\\" in name:
+        return "give a file name only, without a folder"
+    if not name.lower().endswith(suffix.lower()) or len(name) <= len(suffix):
+        return f"the name must end in {suffix}"
+    return name_problem(name)
 
 
 def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:

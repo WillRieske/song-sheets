@@ -156,8 +156,8 @@ class TestSlideLyrics:
 class TestCongregationLyrics:
     """Tests of :func:`songsheets.compose.lyrics.congregation_lyrics`."""
 
-    def test_each_section_once_choruses_bold_no_markers(self) -> None:
-        """When a source is built for the congregation, each section should print once.
+    def test_each_section_once_no_bold_chorus_no_markers(self) -> None:
+        """When built for the congregation, each section should print once, with no bold chorus.
 
         Function under test: :func:`songsheets.compose.lyrics.congregation_lyrics`
         """
@@ -175,7 +175,7 @@ class TestCongregationLyrics:
         ]
         lines = all_lines(document)
         assert lines[1] == Line((Run("Dolor Sit", 10, italic=True),), 12)
-        assert lines[6].runs[0].bold
+        assert not any(run.bold for line in lines[3:] for run in line.runs)
         paragraph = document.paragraphs[0]
         assert (paragraph.spacing_after, paragraph.line_spacing) == (160, 259)
         assert document.default_size == 11

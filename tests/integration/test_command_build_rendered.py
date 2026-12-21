@@ -1,0 +1,315 @@
+"""`sheets build` on files LibreOffice really draws (spec of 2026-12-20, sections 2 and 6)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from songsheets import chordpro, compose
+from songsheets.chordpro import LineKind, Section, Song
+from songsheets.commands.build import Request, run_build
+from songsheets.commands.drawings import Drawings
+from songsheets.compare import RowKind, chart_rows
+from songsheets.docx_io import Document, from_bytes, to_bytes
+from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV
+from songsheets.render import LibreOfficeProfile, Page, characters, convert, libreoffice_profile
+from tests.build_tree import SONG
+from tests.compare_helpers import last_chord_moved
+from tests.compose_helpers import LICENSE
+from tests.docx_helpers import FIXTURES
+
+pytestmark = pytest.mark.xdist_group(name="render")
+
+SOURCE = FIXTURES / "lorem_sample_source.cho"
+KEYED = f"{SONG} - G.docx"
+_REPEAT = re.compile(r"[xX][0-9]+")
+
+DRAWN_MISSES: dict[tuple[str, str, str, int], int] = {
+    ("keyed", "line 7 (Lorem ipsum)", "C", 2): 1000,
+    ("keyed", "line 9 (Consectetur adipiscing)", "G", 2): 1000,
+    ("keyed", "line 11 (Sed do)", "G/B", 1): 950,
+    ("keyed", "line 17 (Aliqua enim)", "B", 1): 850,
+    ("keyed", "line 37 (Consectetur adipiscing)", "G", 2): 1000,
+    ("keyed", "line 47 (Cupidatat non)", "G", 2): 850,
+    ("keyed", "line 49 (In culpa)", "G", 2): 850,
+    ("keyed", "line 53 (Deserunt mollit)", "G/B", 1): 900,
+    ("keyed", "line 55 (Consectetur adipiscing)", "G", 2): 1000,
+    ("keyed", "line 67 (Totam rem)", "G", 2): 900,
+    ("numbers", "line 35 (Duis aute)", "G/B", 1): 950,
+    ("numbers", "line 47 (Cupidatat non)", "Am", 3): 950,
+}
+"""A known-defect list (see the samples row of parent spec 12.4 and decision B12).
+
+The chords drawn more than ``ALLOWANCE`` from their syllable, each with its bound in millipoints:
+``(chart, row place, chord, the chord's place among the line's chords from 0) -> bound``.
+LibreOffice draws a space about 11 millipoints narrower than the metrics, so a chord after
+many spaces drifts left past the allowance. Remove an entry when its cause is fixed; empty
+when every chord is within the allowance."""
+
+KEY_CHANGE = """{title: Lorem Mutatio}
+{composer: Consectetur Adipiscing}
+{copyright: 0000 Lorem Ipsum Publishing}
+{meta: ccli 0000000}
+{key: G}
+{tempo: 64}
+{x_roadmap: V1-C-C}
+
+{start_of_verse: Verse 1}
+[G]Lorem ipsum dolor [C]sit amet
+[D]Consectetur [G]adipiscing elit
+{end_of_verse}
+
+{start_of_chorus}
+[C]Dolor [D]sit amet [Em]lorem
+[C]Ut enim [D]ad minim [G]veniam
+{end_of_chorus}
+
+{key: A}
+{start_of_chorus}
+[D]Dolor [E]sit amet [F#m]lorem
+[D]Ut enim [E]ad minim [A]veniam
+{end_of_chorus}
+"""
+"""A song that changes key; the header lines keep the build free of notes."""
+
+EXPECTED_COMPARED = 16
+"""The chords of ``KEY_CHANGE`` over words: 4 in the verse, 6 in each of the two choruses."""
+
+
+@pytest.fixture(autouse=True)
+def license_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the CCLI license variable to the Lorem number."""
+    monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
+
+
+@pytest.fixture(scope="module")
+def shared() -> Iterator[LibreOfficeProfile]:
+    """One warm LibreOffice profile for the module."""
+    with libreoffice_profile() as found:
+        yield found
+
+
+def draw_document(
+    document: Document, folder: Path, profile: LibreOfficeProfile
+) -> tuple[Document, tuple[Page, ...]]:
+    """Write ``document``, read it back as a file is read, and draw it."""
+    data = to_bytes(document)
+    path = folder / "built.docx"
+    path.write_bytes(data)
+    pages = characters(convert(path, folder, "pdf", profile=profile))
+    return from_bytes(data, "built.docx", tab_text=" "), pages
+
+
+def letters_of(text: str) -> str:
+    """Return ``text`` without its spaces: the letters a chart row is keyed by."""
+    return "".join(text.split())
+
+
+def own_syllable_misses(
+    song: Song, document: Document, pages: tuple[Page, ...]
+) -> tuple[list[tuple[str, str, int, int]], int]:
+    """Return each chord drawn more than ``ALLOWANCE`` from its own syllable, and the count.
+
+    The first result is a list of ``(row place, chord, chord's place on the line from 0,
+    offset)``, the offset in millipoints; the second is how many chords were compared, so a
+    check that compares none can be seen. Every source lyric line with words is paired, in
+    order and one to one, with a drawn row of the same letters; the first source line with no
+    such row fails the test, naming it. Chord ``k``'s syllable is letter ``n``, the count of
+    non-space characters before the chord in the lyric (from 0).
+
+    Source side: the line's trailing ``|`` and spaces are dropped first, as ``compose`` does,
+    so a chord after the last word is not counted, and annotation marks are left out. Drawn
+    side: ``|``, repeat counts and ``word n`` marks are left out. A cue over the words
+    (``[*cresc.]`` inside a lyric) would be counted on the drawn side only and fail the count
+    of a row, not pass silently; none of the tested sources has one.
+    """
+    rows = [row for row in chart_rows(document, pages, "built") if row.kind is RowKind.WORDS]
+    misses: list[tuple[str, str, int, int]] = []
+    compared = 0
+    position = 0
+    lines = [line for item in song.body if isinstance(item, Section) for line in item.lines]
+    for line in lines:
+        if line.kind is not LineKind.LYRIC:
+            continue
+        lyric = line.lyric.rstrip(" |")
+        letters = letters_of(lyric)
+        if not letters:
+            continue
+        assert position < len(rows), f"no drawn row for the source line {letters[:12]}..."
+        row = rows[position]
+        assert row.key == letters, f"{row.place}: drawn {row.key[:12]}..., source {letters[:12]}..."
+        position += 1
+        wanted = [
+            (mark.text, len(letters_of(lyric[: mark.index])))
+            for mark in line.chords
+            if not mark.annotation and len(letters_of(lyric[: mark.index])) < len(letters)
+        ]
+        if not wanted:
+            continue
+        first, last = row.letters[0] - ALLOWANCE, row.letters[-1] + ALLOWANCE
+        marks = [
+            mark
+            for mark in row.marks
+            if mark.name != "|"
+            and not _REPEAT.fullmatch(mark.name)
+            and not mark.name.startswith("word ")
+            and first <= mark.left <= last
+        ]
+        found = f"{row.place}: {len(marks)} chords drawn, {len(wanted)} in the source"
+        assert len(marks) == len(wanted), found
+        compared += len(wanted)
+        for number, ((name, letter), mark) in enumerate(zip(wanted, marks, strict=True)):
+            off = mark.left - row.letters[letter]
+            if abs(off) > ALLOWANCE:
+                misses.append((row.place, name, number, off))
+    return misses, compared
+
+
+def offsets_by_chord(
+    chart: str, misses: list[tuple[str, str, int, int]]
+) -> dict[tuple[str, str, str, int], int]:
+    """Return, for each ``(chart, place, chord, number)`` that missed, its offset, unsigned."""
+    return {(chart, place, name, number): abs(off) for place, name, number, off in misses}
+
+
+class TestOwnSyllable:
+    """Tests of the chords' places in built charts, as LibreOffice draws them.
+
+    Every chord of a built chart within 0.8 pt of its own syllable, except the sample charts'
+    pinned ``DRAWN_MISSES`` (parent 12.4, samples row).
+    """
+
+    @pytest.mark.parametrize("chart", ["keyed", "numbers"])
+    def test_the_sample_charts(
+        self, tmp_path: Path, shared: LibreOfficeProfile, chart: str
+    ) -> None:
+        """When the sample source is built and drawn, each chord should sit on its syllable.
+
+        Every chord except the pinned ``DRAWN_MISSES`` (parent 12.4, samples row): exactly
+        those miss, each within its bound.
+
+        Function under test: :func:`songsheets.compose.keyed_chart`
+
+        Rule under test: parent spec 12.4, "Rendered positions", and the samples row.
+        """
+        # Arrange
+        song = chordpro.read_file(SOURCE)
+        if chart == "keyed":
+            built = compose.keyed_chart(song, ("G",))
+        else:
+            built = compose.numbers_chart(song)
+        assert built.notes == (), (
+            "a build note reports a crowded chord; spec section 6 of "
+            "2026-12-20-sheets-build-design.md says to assert none, so none is left out"
+        )
+
+        # Act
+        document, pages = draw_document(built.document, tmp_path, shared)
+        misses, _ = own_syllable_misses(song, document, pages)
+        found = offsets_by_chord(chart, misses)
+
+        # Assert
+        pinned = {key: bound for key, bound in DRAWN_MISSES.items() if key[0] == chart}
+        assert set(found) == set(pinned)
+        assert all(found[key] <= pinned[key] for key in found)
+
+    def test_the_key_change_chart(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
+        """When a song changes key, both columns' chords should sit on their syllables.
+
+        Function under test: :func:`songsheets.compose.keyed_chart`
+
+        Rule under test: parent spec 12.4, the `build --key G,A` key-change row (D12).
+        """
+        # Arrange
+        song = chordpro.read(KEY_CHANGE)
+        built = compose.keyed_chart(song, ("G", "A"))
+        assert built.notes == ()
+
+        # Act
+        document, pages = draw_document(built.document, tmp_path, shared)
+
+        # Assert
+        assert len(pages) == 1
+        misses, compared = own_syllable_misses(song, document, pages)
+        assert misses == []
+        assert compared == EXPECTED_COMPARED
+
+
+class TestBuildAgainstDrawnFiles:
+    """``run_build`` comparing charts as LibreOffice draws them."""
+
+    def run(
+        self,
+        songs: Path,
+        *,
+        keys: tuple[str, ...] | None = None,
+        as_name: str | None = None,
+    ) -> tuple[int, list[str]]:
+        """Run the build with real drawings; return the status and the lines printed."""
+        said: list[str] = []
+        drawings = Drawings()
+        try:
+            code = run_build(
+                Request(song=SONG, keys=keys, as_name=as_name),
+                songs,
+                echo=said.append,
+                draw=lambda path: drawings.draw(path).pages,
+            )
+        finally:
+            drawings.close()
+        return code, said
+
+    def test_same_moved_and_as(self, sample_songs: Path) -> None:
+        """When rebuilt, a chart is the same; moved 3 pt, it differs; --as writes beside it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+
+        Rule under test: parent spec 12.4 rows for "the same", "one chord moved 3 pt by
+        hand" and "the same build again with --as".
+        """
+        # Arrange
+        assert self.run(sample_songs, keys=("G",))[0] == 0
+        target = sample_songs / SONG / KEYED
+
+        # Act
+        same = self.run(sample_songs, keys=("G",))
+        last_chord_moved(target, target)
+        moved_bytes = target.read_bytes()
+        moved = self.run(sample_songs, keys=("G",))
+        bytes_after_moved = target.read_bytes()
+        beside = self.run(sample_songs, keys=("G",), as_name=f"{SONG} - G (new).docx")
+
+        # Assert
+        assert same[0] == 0
+        assert f"  {KEYED}: the same as the existing file; left alone" in same[1]
+        assert moved[0] == 1 and any("1 chord moved" in line for line in moved[1])
+        assert bytes_after_moved == moved_bytes
+        assert beside[0] == 0 and (sample_songs / SONG / f"{SONG} - G (new).docx").is_file()
+        assert target.read_bytes() == moved_bytes
+
+    def test_a_template_sample_is_compared_without_error(self, sample_songs: Path) -> None:
+        """When the existing chart is the hand-made sample, the comparison should work.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+
+        Rule under test: parent spec 12.4, "the existing chart was made before the toolkit".
+        The rebuild differs from the sample (the existing integration test pins that).
+        """
+        # Arrange
+        target = sample_songs / SONG / KEYED
+        target.write_bytes((FIXTURES / "lorem-sample-keyed.docx").read_bytes())
+        before = target.read_bytes()
+
+        # Act
+        code, said = self.run(sample_songs, keys=("G",))
+
+        # Assert
+        assert code == 1
+        assert any(
+            line.startswith(f"  {KEYED}: the existing file differs from this build")
+            for line in said
+        )
+        assert target.read_bytes() == before

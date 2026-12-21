@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from songsheets.commands import (
     Command,
     CommandError,
+    build,
     check,
     hymnal_index,
     meta,
@@ -21,6 +22,7 @@ from songsheets.commands import (
 
 COMMANDS: tuple[Command, ...] = (
     check.COMMAND,
+    build.COMMAND,
     paragraphs.COMMAND,
     meta.COMMAND,
     service.COMMAND,

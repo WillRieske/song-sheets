@@ -6,5 +6,6 @@
     ["uv", "run", "pytest", "--testmon-forceselect", "-q", "-m", "not local"],
     ["uv", "run", "pytest", "tests/fitness/", "--no-testmon", "-n", "auto", "-q"],
     ["uv", "run", "pytest", "-m", "local", "--no-testmon", "-q"]
-  ]
+  ],
+  "warmup": ["uv", "run", "pytest", "--testmon-forceselect", "-n", "4", "-q", "-m", "not local"]
 }

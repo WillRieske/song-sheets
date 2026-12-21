@@ -1,6 +1,7 @@
 """`sheets check <file.docx>`: report a sheet's breaks of the house format and its page count.
 
 Spec section 4.3 and rules document section 6. The kind of sheet is taken from the file name,
+or for a plain ``- lyrics`` beside a ``- PPT lyrics`` sheet from its folder,
 and the first line printed says which kind was assumed. To count its pages the file is
 rendered in LibreOffice into a new work folder (``render``'s), which is removed afterward;
 nothing is written beside the file. A failure to make or use that folder (``OSError``) is
@@ -28,29 +29,23 @@ first, then the one-line render error, and the status is 2. Unlike the other com
 
 import argparse
 import contextlib
-import logging
 import sys
 import tempfile
 import traceback
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from songsheets import compare, render
 from songsheets.check import CheckError, Kind, Report, check_file
 from songsheets.commands import Command
+from songsheets.commands.drawings import Drawings
 from songsheets.render.process import work_folder
-
-_log = logging.getLogger(__name__)
 
 _CANNOT_CHECK = 2
 """The exit status for a file that cannot be checked; 1 means rule breaks were found."""
 
 PAGES_PREFIX = "songsheets-pages-"
 """The start of the name of the temporary folder ``--pages`` makes and keeps."""
-
-PAGES_DPI = 100
-"""The resolution of a ``--pages`` image: a letter page is 850 by 1100 pixels."""
 
 AGAINST_FOLDER = "against"
 """The folder inside the ``--pages`` folder that holds the ``--against`` file's pages."""
@@ -84,80 +79,6 @@ def count_pages(
         if pages is None:
             raise
     return pages
-
-
-@dataclass(frozen=True)
-class Drawn:
-    """One file as LibreOffice drew it: its page count and where every character is."""
-
-    page_count: int
-    pages: tuple[render.Page, ...]
-
-
-def draw_file(
-    docx: Path,
-    *,
-    profile: render.LibreOfficeProfile | None = None,
-    images_to: Path | None = None,
-) -> Drawn:
-    """Render ``docx`` once and return its page count and characters.
-
-    The PDF is made in a new work folder, which is removed afterward (a folder Windows will
-    not let go of is logged, not raised). With ``images_to``, an existing folder, one image
-    of each page is written there as ``<file name without .docx>-<page>.png``.
-
-    Raises:
-        render.RenderError: LibreOffice or Ghostscript is missing, timed out or failed.
-        OSError: The work folder could not be made, or an image name is already taken.
-
-    """
-    with work_folder(quiet_removal=True) as folder:
-        rendering = render.render(docx, folder, profile=profile)
-        if images_to is not None:
-            render.page_images(rendering.pdf, images_to, dpi=PAGES_DPI)
-    return Drawn(rendering.page_count, rendering.pages)
-
-
-class _Drawings:
-    """Draws each file at most once in one run, all with one LibreOffice profile.
-
-    The profile is made at the first draw and removed by :meth:`close`. A draw that failed
-    is kept too, and raised again when the same file is asked for, so a missing program or a
-    time limit is met once, not once per use.
-    """
-
-    def __init__(self) -> None:
-        """Start with nothing drawn and no profile."""
-        self._stack = contextlib.ExitStack()
-        self._profile: render.LibreOfficeProfile | None = None
-        self._done: dict[Path, Drawn | Exception] = {}
-
-    def draw(self, docx: Path, *, images_to: Path | None = None) -> Drawn:
-        """Return ``docx`` as drawn; ``images_to`` counts only the first time it is asked for.
-
-        Raises:
-            render.RenderError: The render failed, now or when the file was first asked for.
-            OSError: The same, for a failure on the disk.
-
-        """
-        if docx not in self._done:
-            try:
-                if self._profile is None:
-                    self._profile = self._stack.enter_context(render.libreoffice_profile())
-                self._done[docx] = draw_file(docx, profile=self._profile, images_to=images_to)
-            except (render.RenderError, OSError) as error:
-                self._done[docx] = error
-        result = self._done[docx]
-        if isinstance(result, Exception):
-            raise result
-        return result
-
-    def close(self) -> None:
-        """Remove the profile; a folder Windows will not let go of is logged, not raised."""
-        try:
-            self._stack.close()
-        except OSError as error:
-            _log.warning("profile-folder-left", extra={"error": str(error)})
 
 
 def _add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -223,7 +144,7 @@ def _print_rules(path: Path, counter: Callable[[Path], int | None]) -> Report | 
 
 
 def _compared(
-    path: Path, other: Path, kind: Kind, drawings: _Drawings, pages_folder: Path | None
+    path: Path, other: Path, kind: Kind, drawings: Drawings, pages_folder: Path | None
 ) -> compare.Comparison | None:
     """Return how ``path`` differs from ``other``, or ``None`` after printing why it cannot.
 
@@ -289,7 +210,7 @@ def _run(args: argparse.Namespace) -> int:
             pages_folder = Path(tempfile.mkdtemp(prefix=PAGES_PREFIX))
         except OSError as error:
             return _cannot_check(f"could not make a folder for the page images: {error}")
-    drawings = _Drawings()
+    drawings = Drawings()
     render_errors: list[Exception] = []
 
     def counter(docx: Path) -> int | None:
@@ -332,7 +253,8 @@ COMMAND = Command(
     summary="report a chart's or lyrics sheet's breaks of the house format",
     description=(
         "Check a chart or lyrics sheet against the rules document and print its page count. "
-        "The kind of sheet is taken from the file name, and the first line says which kind "
+        "The kind of sheet is taken from the file name, or for a plain - lyrics beside a "
+        "PPT lyrics sheet, from its folder, and the first line says which kind "
         "was assumed. With --against, also say how the sheet differs from another file: the "
         "chords that moved more than 0.8 pt, the largest move, and the chords and lines only "
         "one of them has. With --pages, also write an image of each page into a new "

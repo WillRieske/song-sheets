@@ -73,7 +73,8 @@ def congregation_lyrics(
 ) -> Built:
     """Build the congregation lyrics sheet: each section with words once (rules 3.2).
 
-    In the order each is first sung, choruses bold, no slides and no repeat markers.
+    In the order each is first sung, with no bold (the chorus is set like a verse, rules 3.2
+    rule 2), no slides and no repeat markers.
 
     Raises:
         ComposeError: as :func:`slide_lyrics`.

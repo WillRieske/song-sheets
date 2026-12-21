@@ -17,7 +17,8 @@ a longer line or wrapped over several lines, compared without regard to capital 
 punctuation, accents, the kind of apostrophe, chords in brackets (`[G]`), markup tags, RTF
 control words, numbers standing alone (list and line numbers), or an escape (a backslash
 escape as Python, JSON, JavaScript and RTF write one, an HTML character reference, or `%20`).
-Chord-only lines and road map header lines are never collected, and they hold no words in the
+Chord-only lines, road map header lines, key change cues and service directives
+(`lyrics-file: skip last 2 songs`) are never collected, and they hold no words in the
 checked file either. Limits: a song line of three words or fewer is not collected, and an
 excerpt of fewer than `WINDOW_WORDS` words of a longer line is not found; a hyphen added inside
 a word breaks the run. The check guards against accidental copies: a deliberately disguised
@@ -86,6 +87,7 @@ __all__ = [
     "is_chord_name",
     "is_key_change_cue",
     "is_road_map_line",
+    "is_service_directive",
     "line_key",
     "main",
     "normalize_line",
@@ -284,6 +286,9 @@ _CUE_WORDS = frozenset(
 )
 # A key name once normalized: `C#` and `F#m` lose the `#`, so `c`, `ab`, `bbm`, `f`.
 _KEY_NAME = re.compile(r"[a-g]b?m?")
+# A service description's lyrics-file directive once normalized (the hyphen and colon become
+# spaces, the standing-alone number goes): `lyrics file none`, `lyrics file skip last songs`.
+_SERVICE_DIRECTIVE = re.compile(r"lyrics file (?:none|skip last songs?)")
 # `{name: value}`: group 1 is the name, group 2 the value (None for `{name}`).
 CHO_DIRECTIVE = re.compile(r"\{\s*([\w-]+)\s*(?::\s*([^{}]*?))?\s*\}")
 BRACKET = re.compile(r"\[([^\]]*)\]")
@@ -403,13 +408,28 @@ def is_key_change_cue(text: str) -> bool:
     )
 
 
+def is_service_directive(text: str) -> bool:
+    """Return True when `text` is a `lyrics-file:` directive and nothing else.
+
+    The value is `none` or `skip last N song(s)` (`lyrics-file: skip last 2 songs`). It is
+    the toolkit's own syntax in a service description, and the same line stands in the specs.
+    A line with any other word is not a directive.
+    """
+    return _SERVICE_DIRECTIVE.fullmatch(normalize_line(text)) is not None
+
+
 def line_key(text: str) -> str | None:
     """Return the normalized form of `text` when it counts as a song line, else None.
 
     A line counts when it has `MIN_WORDS` or more words and is neither a chord-only line, a
-    road map header line nor a key change cue.
+    road map header line, a key change cue nor a service directive.
     """
-    if is_chord_line(text) or is_road_map_line(text) or is_key_change_cue(text):
+    if (
+        is_chord_line(text)
+        or is_road_map_line(text)
+        or is_key_change_cue(text)
+        or is_service_directive(text)
+    ):
         return None
     normalized = normalize_line(text)
     if len(normalized.split()) < MIN_WORDS:
@@ -685,8 +705,13 @@ def _files_under(
 
 
 def _carries_words(line: str) -> bool:
-    """Return False for a chord-only line, road map header or key change cue: no song words."""
-    return not (is_chord_line(line) or is_road_map_line(line) or is_key_change_cue(line))
+    """Return False for a chord-only line, road map header, key change cue or service directive."""
+    return not (
+        is_chord_line(line)
+        or is_road_map_line(line)
+        or is_key_change_cue(line)
+        or is_service_directive(line)
+    )
 
 
 def word_windows(lines: Iterable[str]) -> set[int]:

@@ -1086,7 +1086,7 @@ chart whose key `source_key` accepts, or `None`; it echoes
 `not used for the key: <name>: <reason>` for each chart it passes over, given unindented
 (the caller indents it).
 
-- [ ] **Step 1: Write the failing tests** in `tests/unit/test_command_import.py`. Fixture:
+- [x] **Step 1: Write the failing tests** in `tests/unit/test_command_import.py`. Fixture:
 the test file defines the fixture (`tests/service_tree.py`: every song folder there
 already has a source; delete `Lorem Ipsum/Lorem Ipsum.cho` where a test needs a folder
 with none):
@@ -1177,12 +1177,12 @@ Cases for `version_subfolder_of` (in the `service/songs` test file):
 `Dolor Sit/mashup- Lorem + Ipsum`, `Dolor Sit/mashup- Lorem + Ipsum/mashup- Inner`,
 `Dolor Sit` itself and a folder outside `songs` give `None`.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_import.py -q`
 Expected: FAIL, `ModuleNotFoundError: No module named 'songsheets.commands.import_song'`.
 
-- [ ] **Step 3: Implement.** In `service/songs.py`:
+- [x] **Step 3: Implement.** In `service/songs.py`:
 
 ```python
 def version_subfolder_of(folder: Path, songs_root: Path) -> Path | None:
@@ -1411,12 +1411,12 @@ import folder_sheets`,`from songsheets.importers import SourceKind`,
 `from songsheets.importers.names import read_chart_name, source_key, variant_note`,
 `from songsheets.service.songs import song_folders, version_subfolder_of`.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_import.py <the service songs test file> -q`
 Expected: PASS. Then the checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/import_song.py src/songsheets/service/songs.py tests/unit/test_command_import.py
@@ -1427,6 +1427,8 @@ git commit -m "feat: sheets import finds its song folder, target and reference k
 ```
 
 (Add the `service/songs` test file to both commands.)
+
+> **As built (`6a4bf79`):** matches plan.
 
 ---
 

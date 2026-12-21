@@ -24,7 +24,7 @@ import-linter; LibreOffice and Ghostscript for the render tests.
 are its sections unless "parent" is said). Parent spec:
 `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`.
 
-**Status:** not started
+**Status:** implemented 2026-12-21
 
 **Staleness:** written against `b83a868`. If the code has moved since, run `/review-plan`
 on this file before executing it.
@@ -2135,7 +2135,7 @@ git commit -m "test: sheets import round trips as LibreOffice draws them" -- tes
 
 Line numbers below are of `b83a868`; find each place by its text.
 
-- [ ] **Step 1: README.**
+- [x] **Step 1: README.**
 - Status table, row 2-10: add `sheets import` (step 3) to "Built as commands".
 - "How it works", **Import**: add that `sheets import <file>` writes
   `<folder name>.cho`, never replaces a source (`--as` writes a second file to merge by
@@ -2153,7 +2153,7 @@ Line numbers below are of `b83a868`; find each place by its text.
   chart), that it needs `SONGSHEETS_SONGS` and `SONGSHEETS_CCLI_LICENSE`, and exit
   statuses 0 and 1.
 
-- [ ] **Step 2: Parent spec**, each change of spec section 8:
+- [x] **Step 2: Parent spec**, each change of spec section 8:
 - 4.1 table: the row "Cue at a point in a chord line, or `^one beat`" says the cue is on
   a chord line; the row "Cue at the end of a lyric line" says the annotation is written
   after every chord and bar of the line and keeps a leading `^` or `}`
@@ -2207,14 +2207,14 @@ Line numbers below are of `b83a868`; find each place by its text.
   their distance from the last letter, and an end-of-line cue keeps its caret, so a
   chart the toolkit built comes back the same (2026-12-21 spec, section 6)."
 
-- [ ] **Step 3: The 2026-12-20 build spec**, decision B3's row: append "Narrowed again on
+- [x] **Step 3: The 2026-12-20 build spec**, decision B3's row: append "Narrowed again on
 2026-12-21: `sheets import` gives the importer the kind where the name settles it
 (`ImportOptions.sheet_kind`; 2026-12-21 spec, section 2)."
 
-- [ ] **Step 4:** Set `**Status:** implemented 2026-12-21 via \`2026-12-21-sheets-import.md\``
+- [x] **Step 4:** Set `**Status:** implemented 2026-12-21 via \`2026-12-21-sheets-import.md\``
 in the import spec, and `**Status:** implemented 2026-12-21` in this plan.
 
-- [ ] **Step 5: Check and commit.** Run `uv run pre-commit run markdownlint-cli2 --files README.md docs/superpowers/specs/*.md docs/superpowers/plans/2026-12-21-sheets-import.md`
+- [x] **Step 5: Check and commit.** Run `uv run pre-commit run markdownlint-cli2 --files README.md docs/superpowers/specs/*.md docs/superpowers/plans/2026-12-21-sheets-import.md`
 and fix what it reports.
 
 ```bash
@@ -2224,6 +2224,8 @@ git add README.md docs/superpowers/specs docs/superpowers/plans/2026-12-21-sheet
 ```bash
 git commit -m "docs: sheets import is built; the round trip and the importer corrections" -- README.md docs/superpowers/specs docs/superpowers/plans/2026-12-21-sheets-import.md
 ```
+
+> **As built (`c01916c`):** diverged — the plan file's own Status line and ticks were set by the controller, not in the docs commit; reason: the controller owns the plan file during execution.
 
 ---
 
@@ -2271,11 +2273,12 @@ the same cap and legend.
 | Task | SHA | Divergence |
 |---|---|---|
 | 3 | `a7353b5` | `tests/unit/test_importers_chart.py` also changed: its `imported()` helper takes keyword-only `numbers_key` and `ccli_license` instead of `**options: str`; reason: mypy refused `**options` once `ImportOptions` had a non-string field. |
+| 8 | `c01916c` | the plan file's own Status line and ticks were set by the controller, not in the docs commit; reason: the controller owns the plan file during execution. |
 
 ## Resume State
 
-- Last completed task: Task 6: `sheets import`: reading, printing, writing and the command line
-- Commit SHA: 1d2a3c1
-- Checkboxes: 30/39 ticked
-- Next task: Task 7
-- Known-failing tests / caveats: ['Stopped on a usage limit, not on a failure. Tasks 1-6 built; Tasks 1-5 reviewed; Task 6 (c460d43, 6c88db6) not yet reviewed.', "Task 5 review fixes still to apply in commands/import_song.py and tests: name the target from the matched song folder entry (junction case); use file.parent.resolve(); '--words <path>: not a file' for a folder; refuse a folder named <folder>.cho in find_place; tests for a file in the Songs folder itself, a different-case source, check order, same-second tie ignoring case, listing-unchanged assertions; two docstrings lacking 'should'.", 'Then Task 7 (rendered acceptance), Task 8 (docs), the full gate, the local try on a scratch copy of a real song folder, /review-will and a draft PR. Nothing is pushed.']
+- Last completed task: Task 8: Documentation
+- Commit SHA: c01916c
+- Checkboxes: 39/39 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: ['All eight tasks built and reviewed per task. Still to do after the plan: the full gate, the real-song try, /review-will, the draft PR. Nothing is pushed.']

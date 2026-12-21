@@ -34,6 +34,10 @@ class Paragraphs:
     hash: str
 
 
+READING_HEADING = "Reading"
+"""The heading of a bare ``reading`` line's section."""
+
+
 @dataclass(frozen=True)
 class Reading:
     """A Scripture reading: its reference, its translation, and where its text comes from.

@@ -9,10 +9,13 @@ from songsheets.compose.model import ComposeError
 from songsheets.compose.text import check_text, line_of
 from songsheets.docx_io import Line, Run
 from songsheets.profile import SheetProfile
-from songsheets.service.model import Reading, ServiceSection
+from songsheets.service.model import READING_HEADING, Reading, ServiceSection
 
 ALL_LABEL = "All:"
 """What starts a line the congregation reads."""
+
+RESPONSIVE_HEADING = "Responsive Reading"
+"""The heading of a bare reading that has a line the congregation reads."""
 
 _ALL = re.compile(r"^all:\s*", re.IGNORECASE)
 _VERSE = re.compile(r"^(\d+)(\s+\S.*)$", re.DOTALL)
@@ -52,6 +55,11 @@ def text_lines(paragraphs: Sequence[str], sheet: SheetProfile) -> list[Line]:
     return lines
 
 
+def has_part_for_all(paragraphs: Sequence[str]) -> bool:
+    """Say whether a reading has a paragraph the congregation reads: one starting ``All:``."""
+    return any(_ALL.match(paragraph.strip()) is not None for paragraph in paragraphs)
+
+
 def section_lines(
     section: ServiceSection, paragraphs: Sequence[str], sheet: SheetProfile
 ) -> list[Line]:
@@ -60,13 +68,19 @@ def section_lines(
     A bold heading; with a note, a colon and the note in regular type; with a reading, the
     reading heading (label and colon in bold, the reference in regular type, the
     translation at the sheet's translation size) and then the reading's text from ``paragraphs``.
+    A bare reading with a paragraph the congregation reads is headed ``Responsive Reading``
+    (rules document 3A item 4, as amended 2026-12-21); a section an ``item`` line names keeps
+    its own heading.
     """
     size = sheet.body_pt
     reading = section.reading
     check_text(section.heading, "a section heading")
     if reading is None and section.note is None:
         return [line_of([Run(section.heading, size, bold=True)], size)]
-    head: list[Run] = [Run(f"{section.heading}:", size, bold=True)]
+    heading = section.heading
+    if reading is not None and heading == READING_HEADING and has_part_for_all(paragraphs):
+        heading = RESPONSIVE_HEADING
+    head: list[Run] = [Run(f"{heading}:", size, bold=True)]
     if reading is not None:
         check_text(reading.reference, "a reading's reference")
         head.append(Run(f" {reading.reference} ", size))

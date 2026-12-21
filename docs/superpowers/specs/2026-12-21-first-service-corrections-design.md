@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 
-**Status:** draft
+**Status:** plan written (`2026-12-21-first-service-corrections.md`)
 
 **Parent specs:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 4.4, 4.5, 5,
 7.2, 11, 12, 14), `2026-12-20-sheets-build-design.md` and `2026-12-21-sheets-import-design.md`.

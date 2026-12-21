@@ -15,7 +15,7 @@ from importlib import metadata
 import pytest
 
 from songsheets.cli import COMMANDS, build_parser, main, run
-from songsheets.commands import Command, CommandError
+from songsheets.commands import Command, CommandError, import_song
 
 
 def add_word(parser: argparse.ArgumentParser) -> None:
@@ -77,7 +77,7 @@ class TestBuildParser:
 
         # Assert
         assert names.index("import") == names.index("build") + 1
-        assert "import" in text
+        assert import_song.COMMAND.summary in " ".join(text.split())
 
     def test_two_commands_with_one_name_are_refused(self) -> None:
         """When two commands share a name, build_parser should raise ValueError naming it.

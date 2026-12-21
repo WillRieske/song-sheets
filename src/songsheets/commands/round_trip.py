@@ -83,7 +83,8 @@ def round_trip(
             again.write_bytes(to_bytes(built.document))
             comparison = compare_files(again, original, chart=True, draw=draw)
     except (CompareError, DocxError, RenderError) as error:
-        return not_run(str(error).replace(str(again), "the rebuilt chart"))
+        reason = str(error).replace(str(again), "the rebuilt chart")
+        return not_run(reason.replace(str(original), original.name))
     except OSError as error:
         return not_run(error.strerror or str(error))
     heading = f"round trip: built again as {what} and compared with {original.name}"

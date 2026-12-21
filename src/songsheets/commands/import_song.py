@@ -1,6 +1,6 @@
 """`sheets import`: write a song source from one of the user's files.
 
-Design: ``2026-12-21-sheets-import-design.md`` (sections 1, 2 and 5). The command reads the
+Design: ``2026-12-21-sheets-import-design.md`` (sections 1 to 5). The command reads the
 user's file and never changes it, and it never replaces a file: every write is
 ``files.write_new``. The first half finds the request's place (the song folder and the source to
 write) and what the folder adds: the reference key and the lyrics sheet that tells which
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from songsheets import files, profile
 from songsheets.check import CheckError, Sheet, is_ppt_lyrics_name, kind_from_path
-from songsheets.chordpro import LineKind, Section, Song, write
+from songsheets.chordpro import ChordProError, LineKind, Section, Song, write
 from songsheets.chords import ChordError
 from songsheets.commands import Command, CommandError
 from songsheets.commands.drawings import Drawings
@@ -35,6 +35,7 @@ from songsheets.importers import (
     merge_words,
 )
 from songsheets.importers.names import passed_over, read_chart_name, source_key, variant_note
+from songsheets.importers.result import checked_song
 from songsheets.render import Page, RenderError, convert
 from songsheets.render.process import work_folder
 from songsheets.service.songs import song_folders, version_subfolder_of
@@ -79,6 +80,19 @@ def _why(error: OSError) -> str:
     return error.strerror or str(error)
 
 
+def _resolved(path: Path) -> Path:
+    """Return ``path`` resolved.
+
+    Raises:
+        CommandError: the operating system cannot resolve the path.
+
+    """
+    try:
+        return path.resolve()
+    except OSError as error:
+        raise CommandError(f"{path}: cannot be read: {_why(error)}") from error
+
+
 def _song_folder(file: Path, songs_root: Path) -> tuple[Path, Path]:
     """Return the folder ``file`` is directly in, resolved, and its entry in the Songs folder.
 
@@ -87,7 +101,7 @@ def _song_folder(file: Path, songs_root: Path) -> tuple[Path, Path]:
             cannot be listed.
 
     """
-    folder = file.parent.resolve()
+    folder = _resolved(file.parent)
     try:
         for song in song_folders(songs_root):
             if song.resolve() == folder:
@@ -162,13 +176,14 @@ def find_place(request: Request, songs_root: Path) -> Place:
     return Place(folder, target, entry)
 
 
-def plain_keyed_charts(folder: Path) -> list[Path]:
+def plain_keyed_charts(folder: Path, folder_name: str) -> list[Path]:
     """Return the folder's plain keyed charts (`.docx` and `.doc`), newest first.
 
     Plain: the name gives a key, no note after it and no variant note before it (spec
-    section 2). Word's ``~$`` owner files are passed over. Saved times are compared to the
-    second; of two saved in the same second the later name in alphabetical order comes
-    first, ignoring letter case.
+    section 2; ``folder_name`` is the song folder's name, which tells a variant note from the
+    folder's own parentheses). Word's ``~$`` owner files are passed over. Saved times are
+    compared to the second; of two saved in the same second the later name in alphabetical
+    order comes first, ignoring letter case.
 
     Raises:
         OSError: the folder cannot be listed.
@@ -185,14 +200,16 @@ def plain_keyed_charts(folder: Path) -> list[Path]:
         name = read_chart_name(path.name)
         if name is None or name.numbers or not name.keys or not name.plain:
             continue
-        if variant_note(path.name, folder.name) is not None:
+        if variant_note(path.name, folder_name) is not None:
             continue
         found.append((int(path.stat().st_mtime), path.name.casefold(), path))
     found.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return [item[2] for item in found]
 
 
-def reference_key(folder: Path, echo: Callable[[str], None]) -> tuple[str, str] | None:
+def reference_key(
+    folder: Path, folder_name: str, echo: Callable[[str], None]
+) -> tuple[str, str] | None:
     """Return the key, as written, and the name of the folder's newest plain keyed chart.
 
     A chart whose key cannot be read is passed over with a line to ``echo``, given
@@ -202,7 +219,7 @@ def reference_key(folder: Path, echo: Callable[[str], None]) -> tuple[str, str] 
         OSError: the folder cannot be listed.
 
     """
-    for path in plain_keyed_charts(folder):
+    for path in plain_keyed_charts(folder, folder_name):
         name = read_chart_name(path.name)
         if name is None:  # plain_keyed_charts lists only names that read
             continue
@@ -410,7 +427,11 @@ def _joined(chords: _Read, words: _Read) -> tuple[Imported, list[str]]:
         if getattr(merged.song, name) is None and getattr(chords.imported.song, name) is not None
     }
     lines = [f"  filled from {chords.name}: {', '.join(filled)}"] if filled else []
-    return replace(merged, song=replace(merged.song, **filled)), lines
+    try:
+        song = checked_song(replace(merged.song, **filled))
+    except SongImportError as error:
+        raise CommandError(str(error)) from error
+    return replace(merged, song=song), lines
 
 
 def _round_trip(
@@ -452,10 +473,10 @@ def run_import(
     skipped: list[str] = []
     with contextlib.ExitStack() as stack:
         try:
-            key_chart = reference_key(folder, skipped.append)
-            hint = sheet_hint(request.file.resolve())
+            key_chart = reference_key(folder, place.name, skipped.append)
         except OSError as error:
             raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
+        hint = sheet_hint(_resolved(request.file))
         options = ImportOptions(
             numbers_key=key_chart[0] if key_chart else None,
             ccli_license=license_number,
@@ -479,7 +500,7 @@ def run_import(
                 except OSError as error:
                     raise CommandError(f"{folder}: could not be listed: {_why(error)}") from error
         else:
-            words_hint = sheet_hint(request.words.resolve())
+            words_hint = sheet_hint(_resolved(request.words))
             words_options = ImportOptions(ccli_license=license_number, sheet_kind=words_hint)
             words = _read(request.words, words_options, to_docx, stack)
             lines.append(_read_line(words, words_hint is not None))
@@ -499,9 +520,14 @@ def run_import(
         trip = _round_trip(read, request, place.name, draw)
         lines.append(f"  {trip.heading}")
         lines += [f"    {line}" for line in trip.lines]
+        try:
+            data = write(song).encode("utf-8")
+        except (ChordProError, UnicodeEncodeError) as error:
+            raise CommandError(
+                f"{place.target.name}: the song source could not be written: {error}"
+            ) from error
     for line in lines:
         echo(line)
-    data = write(song).encode("utf-8")
     try:
         files.write_new(place.target, data)
     except files.FileSafetyError as error:

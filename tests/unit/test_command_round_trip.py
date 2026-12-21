@@ -189,6 +189,8 @@ class TestRoundTrip:
         # Assert
         assert result.heading.startswith("round trip: not run: ")
         assert "page footer cannot be compared" in result.heading
+        assert chart.name in result.heading
+        assert str(tmp_path) not in result.heading
         assert result.lines == ()
         assert result.comparison is None
 

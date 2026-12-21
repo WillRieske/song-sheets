@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
+import re
 import shutil
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,7 +25,7 @@ from songsheets.docx_io import Footer, Run, read_docx, to_bytes
 from songsheets.docx_io import Line as DocxLine
 from songsheets.importers import import_file
 from songsheets.importers.names import source_key
-from songsheets.render import Page, RenderError
+from songsheets.render import Page, RenderError, process
 from tests.build_tree import font_width_draw
 from tests.chart_helpers import authors, ccli, chart, spacer, title
 from tests.compare_helpers import CHORD_LINE, last_chord_moved
@@ -70,7 +72,7 @@ def quoted_three_words(printed: list[str], lyrics: list[str]) -> list[str]:
     """Return each printed line that holds three words in a row of one lyric line."""
     triples = {
         tuple(words[index : index + 3])
-        for words in (line.lower().split() for line in lyrics)
+        for words in (re.findall(r"\w+", line.lower()) for line in lyrics)
         for index in range(len(words) - 2)
     }
     return [
@@ -78,10 +80,25 @@ def quoted_three_words(printed: list[str], lyrics: list[str]) -> list[str]:
         for line in printed
         if any(
             tuple(words[index : index + 3]) in triples
-            for words in [line.lower().split()]
+            for words in [re.findall(r"\w+", line.lower())]
             for index in range(len(words) - 2)
         )
     ]
+
+
+def spy_on_work_folders(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Record each work folder the command makes; the list fills as the command runs."""
+    made: list[Path] = []
+    real = process.work_folder
+
+    @contextlib.contextmanager
+    def spy(**options: bool) -> Iterator[Path]:
+        with real(**options) as folder:
+            made.append(folder)
+            yield folder
+
+    monkeypatch.setattr(import_module, "work_folder", spy)
+    return made
 
 
 def run(
@@ -579,7 +596,7 @@ class TestRunImport:
         folder = sourceless(songs)
         chart_path = write_built(folder, numbers=False)
 
-        def failing(folder: Path, echo: object) -> tuple[str, str] | None:
+        def failing(folder: Path, folder_name: str, echo: object) -> tuple[str, str] | None:
             raise OSError("disk")
 
         monkeypatch.setattr(import_module, "reference_key", failing)
@@ -636,12 +653,17 @@ class TestRunImport:
         Function under test: :func:`songsheets.commands.import_song.run_import`
         """
         # Arrange
-        chart_path = write_built(sourceless(songs), numbers=False)
+        folder = sourceless(songs)
+        chart_path = write_built(folder, numbers=False)
+        before = sorted(path.name for path in folder.iterdir())
 
         # Act
         _, printed = run(songs, chart_path)
 
         # Assert
+        assert sorted(path.name for path in folder.iterdir()) == sorted(
+            [*before, "Lorem Ipsum.cho"]
+        )
         assert printed[-4:] == [
             "  round trip: built again as a keyed chart and compared with Lorem Ipsum - G.docx",
             "    the same",
@@ -825,6 +847,7 @@ class TestRunImport:
         folder = sourceless(songs)
         old = folder / "Lorem Ipsum - G.doc"
         old.write_bytes(b"lorem ipsum")
+        before = sorted(path.name for path in folder.iterdir())
 
         # Act
         status, printed = run(songs, old)
@@ -837,9 +860,14 @@ class TestRunImport:
         assert old.read_bytes() == b"lorem ipsum"
         assert (folder / "Lorem Ipsum.cho").is_file()
         assert not (folder / KEYED).exists()
+        assert sorted(path.name for path in folder.iterdir()) == sorted(
+            [*before, "Lorem Ipsum.cho"]
+        )
 
     @pytest.mark.parametrize("error", [RenderError("stopped"), OSError("disk")])
-    def test_a_conversion_that_fails_stops_the_run(self, songs: Path, error: Exception) -> None:
+    def test_a_conversion_that_fails_stops_the_run(
+        self, songs: Path, error: Exception, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """When the .doc cannot be converted, run_import should refuse and write nothing.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
@@ -852,12 +880,18 @@ class TestRunImport:
         def failing(source: Path, target: Path) -> Path:
             raise error
 
+        made = spy_on_work_folders(monkeypatch)
+
         # Act & Assert
         with pytest.raises(CommandError, match=r"Lorem Ipsum - G\.doc: could not be converted"):
             run(songs, old, to_docx=failing)
         assert sorted(path.name for path in folder.iterdir()) == ["Lorem Ipsum - G.doc"]
+        assert len(made) == 1
+        assert not made[0].exists()
 
-    def test_an_import_error_on_the_converted_copy_names_the_doc(self, songs: Path) -> None:
+    def test_an_import_error_on_the_converted_copy_names_the_doc(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """When the converted copy cannot be imported, the error should name the .doc.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
@@ -872,11 +906,15 @@ class TestRunImport:
             write_docx(path, [])
             return path
 
+        made = spy_on_work_folders(monkeypatch)
+
         # Act & Assert
         with pytest.raises(CommandError) as raised:
             run(songs, old, to_docx=empty_copy)
         assert str(raised.value).startswith("Lorem Ipsum - G.doc: ")
         assert ".docx" not in str(raised.value)
+        assert len(made) == 1
+        assert not made[0].exists()
 
     def test_a_write_that_fails_says_nothing_was_written(
         self, songs: Path, monkeypatch: pytest.MonkeyPatch
@@ -927,6 +965,68 @@ class TestRunImport:
             "  Lorem Ipsum.cho: could not be written: disk",
             "nothing was written",
         ]
+
+    def test_a_path_that_cannot_be_resolved_is_refused(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file's path cannot be resolved, run_import should refuse naming the file.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        chart_path = write_built(folder, numbers=False)
+        real = Path.resolve
+
+        def failing(self: Path, strict: bool = False) -> Path:
+            if self == chart_path:
+                raise OSError(5, "disk")
+            return real(self, strict=strict)
+
+        monkeypatch.setattr(Path, "resolve", failing)
+        printed: list[str] = []
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"Lorem Ipsum - G\.docx: cannot be read: disk"):
+            run_import(
+                Request(chart_path),
+                songs,
+                license_number=LICENSE,
+                echo=printed.append,
+                draw=font_width_draw,
+                to_docx=copy_as_docx,
+            )
+        assert printed == []
+
+    def test_a_source_that_cannot_be_written_prints_nothing_and_writes_nothing(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the song source cannot be written out, run_import should refuse with no report.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        chart_path = write_built(folder, numbers=False)
+
+        def failing(song: object) -> str:
+            raise chordpro.ChordProError("x")
+
+        monkeypatch.setattr(import_module, "write", failing)
+        printed: list[str] = []
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"Lorem Ipsum\.cho: the song source could not be"):
+            run_import(
+                Request(chart_path),
+                songs,
+                license_number=LICENSE,
+                echo=printed.append,
+                draw=font_width_draw,
+                to_docx=copy_as_docx,
+            )
+        assert printed == []
+        assert not (folder / "Lorem Ipsum.cho").exists()
 
     def test_an_import_that_is_refused_prints_nothing(self, songs: Path) -> None:
         """When the file cannot be imported, run_import should refuse before any line is printed.
@@ -1037,7 +1137,9 @@ class TestRunImportWithWords:
 
         # Assert
         assert f"  filled from {chords.name}: {filled}" in printed
-        assert chordpro.read_file(folder / "Lorem Ipsum.cho").tempo == tempo
+        written = chordpro.read_file(folder / "Lorem Ipsum.cho")
+        assert written.tempo == tempo
+        assert (written.roadmap is not None) == filled.endswith("roadmap")
 
     def test_words_that_do_not_match_are_refused_without_the_words(self, songs: Path) -> None:
         """When the words do not match the chords file, run_import should name the place only.
@@ -1103,6 +1205,16 @@ class TestQuotedThreeWords:
     def test_two_words_of_a_lyric_line_are_allowed(self) -> None:
         """When a printed line holds two words of a lyric line, the check should return none."""
         assert quoted_three_words(["  Lorem ipsum - G.docx"], ["Lorem ipsum dolor sit"]) == []
+
+    def test_three_words_inside_parentheses_are_found(self) -> None:
+        """When a quote sits inside parentheses, the check should return the line."""
+        assert quoted_three_words(
+            ["  line 7 (Lorem ipsum dolor sit)"], ["Lorem ipsum dolor sit amet"]
+        ) == ["  line 7 (Lorem ipsum dolor sit)"]
+
+    def test_two_words_inside_parentheses_are_allowed(self) -> None:
+        """When only two words sit inside parentheses, the check should return none."""
+        assert quoted_three_words(["  line 7 (Lorem ipsum)"], ["Lorem ipsum dolor sit amet"]) == []
 
 
 class TestCommand:

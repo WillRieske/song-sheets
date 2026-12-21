@@ -449,7 +449,7 @@ class TestPlainKeyedCharts:
         keyed(tmp_path, "Lorem Ipsum - A.docx", 2_000_000)
 
         # Act
-        found = plain_keyed_charts(tmp_path)
+        found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
         assert [path.name for path in found] == ["Lorem Ipsum - A.docx", "Lorem Ipsum - G.docx"]
@@ -464,7 +464,7 @@ class TestPlainKeyedCharts:
         keyed(tmp_path, "Lorem Ipsum - G.docx")
 
         # Act
-        found = plain_keyed_charts(tmp_path)
+        found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
         assert [path.name for path in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
@@ -479,7 +479,7 @@ class TestPlainKeyedCharts:
         keyed(tmp_path, "B Lorem - A.docx")
 
         # Act
-        found = plain_keyed_charts(tmp_path)
+        found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
         assert [path.name for path in found] == ["B Lorem - A.docx", "a Lorem - G.docx"]
@@ -496,7 +496,7 @@ class TestPlainKeyedCharts:
         os.utime(second, (1_000_000.1, 1_000_000.1))
 
         # Act
-        found = plain_keyed_charts(tmp_path)
+        found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
         assert [path.name for path in found] == ["Lorem Ipsum - G.docx", "Lorem Ipsum - A.docx"]
@@ -520,7 +520,7 @@ class TestPlainKeyedCharts:
         keyed(tmp_path, name)
 
         # Act
-        found = plain_keyed_charts(tmp_path)
+        found = plain_keyed_charts(tmp_path, tmp_path.name)
 
         # Assert
         assert found == []
@@ -539,7 +539,7 @@ class TestReferenceKey:
         keyed(tmp_path, "Lorem Ipsum - A.docx", 2_000_000)
 
         # Act
-        found = reference_key(tmp_path, echo=lambda _: None)
+        found = reference_key(tmp_path, tmp_path.name, echo=lambda _: None)
 
         # Assert
         assert found == ("A", "Lorem Ipsum - A.docx")
@@ -554,7 +554,7 @@ class TestReferenceKey:
         keyed(tmp_path, "Lorem Ipsum - G.docx")
 
         # Act
-        found = reference_key(tmp_path, echo=lambda _: None)
+        found = reference_key(tmp_path, tmp_path.name, echo=lambda _: None)
 
         # Assert
         assert found == ("G", "Lorem Ipsum - G.docx")
@@ -578,7 +578,7 @@ class TestReferenceKey:
         keyed(tmp_path, name)
 
         # Act
-        found = reference_key(tmp_path, echo=lambda _: None)
+        found = reference_key(tmp_path, tmp_path.name, echo=lambda _: None)
 
         # Assert
         assert found == (expected, name)
@@ -599,7 +599,7 @@ class TestReferenceKey:
             keyed(tmp_path, name)
 
         # Act
-        found = reference_key(tmp_path, echo=lambda _: None)
+        found = reference_key(tmp_path, tmp_path.name, echo=lambda _: None)
 
         # Assert
         assert found is None
@@ -624,7 +624,7 @@ class TestReferenceKey:
         lines: list[str] = []
 
         # Act
-        found = reference_key(tmp_path, echo=lines.append)
+        found = reference_key(tmp_path, tmp_path.name, echo=lines.append)
 
         # Assert
         assert found == ("G", "Lorem Ipsum - G.docx")
@@ -637,7 +637,7 @@ class TestReferenceKey:
         Function under test: :func:`songsheets.commands.import_song.reference_key`
         """
         # Act
-        found = reference_key(tmp_path, echo=lambda _: None)
+        found = reference_key(tmp_path, tmp_path.name, echo=lambda _: None)
 
         # Assert
         assert found is None

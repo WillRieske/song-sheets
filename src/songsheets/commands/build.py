@@ -293,10 +293,10 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
     return planned
 
 
-_MAX_DIFFERENCES = 12
+MAX_DIFFERENCES = 12
 """How many lines of one sheet's difference are printed before the rest are counted."""
 
-_LEGEND = "added: in your file only; removed: in this build only"
+LEGEND = "added: in your file only; removed: in this build only"
 _FORMAT_ONLY = "the words and chords are the same; the formatting differs"
 _CHART_CHANGED = "the line changed; any chords on it were not compared"
 _LYRICS_CHANGED = "the line changed"
@@ -511,12 +511,12 @@ def _detail(judged: Judged, overwrite: bool) -> list[str]:
     difference = judged.difference
     if difference is None:
         return []
-    shown = [f"    {line}" for line in difference.lines[:_MAX_DIFFERENCES]]
+    shown = [f"    {line}" for line in difference.lines[:MAX_DIFFERENCES]]
     more = len(difference.lines) - len(shown)
     if more > 0:
         shown.append(f"    and {more} more")
     if difference.legend:
-        shown.insert(0, f"    {_LEGEND}")
+        shown.insert(0, f"    {LEGEND}")
     if not overwrite and judged.proposed is not None:
         shown.append(f'    to write this build beside it: --as "{judged.proposed.name}"')
         if judged.proposed.warning:

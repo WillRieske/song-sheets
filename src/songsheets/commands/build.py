@@ -18,7 +18,14 @@ from songsheets import files, profile
 from songsheets.chordpro import ChordProError, Section, Song, read_file
 from songsheets.commands import Command, CommandError
 from songsheets.commands.drawings import Drawings
-from songsheets.commands.sheet_names import SheetKind, folder_sheets, name_start, sheet_name
+from songsheets.commands.sheet_names import (
+    SheetKind,
+    folder_sheets,
+    is_older_folder,
+    lyrics_target,
+    name_start,
+    sheet_name,
+)
 from songsheets.compare import (
     CompareError,
     Row,
@@ -229,6 +236,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
         start = name_start(folder, found.song_folder)
         lyrics = request.lyrics or request.congregation
         charts = folder_charts(folder, echo) if lyrics else ()
+        older = is_older_folder(folder) if lyrics else False
     except OSError as error:
         reason = _why(error)
         raise CommandError(f"{folder}: the folder cannot be listed: {reason}") from error
@@ -255,10 +263,30 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
                 raise CommandError(str(error)) from error
         else:
             name = sheet_name(
-                start, kind, keys=keys, arrangement=found.song.arrangement, skip=request.skip
+                start,
+                kind,
+                keys=keys,
+                arrangement=found.song.arrangement,
+                skip=request.skip,
+                older=older,
             )
             _check_built_name(name, found.song.arrangement, request.skip)
             target = folder / name
+            if older and not kind.is_chart:
+                try:
+                    target = lyrics_target(
+                        folder,
+                        start,
+                        kind,
+                        arrangement=found.song.arrangement,
+                        skip=request.skip,
+                        older=True,
+                    )
+                except OSError as error:
+                    reason = _why(error)
+                    raise CommandError(
+                        f"{folder}: the folder cannot be listed: {reason}"
+                    ) from error
         data = to_bytes(built.document)
         document = from_bytes(data, str(target), tab_text=" ")
         planned.append(Planned(kind, target, data, document, built.notes))

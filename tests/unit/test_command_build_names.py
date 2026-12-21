@@ -11,6 +11,9 @@ from songsheets.check import Sheet, kind_from_name
 from songsheets.commands.sheet_names import (
     SheetKind,
     folder_sheets,
+    is_older_folder,
+    is_ppt_lyrics_name,
+    lyrics_target,
     name_start,
     sheet_name,
     skip_note,
@@ -288,3 +291,193 @@ class TestNameStart:
 
         # Act & Assert
         assert name_start(version, song) == expected
+
+
+class TestIsPptLyricsName:
+    """Tests of :func:`songsheets.commands.sheet_names.is_ppt_lyrics_name`."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            pytest.param("Lorem - PPT lyrics.docx", True, id="plain"),
+            pytest.param("Lorem - PPT Lyrics (no v2).docx", True, id="case and notes"),
+            pytest.param("Lorem -  PPT  lyrics.docx", True, id="repeated spaces"),
+            pytest.param("Lorem - lyrics.docx", False, id="plain lyrics"),
+            pytest.param("Lorem - PPT lyrics notes.docx", False, id="words after the tail"),
+            pytest.param("Lorem - PPT lyrics.txt", False, id="not a Word file"),
+        ],
+    )
+    def test_the_name_ends_in_ppt_lyrics(self, name: str, expected: bool) -> None:
+        """When a name is read, is_ppt_lyrics_name should be True only for a PPT lyrics tail.
+
+        Function under test: :func:`songsheets.commands.sheet_names.is_ppt_lyrics_name`
+        """
+        # Act
+        result = is_ppt_lyrics_name(name)
+
+        # Assert
+        assert result is expected
+
+
+class TestIsOlderFolder:
+    """Tests of :func:`songsheets.commands.sheet_names.is_older_folder`."""
+
+    def test_a_folder_with_a_ppt_lyrics_sheet_is_older(self, tmp_path: Path) -> None:
+        """When a folder holds a PPT lyrics sheet, is_older_folder should be True.
+
+        Function under test: :func:`songsheets.commands.sheet_names.is_older_folder`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - PPT Lyrics (blues).docx", 100)
+
+        # Act & Assert
+        assert is_older_folder(tmp_path)
+
+    def test_a_folder_without_one_is_not(self, tmp_path: Path) -> None:
+        """When a folder holds no PPT lyrics sheet, is_older_folder should be False.
+
+        Function under test: :func:`songsheets.commands.sheet_names.is_older_folder`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - lyrics.docx", 100)
+        touch(tmp_path, "Lorem - G.docx", 100)
+
+        # Act & Assert
+        assert not is_older_folder(tmp_path)
+
+    def test_a_lock_file_does_not_make_a_folder_older(self, tmp_path: Path) -> None:
+        """When only a Word lock file is named PPT lyrics, is_older_folder should be False.
+
+        Function under test: :func:`songsheets.commands.sheet_names.is_older_folder`
+        """
+        # Arrange
+        touch(tmp_path, "~$Lorem - PPT lyrics.docx", 100)
+
+        # Act & Assert
+        assert not is_older_folder(tmp_path)
+
+
+class TestSheetNameOlder:
+    """Tests of the ``older`` parameter of :func:`songsheets.commands.sheet_names.sheet_name`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "expected"),
+        [
+            (SheetKind.SLIDE, "Lorem - PPT lyrics (blues, no bridge).docx"),
+            (
+                SheetKind.CONGREGATION,
+                "Lorem - lyrics (congregation sheet, blues, no bridge).docx",
+            ),
+            (SheetKind.NUMBERS, "Lorem - # (blues, no bridge).docx"),
+        ],
+    )
+    def test_only_the_slide_sheet_changes(self, kind: SheetKind, expected: str) -> None:
+        """When older is set, sheet_name should give the slide sheet a PPT lyrics tail only.
+
+        Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
+        """
+        # Act
+        name = sheet_name("Lorem", kind, arrangement="blues", skip=("Bridge",), older=True)
+
+        # Assert
+        assert name == expected
+
+
+class TestLyricsTarget:
+    """Tests of :func:`songsheets.commands.sheet_names.lyrics_target`."""
+
+    def test_not_older_gives_todays_names(self, tmp_path: Path) -> None:
+        """When the folder is not older, lyrics_target should give the usual names.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        # Act
+        slide = lyrics_target(tmp_path, "Lorem", SheetKind.SLIDE)
+        congregation = lyrics_target(tmp_path, "Lorem", SheetKind.CONGREGATION)
+
+        # Assert
+        assert slide == tmp_path / "Lorem - lyrics.docx"
+        assert congregation == tmp_path / "Lorem - lyrics (congregation sheet).docx"
+
+    def test_a_slide_sheet_in_an_older_folder_is_ppt_lyrics(self, tmp_path: Path) -> None:
+        """When the folder is older with no match, the slide target should be PPT lyrics.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - lyrics.docx", 100)
+
+        # Act
+        target = lyrics_target(tmp_path, "Lorem", SheetKind.SLIDE, skip=("Bridge",), older=True)
+
+        # Assert
+        assert target == tmp_path / "Lorem - PPT lyrics (no bridge).docx"
+
+    def test_a_slide_sheet_keeps_the_name_of_a_matching_file(self, tmp_path: Path) -> None:
+        """When a file matches ignoring case and spaces, the slide target should be its name.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem -  PPT Lyrics.docx", 100)
+
+        # Act
+        target = lyrics_target(tmp_path, "Lorem", SheetKind.SLIDE, older=True)
+
+        # Assert
+        assert target == tmp_path / "Lorem -  PPT Lyrics.docx"
+
+    def test_a_congregation_sheet_takes_the_plain_lyrics_file(self, tmp_path: Path) -> None:
+        """When the plain lyrics file is there, the congregation target should be it.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - PPT lyrics.docx", 100)
+        touch(tmp_path, "LOREM - Lyrics.docx", 100)
+
+        # Act
+        target = lyrics_target(tmp_path, "Lorem", SheetKind.CONGREGATION, older=True)
+
+        # Assert
+        assert target == tmp_path / "LOREM - Lyrics.docx"
+
+    def test_a_congregation_sheet_without_the_plain_file_has_its_usual_name(
+        self, tmp_path: Path
+    ) -> None:
+        """When no plain lyrics file is there, the congregation target should be the usual one.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - PPT lyrics.docx", 100)
+
+        # Act
+        target = lyrics_target(tmp_path, "Lorem", SheetKind.CONGREGATION, older=True)
+
+        # Assert
+        assert target == tmp_path / "Lorem - lyrics (congregation sheet).docx"
+
+    def test_a_lock_file_and_a_folder_never_match(self, tmp_path: Path) -> None:
+        """When only a lock file or a folder has the name, lyrics_target should not use it.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        # Arrange
+        touch(tmp_path, "Lorem - PPT lyrics.docx", 100)
+        touch(tmp_path, "~$Lorem - lyrics.docx", 100)
+        (tmp_path / "Lorem - Lyrics.docx").mkdir()
+
+        # Act
+        target = lyrics_target(tmp_path, "Lorem", SheetKind.CONGREGATION, older=True)
+
+        # Assert
+        assert target == tmp_path / "Lorem - lyrics (congregation sheet).docx"
+
+    def test_a_chart_is_refused(self, tmp_path: Path) -> None:
+        """When given a chart kind, lyrics_target should refuse.
+
+        Function under test: :func:`songsheets.commands.sheet_names.lyrics_target`
+        """
+        with pytest.raises(ValueError, match="not a lyrics sheet"):
+            lyrics_target(tmp_path, "Lorem", SheetKind.NUMBERS, older=True)

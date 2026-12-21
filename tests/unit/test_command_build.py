@@ -641,3 +641,74 @@ class TestFolderCharts:
         assert charts == ()
         assert len(said) == 1
         assert said[0].startswith(f"  not read for the road map lookup: {SONG} - G.docx")
+
+
+class TestPlanSheetsOlderFolder:
+    """Tests of :func:`songsheets.commands.build.plan_sheets` in an older folder (B13)."""
+
+    def test_the_lyrics_targets_follow_the_older_names(self, sample_songs: Path) -> None:
+        """When the folder holds a PPT lyrics sheet, plan_sheets should name the lyrics by it.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        folder = sample_songs / SONG
+        (folder / f"{SONG} - PPT lyrics.docx").write_bytes(b"")
+        (folder / f"{SONG} - lyrics.docx").write_bytes(b"")
+
+        # Act
+        names = planned(sample_songs, lyrics=True, congregation=True, numbers=True)
+
+        # Assert
+        assert names == [
+            (SheetKind.NUMBERS, f"{SONG} - #.docx"),
+            (SheetKind.SLIDE, f"{SONG} - PPT lyrics.docx"),
+            (SheetKind.CONGREGATION, f"{SONG} - lyrics.docx"),
+        ]
+
+    def test_a_matching_file_keeps_its_own_name(self, sample_songs: Path) -> None:
+        """When the existing file differs in case and spaces, plan_sheets should target it.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        (sample_songs / SONG / f"{SONG} -  PPT Lyrics.docx").write_bytes(b"")
+
+        # Act
+        names = planned(sample_songs, lyrics=True)
+
+        # Assert
+        assert names == [(SheetKind.SLIDE, f"{SONG} -  PPT Lyrics.docx")]
+
+    def test_a_folder_with_no_ppt_lyrics_sheet_keeps_todays_names(self, sample_songs: Path) -> None:
+        """When no PPT lyrics sheet is there, plan_sheets should use the usual names.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        (sample_songs / SONG / f"{SONG} - lyrics.docx").write_bytes(b"")
+
+        # Act
+        names = planned(sample_songs, lyrics=True, congregation=True)
+
+        # Assert
+        assert names == [
+            (SheetKind.SLIDE, f"{SONG} - lyrics.docx"),
+            (SheetKind.CONGREGATION, f"{SONG} - lyrics (congregation sheet).docx"),
+        ]
+
+    def test_as_and_charts_are_not_changed(self, sample_songs: Path) -> None:
+        """When --as or a chart is asked in an older folder, plan_sheets should name it as usual.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        (sample_songs / SONG / f"{SONG} - PPT lyrics.docx").write_bytes(b"")
+
+        # Act
+        chart = planned(sample_songs, keys=("G",))
+        renamed = planned(sample_songs, lyrics=True, as_name="Lorem Other.docx")
+
+        # Assert
+        assert chart == [(SheetKind.KEYED, f"{SONG} - G.docx")]
+        assert renamed == [(SheetKind.SLIDE, "Lorem Other.docx")]

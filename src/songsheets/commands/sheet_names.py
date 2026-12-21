@@ -11,7 +11,7 @@ import enum
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from songsheets.check import CheckError, Kind, kind_from_name, strip_notes
+from songsheets.check import CheckError, Kind, Sheet, kind_from_name, strip_notes
 from songsheets.files import WORD_LOCK_PREFIX
 
 _SHEET_SUFFIX = ".docx"
@@ -112,12 +112,15 @@ def sheet_name(
     keys: tuple[str, ...] = (),
     arrangement: str | None = None,
     skip: tuple[str, ...] = (),
+    older: bool = False,
 ) -> str:
     """Return the file name of a new sheet (parent spec 4.3, rules document 5).
 
     ``keys`` are the keys a keyed chart is built in; the notes go in one pair of
     parentheses, in the order congregation sheet, arrangement, skipped sections. Large print,
     the last note in parent spec 4.3, is not built yet, so there is no parameter for it.
+    ``older`` names a slide lyrics sheet for an older folder, ``- PPT lyrics`` (spec of
+    2026-12-20, decision B13); it changes no other sheet's name.
 
     Raises:
         ValueError: ``kind`` is a keyed chart and ``keys`` is empty.
@@ -129,6 +132,8 @@ def sheet_name(
         tail = ",".join(keys)
     elif kind is SheetKind.NUMBERS:
         tail = "#"
+    elif kind is SheetKind.SLIDE and older:
+        tail = "PPT lyrics"
     else:
         tail = "lyrics"
     notes: list[str] = []
@@ -139,3 +144,96 @@ def sheet_name(
     notes.extend(skip_note(name) for name in skip)
     suffix = f" ({', '.join(notes)})" if notes else ""
     return f"{start} - {tail}{suffix}{_SHEET_SUFFIX}"
+
+
+def is_ppt_lyrics_name(name: str) -> bool:
+    """Return whether ``name`` ends in ``- PPT lyrics``, notes in parentheses aside.
+
+    Letter case and repeated spaces are ignored, as ``check.kind_from_name`` ignores them
+    (spec of 2026-12-20, decision B13).
+    """
+    path = PurePath(name)
+    if path.suffix.lower() != _SHEET_SUFFIX:
+        return False
+    stem, _ = strip_notes(path.stem)
+    _, dash, tail = stem.rpartition(" - ")
+    return bool(dash) and " ".join(tail.lower().split()) == "ppt lyrics"
+
+
+def is_older_folder(folder: Path) -> bool:
+    """Return whether ``folder`` holds a slide lyrics sheet named ``- PPT lyrics``.
+
+    Such a folder is from before the current names: it calls the slide sheet ``- PPT lyrics``
+    and the congregation sheet ``- lyrics`` (spec of 2026-12-20, decision B13). Word's ``~$``
+    owner files do not count.
+
+    Raises:
+        OSError: the folder cannot be listed.
+
+    """
+    return any(
+        sheet.kind.sheet is Sheet.SLIDE_LYRICS and is_ppt_lyrics_name(sheet.path.name)
+        for sheet in folder_sheets(folder)
+    )
+
+
+def _squeezed(name: str) -> str:
+    """Return ``name`` without letter case or repeated spaces, for comparing file names."""
+    return " ".join(name.split()).casefold()
+
+
+def _existing_named(folder: Path, name: str) -> Path | None:
+    """Return the file in ``folder`` whose name equals ``name`` ignoring case and repeated spaces.
+
+    Only regular files match, and Word's ``~$`` owner files never do. Of several, the
+    earliest name in alphabetical order, so the choice is the same on every run.
+
+    Raises:
+        OSError: the folder cannot be listed.
+
+    """
+    wanted = _squeezed(name)
+    matches = sorted(
+        path.name
+        for path in folder.iterdir()
+        if not path.name.startswith(WORD_LOCK_PREFIX)
+        and _squeezed(path.name) == wanted
+        and path.is_file()
+    )
+    return folder / matches[0] if matches else None
+
+
+def lyrics_target(
+    folder: Path,
+    start: str,
+    kind: SheetKind,
+    *,
+    arrangement: str | None = None,
+    skip: tuple[str, ...] = (),
+    older: bool = False,
+) -> Path:
+    """Return the path a new lyrics sheet is written to or compared with in ``folder``.
+
+    Outside an older folder it is ``folder / sheet_name(...)``. In one (spec of 2026-12-20,
+    decision B13) the slide sheet's name ends in ``- PPT lyrics``, and the congregation sheet's
+    is the plain ``- lyrics`` name when that file is there, else the usual congregation name.
+    A file already there is matched ignoring letter case and repeated spaces and keeps its
+    own name.
+
+    Raises:
+        ValueError: ``kind`` is not a lyrics sheet.
+        OSError: the folder cannot be listed.
+
+    """
+    if kind not in (SheetKind.SLIDE, SheetKind.CONGREGATION):
+        raise ValueError(f"{kind.value}: not a lyrics sheet")
+    if not older:
+        return folder / sheet_name(start, kind, arrangement=arrangement, skip=skip)
+    if kind is SheetKind.SLIDE:
+        name = sheet_name(start, kind, arrangement=arrangement, skip=skip, older=True)
+        return _existing_named(folder, name) or folder / name
+    plain = sheet_name(start, SheetKind.SLIDE, arrangement=arrangement, skip=skip)
+    existing = _existing_named(folder, plain)
+    if existing is not None:
+        return existing
+    return folder / sheet_name(start, kind, arrangement=arrangement, skip=skip)

@@ -1352,3 +1352,154 @@ class TestCommandLine:
         # Assert
         assert code == 1
         assert "the Songs folder is not set" in capsys.readouterr().err
+
+
+PPT_LYRICS = f"{SONG} - PPT lyrics.docx"
+CONGREGATION = f"{SONG} - lyrics (congregation sheet).docx"
+
+
+def sheet_bytes(sample_songs: Path, **options: object) -> bytes:
+    """Return the bytes ``build`` writes for the one lyrics sheet asked, leaving no file."""
+    build(sample_songs, **options)
+    names = [LYRICS, CONGREGATION]
+    written = next(
+        sample_songs / SONG / name for name in names if (sample_songs / SONG / name).exists()
+    )
+    data = written.read_bytes()
+    written.unlink()
+    return data
+
+
+class TestOlderFolders:
+    """Tests of :func:`songsheets.commands.build.run_build` in an older folder (B13)."""
+
+    def older_folder(
+        self, sample_songs: Path, *, slide: bytes, plain: bytes | None, ppt_name: str = PPT_LYRICS
+    ) -> Path:
+        """Put a PPT lyrics sheet (and a plain lyrics sheet) holding the bytes in the folder."""
+        folder = sample_songs / SONG
+        (folder / ppt_name).write_bytes(slide)
+        if plain is not None:
+            (folder / LYRICS).write_bytes(plain)
+        return folder
+
+    def test_a_slide_sheet_is_compared_with_the_ppt_lyrics_file(self, sample_songs: Path) -> None:
+        """When the PPT lyrics file is this build, run_build should leave everything alone.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        congregation = sheet_bytes(sample_songs, congregation=True)
+        self.older_folder(sample_songs, slide=slide, plain=congregation)
+        before = folder_state(sample_songs)
+
+        # Act
+        code, said = build(sample_songs, lyrics=True)
+
+        # Assert
+        assert code == 0
+        assert f"  {PPT_LYRICS}: the same as the existing file; left alone" in said
+        assert folder_state(sample_songs) == before
+
+    def test_a_different_ppt_lyrics_file_proposes_its_new_name(self, sample_songs: Path) -> None:
+        """When the PPT lyrics file differs, run_build should propose its (new) name only.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        congregation = sheet_bytes(sample_songs, congregation=True)
+        self.older_folder(sample_songs, slide=congregation, plain=slide)
+        before = folder_state(sample_songs)
+
+        # Act
+        code, said = build(sample_songs, lyrics=True)
+
+        # Assert
+        assert code == 1
+        assert any(line.startswith(f"  {PPT_LYRICS}: the existing file differs") for line in said)
+        assert f'    to write this build beside it: --as "{SONG} - PPT lyrics (new).docx"' in said
+        assert folder_state(sample_songs) == before
+
+    def test_notes_with_no_matching_file_write_a_ppt_lyrics_name(self, sample_songs: Path) -> None:
+        """When no PPT lyrics file has the notes asked, run_build should write one.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        folder = self.older_folder(sample_songs, slide=slide, plain=None)
+        written = f"{SONG} - PPT lyrics (no verse 3).docx"
+
+        # Act
+        code, said = build(sample_songs, lyrics=True, skip=("Verse 3",))
+
+        # Assert
+        assert code == 0
+        assert f"  {written}: written" in said
+        assert sorted(path.name for path in folder.glob("*lyrics*")) == sorted(
+            [PPT_LYRICS, written]
+        )
+
+    def test_a_congregation_sheet_is_compared_with_the_plain_lyrics_file(
+        self, sample_songs: Path
+    ) -> None:
+        """When the plain lyrics file is the congregation build, run_build should leave it alone.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        congregation = sheet_bytes(sample_songs, congregation=True)
+        self.older_folder(sample_songs, slide=slide, plain=congregation)
+        before = folder_state(sample_songs)
+
+        # Act
+        code, said = build(sample_songs, congregation=True)
+
+        # Assert
+        assert code == 0
+        assert f"  {LYRICS}: the same as the existing file; left alone" in said
+        assert folder_state(sample_songs) == before
+
+    def test_a_congregation_sheet_with_no_plain_file_gets_its_usual_name(
+        self, sample_songs: Path
+    ) -> None:
+        """When there is no plain lyrics file, run_build should write the congregation name.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        folder = self.older_folder(sample_songs, slide=slide, plain=None)
+
+        # Act
+        code, said = build(sample_songs, congregation=True)
+
+        # Assert
+        assert code == 0
+        assert f"  {CONGREGATION}: written" in said
+        assert (folder / CONGREGATION).is_file()
+        assert not (folder / LYRICS).exists()
+
+    def test_overwrite_replaces_the_file_under_its_own_name(self, sample_songs: Path) -> None:
+        """When --overwrite meets `- PPT Lyrics.docx`, run_build should replace that file.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        slide = sheet_bytes(sample_songs, lyrics=True)
+        congregation = sheet_bytes(sample_songs, congregation=True)
+        name = f"{SONG} - PPT Lyrics.docx"
+        folder = self.older_folder(sample_songs, slide=congregation, plain=None, ppt_name=name)
+
+        # Act
+        code, _ = build(sample_songs, lyrics=True, overwrite=True)
+
+        # Assert
+        assert code == 0
+        assert (folder / name).read_bytes() == slide
+        assert sorted(path.name for path in folder.glob("*.docx")) == [name]
+        (backup,) = (folder / "_backups").iterdir()
+        assert backup.read_bytes() == congregation

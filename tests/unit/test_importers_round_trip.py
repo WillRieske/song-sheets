@@ -140,14 +140,16 @@ def source_lines(draw: st.DrawFn) -> str:
     """Draw one lyric line of a source with one to four marks past its words."""
     count = draw(st.integers(min_value=1, max_value=4))
     over_last = draw(st.sampled_from(("", "[G]", "[Cmaj7]", "[F#m7]")))
-    words = [f"[C]{WORDS[0]}", *WORDS[1:count], over_last + WORDS[count]]
+    lead_in = draw(st.booleans())
+    first_chord = draw(st.sampled_from(("[C]", ""))) if lead_in else "[C]"
+    words = [f"{first_chord}{WORDS[0]}", *WORDS[1:count], over_last + WORDS[count]]
     text = " ".join(words)
     for name, gap in draw(st.lists(tail_item, min_size=1, max_size=4)):
         spaces = max(gap, 1) if name == "|" else gap
         text += " " * spaces + (name if name == "|" else f"[{name}]")
     if draw(st.booleans()):
         text += " " * draw(st.integers(min_value=1, max_value=4)) + "[*^unus ictus]"
-    if draw(st.booleans()):
+    if lead_in:
         text = f"[{draw(st.sampled_from(CHORDS))}] {text}"
     return text
 

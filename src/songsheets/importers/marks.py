@@ -251,7 +251,7 @@ class _Tail:
     def add_end_cue(self, text: str, typed: int) -> None:
         """Write an end-of-line cue ``typed`` spaces after the last mark, bar or word."""
         start = self.free - 1 if self.started and not self.after_bar else self.free
-        index = start + typed
+        index = start + (max(typed, 1) if self.started and not self.after_bar else typed)
         self.text += " " * (index - len(self.text))
         self.marks.append(ChordMark(index, _end_cue(text), annotation=True))
 

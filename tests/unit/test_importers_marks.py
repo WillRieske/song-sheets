@@ -225,6 +225,22 @@ class TestPairLine:
         # Assert
         assert line.chords == (ChordMark(0, "G"), ChordMark(6, "cresc.", annotation=True))
 
+    def test_an_end_of_line_cue_typed_flush_stands_one_character_past_the_last_mark(self) -> None:
+        """When an end cue has no space after the words, it should not share the last mark's index.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("G    D", [BOLD] * 6)
+        lyric = styled("Loremunus", [PLAIN] * 5 + [BOLD_ITALIC] * 4, number=2)
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert [mark.index for mark in line.chords] == [0, 5, 6]
+        assert line.chords[2].annotation
+
     def test_numbers_become_letters_in_the_reference_key(self) -> None:
         """When the chart is in numbers, pair_line should write letters in the reference key.
 
@@ -662,14 +678,18 @@ class TestPairLine:
         """
         # Arrange
         notes = NoteList()
-        chord_line = styled("G     x2", [BOLD] * 6 + [BOLD_ITALIC] * 2)
+        chord_line = styled("G    D x2", [BOLD] * 7 + [BOLD_ITALIC] * 2)
         lyric = styled("Lorem", [PLAIN] * 5, number=2)
 
         # Act
         line = pair_line(chord_line, lyric, LETTERS, notes, "Verse 1, line 1")
 
         # Assert
-        assert line.chords == (ChordMark(0, "G"), ChordMark(6, "x2", annotation=True))
+        assert line.chords == (
+            ChordMark(0, "G"),
+            ChordMark(5, "D"),
+            ChordMark(6, "x2", annotation=True),
+        )
         assert [(note.kind, note.text) for note in notes.all()] == [
             (
                 NoteKind.GUESSED,

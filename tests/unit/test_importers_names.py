@@ -201,6 +201,8 @@ class TestVariantNote:
         [
             ("Lorem (blues) - G.docx", "Lorem", "blues"),
             ("Lorem (Large Print) - #.docx", "Lorem", "Large Print"),
+            (f"Lorem (blues) {EN} G.docx", "Lorem", "blues"),
+            (f"Lorem (blues) {EM} G.docx", "Lorem", "blues"),
         ],
     )
     def test_a_note_before_the_key_is_given(
@@ -257,6 +259,7 @@ class TestPassedOver:
             "Lorem - G short.docx",
             "Lorem - G (no bridge).docx",
             "Lorem - C compact.docx",
+            "Lorem (Chorus Only) - G.docx",
         ],
     )
     def test_a_partial_chart_is_passed_over(self, file_name: str) -> None:
@@ -276,6 +279,7 @@ class TestPassedOver:
             "Lorem - C alt. 2.docx",
             "Lorem - Bb (C capo 3).docx",
             "Lorem - lyrics.docx",
+            "Lorem - G (shortcut).docx",
         ],
     )
     def test_any_other_chart_is_not_passed_over(self, file_name: str) -> None:

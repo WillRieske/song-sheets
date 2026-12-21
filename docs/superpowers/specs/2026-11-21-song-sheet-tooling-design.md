@@ -524,10 +524,14 @@ format alone (a size, bold, the page setup) counts too (2026-12-20 spec, section
 A lyrics sheet is compared the same way, by its lines, whatever its kind: a probe of the
 real sheets on 2026-12-20 found no content rule that tells an old congregation sheet from a
 slide sheet (2026-12-20 spec, decision B3), so `build` does not guess; the difference is
-printed, at most 12 lines, and a `(new)` name proposed. The importer still names the kind it
+printed, at most 12 lines, and a `(new)` name proposed. In a folder that holds a
+`- PPT lyrics` sheet the names settle it, as the rules document says: there `- lyrics.docx`
+is the congregation sheet and `PPT lyrics` the slide sheet, and `build` compares each with
+its own kind and never names a new slide sheet `- lyrics` (2026-12-20 spec, decision B13). The importer still names the kind it
 found, by repeat markers and block length, and finds a chorus only by bold (decision B11
-there). Where a folder has more than one slide sheet (`PPT lyrics` and `- lyrics`), the most
-recently saved is used; the other lyrics files are listed by `sheets catalog` in its report
+there). Where a folder has more than one slide sheet (two `PPT lyrics` variants, say), the
+most recently saved is used; a `- lyrics` beside a `PPT lyrics` is the congregation sheet
+(decision B13 there), not a second slide sheet; the other lyrics files are listed by `sheets catalog` in its report
 (section 4.5), not by `build`.
 
 `service` writes several files for one Sunday. It works out every file first and judges
@@ -1364,7 +1368,8 @@ charts that had a superscript flat sign were changed the same day.
 `<Song> - lyrics.docx`; new congregation sheets are `<Song> - lyrics (congregation sheet).docx`.
 Existing files keep their names, so `build` must still check for an old congregation sheet
 already called `- lyrics.docx` before writing. (2026-12-20: `build` no longer tells the
-kinds apart by content; see the 2026-12-20 spec, decision B3.)
+kinds apart by content; see the 2026-12-20 spec, decision B3. In a folder with a
+`PPT lyrics` sheet, the names tell them apart; decision B13 there.)
 
 | Option | Leads to |
 |---|---|
@@ -2178,8 +2183,8 @@ mistakes made on 2026-12-05.
 | `service --overwrite` where the combined chords file already exists, differs, and matches the written record (an older build) | the old file is copied into `_backups` first; then every missing or differing file of the run is written; files that are the same are left alone and not backed up |
 | `service` where a `.~lock.` file sits beside one of the files it would write | stops before anything is written and names the lock file |
 | `service` run a second time with nothing changed | writes nothing; says each existing file is the same |
-| `build --lyrics` in a folder where `<Song> - lyrics.docx` is an old congregation sheet (decision D7) | the old file is not written over; it is compared by its lines (difference printed, at most 12 lines, `(new)` proposed); its bytes are unchanged (decision B3 of the 2026-12-20 spec) |
-| A folder with `<Song> - PPT lyrics.docx` (older) and `<Song> - lyrics.docx` (newer), both slide sheets, and no chart, in the catalog fixture tree | words imported from the newer one; the other listed; the report names the kind found for each |
+| `build --lyrics` in a folder where `<Song> - lyrics.docx` is an old congregation sheet (decision D7) | the old file is not written over; it is compared by its lines (difference printed, at most 12 lines, `(new)` proposed); its bytes are unchanged (decision B3 of the 2026-12-20 spec). When the folder also holds `<Song> - PPT lyrics.docx`, the slide sheet is compared with that file instead and `--congregation` with `- lyrics.docx` (decision B13 there) |
+| A folder with `<Song> - PPT lyrics.docx` (older) and `<Song> - lyrics.docx` (newer), and no chart, in the catalog fixture tree | words imported from the `PPT lyrics` slide sheet; `- lyrics.docx` listed as the congregation sheet (decision B13 of the 2026-12-20 spec); the report names the kind found for each |
 | `build` in a folder with no chart, for `--key G`, `--key G,A`, `--numbers`, `--lyrics`, `--congregation`, `--large-print --key G` | `<folder> - G.docx`, `- G,A.docx`, `- #.docx`, `- lyrics.docx`, `- lyrics (congregation sheet).docx`, `- G (large print).docx` (waits for build step 7; refused until then) |
 | `build --key G` in folder `Lorem Ipsum Dolor Sit Amet` whose charts are named `Lorem Ipsum - #.docx` | writes `Lorem Ipsum - G.docx` |
 | `build --key G,A,B` | an error naming the option; nothing written |

@@ -26,7 +26,10 @@ and 3):
    that sit 3.14 pt and 2.75 pt from the rebuild stay a named exception (decision B2).
 3. **An existing `- lyrics.docx` is not sorted into "slide sheet" or "congregation sheet" by
    its content before it is compared.** A probe of the real lyrics sheets showed no reliable
-   rule (decision B3). It is compared by its lines like any other lyrics sheet.
+   rule (decision B3). Its folder settles it instead: in an older folder, one that holds a
+   `- PPT lyrics` sheet, `- lyrics.docx` is the congregation sheet, as the rules document
+   says, and the slide sheet is the `PPT lyrics` one (decision B13). Elsewhere it is
+   compared by its lines like any other lyrics sheet.
 4. **The congregation lyrics sheet's chorus is no longer bold**, as the rules document has
    said since 2026-12-10 (3.2 rule 2). `build --congregation` must not write a sheet that
    breaks the final rules document, so the change is made here, with what it costs the
@@ -179,6 +182,23 @@ none: for the song's own source, the song folder's name; for an arrangement in a
 subfolder, the name start of the parent song folder, found the same way there, or the song
 folder's name (decision B7). A version subfolder's own name (`Karen version`) is never a
 name start.
+
+**Older folders (decision B13).** A target folder is an older folder when it holds a sheet
+whose name ends in `- PPT lyrics`, notes in parentheses aside (`check.kind_from_name` reads
+such a name as a slide lyrics sheet). The rules document (section 5) says those folders
+name the slide sheet `- PPT lyrics` and the congregation sheet `- lyrics`, so in an older
+folder the lyrics targets change:
+
+| Sheet | Target in an older folder |
+|---|---|
+| Slide lyrics sheet | `<start> - PPT lyrics.docx`, with the usual notes |
+| Congregation lyrics sheet | `<start> - lyrics.docx` with the usual notes but no `congregation sheet` note, when that file is there; otherwise the usual `- lyrics (congregation sheet).docx` name |
+
+An existing file is matched ignoring letter case and repeated spaces, and keeps its own name:
+`--overwrite` replaces `- PPT Lyrics.docx` under that name, and the proposed name is made
+from it (`- PPT Lyrics (new).docx`). The slide sheet is never named `- lyrics.docx` in an
+older folder, since there that name means a congregation sheet. Charts, and folders with no
+`PPT lyrics` sheet, are unchanged.
 
 ### New public functions
 
@@ -420,7 +440,7 @@ change; a test pins that the new fixture passes `sheets check`.
 |---|---|---|---|
 | B1 | Does a format-only difference make an existing file "different"? | Yes, through `format_difference` (section 4), run only after the words and chords match | Otherwise a rules change of format (the congregation chorus, a size) never reaches an existing file: a rebuild calls it "the same" and leaves it. Spaces are left out because they only position text (section 4) |
 | B2 | Place a chord after the last word differently? | No | `compose` places it as many spaces past the words as the source has characters past them: the first at least two spaces after the chord before it, each later one in a run played together at least one space after the one before (rules 2.3 chord line item 5, D28). That is the rule; the two sample chords were spaced by hand in whole spaces at a distance a character count in the source cannot express. The rebuild follows the rule, so the sample stays a named exception |
-| B3 | Tell an old congregation sheet named `- lyrics.docx` from a slide sheet by its content before comparing it (parent decision D7)? | No; compare it by its lines like any lyrics sheet, detail capped at 12 lines | Probe of 2026-12-20 over the real Songs folder: of 13 sheets named `(congregation sheet)`, 1 has repeat markers and 4 have no bold chorus; most slide sheets (`PPT lyrics`, `- lyrics`) have no repeat marker, long blocks appear in both kinds, and line spacing (1.0, 1.08, 1.15) and body size (11 to 24 pt) are mixed in both. Since 2026-12-10 a new congregation sheet has no bold chorus either. No content rule separates them, and a wrong guess would hide a real difference. The old file is never written over without `--overwrite`, whatever its kind. The importer keeps its own guess (section 5), since it only names a kind in its report |
+| B3 | Tell an old congregation sheet named `- lyrics.docx` from a slide sheet by its content before comparing it (parent decision D7)? | No; compare it by its lines like any lyrics sheet, detail capped at 12 lines | Probe of 2026-12-20 over the real Songs folder: of 13 sheets named `(congregation sheet)`, 1 has repeat markers and 4 have no bold chorus; most slide sheets (`PPT lyrics`, `- lyrics`) have no repeat marker, long blocks appear in both kinds, and line spacing (1.0, 1.08, 1.15) and body size (11 to 24 pt) are mixed in both. Since 2026-12-10 a new congregation sheet has no bold chorus either. No content rule separates them, and a wrong guess would hide a real difference. The old file is never written over without `--overwrite`, whatever its kind. The importer keeps its own guess (section 5), since it only names a kind in its report. Narrowed by B13: in a folder with a `PPT lyrics` sheet the name settles the kind, so this applies only to folders without one |
 | B4 | Does one stopped sheet stop the whole run? | Yes: all targets are judged first; any different or blocked one means nothing is written | As `sheets service`: a run is all or nothing, and running it again finishes it |
 | B5 | `--large-print` before large print exists | Refused with a message; nothing written | A chart scaled up is not a large print chart (rules 3A item 10: laid out again at 14 pt); writing a wrong one is worse than none |
 | B6 | Record built sheets in `written.json`? | No | Parent 7.2 keeps that record for combined files; a single sheet's hand edit is seen by the comparison (D25) |
@@ -429,6 +449,7 @@ change; a test pins that the new fixture passes `sheets check`.
 | B9 | Where the shared drawing helper lives | `Drawn`, `draw_file` and the private `_Drawings` move together from `commands/check.py` to `songsheets/commands/drawings.py`, the class public as `Drawings`. `commands/check.py` imports them; tests that patch `draw_file` patch it where it is looked up, and the plan moves those patches | The comparison plan's "For sibling plans" allows this when a second command needs the class; `_Drawings.draw` calls `draw_file` in the same module, so they move together |
 | B10 | A lyrics sheet's name with an arrangement, `no <section>` or `(new)` note | `check.kind_from_name` accepts any note on a lyrics name except `large print`, as it already does on a chart name; `_LYRICS_NOTES` goes. `congregation sheet` still makes it a congregation sheet | Every name `build` writes (`- lyrics (blues, no chorus 2).docx`) or proposes (`- lyrics (new).docx`) must be readable by `sheets check`, by the folder scan and by `sheets service`'s lookups. A chart name never had the limit; refusing unknown notes on lyrics names protected nothing |
 | B11 | Importing a congregation sheet with no bold chorus | Every block a verse, plus one note asking for the chorus to be labeled by hand | A congregation sheet prints each section once and, since 2026-12-10, marks no chorus; nothing on the page says which block it is. A wrong guess puts a verse's words under `C` on every slide. Import reads the folder's chart before its lyrics sheet anyway (parent 4.5), so this case is rare |
+| B13 | Which old file a lyrics sheet is compared with in a folder from before the current names | In a folder holding a `- PPT lyrics` sheet, the slide sheet's target is `- PPT lyrics` and the congregation sheet's is the plain `- lyrics.docx` when there; the slide sheet is never named `- lyrics` there (section 1, "Older folders") | The rules document (section 5) gives the naming: older folders call the slide sheet `- PPT lyrics` and the congregation sheet `- lyrics`. Count of 2026-12-20: 23 of the 32 plain `- lyrics.docx` files sit beside a `PPT lyrics` sheet, and the newer ones checked by name (2019, 2020 and the rules document's own Template set) fit. Without this, `--lyrics` compared a new slide sheet with the old congregation sheet (a long, misleading difference) and never with the real slide sheet, and `--congregation` wrote a second congregation sheet beside the old one. Found after the plan was done; the user asked for it |
 | B12 | Chords the drawn page puts 0.81 to 0.97 pt from their syllable (measured by the plan review) | Find the cause first; fix it when clear and small, else pin the measured chords by name with their distances and record a follow-up (section 6) | The 0.8 pt allowance is the toolkit's promise (goal 7); loosening it hides drift, and claiming it while chords miss would be false. Pinning by name keeps every other chord held and makes any new miss fail |
 
 ## 8. Changes to the parent spec
@@ -447,6 +468,10 @@ change; a test pins that the new fixture passes `sheets check`.
   ` - `.
 - 9, D7: a note that B3 here replaces the content rule for `build`; the importer's guess
   stays.
+- 4.3, "When the file already exists", and the 12.4 row for an old congregation sheet:
+  in a folder with a `PPT lyrics` sheet the names settle the kinds (decision B13); the
+  sentence on a folder with "`PPT lyrics` and `- lyrics`" both slide sheets, and the
+  catalog row built on it, follow the rules document instead.
 - 11: the table's rows for `sheets build` and the congregation change say Built, with this
   spec and its plan; the child-plans comment gains the plan.
 - 12.3: row 1996 (a `Refrain` printed bold) says on the slide lyrics sheet only; row 1997
@@ -478,6 +503,13 @@ Unit tests (no LibreOffice) cover, with Lorem Ipsum sources in a temporary Songs
   split at the last ` - ` (`Lorem - Ipsum - G.docx` gives `Lorem - Ipsum`), none (folder
   name), `~$` files and combined files passed over, a version subfolder target with and
   without sheets (decision B7).
+- **Older folders** (B13): `--lyrics` in a folder with `- PPT lyrics.docx` and
+  `- lyrics.docx` compares with the `PPT lyrics` file (same: left alone; different: its
+  `(new)` name proposed, the plain `- lyrics.docx` untouched); `--lyrics` with no matching
+  `PPT lyrics` file for the notes asked writes `- PPT lyrics (<notes>).docx`;
+  `--congregation` there compares with `- lyrics.docx`, and with none writes
+  `- lyrics (congregation sheet).docx`; `--overwrite` replaces `- PPT Lyrics.docx` (letter
+  case as found) with a backup; a folder with no `PPT lyrics` file keeps today's names.
 - **`check.kind_from_name`** (B10): `- lyrics (blues, no chorus 2).docx`,
   `- lyrics (new).docx`, `- lyrics (congregation sheet, new 2).docx` accepted with their
   kinds; `- lyrics (large print).docx` still refused.

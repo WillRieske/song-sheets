@@ -10,7 +10,8 @@ import pytest
 
 from songsheets import chordpro
 from songsheets.commands.build import LEGEND
-from songsheets.commands.round_trip import not_run, round_trip
+from songsheets.commands.round_trip import _lines, not_run, round_trip
+from songsheets.compare import Comparison, Moved
 from songsheets.importers import import_file
 from songsheets.render import Page, RenderError
 from tests.build_tree import SAMPLE_SOURCE, font_width_draw
@@ -81,6 +82,25 @@ class TestRoundTrip:
         )
         assert result.comparison is not None
         assert result.comparison.moved[0].place == "line 7 (Lorem ipsum)"
+
+    def test_a_cue_that_moved_is_listed_but_is_not_the_largest_move(self) -> None:
+        """When only a cue's word moved, _lines should say 0.00 pt largest and list the cue word.
+
+        Function under test: :func:`songsheets.commands.round_trip._lines`
+        """
+        # Arrange
+        place = "line 7 (Lorem ipsum)"
+        comparison = Comparison(moved=(Moved(place, "2nd", 7940, chord=False),))
+
+        # Act
+        lines = _lines(comparison)
+
+        # Assert
+        assert lines == (
+            "1 cue word moved",
+            "largest move: 0.00 pt",
+            f"{place}: cue word 2nd moved 7.94 pt right",
+        )
 
     def test_a_move_under_the_allowance_does_not_mention_all(self, tmp_path: Path) -> None:
         """When a chord moved less than the allowance, round_trip should not print --all.

@@ -87,6 +87,23 @@ def words_row(
     return Row(RowKind.WORDS, place, key, tuple(Mark(name, left) for name, left in chords), letters)
 
 
+def cue_line(gap: int, *, lead: int = 0, cue: str = "2nd time: lorem") -> Line:
+    """Return a bold chord line: ``lead`` spaces, ``G``, ``gap`` spaces, then an italic cue."""
+    return Line(
+        runs=(
+            Run(" " * lead + "G" + " " * gap, 12.0, bold=True),
+            Run(cue, 11.0, bold=True, italic=True),
+        ),
+        break_size=12.0,
+        break_bold=True,
+    )
+
+
+def cue_verse(gap: int, *, lead: int = 0, cue: str = "2nd time: lorem") -> Document:
+    """Return a Lorem chart of one verse whose chord line is ``G`` and an italic cue."""
+    return lorem(label("Verse 1"), cue_line(gap, lead=lead, cue=cue), lyric(WORDS))
+
+
 def _write_docx(folder: Path, name: str, document: Document) -> Path:
     """Write ``document`` as ``folder / name`` and return the path."""
     path = folder / name
@@ -381,6 +398,36 @@ class TestChartRows:
         # Assert
         words = [row for row in rows if row.kind is RowKind.WORDS]
         assert [mark.name for mark in words[0].marks] == ["G", "word 2", "C", "x2"]
+
+    def test_only_a_chord_and_a_bar_outside_a_cue_are_chord_marks(self) -> None:
+        """When a chord line has every kind of word, chart_rows should flag only chords as chords.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        line = Line(
+            runs=(
+                Run("G | Consectetur x2  ", 12.0, bold=True),
+                Run("2nd time:", 11.0, bold=True, italic=True),
+            ),
+            break_size=12.0,
+            break_bold=True,
+        )
+        document = lorem(label("Verse 1"), line, lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [(mark.name, mark.chord) for mark in words[0].marks] == [
+            ("G", True),
+            ("|", True),
+            ("word 3", False),
+            ("x2", False),
+            ("2nd", False),
+            ("time:", False),
+        ]
 
     def test_an_italic_cue_over_a_lyric_keeps_its_text(self) -> None:
         """When a chord line over a lyric ends in an italic cue, the cue's mark keeps its text.
@@ -1124,6 +1171,122 @@ class TestCompareRows:
 
         # Assert
         assert result == Comparison(moved=(Moved("line 6 (G C)", "C", SPACE),))
+
+
+class TestCueWordsAreNotChords:
+    """Tests of how a cue's words that moved are counted, listed and measured."""
+
+    def test_a_cue_that_moved_alone_counts_as_cue_words_and_no_chord(self) -> None:
+        """When only an italic cue moved, the comparison should count cue words, not chords.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(cue_verse(6))
+        sheet = rows_of(cue_verse(9))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.summary() == "3 cue words moved"
+        assert result.largest == 0
+        assert not result.same
+        notes = result.notes()
+        assert not any("largest move" in note for note in notes)
+        assert [note.split(" moved")[0] for note in notes] == [
+            f"  {PLACE}: cue word 2nd",
+            f"  {PLACE}: cue word time:",
+            f"  {PLACE}: cue word lorem",
+        ]
+
+    def test_a_chord_and_a_cue_word_that_moved_are_counted_apart(self) -> None:
+        """When a chord and a cue both moved, largest and its line should be the chord's move.
+
+        Function under test: :func:`songsheets.compare.compare_rows`
+        """
+        # Arrange
+        reference = rows_of(cue_verse(6))
+        sheet = rows_of(cue_verse(9, lead=2))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        chord_move = next(move for move in result.moved if move.name == "G")
+        cue_move = next(move for move in result.moved if move.name == "2nd")
+        assert abs(cue_move.millipoints) > abs(chord_move.millipoints) > ALLOWANCE
+        assert result.summary() == "1 chord moved, 3 cue words moved"
+        assert result.largest == abs(chord_move.millipoints)
+        notes = result.notes()
+        chord_note = next(note for note in notes if ": G moved " in note)
+        amount = re.search(r"moved (\d+\.\d\d pt)", chord_note)
+        assert amount is not None
+        assert f"  largest move: {amount.group(1)}" in notes
+
+    def test_one_cue_word_moved_is_singular(self) -> None:
+        """When one cue word moved, summary should say ``1 cue word moved``.
+
+        Function under test: :meth:`songsheets.compare.Comparison.summary`
+        """
+        # Arrange
+        result = Comparison(moved=(Moved(PLACE, "2nd", 7940, chord=False),))
+
+        # Act & Assert
+        assert result.summary() == "1 cue word moved"
+        assert result.notes() == [f"  {PLACE}: cue word 2nd moved 7.94 pt right"]
+
+    def test_a_repeat_count_that_moved_is_listed_as_a_cue_word(self) -> None:
+        """When a repeat count moved, notes should list it with the cue word prefix.
+
+        Function under test: :meth:`songsheets.compare.Comparison.notes`
+        """
+        # Arrange
+        reference = rows_of(verse("G   x2"))
+        sheet = rows_of(verse("G       x2"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.notes()[0].startswith(f"  {PLACE}: cue word x2 moved")
+        assert result.summary() == "1 cue word moved"
+
+    def test_another_word_that_moved_is_listed_without_the_prefix(self) -> None:
+        """When a ``word <n>`` mark moved, notes should print it as it is named.
+
+        Function under test: :meth:`songsheets.compare.Comparison.notes`
+        """
+        # Arrange
+        reference = rows_of(verse("G   Consectetur"))
+        sheet = rows_of(verse("G       Consectetur"))
+
+        # Act
+        result = compare_rows(reference, sheet)
+
+        # Assert
+        assert result.notes()[0].startswith(f"  {PLACE}: word 2 moved")
+        assert not any("cue word" in note for note in result.notes())
+        assert result.largest == 0
+
+    def test_smaller_moves_of_every_mark_are_still_counted(self) -> None:
+        """When a cue word and a chord moved within the allowance, both count as smaller moves.
+
+        Function under test: :meth:`songsheets.compare.Comparison.notes`
+        """
+        # Arrange
+        result = Comparison(
+            moved=(SMALL_MOVE, Moved(PLACE, "2nd", 300, chord=False)),
+        )
+
+        # Act
+        notes = result.notes()
+
+        # Assert
+        assert notes == [
+            "  largest move: 0.56 pt",
+            "  2 smaller moves (0.80 pt or less) not listed; --all lists them",
+        ]
 
 
 class TestComparisonOver:

@@ -636,7 +636,8 @@ A bare `reading` line is a reading with no section of its own; it prints under t
 A bare reading that has a part for the congregation (a paragraph of its text that starts
 with `All:`) is a responsive reading, and prints under `Responsive Reading:` instead (rules
 document 3A item 4, amended 2026-12-21). A section an `item` line names keeps its own heading
-whatever its reading holds. The combined lyrics file is unchanged: it prints no section
+whatever its reading holds; an `item Reading | reading ...` line, written with that
+capital, is the same section as a bare reading and follows the rule. The combined lyrics file is unchanged: it prints no section
 heading, and the bulletin command tells a responsive reading by the `All:` line.
 
 **What the combined lyrics file prints besides songs** (decided 2026-12-06). Every

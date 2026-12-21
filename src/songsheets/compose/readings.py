@@ -70,7 +70,8 @@ def section_lines(
     translation at the sheet's translation size) and then the reading's text from ``paragraphs``.
     A bare reading with a paragraph the congregation reads is headed ``Responsive Reading``
     (rules document 3A item 4, as amended 2026-12-21); a section an ``item`` line names keeps
-    its own heading.
+    its own heading, except one named ``Reading`` as written, which is the same section as a
+    bare reading.
     """
     size = sheet.body_pt
     reading = section.reading

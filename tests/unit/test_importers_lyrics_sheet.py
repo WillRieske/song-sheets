@@ -609,6 +609,23 @@ class TestReadLyricsSheet:
             text.startswith("read as a slide lyrics sheet: no repeat markers") for text in texts
         )
 
+    def test_a_congregation_sheet_given_with_a_repeat_marker_gets_no_road_map(self) -> None:
+        """When a congregation sheet has a repeat marker, read_lyrics_sheet should note no road map.
+
+        Function under test: :func:`songsheets.importers.lyrics_sheet.read_lyrics_sheet`
+        """
+        # Arrange
+        document = sheet(words("Lorem ipsum"), marker("(x2)"), spacer(), words("Dolor sit"))
+        options = ImportOptions(sheet_kind=SourceKind.CONGREGATION_SHEET)
+
+        # Act
+        result = read_lyrics_sheet(word_lines(document), options)
+
+        # Assert
+        assert result.kind is SourceKind.CONGREGATION_SHEET
+        assert result.song.roadmap is None
+        assert any("no road map" in found.text for found in result.notes)
+
     def test_a_given_slide_kind_overrides_a_congregation_guess(self) -> None:
         """When the kind given is slide, read_lyrics_sheet should not read a congregation sheet.
 

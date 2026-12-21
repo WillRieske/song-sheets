@@ -117,7 +117,7 @@ and stage what it changed.
 - `names.variant_note(file_name: str, folder_name: str) -> str | None`
 - `names.passed_over(file_name: str, folder_name: str) -> str | None`
 
-- [ ] **Step 1: Write the failing tests** in `tests/unit/test_importers_names.py` (one class
+- [x] **Step 1: Write the failing tests** in `tests/unit/test_importers_names.py` (one class
 per function). The model:
 
 ```python
@@ -170,12 +170,12 @@ no `Key:` line imports with `song.key == "Db"` and the note
 `changed: reference key Db, from C#` (build the chart with `tests/chart_helpers.py`, as
 the file's other key tests do; find the existing test for a `G#` name and copy its shape).
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_names.py tests/unit/test_importers_chart.py -q`
 Expected: FAIL, `ImportError: cannot import name 'source_key'`.
 
-- [ ] **Step 3: Implement.** In `names.py` add (and move `_RESPELLED` here from `chart.py`,
+- [x] **Step 3: Implement.** In `names.py` add (and move `_RESPELLED` here from `chart.py`,
 with `C#` added):
 
 ```python
@@ -265,12 +265,12 @@ with:
 
 Keep the `major_key` import: the key-change path (about line 242) still uses it.
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_names.py tests/unit/test_importers_chart.py tests/unit/test_importers.py -q`
 Expected: PASS. Then the format, lint, mypy and import checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/names.py src/songsheets/importers/chart.py tests/unit/test_importers_names.py tests/unit/test_importers_chart.py
@@ -279,6 +279,8 @@ git add src/songsheets/importers/names.py src/songsheets/importers/chart.py test
 ```bash
 git commit -m "feat: importers read a C# key, variant notes and passed-over charts" -- src/songsheets/importers/names.py src/songsheets/importers/chart.py tests/unit/test_importers_names.py tests/unit/test_importers_chart.py
 ```
+
+> **As built (`524cf69`):** matches plan.
 
 ---
 
@@ -306,7 +308,7 @@ Today `pair_line` measures later marks from the mark before, and sorts a lyric-l
 among the chords. The rule below was run on 2026-12-21 against 4,500 random Lorem lines
 with no inexact rebuild.
 
-- [ ] **Step 1: Write the failing tests** in `tests/unit/test_importers_marks.py`, class
+- [x] **Step 1: Write the failing tests** in `tests/unit/test_importers_marks.py`, class
 `TestPairLine` (use the file's `styled` and `measured` helpers; `styled` gives one unit
 per character and `space=1`, so distances are character counts).
 
@@ -510,12 +512,12 @@ chord), narrow the strategy with `hypothesis.assume` rather than catching the er
 say so in your report. If the property fails on a line the strategy is right to draw,
 stop and report the line (shrunk by hypothesis): do not weaken the assertion.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_marks.py tests/unit/test_importers_round_trip.py -q`
 Expected: FAIL (the new cases; the sample source test reports differing lines).
 
-- [ ] **Step 3: Implement** in `marks.py`. Add the imports
+- [x] **Step 3: Implement** in `marks.py`. Add the imports
 `from dataclasses import dataclass, field` and
 `from songsheets.profile import MIN_CHORD_GAP_SPACES, TIGHT_CHORD_GAP_SPACES`, then:
 
@@ -648,13 +650,13 @@ The `positioned` field of `Token` is no longer read: remove it and the argument 
 state the rule of spec section 6 (distance from the last letter for every mark; the
 minimum-gap exception; an end-of-line cue after every mark with its caret kept).
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_importers_marks.py tests/unit/test_importers_round_trip.py tests/unit/test_importers.py tests/unit/test_importers_chart.py tests/unit/test_importers_words.py tests/unit/test_compose_samples.py -q`
 Expected: PASS. A failure in another importer test file is handled as Step 1 says (change
 only what the spec changes; report each). Then the checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/importers/marks.py tests/unit/test_importers_marks.py tests/unit/test_importers.py tests/unit/test_importers_round_trip.py
@@ -665,6 +667,8 @@ git commit -m "fix: imported marks past the words keep their distance from the l
 ```
 
 (Add any other test file Step 4 made you change to both commands.)
+
+> **As built (`e4e9599`):** matches plan.
 
 ---
 
@@ -2249,3 +2253,9 @@ per case.
 
 - `commands/build.py`'s two private constants become public so the round trip prints with
 the same cap and legend.
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+*No divergences recorded.*

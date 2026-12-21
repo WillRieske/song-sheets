@@ -832,7 +832,7 @@ def round_trip(
 `heading` is `round trip: built again as a numbers chart and compared with <original
 name>`(or`a keyed chart`), or`round trip: not run: <reason>`.`lines` are unindented.
 
-- [ ] **Step 1: Write the failing tests** in `tests/unit/test_command_round_trip.py`. Draw
+- [x] **Step 1: Write the failing tests** in `tests/unit/test_command_round_trip.py`. Draw
 with `tests.build_tree.font_width_draw`. Set the license variable as
 `tests/unit/test_importers_round_trip.py` does. `OPTIONS` and `write_built` come from
 `tests.import_helpers`, which the command tests of Tasks 4, 6 and 7 share. Create
@@ -921,12 +921,12 @@ Cases:
 - nothing is written beside the original (the folder's listing is the same before and
   after).
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_round_trip.py -q`
 Expected: FAIL, `ModuleNotFoundError: No module named 'songsheets.commands.round_trip'`.
 
-- [ ] **Step 3: Implement.** Rename the two constants in `build.py`. Create
+- [x] **Step 3: Implement.** Rename the two constants in `build.py`. Create
 `round_trip.py`:
 
 ```python
@@ -1022,12 +1022,12 @@ def round_trip(
     return RoundTrip(heading, _lines(comparison), comparison)
 ```
 
-- [ ] **Step 4: Run the tests and the checks**
+- [x] **Step 4: Run the tests and the checks**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_round_trip.py tests/unit/test_command_build.py tests/unit/test_command_build_write.py -q`
 Expected: PASS. Then the checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/import_helpers.py tests/unit/test_command_round_trip.py
@@ -1036,6 +1036,8 @@ git add src/songsheets/commands/round_trip.py src/songsheets/commands/build.py t
 ```bash
 git commit -m "feat: the round trip builds an imported chart again and compares it" -- src/songsheets/commands/round_trip.py src/songsheets/commands/build.py tests/import_helpers.py tests/unit/test_command_round_trip.py
 ```
+
+> **As built (`8d18607`):** matches plan.
 
 ---
 

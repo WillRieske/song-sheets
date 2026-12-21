@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,10 +10,10 @@ import pytest
 
 from songsheets import chordpro
 from songsheets.commands.build import LEGEND
-from songsheets.commands.round_trip import RoundTrip, not_run, round_trip
+from songsheets.commands.round_trip import not_run, round_trip
 from songsheets.docx_io import Footer, Run, read_docx, to_bytes
 from songsheets.importers import import_file
-from songsheets.render import RenderError
+from songsheets.render import Page, RenderError
 from tests.build_tree import SAMPLE_SOURCE, font_width_draw
 from tests.compare_helpers import CHORD_LINE, last_chord_moved
 from tests.import_helpers import OPTIONS, write_built
@@ -20,12 +21,6 @@ from tests.import_helpers import OPTIONS, write_built
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
 KEYED_HEADING = "round trip: built again as a keyed chart and compared with Lorem Ipsum - G.docx"
-
-
-def keyed_round_trip(tmp_path: Path) -> RoundTrip:
-    """Build, import and round trip the keyed Lorem chart; return the result."""
-    chart = write_built(tmp_path, numbers=False)
-    return round_trip(import_file(chart, OPTIONS), chart, draw=font_width_draw)
 
 
 class TestRoundTrip:
@@ -152,8 +147,12 @@ class TestRoundTrip:
         result = round_trip(imported, chart, draw=font_width_draw)
 
         # Assert
-        assert len(result.lines) == 1 + 12 + 1
-        assert result.lines[-1].startswith("and ") and result.lines[-1].endswith(" more")
+        assert result.comparison is not None
+        changed = len(result.comparison.lines_changed)
+        assert len(result.lines) == 1 + 1 + 12 + 1
+        assert result.lines[1] == "largest move: 0.00 pt"
+        assert LEGEND not in result.lines
+        assert result.lines[-1] == f"and {changed - 12} more"
 
     def test_a_song_the_build_refuses_is_not_run(self, tmp_path: Path) -> None:
         """When the song has chords but no key, round_trip should say it was not run.
@@ -190,6 +189,7 @@ class TestRoundTrip:
         # Assert
         assert result.heading.startswith("round trip: not run: ")
         assert "page footer cannot be compared" in result.heading
+        assert result.lines == ()
         assert result.comparison is None
 
     def test_a_drawing_that_fails_is_not_run(self, tmp_path: Path) -> None:
@@ -202,14 +202,39 @@ class TestRoundTrip:
         imported = import_file(chart, OPTIONS)
         last_chord_moved(chart, chart)
 
-        def stopped(path: Path) -> list[object]:
+        def stopped(path: Path) -> Sequence[Page]:
             raise RenderError("stopped")
 
         # Act
-        result = round_trip(imported, chart, draw=stopped)  # type: ignore[arg-type]
+        result = round_trip(imported, chart, draw=stopped)
 
         # Assert
         assert result == not_run("stopped")
+
+    def test_a_build_that_cannot_be_drawn_is_not_run_and_hides_the_temporary_path(
+        self, tmp_path: Path
+    ) -> None:
+        """When the rebuilt chart is refused, round_trip should name it, not its temporary path.
+
+        Function under test: :func:`songsheets.commands.round_trip.round_trip`
+        """
+        # Arrange
+        chart = write_built(tmp_path, numbers=False)
+        imported = import_file(chart, OPTIONS)
+        last_chord_moved(chart, chart)
+        calls: list[Path] = []
+
+        def build_drawn_empty(path: Path) -> Sequence[Page]:
+            calls.append(path)
+            return () if len(calls) == 1 else font_width_draw(path)
+
+        # Act
+        result = round_trip(imported, chart, draw=build_drawn_empty)
+
+        # Assert
+        assert result.heading.startswith("round trip: not run: ")
+        assert "the rebuilt chart" in result.heading
+        assert "songsheets-render-" not in result.heading
 
     def test_a_disk_that_fails_is_not_run(self, tmp_path: Path) -> None:
         """When the disk fails, round_trip should say it was not run, with the reason.
@@ -221,11 +246,11 @@ class TestRoundTrip:
         imported = import_file(chart, OPTIONS)
         last_chord_moved(chart, chart)
 
-        def failing(path: Path) -> list[object]:
+        def failing(path: Path) -> Sequence[Page]:
             raise OSError("disk")
 
         # Act
-        result = round_trip(imported, chart, draw=failing)  # type: ignore[arg-type]
+        result = round_trip(imported, chart, draw=failing)
 
         # Assert
         assert result == not_run("disk")

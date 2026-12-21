@@ -14,7 +14,7 @@ from pathlib import Path
 from songsheets.commands.build import LEGEND, MAX_DIFFERENCES
 from songsheets.compare import CompareError, Comparison, compare_files
 from songsheets.compose import ComposeError, chart_keys, keyed_chart, numbers_chart
-from songsheets.docx_io import to_bytes
+from songsheets.docx_io import DocxError, to_bytes
 from songsheets.importers import Imported
 from songsheets.render import Page, RenderError
 from songsheets.render.process import work_folder
@@ -40,16 +40,17 @@ def _lines(comparison: Comparison) -> tuple[str, ...]:
     """Return the summary, the legend when a chord or line is in one file only, and the detail.
 
     The detail is ``Comparison.notes()`` without its ``--all`` line, ``MAX_DIFFERENCES`` lines
-    at most, then how many more there are. A comparison with no chord moved at all says so.
+    at most, then how many more there are. A comparison with no chord moved at all says so
+    first, outside that count.
     """
     detail = [
         line.strip() for line in comparison.notes() if not line.strip().endswith("--all lists them")
     ]
-    if not comparison.moved:
-        detail.append(_NOTHING_MOVED)
     shown = detail[:MAX_DIFFERENCES]
     if len(detail) > len(shown):
         shown.append(f"and {len(detail) - len(shown)} more")
+    if not comparison.moved:
+        shown.insert(0, _NOTHING_MOVED)
     one_sided = (
         comparison.added or comparison.removed or comparison.lines_added or comparison.lines_removed
     )
@@ -74,14 +75,15 @@ def round_trip(
             built, what = keyed_chart(song, chart_keys(song, None)), "a keyed chart"
     except ComposeError as error:
         return not_run(str(error))
+    again = Path()
     try:
         with work_folder(quiet_removal=True) as folder:
             (folder / "build").mkdir()
             again = folder / "build" / f"{original.stem}.docx"
             again.write_bytes(to_bytes(built.document))
             comparison = compare_files(again, original, chart=True, draw=draw)
-    except (CompareError, RenderError) as error:
-        return not_run(str(error))
+    except (CompareError, DocxError, RenderError) as error:
+        return not_run(str(error).replace(str(again), "the rebuilt chart"))
     except OSError as error:
         return not_run(error.strerror or str(error))
     heading = f"round trip: built again as {what} and compared with {original.name}"

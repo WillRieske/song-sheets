@@ -12,7 +12,6 @@ from songsheets.commands.sheet_names import (
     SheetKind,
     folder_sheets,
     is_older_folder,
-    is_ppt_lyrics_name,
     lyrics_target,
     name_start,
     sheet_name,
@@ -291,32 +290,6 @@ class TestNameStart:
 
         # Act & Assert
         assert name_start(version, song) == expected
-
-
-class TestIsPptLyricsName:
-    """Tests of :func:`songsheets.commands.sheet_names.is_ppt_lyrics_name`."""
-
-    @pytest.mark.parametrize(
-        ("name", "expected"),
-        [
-            pytest.param("Lorem - PPT lyrics.docx", True, id="plain"),
-            pytest.param("Lorem - PPT Lyrics (no v2).docx", True, id="case and notes"),
-            pytest.param("Lorem -  PPT  lyrics.docx", True, id="repeated spaces"),
-            pytest.param("Lorem - lyrics.docx", False, id="plain lyrics"),
-            pytest.param("Lorem - PPT lyrics notes.docx", False, id="words after the tail"),
-            pytest.param("Lorem - PPT lyrics.txt", False, id="not a Word file"),
-        ],
-    )
-    def test_the_name_ends_in_ppt_lyrics(self, name: str, expected: bool) -> None:
-        """When a name is read, is_ppt_lyrics_name should be True only for a PPT lyrics tail.
-
-        Function under test: :func:`songsheets.commands.sheet_names.is_ppt_lyrics_name`
-        """
-        # Act
-        result = is_ppt_lyrics_name(name)
-
-        # Assert
-        assert result is expected
 
 
 class TestIsOlderFolder:

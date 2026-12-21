@@ -33,9 +33,12 @@ from songsheets.check import (
     check_paragraphs,
     check_runs,
     check_spacers,
+    has_ppt_lyrics_sheet,
     is_chord_only,
     is_label,
+    is_ppt_lyrics_name,
     kind_from_name,
+    kind_from_path,
     label_breaks,
     line_place,
     looks_like_label,
@@ -300,6 +303,218 @@ class TestKindFromName:
         # Act & Assert
         with pytest.raises(CheckError, match="large print is for charts only"):
             kind_from_name(name)
+
+
+class TestIsPptLyricsName:
+    """Tests of :func:`songsheets.check.is_ppt_lyrics_name`."""
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            pytest.param("Lorem - PPT lyrics.docx", True, id="plain"),
+            pytest.param("Lorem - PPT Lyrics (no v2).docx", True, id="case and notes"),
+            pytest.param("Lorem -  PPT  lyrics.docx", True, id="repeated spaces"),
+            pytest.param("Lorem - lyrics.docx", False, id="plain lyrics"),
+            pytest.param("Lorem - PPT lyrics notes.docx", False, id="words after the tail"),
+            pytest.param("Lorem - PPT lyrics.txt", False, id="not a Word file"),
+        ],
+    )
+    def test_the_name_ends_in_ppt_lyrics(self, name: str, expected: bool) -> None:
+        """When a name is read, is_ppt_lyrics_name should be True only for a PPT lyrics tail.
+
+        Function under test: :func:`songsheets.check.is_ppt_lyrics_name`
+        """
+        # Act
+        result = is_ppt_lyrics_name(name)
+
+        # Assert
+        assert result is expected
+
+
+class TestHasPptLyricsSheet:
+    """Tests of :func:`songsheets.check.has_ppt_lyrics_sheet`."""
+
+    def test_a_ppt_lyrics_sheet_counts(self, tmp_path: Path) -> None:
+        """When a folder holds a PPT lyrics sheet, has_ppt_lyrics_sheet should be True.
+
+        Function under test: :func:`songsheets.check.has_ppt_lyrics_sheet`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT Lyrics (blues).docx").write_bytes(b"")
+
+        # Act & Assert
+        assert has_ppt_lyrics_sheet(tmp_path)
+
+    def test_a_plain_lyrics_sheet_does_not(self, tmp_path: Path) -> None:
+        """When a folder holds only a plain lyrics sheet, has_ppt_lyrics_sheet should be False.
+
+        Function under test: :func:`songsheets.check.has_ppt_lyrics_sheet`
+        """
+        # Arrange
+        (tmp_path / "Lorem - lyrics.docx").write_bytes(b"")
+
+        # Act & Assert
+        assert not has_ppt_lyrics_sheet(tmp_path)
+
+    def test_a_lock_file_does_not(self, tmp_path: Path) -> None:
+        """When only a Word lock file is named PPT lyrics, has_ppt_lyrics_sheet should be False.
+
+        Function under test: :func:`songsheets.check.has_ppt_lyrics_sheet`
+        """
+        # Arrange
+        (tmp_path / "~$Lorem - PPT lyrics.docx").write_bytes(b"")
+
+        # Act & Assert
+        assert not has_ppt_lyrics_sheet(tmp_path)
+
+    def test_a_folder_entry_does_not(self, tmp_path: Path) -> None:
+        """When the PPT lyrics name is a folder, has_ppt_lyrics_sheet should be False.
+
+        Function under test: :func:`songsheets.check.has_ppt_lyrics_sheet`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").mkdir()
+
+        # Act & Assert
+        assert not has_ppt_lyrics_sheet(tmp_path)
+
+    def test_a_congregation_note_does_not(self, tmp_path: Path) -> None:
+        """When the PPT lyrics name is a congregation sheet, has_ppt_lyrics_sheet should be False.
+
+        Function under test: :func:`songsheets.check.has_ppt_lyrics_sheet`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics (congregation sheet).docx").write_bytes(b"")
+
+        # Act & Assert
+        assert not has_ppt_lyrics_sheet(tmp_path)
+
+
+class TestKindFromPath:
+    """Tests of :func:`songsheets.check.kind_from_path`."""
+
+    def test_plain_lyrics_beside_ppt_lyrics_is_congregation(self, tmp_path: Path) -> None:
+        """When a plain - lyrics sheet has a PPT lyrics sheet beside it, it should be congregation.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").write_bytes(b"")
+        path = tmp_path / "Lorem - lyrics.docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (CONGREGATION, True)
+
+    def test_plain_lyrics_alone_is_slide(self, tmp_path: Path) -> None:
+        """When a plain - lyrics sheet has no PPT lyrics sheet beside it, it should be slide.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "Lorem - G.docx").write_bytes(b"")
+        path = tmp_path / "Lorem - lyrics.docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (SLIDE, False)
+
+    def test_ppt_lyrics_itself_is_slide(self, tmp_path: Path) -> None:
+        """When the file is the PPT lyrics sheet, kind_from_path should read it as slide.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "Lorem - lyrics.docx").write_bytes(b"")
+        path = tmp_path / "Lorem - PPT lyrics.docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (SLIDE, False)
+
+    def test_congregation_name_is_congregation_by_name(self, tmp_path: Path) -> None:
+        """When the name says congregation sheet, the folder should not be what decides it.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").write_bytes(b"")
+        path = tmp_path / "Lorem - lyrics (congregation sheet).docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (CONGREGATION, False)
+
+    def test_a_lock_file_alone_leaves_it_slide(self, tmp_path: Path) -> None:
+        """When only a Word lock file is named PPT lyrics, a plain - lyrics sheet is slide.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "~$Lorem - PPT lyrics.docx").write_bytes(b"")
+        path = tmp_path / "Lorem - lyrics.docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (SLIDE, False)
+
+    def test_a_folder_entry_leaves_it_slide(self, tmp_path: Path) -> None:
+        """When the PPT lyrics name is a folder, a plain - lyrics sheet is slide.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").mkdir()
+        path = tmp_path / "Lorem - lyrics.docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (SLIDE, False)
+
+    def test_a_chart_is_not_looked_up(self, tmp_path: Path) -> None:
+        """When the file is a chart, kind_from_path should leave it a chart.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").write_bytes(b"")
+        path = tmp_path / "Lorem - G.docx"
+
+        # Act
+        result = kind_from_path(path)
+
+        # Assert
+        assert result == (KEYED, False)
+
+    def test_an_unlistable_folder(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the folder cannot be listed, kind_from_path should raise naming the folder.
+
+        Function under test: :func:`songsheets.check.kind_from_path`
+        """
+        # Arrange
+        path = tmp_path / "Lorem - lyrics.docx"
+
+        def refuse(self: Path) -> None:
+            raise PermissionError(13, "Access is denied")
+
+        monkeypatch.setattr(Path, "iterdir", refuse)
+
+        # Act & Assert
+        with pytest.raises(CheckError) as caught:
+            kind_from_path(path)
+        assert str(caught.value) == f"{tmp_path}: the folder cannot be listed: Access is denied"
 
 
 class TestStripNotes:
@@ -2913,6 +3128,61 @@ class TestReportLines:
             f"  {finding}",
             "2 rule breaks",
         ]
+
+
+class TestReportLinesFromFolder:
+    """Tests of :meth:`songsheets.check.Report.lines` when the folder decided the kind."""
+
+    def test_names_the_ppt_lyrics_sheet(self) -> None:
+        """When the folder decided the kind, lines should say so in the first line.
+
+        Function under test: :meth:`songsheets.check.Report.lines`
+        """
+        # Arrange
+        report = Report(CONGREGATION, None, (), True)
+
+        # Act
+        printed = report.lines("Lorem - lyrics.docx")
+
+        # Assert
+        assert printed == [
+            "Lorem - lyrics.docx: checked as a congregation lyrics sheet, "
+            "from the file name and the PPT lyrics sheet beside it",
+            "no rule breaks",
+        ]
+
+
+class TestCheckFileFromFolder:
+    """Tests of :func:`songsheets.check.check_file` for a sheet its folder gives a kind."""
+
+    def test_plain_lyrics_beside_ppt_lyrics(self, tmp_path: Path) -> None:
+        """When a plain - lyrics sheet sits beside a PPT lyrics one, it is checked as congregation.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").write_bytes(b"")
+        path = copy_sample(tmp_path, "Lorem - lyrics.docx", "congregation")
+
+        # Act
+        report = check_file(path)
+
+        # Assert
+        assert (report.kind, report.from_folder) == (CONGREGATION, True)
+
+    def test_plain_lyrics_alone(self, tmp_path: Path) -> None:
+        """When a plain - lyrics sheet has no PPT lyrics sheet beside it, it is checked as slide.
+
+        Function under test: :func:`songsheets.check.check_file`
+        """
+        # Arrange
+        path = copy_sample(tmp_path, "Lorem - lyrics.docx", "lyrics")
+
+        # Act
+        report = check_file(path)
+
+        # Assert
+        assert (report.kind, report.from_folder) == (SLIDE, False)
 
 
 class TestCheckFile:

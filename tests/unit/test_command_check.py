@@ -228,6 +228,33 @@ class TestRun:
             ],
         )
 
+    def test_plain_lyrics_beside_ppt_lyrics(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a plain - lyrics sheet sits beside a PPT lyrics one, it is checked as congregation.
+
+        Function under test: :func:`songsheets.commands.check._run`
+        """
+        # Arrange
+        (tmp_path / "Lorem - PPT lyrics.docx").write_bytes(b"")
+        path = copy_sample(tmp_path, "Lorem - lyrics.docx", "congregation")
+        monkeypatch.setattr(check_command, "count_pages", pages(1))
+
+        # Act
+        code = cli.main(["check", str(path)])
+
+        # Assert
+        out = capsys.readouterr().out.splitlines()
+        assert (code, out) == (
+            0,
+            [
+                "Lorem - lyrics.docx: checked as a congregation lyrics sheet, "
+                "from the file name and the PPT lyrics sheet beside it",
+                "pages: 1",
+                "no rule breaks",
+            ],
+        )
+
     def test_rule_breaks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

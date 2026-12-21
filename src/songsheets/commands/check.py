@@ -1,6 +1,7 @@
 """`sheets check <file.docx>`: report a sheet's breaks of the house format and its page count.
 
 Spec section 4.3 and rules document section 6. The kind of sheet is taken from the file name,
+or for a plain ``- lyrics`` beside a ``- PPT lyrics`` sheet from its folder,
 and the first line printed says which kind was assumed. To count its pages the file is
 rendered in LibreOffice into a new work folder (``render``'s), which is removed afterward;
 nothing is written beside the file. A failure to make or use that folder (``OSError``) is
@@ -252,7 +253,8 @@ COMMAND = Command(
     summary="report a chart's or lyrics sheet's breaks of the house format",
     description=(
         "Check a chart or lyrics sheet against the rules document and print its page count. "
-        "The kind of sheet is taken from the file name, and the first line says which kind "
+        "The kind of sheet is taken from the file name, or for a plain - lyrics beside a "
+        "PPT lyrics sheet, from its folder, and the first line says which kind "
         "was assumed. With --against, also say how the sheet differs from another file: the "
         "chords that moved more than 0.8 pt, the largest move, and the chords and lines only "
         "one of them has. With --pages, also write an image of each page into a new "

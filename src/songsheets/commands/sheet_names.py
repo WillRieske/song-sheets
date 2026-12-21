@@ -11,7 +11,7 @@ import enum
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from songsheets.check import CheckError, Kind, Sheet, kind_from_name, strip_notes
+from songsheets.check import CheckError, Kind, has_ppt_lyrics_sheet, kind_from_name, strip_notes
 from songsheets.files import WORD_LOCK_PREFIX
 
 _SHEET_SUFFIX = ".docx"
@@ -146,35 +146,19 @@ def sheet_name(
     return f"{start} - {tail}{suffix}{_SHEET_SUFFIX}"
 
 
-def is_ppt_lyrics_name(name: str) -> bool:
-    """Return whether ``name`` ends in ``- PPT lyrics``, notes in parentheses aside.
-
-    Letter case and repeated spaces are ignored, as ``check.kind_from_name`` ignores them
-    (spec of 2026-12-20, decision B13).
-    """
-    path = PurePath(name)
-    if path.suffix.lower() != _SHEET_SUFFIX:
-        return False
-    stem, _ = strip_notes(path.stem)
-    _, dash, tail = stem.rpartition(" - ")
-    return bool(dash) and " ".join(tail.lower().split()) == "ppt lyrics"
-
-
 def is_older_folder(folder: Path) -> bool:
     """Return whether ``folder`` holds a slide lyrics sheet named ``- PPT lyrics``.
 
     Such a folder is from before the current names: it calls the slide sheet ``- PPT lyrics``
     and the congregation sheet ``- lyrics`` (spec of 2026-12-20, decision B13). Word's ``~$``
-    owner files do not count.
+    owner files do not count. ``sheets check`` asks the same question
+    (``check.has_ppt_lyrics_sheet``), so the two commands agree.
 
     Raises:
         OSError: the folder cannot be listed.
 
     """
-    return any(
-        sheet.kind.sheet is Sheet.SLIDE_LYRICS and is_ppt_lyrics_name(sheet.path.name)
-        for sheet in folder_sheets(folder)
-    )
+    return has_ppt_lyrics_sheet(folder)
 
 
 def _squeezed(name: str) -> str:

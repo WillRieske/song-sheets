@@ -1,7 +1,8 @@
 """Check a Word song sheet against the house format (rules document section 6).
 
-The kind of sheet is taken from the file name (spec section 4.3, ``sheets check``), and the
-rule set depends on it. A single chart or lyrics sheet is one paragraph with no column break.
+The kind of sheet is taken from the file name (spec section 4.3, ``sheets check``), or for a
+plain ``- lyrics`` beside a ``- PPT lyrics`` sheet from its folder, and the rule set depends on
+it. A single chart or lyrics sheet is one paragraph with no column break.
 A chart may have one column break: before a section whose cue starts ``modulate to`` (a
 keyed chart) or ``modulate up`` / ``modulate down`` (a numbers chart) when it changes key
 (rules document 2.4, item 1b), or directly before a section label to keep that section
@@ -20,6 +21,7 @@ from pathlib import Path, PurePath
 
 from songsheets import chords, profile
 from songsheets.docx_io import Document, DocxError, Line, PageSetup, Run, read_docx
+from songsheets.files import WORD_LOCK_PREFIX
 from songsheets.profile import SheetProfile
 
 
@@ -183,6 +185,72 @@ def kind_from_name(name: str) -> Kind:
         "'<Song> - #', '<Song> - <key>', '<Song> - lyrics', "
         "'<Song> - lyrics (congregation sheet)', '<m-d-yy> chords' and '<m-d-yy> lyrics'"
     )
+
+
+def is_ppt_lyrics_name(name: str) -> bool:
+    """Return whether ``name`` ends in ``- PPT lyrics``, notes in parentheses aside.
+
+    Letter case and repeated spaces are ignored, as ``kind_from_name`` ignores them (spec of
+    2026-12-20, decision B13). This is the one definition of the test; ``sheets build`` uses it too.
+    """
+    path = PurePath(name)
+    if path.suffix.lower() != ".docx":
+        return False
+    stem, _ = strip_notes(path.stem)
+    _, dash, tail = stem.rpartition(" - ")
+    return bool(dash) and " ".join(tail.lower().split()) == "ppt lyrics"
+
+
+def has_ppt_lyrics_sheet(folder: Path) -> bool:
+    """Return whether ``folder`` holds a slide lyrics sheet named ``- PPT lyrics``.
+
+    Only regular files count; Word's ``~$`` owner files and names ``kind_from_name`` refuses
+    are passed over (spec of 2026-12-20, decision B13).
+
+    Raises:
+        OSError: the folder cannot be listed.
+
+    """
+    for entry in folder.iterdir():
+        if (
+            entry.name.startswith(WORD_LOCK_PREFIX)
+            or not is_ppt_lyrics_name(entry.name)
+            or not entry.is_file()
+        ):
+            continue
+        try:
+            kind = kind_from_name(entry.name)
+        except CheckError:
+            continue
+        if kind.sheet is Sheet.SLIDE_LYRICS:
+            return True
+    return False
+
+
+def kind_from_path(path: Path) -> tuple[Kind, bool]:
+    """Return the kind of sheet ``path`` is, and whether its folder decided it.
+
+    The name gives the kind (``kind_from_name``), except that a slide lyrics sheet with the
+    plain ``lyrics`` tail beside a ``- PPT lyrics`` sheet is a congregation lyrics sheet: in an
+    older folder ``- lyrics`` is the congregation sheet (spec of 2026-12-20, decision B13). The
+    flag is True only in that case.
+
+    Raises:
+        CheckError: The name gives no kind, or the folder cannot be listed. The message names
+            the file or the folder.
+
+    """
+    kind = kind_from_name(str(path))
+    if kind.sheet is not Sheet.SLIDE_LYRICS or is_ppt_lyrics_name(path.name):
+        return kind, False
+    try:
+        beside = has_ppt_lyrics_sheet(path.parent)
+    except OSError as error:
+        reason = error.strerror or str(error)
+        raise CheckError(f"{path.parent}: the folder cannot be listed: {reason}") from error
+    if beside:
+        return Kind(Sheet.CONGREGATION_LYRICS), True
+    return kind, False
 
 
 @dataclass(frozen=True)
@@ -1133,15 +1201,25 @@ def check_page_count(pages: int, kind: Kind) -> list[Finding]:
 
 @dataclass(frozen=True)
 class Report:
-    """What ``check_file`` found: the kind assumed, the page count (if counted), the breaks."""
+    """What ``check_file`` found: the kind assumed, the page count (if counted), the breaks.
+
+    ``from_folder`` is True when the folder's ``PPT lyrics`` sheet, not only the file name,
+    decided the kind (see ``kind_from_path``).
+    """
 
     kind: Kind
     pages: int | None
     findings: tuple[Finding, ...]
+    from_folder: bool = False
 
     def lines(self, name: str) -> list[str]:
         """Return the report as printed lines, starting with the kind assumed for ``name``."""
-        printed = [f"{name}: checked as a {self.kind.describe()}, from the file name"]
+        reason = (
+            "from the file name and the PPT lyrics sheet beside it"
+            if self.from_folder
+            else "from the file name"
+        )
+        printed = [f"{name}: checked as a {self.kind.describe()}, {reason}"]
         if self.pages is not None:
             printed.append(f"pages: {self.pages}")
         printed.extend(f"  {finding}" for finding in self.findings)
@@ -1155,6 +1233,9 @@ class Report:
 def check_file(path: Path, *, count_pages: Callable[[Path], int | None] | None = None) -> Report:
     """Read ``path`` and check it against the rules for the kind its name gives.
 
+    A plain ``- lyrics`` sheet beside a ``- PPT lyrics`` sheet is checked as a congregation
+    lyrics sheet (``kind_from_path``).
+
     ``count_pages`` renders the file and returns its page count, or ``None`` when it could
     not count; no ``count_pages`` leaves the page count out. The file is read only, never written.
 
@@ -1166,7 +1247,7 @@ def check_file(path: Path, *, count_pages: Callable[[Path], int | None] | None =
     if not path.is_file():
         reason = "not a file" if path.exists() else "no such file"
         raise CheckError(f"{path}: {reason}")
-    kind = kind_from_name(str(path))
+    kind, from_folder = kind_from_path(path)
     try:
         document = read_docx(path)
     except DocxError as error:
@@ -1175,4 +1256,4 @@ def check_file(path: Path, *, count_pages: Callable[[Path], int | None] | None =
     pages = count_pages(path) if count_pages is not None else None
     if pages is not None:
         findings += check_page_count(pages, kind)
-    return Report(kind, pages, tuple(findings))
+    return Report(kind, pages, tuple(findings), from_folder)

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 
-**Status:** plan written (`2026-12-21-sheets-import.md`)
+**Status:** implemented 2026-12-21 via `2026-12-21-sheets-import.md`
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 4.5, 5 rule 8,
 6, 7.2, 11, 12.3, 12.4, 14). It follows the decisions of `2026-12-20-sheets-build-design.md`
@@ -71,13 +71,14 @@ The run stops at the first of these that fails, prints its message to standard e
    `_backups` included) is `<file>: not inside a song folder of the Songs folder`. A folder
    that cannot be listed here or in section 2 stops the run: `<folder>: could not be listed:
    <reason>`.
-3. `--words`, when given: the file exists, is a file, and is a `.docx`.
+3. `--words`, when given: the file exists, is a file (a folder is refused), and is a `.docx`.
 4. The target (section 5): a folder that has a source and no `--as`; `--as` in a folder with
    no source; an `--as` name `files.check_as_name` refuses.
 5. Reading: `importers.import_file` on `<file>` and on the `--words` sheet
    (`SongImportError`), the `.doc` conversion (`RenderError`, `OSError`), and joining the
    two files (`SongImportError`).
 
+A path the operating system cannot resolve is refused as `<path>: cannot be read: <reason>`.
 Steps 1 to 4 read no file's contents, so a refusal costs nothing. After step 5 the import
 cannot be refused; the folder comparison and the round trip (sections 2 and 4) only add to
 what is printed.
@@ -228,7 +229,8 @@ A round trip that cannot run is said in one line, `round trip: not run: <reason>
 import goes on: a build `compose` refuses (`ComposeError`), a chart that cannot be compared
 (`CompareError`: a page footer, a file that is not a chart), LibreOffice or Ghostscript
 missing or failing (`RenderError`), or the disk (`OSError`). The other cases print the same
-line with their own reason: `a text file has no drawn chart to compare with`, `the source
+line with their own reason (a reason that names a file names it by its file name, never its
+folder): `a text file has no drawn chart to compare with`, `the source
 has no chords` (a lyrics sheet), `the chords and the words came from two files`
 (`--words`), and `a large print chart is laid out at 14 pt, which is not built yet` (a
 chart whose name carries `large print`, by `passed_over`).
@@ -286,8 +288,11 @@ Exit status: 0 when the source was written; 1 when the run was refused or the wr
 
 ## 5. Writing
 
-- **The target** is `<song folder>/<folder name>.cho`. A folder "has a source" when that
-  path is a file (parent 4.5).
+- **The target** is `<song folder>/<folder name>.cho`, where the folder name is the song
+  folder as the Songs folder lists it (`Place.entry`; the folder the file is in is the
+  resolved one, and the source is written there). A folder "has a source" when an entry of
+  that name, in any letter case, is a file (parent 4.5); an entry of that name that is a
+  folder is refused: `<folder name>.cho: is a folder, not a song source`.
 - **A folder that has a source, with no `--as`**, is refused before anything is read:
   `<folder>: already has a song source, <folder name>.cho, which was not changed; to write
   this import beside it for merging by hand, give --as <file name>.cho`.
@@ -299,7 +304,10 @@ Exit status: 0 when the source was written; 1 when the run was refused or the wr
   arrangement until a person renames or marks it (parent 4.3); the command adds no
   `{x_arrangement}`.
 - **The bytes** are `chordpro.write(song)` as UTF-8, with no byte order mark and `\n` line
-  ends, as `chordpro.write` gives them.
+  ends, as `chordpro.write` gives them. They are made before anything is printed: a song
+  that cannot be written out (`ChordProError`, `UnicodeEncodeError`) is refused as
+  `<name>.cho: the song source could not be written: <reason>`, with no report and no file.
+  The joined song of `--words` is checked (`importers.result.checked_song`) in the same way.
 - **The write** is `files.write_new(target, data)`: a temporary name, then a rename, and it
   never replaces a file. A `FileSafetyError` (a file that appeared since the check, a lock
   file, a failed write) or `OSError` stops the run with its message and exit status 1.
@@ -550,6 +558,10 @@ test):
   measured further than that is not accepted silently: the plan's acceptance task finds the
   cause, and either fixes it or pins the chord by name with its measured distance and the
   cause, as parent 12.4 does for the chords of decisions B2 and B12.
+  Measured on 2026-12-21, as LibreOffice draws them: the numbers sample's largest move is
+  1.65 pt, with 39 chords more than 0.8 pt from the sample; the keyed sample's is 1.43 pt,
+  with 25; neither shows a changed line. The three toolkit-built charts (keyed, numbers,
+  key change) come back at 0.00 pt.
 - A `.doc` made from the Lorem keyed sample with `render.convert`: imported, the `.doc`'s
   bytes and its folder's listing unchanged apart from the new `.cho`.
 

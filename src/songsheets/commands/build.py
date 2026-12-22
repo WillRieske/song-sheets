@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import argparse
 import enum
+import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from songsheets import files, profile
+from songsheets.check import CheckError, kind_from_name
 from songsheets.chordpro import ChordProError, Section, Song, read_file
+from songsheets.chords import ChordError, key_pitch
 from songsheets.commands import Command, CommandError, why
 from songsheets.commands.drawings import Drawings
 from songsheets.commands.sheet_names import (
@@ -36,14 +39,19 @@ from songsheets.compare import (
     text_rows,
 )
 from songsheets.compose import (
+    Arranged,
     ComposeError,
     FolderChart,
     chart_keys,
+    chart_notes,
     congregation_lyrics,
     has_chords,
     has_words,
+    is_layout_note,
     keyed_chart,
     numbers_chart,
+    one_key_for_chart,
+    repeated_for_chart,
     slide_lyrics,
     source_keys,
 )
@@ -68,6 +76,9 @@ class Request:
     skip: tuple[str, ...] = ()
     as_name: str | None = None
     overwrite: bool = False
+    no_key_change: bool = False
+    repeat_chorus: bool = False
+    out: Path | None = None
 
     @property
     def kinds(self) -> tuple[SheetKind, ...]:
@@ -89,22 +100,114 @@ def check_options(request: Request) -> None:
 
     Raises:
         CommandError: ``--large-print`` (not built yet), an empty ``--key``, three or more
-            keys, ``--as`` with other than one sheet, or ``--as`` with ``--overwrite``.
+            keys, the same key twice (by pitch; a key that is not a major key is left for
+            ``compose`` to refuse), ``--no-key-change`` with two keys, or ``--as`` with other
+            than one sheet, ``--out``, ``--no-key-change`` or ``--repeat-chorus`` with no sheet
+            asked for, or ``--repeat-chorus`` with lyrics sheets only (it changes charts only).
 
     """
     if request.large_print:
         raise CommandError("--large-print: large print is not built yet")
+    _check_sheets_asked_for(request)
     if request.keys is not None and not request.keys:
         raise CommandError("--key: give a key")
     if request.keys is not None and len(request.keys) not in (1, 2):
         raise CommandError(
             f"--key {','.join(request.keys)}: give one key, or two for a song that changes key"
         )
-    if request.as_name is not None:
-        if len(request.kinds) != 1:
-            raise CommandError("--as: names one sheet; ask for exactly one")
-        if request.overwrite:
-            raise CommandError("--as never replaces a file; leave out --overwrite")
+    if request.keys is not None and len(request.keys) == 2:
+        first, second = request.keys
+        if request.no_key_change:
+            raise CommandError("--no-key-change: give one key")
+        if _same_pitch(first, second):
+            raise CommandError(
+                f"--key {first},{second}: the same key twice; for one key throughout give "
+                f"--key {first} --no-key-change"
+            )
+    if request.as_name is not None and len(request.kinds) != 1:
+        raise CommandError("--as: names one sheet; ask for exactly one")
+
+
+def _check_sheets_asked_for(request: Request) -> None:
+    """Refuse an option that changes what is built when there is nothing for it to change.
+
+    Raises:
+        CommandError: ``--out``, ``--no-key-change`` or ``--repeat-chorus`` with no sheet asked
+            for, or ``--repeat-chorus`` with lyrics sheets only.
+
+    """
+    if not request.kinds:
+        given = (
+            ("--out", request.out is not None),
+            ("--no-key-change", request.no_key_change),
+            ("--repeat-chorus", request.repeat_chorus),
+        )
+        for option, asked in given:
+            if asked:
+                raise CommandError(
+                    f"{option}: no sheet was asked for; give --key, --numbers, --lyrics or "
+                    f"--congregation, or leave {option} out"
+                )
+    elif request.repeat_chorus and not any(kind.is_chart for kind in request.kinds):
+        raise CommandError(
+            "--repeat-chorus: it changes charts only; give --key or --numbers too, or leave "
+            "--repeat-chorus out"
+        )
+
+
+def _same_pitch(first: str, second: str) -> bool:
+    """Whether two written keys are one major key (``F#`` and ``Gb``); False for a bad key."""
+    try:
+        return key_pitch(first) == key_pitch(second)
+    except ChordError:
+        return False
+
+
+def _is_in(candidate: Path, folder: Path, resolved: Path) -> bool:
+    """Whether ``candidate`` is ``folder`` or inside it, by resolved path or by the disk."""
+    if candidate == resolved or candidate.is_relative_to(resolved):
+        return True
+    for place in (candidate, *candidate.parents):
+        try:
+            if place.samefile(folder):
+                return True
+        except OSError:
+            continue  # a parent that cannot be opened cannot be the Songs folder
+    return False
+
+
+def check_out(request: Request, songs_root: Path, source_folder: Path) -> Path | None:
+    """Return the resolved folder ``--out`` names, or None when it was not given.
+
+    The test is made on resolved paths and, for the folder and each of its parents, on the
+    disk itself (``samefile``), so a relative path, another letter case, a junction, a short
+    name or an extended path cannot lead into the Songs folder. The song's own folder is
+    refused too.
+
+    Raises:
+        CommandError: the folder is not an existing folder, is the Songs folder or inside it,
+            or is the song's own folder.
+
+    """
+    if request.out is None:
+        return None
+    try:
+        out = request.out.resolve()
+        root = songs_root.resolve()
+        exists = out.is_dir()
+        inside = exists and _is_in(out, songs_root, root)
+        own = exists and out.samefile(source_folder)
+    except OSError as error:
+        raise CommandError(f"--out {request.out}: cannot be read: {why(error)}") from error
+    if not exists:
+        raise CommandError(f"--out {request.out}: give an existing folder")
+    if inside:
+        raise CommandError(
+            f"--out {request.out}: the Songs folder, or a folder in it; give a folder elsewhere"
+        )
+    if own:
+        raise CommandError(f"--out {request.out}: the song's own folder; give another folder")
+    return out
 
 
 @dataclass(frozen=True)
@@ -169,6 +272,7 @@ class Planned:
     data: bytes
     document: Document
     notes: tuple[str, ...]
+    as_sheet: bool = False
 
 
 def folder_charts(folder: Path, echo: Callable[[str], None]) -> tuple[FolderChart, ...]:
@@ -218,8 +322,63 @@ def _check_built_name(name: str, arrangement: str | None, skip: tuple[str, ...])
         )
 
 
+_UNREADABLE_NAME = (
+    "sheets check will not know what kind of sheet this name is; a name like "
+    '"Lorem - G (one key).docx" can be checked'
+)
+
+
+@dataclass(frozen=True)
+class Arrangement:
+    """The song the charts are built from, and the notes arranging it made."""
+
+    song: Song
+    skip: tuple[str, ...]
+    notes: tuple[str, ...]
+    changes: tuple[str, ...]
+    repeated: Arranged | None = None
+
+
+def arrange(found: Found, request: Request) -> Arrangement:
+    """Arrange the song for the charts asked for, once for the whole run.
+
+    ``--no-key-change`` is checked whatever sheets are asked for. ``--repeat-chorus`` is made
+    only when a chart is asked for; its song is then built with no skip, so the note that a
+    skip doubles the chorus in the road map (lost with the skip) is taken from the source.
+
+    Raises:
+        CommandError: ``compose`` refuses the arrangement.
+
+    """
+    song, skip = found.song, request.skip
+    notes: list[str] = []
+    changes: list[str] = []
+    repeated: Arranged | None = None
+    if request.no_key_change:
+        try:
+            one = one_key_for_chart(song, skip)
+        except ComposeError as error:
+            raise CommandError(str(error)) from error
+        song, skip = one.song, one.skip
+        notes.extend(one.notes)
+        changes.append("no key change")
+    if request.repeat_chorus:
+        changes.append("chorus repeated")
+        if any(kind.is_chart for kind in request.kinds):
+            try:
+                arranged = repeated_for_chart(song, skip)
+            except ComposeError as error:
+                raise CommandError(str(error)) from error
+            song, skip, repeated = arranged.song, (), arranged
+    return Arrangement(song, skip, tuple(notes), tuple(changes), repeated)
+
+
 def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) -> list[Planned]:
     """Build every sheet asked for, in memory, and give each its target.
+
+    The sheets are written into ``request.out`` when it is given (already checked by
+    :func:`check_out`); the start of their names and the older-folder rule still come from
+    the source's folder.
 
     Raises:
         CommandError: a sheet cannot be built (``compose`` says why, after the sheet's
@@ -227,6 +386,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
 
     """
     folder = found.source.parent
+    where = request.out or folder
     try:
         start = name_start(folder, found.song_folder)
         lyrics = request.lyrics or request.congregation
@@ -235,47 +395,65 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
     except OSError as error:
         reason = why(error)
         raise CommandError(f"{folder}: the folder cannot be listed: {reason}") from error
+    arranged = arrange(found, request)
     planned: list[Planned] = []
-    song, skip = found.song, request.skip
     for kind in request.kinds:
         keys: tuple[str, ...] = ()  # the keys a name carries: a keyed chart's only
         try:
             if kind is SheetKind.KEYED:
-                keys = chart_keys(song, request.keys)
-                built = keyed_chart(song, request.keys or (), skip=skip)
+                keys = chart_keys(arranged.song, request.keys)
+                built = keyed_chart(arranged.song, request.keys or (), skip=arranged.skip)
             elif kind is SheetKind.NUMBERS:
-                built = numbers_chart(song, skip=skip)
+                built = numbers_chart(arranged.song, skip=arranged.skip)
             elif kind is SheetKind.SLIDE:
-                built = slide_lyrics(song, skip=skip, folder_charts=charts)
+                built = slide_lyrics(found.song, skip=request.skip, folder_charts=charts)
             else:
-                built = congregation_lyrics(song, skip=skip, folder_charts=charts)
+                built = congregation_lyrics(found.song, skip=request.skip, folder_charts=charts)
         except ComposeError as error:
             raise CommandError(f"{kind.value}: {error}") from error
+        built_notes = built.notes
+        if kind.is_chart and arranged.repeated is not None:
+            built_notes = chart_notes(arranged.repeated, built_notes)
+        notes = (*(arranged.notes if kind.is_chart else ()), *built_notes)
         if request.as_name is not None:
             try:
-                target = files.check_as_name(request.as_name, folder=folder, suffix=".docx")
+                target = files.check_as_name(
+                    request.as_name, folder=where, suffix=".docx", allow_existing=request.overwrite
+                )
+            except files.AsNameExistsError as error:
+                raise CommandError(
+                    f"{error}; --overwrite replaces it if sheets build --as wrote it and "
+                    "nobody has edited it since"
+                ) from error
             except files.AsNameError as error:
                 raise CommandError(str(error)) from error
+            target = _name_on_disk(target)
+            if _unreadable(request.as_name):
+                notes = (*notes, _UNREADABLE_NAME)
         else:
             name = sheet_name(
                 start,
                 kind,
                 keys=keys,
                 arrangement=found.song.arrangement,
+                changes=arranged.changes,
                 skip=request.skip,
                 older=older,
             )
             _check_built_name(name, found.song.arrangement, request.skip)
-            target = folder / name
+            target = where / name
             if older and not kind.is_chart:
                 try:
-                    target = lyrics_target(
-                        folder,
-                        start,
-                        kind,
-                        arrangement=found.song.arrangement,
-                        skip=request.skip,
-                        older=True,
+                    target = (
+                        where
+                        / lyrics_target(
+                            folder,
+                            start,
+                            kind,
+                            arrangement=found.song.arrangement,
+                            skip=request.skip,
+                            older=True,
+                        ).name
                     )
                 except OSError as error:
                     reason = why(error)
@@ -284,8 +462,43 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
                     ) from error
         data = to_bytes(built.document)
         document = from_bytes(data, str(target), tab_text=" ")
-        planned.append(Planned(kind, target, data, document, built.notes))
+        planned.append(
+            Planned(kind, target, data, document, notes, as_sheet=request.as_name is not None)
+        )
     return planned
+
+
+def _name_on_disk(target: Path) -> Path:
+    """Return ``target`` spelled as the file is on disk (Windows ignores letter case).
+
+    The record is kept by that spelling, so a sheet asked for in another letter case is
+    judged by its record. A name that only folds to the same text (an ``ss`` and a sharp s)
+    is another file on Windows, so it is mapped only when ``target`` exists and is that entry.
+    ``os.path.normcase`` is the platform's own comparison: on Linux it changes nothing, and a
+    name in another letter case is another file there.
+    """
+    try:
+        if target.exists():
+            wanted = os.path.normcase(target.name)
+            for entry in target.parent.iterdir():
+                if (
+                    os.path.normcase(entry.name) == wanted
+                    and entry.is_file()
+                    and target.samefile(entry)
+                ):
+                    return entry
+    except OSError:
+        pass  # the folder is read again, and any failure reported, when the target is judged
+    return target
+
+
+def _unreadable(name: str) -> bool:
+    """Whether ``sheets check`` cannot tell what kind of sheet ``name`` is."""
+    try:
+        kind_from_name(name)
+    except CheckError:
+        return True
+    return False
 
 
 MAX_DIFFERENCES = 12
@@ -457,12 +670,41 @@ def _read_existing(target: Path) -> bytes | None:
         ) from error
 
 
+def _not_ours(planned: Planned) -> str | None:
+    """Return why an ``--as`` sheet may not be replaced, or None when it may.
+
+    Only a file that still holds what the tool wrote there is replaced; one that was edited
+    since, or that the tool never wrote (or whose record cannot be read), is the user's.
+
+    Raises:
+        CommandError: the file cannot be read.
+
+    """
+    if not planned.as_sheet:
+        return None
+    name = planned.target.name
+    try:
+        written = files.judge_written(planned.target)
+    except OSError as error:
+        raise CommandError(
+            f"{planned.target}: cannot be read: {why(error)}; clear the cause and run again"
+        ) from error
+    if written is files.Written.UNCHANGED:
+        return None
+    if written is files.Written.EDITED:
+        return (
+            f"{name} was changed since sheets build wrote it; give another --as name, or delete it"
+        )
+    return f"{name} was not written by sheets build --as; give another --as name, or delete it"
+
+
 def judge(planned: Planned, *, overwrite: bool, draw: Callable[[Path], Sequence[Page]]) -> Judged:
     """Judge one target against the file already there (spec section 2).
 
     A missing target with a lock beside it is blocked. A target that is the same is never
     blocked. A different one is blocked under ``overwrite`` by a lock or by
-    ``files.refusal`` (Read-only, ``_backups`` a file).
+    ``files.refusal`` (Read-only, ``_backups`` a file), and an ``--as`` sheet also when it
+    is not as the tool wrote it (edited since, or never written by the tool).
 
     Every message is the library's own, printed as it is (each already starts with the
     file's name), then what to do next.
@@ -495,7 +737,7 @@ def judge(planned: Planned, *, overwrite: bool, draw: Callable[[Path], Sequence[
     if difference is None:
         return Judged(planned, State.SAME)
     if overwrite:
-        reason = _lock_reason(target) or files.refusal(target)
+        reason = _not_ours(planned) or _lock_reason(target) or files.refusal(target)
         state = State.BLOCKED if reason else State.DIFFERENT
         return Judged(planned, state, difference, existing, None, reason)
     return Judged(planned, State.DIFFERENT, difference, existing, _proposed(target))
@@ -538,8 +780,60 @@ def _status(judged: Judged) -> str:
 
 
 def _notes(planned: Planned) -> list[str]:
-    """Return the build's notes, indented under its sheet's line."""
-    return [f"    {note}" for note in planned.notes]
+    """Return the build's notes but the layout ones, indented under its sheet's line."""
+    return [f"    {note}" for note in planned.notes if not is_layout_note(note)]
+
+
+def _layout(planned: Planned) -> list[str]:
+    """Return the layout notes under their heading, or nothing when there are none."""
+    found = [f"      {note}" for note in planned.notes if is_layout_note(note)]
+    return ["    check the layout:", *found] if found else []
+
+
+def _keeps_a_record(judged: Judged) -> bool:
+    """Whether the sheet about to be dealt with is to be recorded as the tool's.
+
+    An ``--as`` sheet is, whenever it is written or replaced. One that is left alone is when the
+    file is the build byte for byte and the record does not say so yet (a record that failed to
+    save heals here); a file that differs in any byte is never recorded by this. A sheet under
+    its own name is only when it is written or replaced and the record already names it, so
+    that record stays true; a deleted sheet built again counts. Ask before the write: a replace
+    gives the file the build's spelling, and the record then holds the old one, so the name is
+    compared as the platform does (``files.is_recorded``).
+    """
+    planned = judged.planned
+    if judged.state is State.SAME:
+        return planned.as_sheet and _unrecorded_copy(planned)
+    if planned.as_sheet:
+        return True
+    if judged.state not in (State.MISSING, State.DIFFERENT):
+        return False
+    return files.is_recorded(planned.target)
+
+
+def _unrecorded_copy(planned: Planned) -> bool:
+    """Whether the file at the target is the build byte for byte and the record lacks its digest."""
+    try:
+        exact = planned.target.read_bytes() == planned.data
+        return exact and files.judge_written(planned.target) is not files.Written.UNCHANGED
+    except OSError:
+        return False
+
+
+def _record(judged: Judged, echo: Callable[[str], None]) -> None:
+    """Record a sheet as written by the tool; a record that fails is only reported.
+
+    The record is made under the name the file has after the write, and drops an entry for the
+    same name in another letter case (``files.record_written``). Only an ``--as`` sheet is told
+    that ``--overwrite`` will not replace it later: a sheet under its own name is judged by
+    its bytes.
+    """
+    planned = judged.planned
+    later = "; so --overwrite will not replace this file later" if planned.as_sheet else ""
+    try:
+        files.record_written(planned.target, planned.data)
+    except files.FileSafetyError as error:
+        echo(f"  {planned.target.name}: {error}{later}")
 
 
 def _write(judged: Judged) -> tuple[str, bool]:
@@ -583,7 +877,8 @@ def run_build(
     Prints to ``echo``: with no sheet flag, the listing; otherwise the folder, then one block
     per sheet. Returns 0 when every sheet was written or was the same, 1 when the run stopped
     (then ``nothing was written`` is the last line) or a write failed. A sheet's notes are
-    printed before its detail when the run stops, and after its status line when it writes.
+    printed before its detail when the run stops, and after its status line when it writes; the
+    layout notes (a line wider than its column) come last under ``check the layout:``.
 
     Raises:
         CommandError: an option, the song, its source or a build is refused, or a target
@@ -592,12 +887,17 @@ def run_build(
     """
     check_options(request)
     found = find(request, songs_root)
+    out = check_out(request, songs_root, found.source.parent)
+    if out is not None:
+        request = replace(request, out=out)
     if not request.kinds:
         for line in listing(found):
             echo(line)
         return 0
     folder = found.source.parent
     echo(f"{folder.relative_to(songs_root).as_posix()}/")
+    if out is not None:
+        echo(f"  writing to {out}")
     planned = plan_sheets(found, request, echo=echo)
     judged = [judge(sheet, overwrite=request.overwrite, draw=draw) for sheet in planned]
     stopped = any(
@@ -607,7 +907,11 @@ def run_build(
     if stopped:
         for item in judged:
             echo(_status(item))
-            for line in (*_notes(item.planned), *_detail(item, request.overwrite)):
+            for line in (
+                *_notes(item.planned),
+                *_detail(item, request.overwrite),
+                *_layout(item.planned),
+            ):
                 echo(line)
         echo("nothing was written")
         return 1
@@ -617,6 +921,7 @@ def run_build(
             echo(_status(item))
             for line in _detail(item, request.overwrite):
                 echo(line)
+        records = _keeps_a_record(item)  # judged before the write, which may change the spelling
         try:
             line, wrote = _write(item)
         except (files.FileSafetyError, OSError) as error:
@@ -632,7 +937,9 @@ def run_build(
         if wrote:
             written.append(item.planned.target.name)
         echo(line)
-        for note in _notes(item.planned):
+        if records:
+            _record(item, echo)  # written, replaced, or found to have become this build
+        for note in (*_notes(item.planned), *_layout(item.planned)):
             echo(note)
     return 0
 
@@ -673,7 +980,24 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         "--as",
         dest="as_name",
         metavar="<file name>",
-        help="write the one sheet asked for under this new name",
+        help="write the one sheet asked for under this name (with --overwrite, a name "
+        "`build --as` wrote and nobody has edited)",
+    )
+    parser.add_argument(
+        "--no-key-change",
+        action="store_true",
+        help="build the charts in the song's first key throughout, for a song that changes key",
+    )
+    parser.add_argument(
+        "--repeat-chorus",
+        action="store_true",
+        help="print the chorus each time the road map comes to it, in the charts",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        metavar="<folder>",
+        help="write the sheets in this existing folder, outside the Songs folder, for a trial",
     )
     parser.add_argument(
         "--overwrite",
@@ -695,6 +1019,9 @@ def _run(args: argparse.Namespace) -> int:
         skip=args.skip,
         as_name=args.as_name,
         overwrite=args.overwrite,
+        no_key_change=args.no_key_change,
+        repeat_chorus=args.repeat_chorus,
+        out=args.out,
     )
     # Options are refused before the Songs folder is read (spec section 1); run_build checks
     # them again for a caller that does not come through here.
@@ -720,7 +1047,10 @@ COMMAND = Command(
         "sheet asked for, it lists those the source can build. A sheet already there that "
         "is the same is left alone; one that differs stops the run, says how it differs and "
         "proposes a (new) name for --as, unless --overwrite is given, which copies it into "
-        "_backups and replaces it. Nothing is written unless every sheet can be."
+        "_backups and replaces it, as it does a sheet --as wrote and nobody has edited since. "
+        "--no-key-change and --repeat-chorus change the song the charts are built from; --out "
+        "writes the sheets in another folder for a trial. Nothing is written unless every "
+        "sheet can be."
     ),
     add_arguments=_add_arguments,
     run=_run,

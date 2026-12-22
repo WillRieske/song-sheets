@@ -14,9 +14,12 @@ from pathlib import Path
 
 import pytest
 
+from songsheets.chordpro import Song
 from songsheets.commands import CommandError
+from songsheets.commands import service as service_module
 from songsheets.commands.service import Plan, plan_service
 from songsheets.compose import keyed_chart
+from songsheets.compose.sections import skipped_sections
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
 from songsheets.service import hymnal as hymnal_module
 from songsheets.service.hymnal_index import index_path
@@ -1138,10 +1141,14 @@ class TestPlanServiceRoadmapAndMinorKeys:
         by_road_map = with_first_song(tmp_path / "map", "key G | roadmap V1-C", *body)
 
         # Act
-        skipped = [n for n in plan_of(by_skip).notes if n.startswith(FIRST)]
+        noted = [n for n in plan_of(by_skip).notes if n.startswith(FIRST)]
         mapped = [n for n in plan_of(by_road_map).notes if n.startswith(FIRST)]
 
         # Assert
+        # Skipping Verse 2 leaves the chorus twice running, which spec section 6 notes; a road
+        # map given whole has no such repeat to note.
+        skipped = [note for note in noted if "twice running" not in note]
+        assert len(skipped) == len(noted) - 1
         at = next(i for i, note in enumerate(skipped) if "dropped Verse 2" in note)
         assert mapped[at] == f"{FIRST}the road map leaves out Verse 2"
         assert len(mapped) == len(skipped)
@@ -1317,3 +1324,542 @@ class TestPlanServiceRoadmapAndMinorKeys:
         # Assert
         assert any("Velit esse" in text for text in printed_of(plan, 0))
         assert "Chorus  modulate to F#m" in printed_of(plan, 0)
+
+
+def lyrics_without(tmp_path: Path, option: str, *body: str) -> list[str]:
+    """Return the printed lyrics file of the service built with ``option`` on the first song."""
+    return printed_of(plan_of(with_first_song(tmp_path, option, *body)), 1)
+
+
+SPLIT_VERSE_BODY = (
+    "{key: G}",
+    "{x_roadmap: V1-C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Velit esse",
+    "{end_of_verse}",
+    "{key: A}",
+    "{start_of_verse: Verse 1}",
+    "[A]Cillum dolore",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[A]Fugiat nulla",
+    "{end_of_chorus}",
+)
+"""A first song whose verse changes key half way: the same label, a {key}, other words."""
+
+
+class TestPlanServiceAVerseThatChangesKeyHalfWay:
+    """Tests of :func:`songsheets.commands.service.plan_service` for decision S8."""
+
+    def test_no_key_change_prints_one_verse_on_the_chart_and_the_lyrics(
+        self, tmp_path: Path
+    ) -> None:
+        """When a song line says no-key-change, the verse should print once, in both files.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything, lyrics = printed_of(plan, 0), printed_of(plan, 1)
+        chords = everything[everything.index("Lorem Title One") : everything.index("Prayer Time")]
+        assert chords.count("Verse 1") == 1
+        assert not any("modulate" in text for text in chords)
+        assert lyrics.index("Cillum dolore") == lyrics.index("Velit esse") + 1
+
+    def test_skip_takes_both_parts_off_the_chart_and_the_lyrics(self, tmp_path: Path) -> None:
+        """When a song line skips the verse, no-key-change should leave neither part anywhere.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | no-key-change | skip Verse 1"
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything = printed_of(plan, 0) + printed_of(plan, 1)
+        assert "Velit esse" not in everything and "Cillum dolore" not in everything
+        assert "Fugiat nulla" in printed_of(plan, 0)
+
+    def test_a_road_map_that_leaves_the_verse_out_drops_both_parts(self, tmp_path: Path) -> None:
+        """When a song line's road map leaves the verse out, no-key-change should drop both.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | no-key-change | roadmap C"
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything = printed_of(plan, 0) + printed_of(plan, 1)
+        assert "Velit esse" not in everything and "Cillum dolore" not in everything
+        assert "Fugiat nulla" in printed_of(plan, 0)
+
+    def test_the_join_is_noted_once_on_the_chart(self, tmp_path: Path) -> None:
+        """When no-key-change joins a verse, plan_service should note it once, with the song.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        note = f"{FIRST}Verse 1 is printed as one: it changes key half way"
+        assert notes.count(note) == 1
+
+    def test_a_road_map_that_leaves_the_verse_out_says_so_once(self, tmp_path: Path) -> None:
+        """When the road map leaves a joined verse out, the note should be the road map's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | no-key-change | roadmap C"
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert any(note.endswith("the road map leaves out Verse 1") for note in notes)
+        assert not any("dropped Verse 1" in note for note in notes)
+        assert not any("printed as one" in note for note in notes)
+
+    def test_the_second_part_alone_is_refused_in_the_words_of_a_service_line(
+        self, tmp_path: Path
+    ) -> None:
+        """When a service line skips a part alone with no-key-change, the message should say skip.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(
+            tmp_path, "key G | no-key-change | skip Verse 1#2", *SPLIT_VERSE_BODY
+        )
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}no-key-change: .*write skip Verse 1$"):
+            plan_of(description)
+
+    def test_the_lyrics_join_the_verse_when_the_chart_keeps_both_keys(self, tmp_path: Path) -> None:
+        """When a song line has no option, the chart should keep two parts, the lyrics one.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G,A", *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        chords = printed_of(plan, 0)
+        assert chords[: chords.index("Prayer Time")].count("Verse 1") == 1
+        assert "Verse 1  modulate to A" in chords
+        lyrics = printed_of(plan, 1)
+        assert lyrics.index("Cillum dolore") == lyrics.index("Velit esse") + 1
+
+
+class TestPlanServiceChartOptions:
+    """Tests of :func:`songsheets.commands.service.plan_service`: the chart options."""
+
+    def test_no_key_change_prints_no_cue_and_one_column(self, tmp_path: Path) -> None:
+        """When a song line says no-key-change, plan_service should print no key-change cue.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *KEY_CHANGE_BODY)
+
+        # Act
+        printed = printed_of(plan_of(description), 0)
+
+        # Assert
+        assert not any("modulate" in text for text in printed)
+
+    def test_no_key_change_moves_the_later_chords_into_the_first_key(self, tmp_path: Path) -> None:
+        """When a song line says no-key-change, plan_service should chart the song in one key.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        keyed = with_first_song(tmp_path / "one", "key A | no-key-change", *KEY_CHANGE_BODY)
+        plain = with_first_song(tmp_path / "two", "key A", *KEY_CHANGE_BODY[:4])
+
+        # Act
+        one = printed_of(plan_of(keyed), 0)
+        both = printed_of(plan_of(plain), 0)
+
+        # Assert
+        lines = [text for text in one if text.startswith("D") and "E" in text]
+        assert len(lines) == 2
+        assert lines[0] == lines[1]
+        assert lines[0] in both
+
+    def test_no_key_change_keeps_the_capo_cue(self, tmp_path: Path) -> None:
+        """When a song line has a capo and no-key-change, plan_service should print the capo cue.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key Em | capo 2 | no-key-change"
+        description = with_first_song(tmp_path, option, *KEY_CHANGE_BODY)
+
+        # Act
+        printed = printed_of(plan_of(description), 0)
+
+        # Assert
+        assert "capo 2 (Em)" in printed
+        assert not any("modulate" in text for text in printed)
+
+    def test_no_key_change_with_a_minor_key_prints_no_cue(self, tmp_path: Path) -> None:
+        """When a song line has a minor key and no-key-change, plan_service should print no cue.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key Em | no-key-change", *KEY_CHANGE_BODY)
+
+        # Act
+        printed = printed_of(plan_of(description), 0)
+
+        # Assert
+        assert not any("modulate" in text for text in printed)
+
+    def test_no_key_change_on_a_song_with_one_key_stops_the_run(self, tmp_path: Path) -> None:
+        """When the song source has no key change, plan_service should stop and name the song.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *ROADMAP_BODY)
+
+        # Act & Assert
+        with pytest.raises(
+            CommandError, match=f"^{FIRST}no-key-change: the song source has no key"
+        ):
+            plan_of(description)
+
+    def test_the_lyrics_file_is_the_same_with_no_key_change(self, tmp_path: Path) -> None:
+        """When a song line says no-key-change, plan_service should not change the lyrics.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Act
+        with_option = lyrics_without(tmp_path / "a", "key G | no-key-change", *KEY_CHANGE_BODY)
+        without = lyrics_without(tmp_path / "b", "key G", *KEY_CHANGE_BODY)
+
+        # Assert
+        assert with_option == without
+
+    def test_repeat_chorus_prints_the_chorus_at_each_turn(self, tmp_path: Path) -> None:
+        """When a song line says repeat-chorus, plan_service should print the chorus each turn.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | repeat-chorus", *ROADMAP_BODY)
+
+        # Act
+        printed = printed_of(plan_of(description), 0)
+
+        # Assert
+        assert printed.count("Chorus") == 2
+        assert sum("Quis nostrud" in text for text in printed) == 1
+
+    def test_repeat_chorus_leaves_the_lyrics_file_alone(self, tmp_path: Path) -> None:
+        """When a song line says repeat-chorus, plan_service should build the same lyrics.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Act
+        with_option = lyrics_without(tmp_path / "a", "key G | repeat-chorus", *ROADMAP_BODY)
+        without = lyrics_without(tmp_path / "b", "key G", *ROADMAP_BODY)
+
+        # Assert
+        assert with_option == without
+
+    def test_repeat_chorus_follows_skip_and_the_lyrics_follow_the_source(
+        self, tmp_path: Path
+    ) -> None:
+        """When repeat-chorus has a skip, plan_service should drop the section from the chart.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | repeat-chorus | skip Verse 2"
+        description = with_first_song(tmp_path / "a", option, *ROADMAP_BODY)
+        plain = with_first_song(tmp_path / "b", "key G | skip Verse 2", *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert not any("Ullamco laboris" in text for text in printed_of(plan, 0))
+        assert printed_of(plan, 1) == printed_of(plan_of(plain), 1)
+        assert any(note.startswith(f"{FIRST}dropped Verse 2") for note in plan.notes)
+
+    def test_repeat_chorus_follows_the_roadmap_of_the_line(self, tmp_path: Path) -> None:
+        """When a line has a road map and repeat-chorus, the line's road map should be followed.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | roadmap V1-C | repeat-chorus"
+        description = with_first_song(tmp_path, option, *ROADMAP_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        chords = printed_of(plan, 0)
+        assert not any("Ullamco laboris" in text for text in chords)
+        assert any(text.startswith("V1-C") and "V2" not in text for text in chords)
+        assert [note for note in plan.notes if "Verse 2" in note] == [
+            f"{FIRST}the road map leaves out Verse 2"
+        ]
+
+    def test_both_options_together_build_one_key_and_the_repeated_chorus(
+        self, tmp_path: Path
+    ) -> None:
+        """When a line gives both options, plan_service should apply both to the chart.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        body = ("{key: G}", "{x_roadmap: V1-C-V2-C}", *KEY_CHANGE_ROADMAP_BODY[1:])
+        description = with_first_song(tmp_path, "key G | no-key-change | repeat-chorus", *body)
+
+        # Act
+        printed = printed_of(plan_of(description), 0)
+
+        # Assert
+        assert not any("modulate" in text for text in printed)
+        assert printed.count("Chorus") == 2
+
+    def test_repeat_chorus_on_a_song_that_changes_key_stops_the_run(self, tmp_path: Path) -> None:
+        """When the source changes key and no-key-change is not given, plan_service should stop.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        body = ("{key: G}", "{x_roadmap: V1-C-V2-C}", *KEY_CHANGE_ROADMAP_BODY[1:])
+        description = with_first_song(tmp_path, "key G,A | repeat-chorus", *body)
+
+        # Act & Assert
+        with pytest.raises(
+            CommandError,
+            match=f"^{FIRST}repeat-chorus: the song source changes key; give no-key-change too",
+        ):
+            plan_of(description)
+
+
+def note_order(description: Path) -> list[str]:
+    """Return the first song's missing-header and dropped-section notes, in the order printed."""
+    notes = [n for n in plan_of(description).notes if n.startswith(FIRST)]
+    return [n.split(": ")[1].split(":")[0] for n in notes if "{composer}" in n or "dropped" in n]
+
+
+class TestPlanServiceSkipErrors:
+    """Tests of :func:`songsheets.commands.service.plan_service`: a skip that cannot be used."""
+
+    @pytest.mark.parametrize(
+        ("option", "body"),
+        [
+            pytest.param("key G | skip Nope", ROADMAP_BODY[:1] + ROADMAP_BODY[2:], id="alone"),
+            pytest.param("key G | roadmap V1-C | skip Nope", ROADMAP_BODY, id="with a road map"),
+            pytest.param(
+                "key G | no-key-change | skip Nope", KEY_CHANGE_BODY, id="with no-key-change"
+            ),
+            pytest.param(
+                "key G | repeat-chorus | skip Nope", ROADMAP_BODY, id="with repeat-chorus"
+            ),
+        ],
+    )
+    def test_a_skip_that_names_no_section_is_worded_as_a_service_line(
+        self, tmp_path: Path, option: str, body: tuple[str, ...]
+    ) -> None:
+        """When a skip names no section, the message should say skip, never --skip.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *body)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}skip Nope: ") as caught:
+            plan_of(description)
+        assert "--" not in str(caught.value)
+
+    def test_repeat_chorus_keeps_the_order_the_notes_have_without_it(self, tmp_path: Path) -> None:
+        """When a song line has repeat-chorus and a skip, the chart's notes should keep their order.
+
+        Without the option a chart gives its missing-header notes before the dropped sections.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = with_first_song(tmp_path / "a", "key G | skip Verse 2", *ROADMAP_BODY)
+        repeated = with_first_song(
+            tmp_path / "b", "key G | repeat-chorus | skip Verse 2", *ROADMAP_BODY
+        )
+
+        # Act
+        plain_order, repeated_order = note_order(plain), note_order(repeated)
+
+        # Assert
+        assert plain_order[:2] == ["no {composer}", "dropped Verse 2"]
+        assert repeated_order == plain_order
+
+
+class TestPlanServiceAFolder:
+    """Tests of :func:`songsheets.commands.service.plan_service` given a folder."""
+
+    def test_a_folder_is_said_to_be_a_folder(self, tmp_path: Path) -> None:
+        """When the description is a folder, plan_service should say the command takes the file.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="is a folder") as caught:
+            plan_of(description.parent)
+        assert "service description file" in str(caught.value)
+        assert "Errno" not in str(caught.value)
+
+    def test_a_path_that_does_not_exist_is_said_to_be_no_such_file(self, tmp_path: Path) -> None:
+        """When the description does not exist, plan_service should say so in plain words.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Act & Assert
+        with pytest.raises(CommandError, match="there is no such file") as caught:
+            plan_of(tmp_path / "Lorem.txt")
+        assert "service description file" in str(caught.value)
+        assert "Errno" not in str(caught.value)
+        assert "WinError" not in str(caught.value)
+
+
+class TestPlanServiceChecksTheSkipOnce:
+    """Tests of :func:`songsheets.commands.service.plan_service` checking a skip list."""
+
+    @pytest.mark.parametrize(
+        "option",
+        [
+            pytest.param("key G | skip Verse 2", id="no road map"),
+            pytest.param("key G | roadmap V1-C | skip Verse 2", id="a road map"),
+        ],
+    )
+    def test_a_songs_skip_is_checked_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, option: str
+    ) -> None:
+        """When the lyrics file prints a song's words, its skip should be checked once.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *ROADMAP_BODY)
+        seen: list[str | None] = []
+        original = skipped_sections
+
+        def counting(song: Song, skip: tuple[str, ...], option: str) -> frozenset[int]:
+            seen.append(song.title)
+            return original(song, skip, option)
+
+        monkeypatch.setattr(service_module, "skipped_sections", counting)
+
+        # Act
+        plan_of(description)
+
+        # Assert
+        assert seen.count(TITLES[0]) == 1
+
+
+class TestPlanServiceTheLyricsSheetJoinsAVerse:
+    """Tests of :func:`songsheets.commands.service.plan_service` for the lyrics sheet's join."""
+
+    LYRICS_NOTE = f"{FIRST}Verse 1 is printed as one on the lyrics sheet: it changes key half way"
+
+    def test_a_chart_in_two_keys_notes_the_join_on_the_lyrics_sheet_once(
+        self, tmp_path: Path
+    ) -> None:
+        """When the chart keeps both keys, plan_service should note the lyrics sheet's join.
+
+        Only that note: the lyrics sheet's other notes repeat the chart's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G,A", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert notes.count(self.LYRICS_NOTE) == 1
+        assert not any("printed as one:" in note for note in notes)
+        assert sum("lyrics sheet" in note for note in notes) == 1
+        missing = [note for note in notes if note.startswith(FIRST) and "no {composer}" in note]
+        assert len(missing) == 1
+
+    def test_a_chart_that_joins_the_verse_too_gets_only_the_charts_note(
+        self, tmp_path: Path
+    ) -> None:
+        """When no-key-change joins the verse on the chart, only the chart's note should print.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert f"{FIRST}Verse 1 is printed as one: it changes key half way" in notes
+        assert not any("lyrics sheet" in note for note in notes)
+
+    @pytest.mark.parametrize("option", ["key G,A | skip Verse 1", "key G,A | roadmap C"])
+    def test_a_verse_left_out_is_not_noted(self, tmp_path: Path, option: str) -> None:
+        """When the verse is skipped or the road map leaves it out, no join should be noted.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert not any("printed as one" in note for note in notes)
+
+    def test_a_pasted_chart_does_not_join_so_the_lyrics_sheet_notes_it(
+        self, tmp_path: Path
+    ) -> None:
+        """When the chart is pasted, plan_service should note the lyrics sheet's join.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_pasted_chart(tmp_path, "", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert notes.count(self.LYRICS_NOTE) == 1

@@ -1,4 +1,4 @@
-"""`sheets meta`: set a song source's CCLI number, copyright and composer (`sheets meta` spec).
+"""`sheets meta`: set a song source's CCLI number, copyright, composer and hymnal number.
 
 Only the lines named change; every other byte of each file stays as it was. Each file is
 copied into the ``_backups`` beside it first. Without ``--arrangement`` the song's own source
@@ -25,13 +25,18 @@ from songsheets.chordpro import (
     check_value,
     read,
     set_header,
+    set_hymnal,
 )
 from songsheets.commands import Command, CommandError
+from songsheets.service.hymnal import HymnalError, check_code
 from songsheets.service.songs import SongLookupError, find_song_folder, song_source, source_files
 
 _DIGITS = re.compile(r"[0-9]+")
 _SIGN = re.compile(r"(?:\N{COPYRIGHT SIGN}|\([cC]\))\s*")
 _SIGN_NOTE = "the copyright sign was left off --copyright; the build adds it"
+
+HYMNAL_FIELD = "hymnal"
+"""The name of the hymnal number in a result line and in ``Details.fields``."""
 
 Role = Literal["source", "arrangement", "other"]
 """What a ``.cho`` of the song is: its source, an arrangement, or neither."""
@@ -39,13 +44,46 @@ Role = Literal["source", "arrangement", "other"]
 
 @dataclass(frozen=True)
 class Details:
-    """The checked values to set, keyed by field name in house order, and notes for the user."""
+    """The checked values to set, keyed by field name in house order, and notes for the user.
+
+    ``changes`` holds the header fields (``ccli``, ``copyright``, ``composer``). ``hymnal`` is
+    kept apart because it is not a header field: a pair of the hymnal code in capitals and the
+    number (digits), or None when ``--hymnal`` was not given. ``fields`` names all of them.
+    """
 
     changes: dict[str, str]
     notes: tuple[str, ...]
+    hymnal: tuple[str, str] | None = None
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        """The names of the fields to set, in the order the result lines use."""
+        return (*self.changes, *((HYMNAL_FIELD,) if self.hymnal is not None else ()))
 
 
-def read_details(ccli: str | None, copyright: str | None, composer: str | None) -> Details:
+def _read_hymnal(value: str) -> tuple[str, str]:
+    """Return the code in capitals and the number of ``--hymnal "CODE number"``.
+
+    Raises:
+        CommandError: The value is not a hymnal code and a number of digits, or the code is
+            ``none`` or not a short word.
+
+    """
+    parts = value.split()
+    if len(parts) != 2 or _DIGITS.fullmatch(parts[1]) is None:
+        raise CommandError('--hymnal takes a hymnal code and a number of digits, like "TWC 77"')
+    try:
+        return check_code(parts[0], "--hymnal"), parts[1]
+    except HymnalError as error:
+        raise CommandError(str(error)) from error
+
+
+def read_details(
+    ccli: str | None,
+    copyright: str | None,
+    composer: str | None,
+    hymnal: str | None = None,
+) -> Details:
     """Check the option values by the `sheets meta` spec, section 3.
 
     A leading copyright sign is taken off ``copyright`` with a note. Every value must then be
@@ -56,8 +94,8 @@ def read_details(ccli: str | None, copyright: str | None, composer: str | None) 
             option.
 
     """
-    if ccli is None and copyright is None and composer is None:
-        raise CommandError("give at least one of --ccli, --copyright and --composer")
+    if ccli is None and copyright is None and composer is None and hymnal is None:
+        raise CommandError("give at least one of --ccli, --copyright, --composer and --hymnal")
     notes: list[str] = []
     given: dict[str, str] = {}
     if composer is not None:
@@ -91,6 +129,7 @@ def read_details(ccli: str | None, copyright: str | None, composer: str | None) 
     return Details(
         changes={field: given[field] for field in HEADER_FIELDS if field in given},
         notes=tuple(notes),
+        hymnal=None if hymnal is None else _read_hymnal(hymnal),
     )
 
 
@@ -144,10 +183,25 @@ def _load(folder: Path, path: Path) -> _Loaded:
     return _Loaded(path, shown, data, text, song)
 
 
-def _edit(loaded: _Loaded, changes: Mapping[str, str], *, role: Role, add: bool) -> Edit:
-    """Work out one file's new bytes with :func:`set_header`."""
+def _edit(
+    loaded: _Loaded,
+    changes: Mapping[str, str],
+    hymnal: tuple[str, str] | None,
+    *,
+    role: Role,
+    add: bool,
+) -> Edit:
+    """Work out one file's new bytes with :func:`set_header` and :func:`set_hymnal`."""
     try:
         result = set_header(loaded.text, changes, add_missing=add)
+        if hymnal is not None:
+            more = set_hymnal(result.text, *hymnal, add_missing=add)
+            result = HeaderEdit(
+                text=more.text,
+                changed=result.changed + more.changed,
+                added=result.added + more.added,
+                missing=result.missing + more.missing,
+            )
     except ChordProError as error:
         raise CommandError(f"{loaded.shown}: {error}") from error
     return Edit(loaded.path, loaded.shown, loaded.data, result.text.encode("utf-8"), result, role)
@@ -162,13 +216,18 @@ def _refuse_own_arrangement(loaded: _Loaded) -> None:
         )
 
 
-def plan_edits(folder: Path, changes: Mapping[str, str], arrangement: str | None) -> list[Edit]:
+def plan_edits(
+    folder: Path,
+    changes: Mapping[str, str],
+    arrangement: str | None,
+    hymnal: tuple[str, str] | None = None,
+) -> list[Edit]:
     """Read the song's ``.cho`` files and work out each one's new bytes; write nothing.
 
     Without ``arrangement``: the song source (a missing line is added), then every other file
     of :func:`source_files` in its order, as an arrangement (a missing line is not added) or
     ``other`` (not changed). With it: only the file :func:`song_source` gives for it, a missing
-    line added.
+    line added. ``hymnal`` is a hymnal code and number to set the same way as ``changes``.
 
     Raises:
         CommandError: No song source; an unknown or twice-held arrangement; a song source
@@ -187,8 +246,8 @@ def plan_edits(folder: Path, changes: Mapping[str, str], arrangement: str | None
             path = song_source(folder, arrangement)
         except SongLookupError as error:
             raise CommandError(str(error)) from error
-        return [_edit(_load(folder, path), changes, role="arrangement", add=True)]
-    edits = [_edit(own, changes, role="source", add=True)]
+        return [_edit(_load(folder, path), changes, hymnal, role="arrangement", add=True)]
+    edits = [_edit(own, changes, hymnal, role="source", add=True)]
     seen: dict[str, str] = {}
     for path in source_files(folder):
         if path.parent == folder and path.name.casefold() == own_path.name.casefold():
@@ -203,7 +262,7 @@ def plan_edits(folder: Path, changes: Mapping[str, str], arrangement: str | None
             raise CommandError(
                 f"two files hold the arrangement {name!r}: {earlier}; {loaded.shown}"
             )
-        edits.append(_edit(loaded, changes, role="arrangement", add=False))
+        edits.append(_edit(loaded, changes, hymnal, role="arrangement", add=False))
     return edits
 
 
@@ -216,7 +275,9 @@ def _fields_text(result: HeaderEdit) -> str:
     said = {field: "changed" for field in result.changed} | {
         field: "added" for field in result.added
     }
-    text = ", ".join(f"{field} {said[field]}" for field in HEADER_FIELDS if field in said)
+    text = ", ".join(
+        f"{field} {said[field]}" for field in (*HEADER_FIELDS, HYMNAL_FIELD) if field in said
+    )
     if result.missing:
         text += f"; {', '.join(result.missing)} not added, {_KEEPS}"
     return text
@@ -273,9 +334,9 @@ def _write_all(
             lines.append(f"skipped  {edit.shown}: not the song source or an arrangement")
             continue
         if edit.new == edit.old:
-            holds_any = any(field not in edit.result.missing for field in details.changes)
+            holds_any = any(field not in edit.result.missing for field in details.fields)
             if edit.role == "arrangement" and not holds_any:
-                lines.append(f"left     {edit.shown}: holds none of {', '.join(details.changes)}")
+                lines.append(f"left     {edit.shown}: holds none of {', '.join(details.fields)}")
             elif edit.result.missing:
                 missing = ", ".join(edit.result.missing)
                 lines.append(f"same     {edit.shown}; {missing} not added, {_KEEPS}")
@@ -322,7 +383,7 @@ def run_meta(
         folder = find_song_folder(songs_root, song)
     except SongLookupError as error:
         raise CommandError(str(error)) from error
-    edits = plan_edits(folder, details.changes, arrangement)
+    edits = plan_edits(folder, details.changes, arrangement, details.hymnal)
     _judge(edits)
     done: list[str] = []
     lines: list[str] = []
@@ -340,7 +401,7 @@ def run_meta(
 
 
 def _add_arguments(parser: argparse.ArgumentParser) -> None:
-    """Add ``<song>``, ``--arrangement``, ``--ccli``, ``--copyright`` and ``--composer``."""
+    """Add ``<song>`` and the options, ``--hymnal`` among them."""
     parser.add_argument("song", help="the song folder's full name, in any letter case")
     parser.add_argument(
         "--arrangement",
@@ -350,11 +411,14 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--ccli", metavar="N", help="the CCLI song number, digits only")
     parser.add_argument("--copyright", metavar="TEXT", help="the copyright, without the sign")
     parser.add_argument("--composer", metavar="TEXT", help="the composer line")
+    parser.add_argument(
+        "--hymnal", metavar='"CODE N"', help='the song\'s number in a hymnal, like "TWC 77"'
+    )
 
 
 def _run(args: argparse.Namespace) -> int:
     """Run the command: the values are checked before the Songs folder is read."""
-    details = read_details(args.ccli, args.copyright, args.composer)
+    details = read_details(args.ccli, args.copyright, args.composer, args.hymnal)
     try:
         root = profile.songs_root()
     except ValueError as error:
@@ -371,13 +435,14 @@ def _run(args: argparse.Namespace) -> int:
 
 COMMAND = Command(
     name="meta",
-    summary="set a song source's CCLI number, copyright or composer",
+    summary="set a song source's CCLI number, copyright, composer or hymnal number",
     description=(
-        "Change the {meta: ccli}, {copyright} or {composer} line of a song's source, after "
-        "copying it into _backups; every other line stays as it was. The song's arrangement "
-        "files that hold a line named get the same change; with --arrangement, only that "
-        "arrangement changes. A missing line is added to the song source or the named "
-        "arrangement. Built Word files are not changed: build again to get the new line."
+        "Change the {meta: ccli}, {copyright}, {composer} or {meta: hymnal} line of a song's "
+        "source, after copying it into _backups; every other line stays as it was. The "
+        "song's arrangement files that hold a line named get the same change; with "
+        "--arrangement, only that arrangement changes. A missing line is added to the song "
+        "source or the named arrangement. Built Word files are not changed: build again to "
+        "get the new line."
     ),
     add_arguments=_add_arguments,
     run=_run,

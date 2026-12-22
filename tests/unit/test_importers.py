@@ -35,6 +35,7 @@ from tests.chart_helpers import (
     label,
     lyric,
     roadmap,
+    section,
     spacer,
     title,
 )
@@ -155,7 +156,19 @@ class TestImportFile:
         text = write(song)
         assert "[C]Dolor [D]sit amet [G]lorem  [*adde dolor, sit amet]\n" in text
         assert "[G]lorem[Am] | [Em]            [C]    [*^unus ictus]\n" in text
-        assert result.notes == ()
+        assert "[C]Aliqua enim [B]ad mi[Em]nim\n" in text
+        # The hand-made numbers chart holds the Em of line 17 over the last letter of a word,
+        # which is no syllable start; with the four the toolkit's sample has, that is five.
+        assert [(note.kind, note.text) for note in result.notes] == [
+            (NoteKind.CHANGED, f"{where}: 1 chord moved to the nearest syllable")
+            for where in (
+                "Verse 1, line 17",
+                "Chorus, line 27",
+                "Chorus, line 29",
+                "Verse 2, line 35",
+                "Verse 3, line 65",
+            )
+        ]
         assert result.left_behind == {}
 
     def test_the_keyed_sample(self, tmp_path: Path) -> None:
@@ -177,7 +190,15 @@ class TestImportFile:
             ChordMark(0, "G"),
             ChordMark(18, "G/B"),
         )
-        assert result.notes == ()
+        assert [(note.kind, note.text) for note in result.notes] == [
+            (NoteKind.CHANGED, f"{where}: 1 chord moved to the nearest syllable")
+            for where in (
+                "Chorus, line 27",
+                "Chorus, line 29",
+                "Verse 2, line 35",
+                "Verse 3, line 65",
+            )
+        ]
 
     def test_the_slide_lyrics_sample(self, tmp_path: Path) -> None:
         """When the slide lyrics sample is imported, it should give words and a road map.
@@ -813,3 +834,21 @@ class TestImportText:
         # Arrange & Act & Assert
         with pytest.raises(SongImportError, match="no chord lines"):
             import_text("Lorem\n\nIpsum dolor\n", "Lorem.txt")
+
+    def test_a_numbered_line_starts_its_verse(self) -> None:
+        """When a line of words starts with a verse number, it should start that verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G     C\n3. Lorem ipsum dolor\n"
+
+        # Act
+        result = import_text(text, "Lorem - G.txt")
+
+        # Assert
+        verse = section(result.song)
+        assert verse.label == "Verse 3"
+        assert verse.lines[0].lyric == "Lorem ipsum dolor"
+        assert verse.lines[0].lead_in is None
+        assert [(mark.index, mark.text) for mark in verse.lines[0].chords] == [(0, "G"), (6, "C")]

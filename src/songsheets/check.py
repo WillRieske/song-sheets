@@ -749,10 +749,20 @@ class _Tallies:
 
 # A public-domain song's credit: the copyright sign, an optional label such as
 # ``Words/Music:``, then ``Public Domain`` (rules 1.5 item 5).
-_PUBLIC_DOMAIN_CREDIT = re.compile(
-    r"\N{COPYRIGHT SIGN}\s*(?:[^\W\d]+(?:(?:\s*[/&]\s*|\s+)[^\W\d]+)*:\s*)?public domain\b",
-    re.IGNORECASE,
-)
+_PUBLIC_DOMAIN_WORDS = r"(?:[^\W\d]+(?:(?:\s*[/&]\s*|\s+)[^\W\d]+)*:\s*)?public domain\b"
+_PUBLIC_DOMAIN_CREDIT = re.compile(r"\N{COPYRIGHT SIGN}\s*" + _PUBLIC_DOMAIN_WORDS, re.IGNORECASE)
+_PUBLIC_DOMAIN_TEXT = re.compile(_PUBLIC_DOMAIN_WORDS, re.IGNORECASE)
+
+
+def is_public_domain(copyright: str) -> bool:
+    """Whether a copyright text is a public domain credit, without its copyright sign.
+
+    An optional label such as ``Words/Music:``, then ``Public Domain``; the same credit
+    :func:`_is_ccli` accepts after the sign (rules 1.5 item 5).
+    """
+    return _PUBLIC_DOMAIN_TEXT.match(copyright.strip()) is not None
+
+
 _NOT_THE_CCLI_LINE = "the last line with text is neither a CCLI line nor a public-domain credit"
 
 

@@ -30,7 +30,7 @@ this spec adds the command around it:
    samples on 2026-12-21. A chart the toolkit built itself did not come back the same: chords
    after a line's last word moved up to 5.56 pt, and a cue at the end of a lyric line lost its
    caret and its place. Section 6 fixes both, so such a chart comes back with every chord
-   where it was.
+   where it was, bar the chords section 6 now corrects.
 
 ## Key terms
 
@@ -65,13 +65,14 @@ The run stops at the first of these that fails, prints its message to standard e
    not valid). The license number is needed so that a license number on the sheet never
    reaches the source (`importers.result.withhold_license`) and a different one is reported
    (decision I9).
-2. `<file>`: it exists and is a file; its type is `.docx`, `.doc` or `.txt`; its folder is a
+2. `<file>`: it exists and is a file (a relative path is looked for where the command runs, then
+   in the Songs folder; when neither has it, the message says both places were tried); its type is `.docx`, `.doc` or `.txt`; its folder is a
    song folder (compared as resolved paths). A file in a version subfolder is refused with a
    message of its own (decision I4); any other place (a folder inside a mashup folder and
    `_backups` included) is `<file>: not inside a song folder of the Songs folder`. A folder
    that cannot be listed here or in section 2 stops the run: `<folder>: could not be listed:
    <reason>`.
-3. `--words`, when given: the file exists, is a file (a folder is refused), and is a `.docx`.
+3. `--words`, when given, which may be relative the same way: the file exists, is a file (a folder is refused), and is a `.docx`.
 4. The target (section 5): a folder that has a source and no `--as`; `--as` in a folder with
    no source; an `--as` name `files.check_as_name` refuses.
 5. Reading: `importers.import_file` on `<file>` and on the `--words` sheet
@@ -95,8 +96,11 @@ what is printed.
   copy is kept until the round trip is over, then removed with its folder. The conversion
   and the round trip's drawings each make a LibreOffice profile of their own; a `.doc`
   import is rare, so the extra start-up time is accepted.
-- The options passed are `ImportOptions(numbers_key=..., ccli_license=..., sheet_kind=...)`,
-  from section 2.
+- The options passed are `ImportOptions(numbers_key=..., ccli_license=..., sheet_kind=...,
+  song_name=...)`, from section 2. `song_name` is the song folder's name as the Songs folder lists
+  it; the importer uses it to choose between the title the chart gives and the folder's spelling,
+  and to name a text file's title when the first line is a remark (corrections spec, section 3).
+  With none given nothing changes.
 
 ## 2. What the folder adds
 
@@ -131,6 +135,8 @@ The command passes the key as written (`Bm`) and the importer converts it, so th
 importer's own note and `key_origin` say "D, from Bm". With no such chart the key is C, and
 the importer's note says so. The folder is listed whatever the file's kind, but the key is
 used only when the chart is in numbers.
+A distance cue in a numbers chart (`modulate up a whole step`) is carried into the source as
+a `{key}`, counted from this reference key (corrections spec, section 2).
 
 The printed `key:` line names where the key came from: `key: D, from Bm, the key of Lorem -
 Bm.docx (the folder's newest plain keyed chart)`, `key: C (the folder has no plain keyed
@@ -414,6 +420,25 @@ reverse, `read as a slide lyrics sheet, as its name says; it has no repeat marke
 block longer than a slide`). `ImportOptions.__post_init__` raises `ValueError` for any
 other value.
 
+### Corrections after the first real service (2026-12-21)
+
+The first real service showed that every imported source needed edits by hand. The
+`2026-12-21-first-service-corrections-design.md` spec changes the importer, and these changes
+belong to this section:
+
+- A chord moves to the nearest syllable start when it stands where none can start, and a bar
+  goes with its chord (that spec's section 1). A chart the toolkit built comes back with those
+  four chords of the Lorem sample moved. The chord after a corrected one on the same line can shift
+  by up to about half a point (under 0.6 pt), since the build spaces it from the one before; every
+  other chord is where it was.
+- A key-change cue that gives a distance is read, on keyed and numbers charts (section 2).
+- Authors beside the tempo, starred road map tokens and labels, numbered verse lines, trailing
+  dots, the title's spelling and the credits at the foot of a chart are read (section 3).
+- `5^7` is a chord, a line that looks like chords but was kept as words is noted, `<file>` and
+  `--words` may be relative, and a Title Case title is noted (section 4).
+- A key change inside a verse is noted with the way to write it: end the section there, add
+  `{key: ...}`, and give the rest the same label.
+
 ## 7. Decisions
 
 | # | Question | Decided | Why |
@@ -560,8 +585,9 @@ test):
 **Drawn by LibreOffice** (`tests/integration/test_command_import_rendered.py`):
 
 - The Lorem keyed, numbers and key-change charts built by the toolkit, each imported with
-  `sheets import` in a Lorem Songs folder: the round trip prints a largest move of 0.00 pt
-  and lists no chord (parent 12.3).
+  `sheets import` in a Lorem Songs folder: the keyed and numbers charts come back with the four
+  corrected chords moved and listed (the chord after one on its line within 0.6 pt); the
+  key-change chart prints a largest move of 0.00 pt and lists no chord (parent 12.3).
 - A toolkit-built chart with one chord moved right by one 12 pt space (3.34 pt): the
   round trip lists that chord with its move and no other.
 - The two hand-made samples (`lorem-sample-numbers.docx`, `lorem-sample-keyed.docx`, copied
@@ -573,8 +599,9 @@ test):
   cause, as parent 12.4 does for the chords of decisions B2 and B12.
   Measured on 2026-12-21, as LibreOffice draws them: the numbers sample's largest move is
   1.65 pt, with 39 chords more than 0.8 pt from the sample; the keyed sample's is 1.43 pt,
-  with 25; neither shows a changed line. The three toolkit-built charts (keyed, numbers,
-  key change) come back at 0.00 pt.
+  with 25; neither shows a changed line. The toolkit-built keyed and numbers charts
+  come back with the four corrected chords moved (the chord after one on its line within 0.6 pt)
+  and the rest at 0.00 pt; the key change chart comes back at 0.00 pt.
 - A `.doc` made from the Lorem keyed sample with `render.convert`: imported, the `.doc`'s
   bytes and its folder's listing unchanged apart from the new `.cho`.
 

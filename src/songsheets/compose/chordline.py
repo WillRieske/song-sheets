@@ -12,8 +12,8 @@ from dataclasses import dataclass
 
 from songsheets import chordpro
 from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
-from songsheets.compose.model import ComposeError
-from songsheets.compose.text import SYMBOL_FONT, check_text, cue_runs, line_of, run_width
+from songsheets.compose.model import TOO_WIDE, ComposeError
+from songsheets.compose.text import BRACKET, SYMBOL_FONT, check_text, cue_runs, line_of, run_width
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import ChordSpot, LineSpec, Widths, layout_chord_only, layout_line
@@ -23,8 +23,6 @@ from songsheets.profile import (
     SPACED_HYPHEN,
     SheetProfile,
 )
-
-_BRACKET = re.compile(r"\[([^\]]*)\]")
 
 
 @dataclass(frozen=True)
@@ -127,6 +125,15 @@ _REPORT_QUOTE = re.compile(r'^(Chord \d+) on ".*" (sits .*)$', re.DOTALL)
 """``placement``'s off-syllable report: it quotes the lyric, which a note never does."""
 
 
+def holds_brackets(text: str) -> bool:
+    """Whether a comment's ``text`` holds a square bracket (a note, not a label cue).
+
+    Every bracket is read as a chord, ``[*cresc.]`` included: :func:`note_line` refuses what
+    is no chord.
+    """
+    return BRACKET.search(text) is not None
+
+
 def _without_quote(report: str) -> str:
     """Return a ``placement`` report with the quoted words taken out."""
     found = _REPORT_QUOTE.match(report)
@@ -136,7 +143,7 @@ def _without_quote(report: str) -> str:
 def _report_if_wide(width: int, sheet: SheetProfile, where: str, notes: list[str]) -> None:
     """Note a printed lyric line, in millipoints, that is wider than the column."""
     if width > sheet.column_width:
-        notes.append(f"{where}: the line is wider than the column and is not cut")
+        notes.append(f"{where}: the line is {TOO_WIDE}")
 
 
 def lyric_lines(
@@ -294,7 +301,7 @@ def chords_only_line(
         runs.append(Run(" " * spaces, body, bold=True))
         runs.extend(item_runs)
     if sum(run_width(run) for run in runs) > sheet.column_width:
-        notes.append(f"{where}: the chord line is wider than the column and is not cut")
+        notes.append(f"{where}: the chord line is {TOO_WIDE}")
     return line_of(runs, body, break_bold=True)
 
 
@@ -320,7 +327,7 @@ def note_line(
         text = rest
     position = 0
     with _named(where):
-        for found in _BRACKET.finditer(text):
+        for found in BRACKET.finditer(text):
             runs.extend(_note_words(text[position : found.start()], size, labels))
             runs.extend(chord_runs(found.group(1), spelling, sheet))
             position = found.end()

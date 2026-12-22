@@ -1,9 +1,11 @@
 """Put a chart's chords and cues on the letters of its lyric (spec section 5, rules 8 and 11).
 
 Each chord goes to the letter nearest its position; a chord exactly between two letters goes
-to the earlier one. A chord that starts left of the first letter, over the line's indent, is a
-lead-in. A chord, bar or cue past the end of the words keeps its distance from the last letter's
-right edge, in whole spaces (spec section 6), so each later mark is measured from the words,
+to the earlier one; a chord on a place where no syllable can start then moves to the nearest
+syllable start (:mod:`songsheets.importers.syllables`, spec section 1). A chord that starts left
+of the first letter, over the line's indent, is a lead-in. A chord, bar or cue past the end
+of the words keeps its distance from the last letter's right edge, in whole spaces (spec
+section 6), so each later mark is measured from the words,
 not from the mark before it; a mark at the build's minimum gap after the mark before it is
 written as close as the source allows, which the build then pushes back out (``lorem  [A] [E]
 | [D]``). An end-of-line cue on the lyric line comes after every mark, counted from the last
@@ -14,6 +16,7 @@ The words are cleaned by :func:`clean_lyric`.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -34,15 +37,19 @@ from songsheets.importers.result import (
     note_parenthesized,
     parenthesized,
 )
+from songsheets.importers.syllables import corrected, word_bounds
 from songsheets.profile import MIN_CHORD_GAP_SPACES, TIGHT_CHORD_GAP_SPACES
 
 _BAR = re.compile(r"\|+")
 _REPEAT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
 _CUE_ON_LYRIC = re.compile(r"\s[}^]")
+_CARET = re.compile(r"(?<=.)\^")
+_DOTS = re.compile(rf"(?:\.{{3,}}|{chr(0x2026)})+")
+_TRAILING_DOTS = re.compile(f"{_DOTS.pattern}$")
 
 
-def is_chord(word: str) -> bool:
-    """Return whether ``word`` is a chord name, in letters or in numbers."""
+def _reads(word: str) -> bool:
+    """Return whether ``word`` is a chord name as written, in letters or in numbers."""
     for parse in (parse_letters, parse_numbers):
         try:
             parse(word)
@@ -52,9 +59,35 @@ def is_chord(word: str) -> bool:
     return False
 
 
+def chord_word(word: str) -> str:
+    """Return ``word`` with a ``^`` inside it and trailing dots dropped, when a chord is left.
+
+    The user's text files write a superscript as ``5^7`` and trail a chord with ``...`` (or the
+    one-character form). A ``^`` that starts the word is a cue's, so ``^7`` stays. A word that
+    is no chord once they are dropped comes back as it was.
+    """
+    plain = _CARET.sub("", _TRAILING_DOTS.sub("", word))
+    return plain if plain != word and _reads(plain) else word
+
+
+def is_dots(word: str) -> bool:
+    """Return whether ``word`` is only dots: ``...`` or the one-character form."""
+    return _DOTS.fullmatch(word) is not None
+
+
+def is_chord(word: str) -> bool:
+    """Return whether ``word`` is a chord name, in letters or in numbers."""
+    return _reads(chord_word(word))
+
+
 def is_chord_line_word(word: str) -> bool:
-    """Return whether ``word`` can stand on a chord line: a chord, a bar or a repeat mark."""
-    return is_chord(word) or _BAR.fullmatch(word) is not None or _REPEAT.fullmatch(word) is not None
+    """Return whether ``word`` can stand on a chord line: a chord, a bar, a repeat mark or dots."""
+    return (
+        is_chord(word)
+        or _BAR.fullmatch(word) is not None
+        or _REPEAT.fullmatch(word) is not None
+        or is_dots(word)
+    )
 
 
 def _ordinal(number: int) -> str:
@@ -83,8 +116,8 @@ class Spelling:
         """
         try:
             if self.numbers:
-                return format_chord(to_letters(parse_numbers(word), self.key))
-            return format_chord(parse_letters(word))
+                return format_chord(to_letters(parse_numbers(chord_word(word)), self.key))
+            return format_chord(parse_letters(chord_word(word)))
         except ChordError:
             raise SongImportError(
                 f"line {number}: the {_ordinal(position)} item on the chord line is not a chord"
@@ -93,7 +126,7 @@ class Spelling:
     def reads(self, word: str) -> bool:
         """Return whether ``word`` is a chord in this chart's own spelling (letters or numbers)."""
         try:
-            (parse_numbers if self.numbers else parse_letters)(word)
+            (parse_numbers if self.numbers else parse_letters)(chord_word(word))
         except ChordError:
             return False
         return True
@@ -127,7 +160,8 @@ def chord_tokens(line: SourceLine) -> list[Token]:
     """Return the chords, bars and cues of a chord line in order.
 
     A stretch of italic text, spaces inside it included, is one cue; so is a repeat mark
-    (``x2``).
+    (``x2``). A chord is given without a ``^`` inside it or trailing dots (:func:`chord_word`);
+    a word of dots alone is no token.
     """
     text, styles, xs = line.text, line.styles, line.xs
     tokens: list[Token] = []
@@ -156,7 +190,10 @@ def chord_tokens(line: SourceLine) -> list[Token]:
         else:
             while end < len(text) and not text[end].isspace() and not styles[end].italic:
                 end += 1
-            word = text[position:end]
+            word = chord_word(text[position:end])
+            if is_dots(word):
+                position = end
+                continue
             kind: Literal["chord", "bar", "cue"] = "chord"
             if _BAR.fullmatch(word):
                 kind = "bar"
@@ -174,6 +211,17 @@ def chord_tokens(line: SourceLine) -> list[Token]:
             )
         position = end
     return tokens
+
+
+def _note_dots(line: SourceLine, notes: NoteList, where: str) -> None:
+    """Note once a chord line that had dots dropped from it (:func:`chord_word`)."""
+    for found in re.finditer(r"\S+", line.text):
+        word = found.group()
+        if line.styles[found.start()].italic or _TRAILING_DOTS.search(word) is None:
+            continue
+        if is_dots(word) or chord_word(word) != word:
+            notes.left_out(f"{where}: trailing dots were left out")
+            return
 
 
 def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
@@ -276,6 +324,236 @@ class _Tail:
         self.marks.append(ChordMark(index, _end_cue(text), annotation=True))
 
 
+def _nearest(places: Sequence[int], xs: Sequence[int], start: int) -> int:
+    """Return the place whose x is nearest ``start``; a tie goes to the earlier place."""
+    return min(places, key=lambda place: (abs(xs[place] - start), place))
+
+
+def _place_of(start: int, raw: str, xs: Sequence[int], places: Sequence[int]) -> int:
+    """Return the letter a chord starting at ``start`` stands over (:func:`_nearest`).
+
+    A chord that starts within the drawn width of a word's last letter or digit stands over that
+    letter, even when it is nearer the punctuation after it; one that starts at or past the
+    punctuation's own left edge stands over the punctuation.
+    """
+    place = _nearest(places, xs, start)
+    before = place - 1
+    if (
+        place < len(raw)
+        and not raw[place].isalnum()
+        and before >= 0
+        and raw[before].isalnum()
+        and xs[before] <= start < xs[place]
+    ):
+        return before
+    return place
+
+
+def _next_word(raw: str, index: int, last: int) -> int:
+    """Return the index of the first letter of the next word, or ``last`` when there is none."""
+    _, end = word_bounds(raw, index)
+    while end < last and not raw[end].isalnum():
+        end += 1
+    return min(end, last)
+
+
+NOTE_REACH = 0.4
+"""How far along its last letter a later plain chord starts, as a share of the letter's drawn
+width, before the import notes that it may belong to the next word. Chords are wide, so tight
+spacing draws a chord over the end of the word before the one it belongs to. The user judged
+real cases (2026-12-22): plain chords from 0.41 to 0.62 were right where they stood or could
+go either way, so they stay and are noted; a slash chord there always belonged to the next word."""
+
+_OPENING = frozenset("([{\"'\u201c\u2018\u00ab")
+
+
+def _has_bass(word: str) -> bool:
+    """Return whether ``word`` is a chord with a bass note after a slash (``D/F#``, ``4/2``)."""
+    for parse in (parse_letters, parse_numbers):
+        try:
+            return parse(chord_word(word)).bass is not None
+        except ChordError:
+            continue
+    return False
+
+
+def _next_free(
+    raw: str,
+    tokens: Sequence[Token],
+    settled: Sequence[int],
+    places: Sequence[int],
+    i: int,
+    last: int,
+) -> int | None:
+    """Return the first letter of the word after chord ``i``'s word, when a chord may go there.
+
+    That is when the line has such a word, no other chord stands on its first letter, and no
+    punctuation stands between the two words (after the word's last letter, or alone between them:
+    a comma, a dash or a closing quote falls in the breath between the words). An opening quote or
+    parenthesis of the next word is not between them. Otherwise ``None``.
+    """
+    start, end = word_bounds(raw, places[i])
+    following = _next_word(raw, places[i], last)
+    if following >= last:
+        return None
+    taken = any(
+        tokens[j].kind == "chord" and following in (places[j], settled[j])
+        for j in range(len(tokens))
+        if j != i
+    )
+    lastletter = max((j for j in range(start, end) if raw[j].isalnum()), default=start)
+    breath = bool(raw[lastletter + 1 : end]) or any(
+        not (char.isspace() or char in _OPENING) for char in raw[end:following]
+    )
+    return None if taken or breath else following
+
+
+def _held(
+    raw: str,
+    xs: Sequence[int],
+    tokens: Sequence[Token],
+    settled: Sequence[int],
+    places: Sequence[int],
+    i: int,
+    last: int,
+) -> Literal["no", "yes", "unsure", "next"]:
+    """Say whether chord ``i`` holds the word an earlier chord started (the user's rule).
+
+    A word can start on one chord and change chord before it is done, as a held vowel takes a
+    second chord. The later chord then stays where it is, where no syllable can start (``"yes"``).
+    It holds when the chord before it (bars and cues are not chords) stands, once settled, on the
+    same word, and it is over a letter of that word or before its last letter or digit. A chord
+    over the punctuation after the last letter is past the word (``"no"``).
+
+    One exception: a passing bass chord falls on the next short syllable, and tight spacing draws
+    it over the end of the word before. So a slash chord over the word's last letter or digit,
+    wherever on the letter it starts, belongs to the next word's first letter (``"next"``) when
+    :func:`_next_free` finds a place there. A plain chord there stays, and from :data:`NOTE_REACH`
+    of the letter's drawn width on it may belong to the next word too (``"unsure"``, for a note).
+
+    Only a chord that rule 1 would move is asked: a chord on a place where a syllable can start
+    (the last letter of ``holy`` or ``magna``) never moves, so neither exception reaches it.
+    """
+    before = i - 1
+    while before >= 0 and tokens[before].kind != "chord":
+        before -= 1
+    if before < 0:
+        return "no"
+    start, end = word_bounds(raw, places[i])
+    if not start <= settled[before] < end:
+        return "no"
+    if places[i] >= end or not any(char.isalnum() for char in raw[places[i] : end]):
+        return "no"
+    letter = places[i]
+    if any(char.isalnum() for char in raw[letter + 1 : end]):
+        return "yes"
+    following = _next_free(raw, tokens, settled, places, i, last)
+    if following is None:
+        return "yes"
+    if _has_bass(tokens[i].text):
+        return "next"
+    reach = tokens[i].start - xs[letter] >= NOTE_REACH * (xs[letter + 1] - xs[letter])
+    return "unsure" if reach else "yes"
+
+
+def _free(
+    settled: Sequence[int],
+    tokens: Sequence[Token],
+    places: Sequence[int],
+    i: int,
+    place: int,
+    last: int,
+) -> bool:
+    """Return whether chord ``i`` may stand on ``place``: after the mark before it, before the next.
+
+    The bars just before a chord go with it, so they never block it.
+    """
+    before = i - 1
+    while before >= 0 and tokens[before].kind == "bar":
+        before -= 1
+    floor = settled[before] if before >= 0 else -1
+    ceiling = places[i + 1] if i + 1 < len(tokens) else last + 1
+    return floor < place < ceiling or place == last == ceiling
+
+
+def _has_room(settled: Sequence[int], places: Sequence[int], i: int, held_chords: set[int]) -> bool:
+    """Return whether bar ``i``, just before a held chord, can stay where it was typed.
+
+    It can when it stands after the mark before it and before the held chord. A bar with no room
+    goes with the chord.
+    """
+    if i + 1 not in held_chords:
+        return False
+    return (i == 0 or settled[i - 1] < places[i]) and places[i] < settled[i + 1]
+
+
+def _settle_places(
+    raw: str, xs: Sequence[int], tokens: Sequence[Token], places: Sequence[int], last: int
+) -> tuple[list[int], int, int]:
+    """Move chords and bars off places no syllable starts at (spec section 1).
+
+    ``places`` holds each token's letter, or ``last`` for one past the words. Returns the new
+    places, how many chords moved, and how many chords were left at the end of a word that may
+    belong to the next one (:func:`_held`).
+    """
+    settled = list(places)
+    moved = unsure = 0
+    held_chords: set[int] = set()
+    for i, token in enumerate(tokens):
+        if token.kind != "chord" or places[i] >= last:
+            continue
+        fix = corrected(raw[:last], places[i])
+        if fix is None:
+            continue
+        held = _held(raw, xs, tokens, settled, places, i, last)
+        if held == "next":
+            # A passing bass chord belongs to the next word's first letter, never to the
+            # last syllable of its own word.
+            place = _next_word(raw, places[i], last)
+            if _free(settled, tokens, places, i, place, last):
+                settled[i] = place
+                moved += 1
+            continue
+        if held != "no":
+            unsure += held == "unsure"
+            held_chords.add(i)
+            continue
+        options = [fix.last]
+        if fix.next_word:
+            following = _next_word(raw, places[i], last)
+            # In the last word of the line the chord never leaves the line.
+            if following < last:
+                options.append(following)
+        elif raw[places[i]] != "-":
+            # Before the word's first vowel: its own start, or the next word when that is
+            # nearer by drawn distance and a chord may go there (a tie goes to its own word).
+            onward = _next_free(raw, tokens, settled, places, i, last)
+            if onward is not None:
+                options.append(onward)
+        options.sort(key=lambda p: (abs(xs[p] - token.start), p))
+        for place in options:
+            if _free(settled, tokens, places, i, place, last):
+                settled[i] = place
+                moved += 1
+                break
+    for i in reversed(range(len(tokens))):
+        if tokens[i].kind != "bar" or places[i] >= last:
+            continue
+        start, end = word_bounds(raw, places[i])
+        first = next((j for j in range(start, end) if raw[j].isalnum()), start)
+        if places[i] in (start, first):
+            continue
+        if _has_room(settled, places, i, held_chords):
+            continue
+        following = _next_word(raw, places[i], last)
+        ceiling = settled[i + 1] if i + 1 < len(tokens) else last + 1
+        if i + 1 < len(tokens) and tokens[i + 1].kind != "cue" and ceiling <= following:
+            settled[i] = ceiling
+        elif following < ceiling or following == last == ceiling:
+            settled[i] = following
+    return settled, moved, unsure
+
+
 def pair_line(
     chords: SourceLine | None, lyric: SourceLine, spelling: Spelling, notes: NoteList, where: str
 ) -> Line:
@@ -298,6 +576,8 @@ def pair_line(
     if clean.end_hyphen:
         notes.guessed(f"{where}: the line ends in a hyphen; nothing was joined across it")
     items = chord_tokens(chords) if chords is not None else []
+    if chords is not None:
+        _note_dots(chords, notes, where)
     items.sort(key=lambda token: token.start)
     cues = [*items, *([cue] if cue is not None else [])]
     if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in cues):
@@ -306,11 +586,13 @@ def pair_line(
     over: list[ChordMark] = []
     lead_in: ChordMark | None = None
     tail = _Tail(clean.text, lyric.space)
-    bar_noted = False
     chord_seen = False
-    previous_end: int | None = None
     number = chords.number if chords is not None else lyric.number
     letters = [index for index in range(first, last) if not raw[index].isspace()]
+    placed: list[tuple[Token, str]] = []
+    places: list[int] = []
+    gaps: list[int | None] = []
+    previous_end: int | None = None
     for token in items:
         name = _name(token, spelling, number)
         is_lead_in = (
@@ -320,26 +602,36 @@ def pair_line(
             and token.start < xs[first] - lyric.allowance
         )
         chord_seen = chord_seen or token.kind == "chord"
-        if is_lead_in:
+        if not is_lead_in:
+            placed.append((token, name))
+            places.append(_place_of(token.start, raw, xs, [*letters, last]))
+            gaps.append(None if previous_end is None else token.start - previous_end)
+        else:
             lead_in = ChordMark(0, name)
-            previous_end = token.end
-            continue
-        nearest = min([*letters, last], key=lambda i: (abs(xs[i] - token.start), i))
-        if nearest < last:
+        previous_end = token.end
+    settled, moved, unsure = _settle_places(raw, xs, [token for token, _ in placed], places, last)
+    if moved:
+        noun = "chord" if moved == 1 else "chords"
+        notes.changed(f"{where}: {moved} {noun} moved to the nearest syllable")
+    if unsure:
+        left = "chords drawn at the end of a word were left there; they may belong to"
+        if unsure == 1:
+            left = "a chord drawn at the end of a word was left there; it may belong to"
+        what = f"{left} the next word"
+        notes.guessed(f"{where}: {what}")
+    bar_noted = False
+    for (token, name), place, gap in zip(placed, settled, gaps, strict=True):
+        if place < last:
             if token.kind == "bar" and not bar_noted:
                 notes.guessed(f"{where}: a bar line over the words is kept as an annotation")
                 bar_noted = True
-            over.append(ChordMark(clean.index[nearest], name, annotation=token.kind != "chord"))
-        else:
-            gap = None if previous_end is None else token.start - previous_end
-            tail.add(token, name, token.start - xs[last], gap)
-            if token.kind == "bar" and len(token.text) > 1:
-                notes.changed(f"{where}: a double bar is rebuilt as two bars a space apart")
-            if token.kind == "cue":
-                notes.guessed(
-                    f"{where}: a cue after the last chord moves to the end of the lyric line"
-                )
-        previous_end = token.end
+            over.append(ChordMark(clean.index[place], name, annotation=token.kind != "chord"))
+            continue
+        tail.add(token, name, token.start - xs[last], gap)
+        if token.kind == "bar" and len(token.text) > 1:
+            notes.changed(f"{where}: a double bar is rebuilt as two bars a space apart")
+        if token.kind == "cue":
+            notes.guessed(f"{where}: a cue after the last chord moves to the end of the lyric line")
     if cue is not None:
         cue_start = words_end
         while lyric.text[cue_start].isspace():
@@ -368,6 +660,7 @@ def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, whe
     """
     tokens: list[str] = []
     found = chord_tokens(chords)
+    _note_dots(chords, notes, where)
     if any(_cue_has_brackets(token) for token in found):
         note_parenthesized(notes, where)
     _note_cue_superscript(found, notes, where)

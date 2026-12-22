@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). The design document's section 11 table lists each piece |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). Then the corrections after the first real service (import puts chords on syllables and reads more of a chart; `build` and `service` can play a song in one key or print the chorus each time the road map comes to it). The design document's section 11 table lists each piece |
 
 ## How it works
 
@@ -22,21 +22,35 @@ Design approved, building in progress.
 - **Import** (Word to ChordPro) reads an existing chart, lyrics sheet or text file. It never
   changes the file it reads. `sheets import <file>` writes `<folder name>.cho` in the file's
   song folder. It never replaces a source: in a folder that has one, `--as` writes a second
-  file to merge by hand. It prints what it found and the round trip.
+  file to merge by hand. It prints what it found and the round trip. `<file>` may be a path
+  relative to the Songs folder. See "What import changes" below.
 - **Build** (ChordPro to Word) writes sheets in the house format described in the rules
   document (`Songs/__About, Other/Template/Song Sheet Formatting Rules.md`). Chord placement
   is calculated from Arial's font widths, not adjusted by eye.
   A congregation lyrics sheet sets its chorus in regular type, as the rules document says
   since 2026-12-10; a lyrics sheet's file name may carry any note but `large print`.
+  Two options change the song a chart is built from: `--no-key-change` plays a song that
+  changes key in its first key throughout, and `--repeat-chorus` prints the chorus each time
+  the road map comes to it. Neither needs a second source file. `--out <folder>` writes a trial build elsewhere.
+  These options and `--out` are refused when no sheet is asked for, and `--repeat-chorus` when
+  no chart is.
+  On lyrics sheets, a chord line whose only words are a repeat count (`[C] | [G] x2`) prints
+  nothing.
+  A verse that changes key half way is two sections of the same label in the source: a chart
+  prints both (the second with the key-change cue), and the lyrics sheets and `--no-key-change`
+  join them into one verse and say so.
 - **Round trip.** An imported chart is built again and compared with the original. Every
-  chord should land over the same letter.
+  chord should land over the same letter, except the chords import corrects (a chord where no
+  syllable can start moves to the nearest one).
 - **Catalog conversion.** A one-time pass gives every song folder a song source and writes
   a report (see below).
 - **Service.** `sheets service <service.txt>` builds a Sunday's combined chords file,
   combined lyrics file and song shortcuts. It will not replace a file you edited by hand
   unless you tell it to twice (`--overwrite --discard-edits`). A song line can give the
   song a road map for that Sunday (`roadmap V1-V1-C`) and a minor key (`key Em`); a song
-  source marked `{meta: mode minor}` must be given a minor key.
+  source marked `{meta: mode minor}` must be given a minor key. A song line can also take
+  `no-key-change` and `repeat-chorus`, and a reading can be kept out of the lyrics file
+  (`not-in-lyrics`); see "Service options added in December 2026" below.
 
 The command still planned is `sheets catalog`; the built
 ones are in the table below. Three Claude skills (`song-chart`, `service-files`,
@@ -49,12 +63,12 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 | Command | What it does |
 |---|---|
 | `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Checks a chart or lyrics sheet against the rules document's section 6 and prints the kind of sheet assumed from the file name (a plain `- lyrics` beside a `- PPT lyrics` sheet is checked as a congregation sheet), the page count and each rule break, quoting at most two words of a line. With `--against`, also says how the sheet differs from another file: each chord that moved more than 0.8 pt, the largest move (of chords only; a cue's words that moved are listed and counted apart from chords), a count of the smaller moves (`--all` lists them), chords added or removed, and lines that changed. With `--pages`, also writes an image of each page into a new temporary folder and prints its path. Exit status 0 when it passes and is the same as the other file, 1 when it breaks a rule or differs, 2 when it cannot be checked or compared. A page header added by hand, or a footer beyond the one default footer, is reported as a rule 1.2 item 3 break. Reads the files and changes nothing in their folders |
-| `sheets build <song> [--arrangement <name>] [--key G[,A]] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip <sections>] [--as <file name>] [--overwrite]` | Writes the sheets asked for next to the song's source, named from the folder's own sheets (`<start> - G.docx`, `- #`, `- lyrics`, `- lyrics (congregation sheet)`, with notes such as `(blues, no bridge)`). In an older folder, one with a `- PPT lyrics` sheet, the slide sheet is the `PPT lyrics` one and a plain `- lyrics` is the congregation sheet, as the rules document says. With no sheet asked for, lists those the source can build. A sheet already there is compared with the new build (a chart as LibreOffice draws it; a difference of format counts): the same is left alone; a different one stops the run, prints how it differs (12 lines at most) and proposes a `(new)` name for `--as`, unless `--overwrite` is given, which backs it up into `_backups` and replaces it. Nothing is written unless every sheet can be. `--large-print` is refused until large print is built. Needs `SONGSHEETS_SONGS`. Exit status 0 when everything was written or the same, 1 when it stopped |
-| `sheets import <file> [--words <lyrics.docx>] [--as <file name>]` | Reads a `.docx`, an old `.doc` (converted to a copy by LibreOffice) or a `.txt` file in a song folder and writes the song's source, `<folder name>.cho`, beside it (named as the Songs folder lists the folder). The file read is never changed and no file is replaced: a folder that already has a source is refused unless `--as` names a second `.cho` to write, for merging by hand, and a file outside a song folder or in a version subfolder is refused. A numbers chart takes its reference key from the folder's newest plain keyed chart (C when there is none); a lyrics sheet's kind (slide or congregation) comes from its name where the name settles it; a chart is compared with the folder's lyrics sheet for lines the sheet divides in two; a large print or partial chart is imported with a warning. With `--words`, the chords come from `<file>` and the words from that lyrics sheet. Prints what it guessed, changed and left out, then the round trip: the chart built again from the new source and compared with the original, which never stops the import and is not run for a text file, a lyrics sheet, `--words` or a large print chart. Needs `SONGSHEETS_SONGS` and `SONGSHEETS_CCLI_LICENSE`. Exit status 0 when the source was written, 1 when it was refused or the write failed. |
+| `sheets build <song> [--arrangement <name>] [--key G[,A]] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip <sections>] [--as <file name>] [--no-key-change] [--repeat-chorus] [--out <folder>] [--overwrite]` | Writes the sheets asked for next to the song's source, named from the folder's own sheets (`<start> - G.docx`, `- #`, `- lyrics`, `- lyrics (congregation sheet)`, with notes such as `(blues, no bridge)`). In an older folder, one with a `- PPT lyrics` sheet, the slide sheet is the `PPT lyrics` one and a plain `- lyrics` is the congregation sheet, as the rules document says. With no sheet asked for, lists those the source can build. A sheet already there is compared with the new build (a chart as LibreOffice draws it; a difference of format counts): the same is left alone; a different one stops the run, prints how it differs (12 lines at most) and proposes a `(new)` name for `--as`, unless `--overwrite` is given, which backs it up into `_backups` and replaces it. `--as` with `--overwrite` replaces a file that `build --as` wrote and nobody has edited since (after a backup), and refuses any other. `--no-key-change` builds the charts in the song's first key throughout, with no cue and one column; `--repeat-chorus` prints the chorus each time the road map comes to it; each adds a note to the chart's name, and neither changes a lyrics sheet. `--out`, `--no-key-change` and `--repeat-chorus` are refused when no sheet is asked for, and `--repeat-chorus` when no chart is. `--out` writes the sheets in an existing folder outside the Songs folder, for a trial. A chart's layout warnings (a line wider than its column) print last, under `check the layout:`. Nothing is written unless every sheet can be. `--large-print` is refused until large print is built. Needs `SONGSHEETS_SONGS`. Exit status 0 when everything was written or the same, 1 when it stopped |
+| `sheets import <file> [--words <lyrics.docx>] [--as <file name>]` | `<file>` and `--words` may be relative to the Songs folder (looked for where the command runs, then there). Reads a `.docx`, an old `.doc` (converted to a copy by LibreOffice) or a `.txt` file in a song folder and writes the song's source, `<folder name>.cho`, beside it (named as the Songs folder lists the folder). The file read is never changed and no file is replaced: a folder that already has a source is refused unless `--as` names a second `.cho` to write, for merging by hand, and a file outside a song folder or in a version subfolder is refused. A numbers chart takes its reference key from the folder's newest plain keyed chart (C when there is none); a lyrics sheet's kind (slide or congregation) comes from its name where the name settles it; a chart is compared with the folder's lyrics sheet for lines the sheet divides in two; a large print or partial chart is imported with a warning. With `--words`, the chords come from `<file>` and the words from that lyrics sheet. Prints what it guessed, changed and left out, then the round trip: the chart built again from the new source and compared with the original, which never stops the import and is not run for a text file, a lyrics sheet, `--words` or a large print chart. Needs `SONGSHEETS_SONGS` and `SONGSHEETS_CCLI_LICENSE`. Exit status 0 when the source was written, 1 when it was refused or the write failed. |
 | `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
-| `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]` | Sets a song source's CCLI number, copyright or composer after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
-| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`). |
-| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
+| `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT] [--hymnal "CODE N"]` | Sets a song source's CCLI number, copyright, composer or hymnal number (`--hymnal "TWC 77"` changes that hymnal's `{meta: hymnal}` line, or adds one) after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
+| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`), and take `no-key-change` and `repeat-chorus`. Layout warnings print after every other note, under `check the layout:`. |
+| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. Needs `SONGSHEETS_SONGS`. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
 
 ## Hymnal numbers
 
@@ -92,6 +106,62 @@ one that only starts a hymn's first line, and a number in the index that is not 
 (`133a`) is not printed at all. The index parser was checked on 2026-12-18 against real TWC
 pages saved from hymnary.org. Save the pages from a browser: the site's security check
 refuses pages fetched by a script.
+
+## Service options added in December 2026
+
+These go on a service description's lines, after the song or item, separated by ` | `:
+
+| On | Option | What it does |
+|---|---|---|
+| `song` | `no-key-change` | Builds the chart in the song's first key throughout, as `build --no-key-change`: no cue, one column. It takes one key (`key A \| no-key-change`); `key A,A` is refused, and so is `key F#,Gb` |
+| `song` | `repeat-chorus` | Prints the chorus each time the road map comes to it, as `build --repeat-chorus`. It is refused on a source with no road map, and on one that changes key unless `no-key-change` is given too |
+| `item` with a reading, or `reading` | `not-in-lyrics` | Keeps the reading out of the combined lyrics file. The chords file still prints it. It cannot go with `lyrics-heading`, and an `item` with no reading cannot take it |
+
+Both song options are errors on a `chart:` line, which pastes an existing chart.
+
+## What import changes
+
+`sheets import` makes a source as true to the chart as it can and says what it changed. Since
+the first real service it also:
+
+- **Moves a chord to a syllable.** A chord typed where no syllable can start (`r[D]ise`, the
+  chord over the gap before a word) goes to the nearest place where one can, which may be inside
+  the word. Every place where a syllable can start is left alone: it is never "moved to the start
+  of the word". It notes each line it changed. A bar goes with its chord. A chord that comes
+  after another on the same word (`[G]lor[D]m`: the vowel is held and the chord changes) stays
+  where it is, even where no syllable can start. A passing bass chord falls on the next
+  short syllable, and tight spacing draws it over the end of the word before: a slash chord over a
+  word's last letter goes to the next word (unless punctuation comes between, or the next word has
+  a chord); a plain chord there stays, with a note when it is drawn well into that letter. A word's
+  first chord, when it stands before the first vowel, goes to the nearer of its own word's start
+  and the next word's (if that word has no chord and no punctuation comes between); a chord over
+  the end of the line's last word goes to its last syllable.
+- **Reads a key change written as a distance**, such as `modulate up a step`, on keyed and
+  numbers charts, and writes the `{key}` it gives. A cue that names neither a key nor a
+  distance stays a comment, with a note. A verse that changes key half way is written as two
+  sections with one label; import cannot read one from a chart, and says how to write it.
+- **Reads more headers**: authors on the same line as the tempo, road map tokens and labels
+  with a star (`Chorus*`), a verse that starts `3. ...`, `5^7` as a chord, trailing dots, and
+  the credits at the foot of a text file (a later credits line that names a second song number,
+  copyright or authors is noted, not kept). The title takes the spelling with more punctuation
+  when it and the folder name agree letter for letter.
+- **Says what it cannot read**: a line that looks like chords but was kept as words, and a
+  title in Title Case that may need its capitals tidied.
+
+## When a command stops for want of the Songs folder or the license number
+
+`sheets build`, `import`, `meta`, `service` and `hymnal-index` need `SONGSHEETS_SONGS`, and `import` and `service` also need
+`SONGSHEETS_CCLI_LICENSE` (`service` whatever its songs hold), and `build` needs it only for a
+song whose source has a CCLI line or a copyright. When one stops because a variable is not set, set
+it from a normal terminal, not from inside the Claude desktop app, then open a new terminal so
+it is read:
+
+```powershell
+setx SONGSHEETS_SONGS "D:\Lorem\Songs"
+setx SONGSHEETS_CCLI_LICENSE "0000000"
+```
+
+The folder must be a full path. The values above are examples; use your own.
 
 ## The CCLI line
 

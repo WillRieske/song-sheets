@@ -2,7 +2,8 @@
 
 A name is ``<start> - <tail> (<notes>).docx``. The start comes from the newest sheet already
 in the folder, else the song folder's name; the tail is fixed by the rules document; the
-notes are, in order, ``congregation sheet``, the arrangement and the skipped sections.
+notes are, in order, ``congregation sheet``, the arrangement, what was done to a chart's song
+and the skipped sections.
 """
 
 from __future__ import annotations
@@ -123,13 +124,16 @@ def sheet_name(
     *,
     keys: tuple[str, ...] = (),
     arrangement: str | None = None,
+    changes: tuple[str, ...] = (),
     skip: tuple[str, ...] = (),
     older: bool = False,
 ) -> str:
     """Return the file name of a new sheet (parent spec 4.3, rules document 5).
 
     ``keys`` are the keys a keyed chart is built in; the notes go in one pair of
-    parentheses, in the order congregation sheet, arrangement, skipped sections. Large print,
+    parentheses, in the order congregation sheet, arrangement, ``changes``, skipped sections.
+    ``changes`` are the notes for what was done to a chart's song (``no key change``,
+    ``chorus repeated``); a lyrics sheet is never changed that way, so it takes none. Large print,
     the last note in parent spec 4.3, is not built yet, so there is no parameter for it.
     ``older`` names a slide lyrics sheet for an older folder, ``- PPT lyrics`` (spec of
     2026-12-20, decision B13); it changes no other sheet's name.
@@ -153,6 +157,8 @@ def sheet_name(
         notes.append(_CONGREGATION_NOTE)
     if arrangement:
         notes.append(arrangement)
+    if kind.is_chart:
+        notes.extend(changes)
     notes.extend(skip_note(name) for name in skip)
     suffix = f" ({', '.join(notes)})" if notes else ""
     return f"{start} - {tail}{suffix}{_SHEET_SUFFIX}"

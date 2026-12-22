@@ -9,7 +9,7 @@ it, in the same units (spec section 5, rule 8).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from songsheets.docx_io import Document
 from songsheets.importers.result import SongImportError
@@ -121,6 +121,20 @@ def word_lines(document: Document) -> tuple[SourceLine, ...]:
                 )
             )
     return tuple(lines)
+
+
+def without_start(line: SourceLine, count: int) -> SourceLine:
+    """Return ``line`` without its first ``count`` characters, every style made plain.
+
+    The characters left keep their positions, so a chord line above still lines up with them.
+    Bold and italic go, so a numbered verse line typed in either is not taken for a cue.
+    """
+    return replace(
+        line,
+        text=line.text[count:],
+        xs=line.xs[count:],
+        styles=tuple(replace(style, bold=False, italic=False) for style in line.styles[count:]),
+    )
 
 
 def line_numbers(numbers: Sequence[int]) -> str:

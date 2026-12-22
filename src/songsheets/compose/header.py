@@ -2,6 +2,7 @@
 
 import re
 
+from songsheets.check import is_public_domain
 from songsheets.chordpro import Song
 from songsheets.compose.model import ComposeError
 from songsheets.compose.text import check_text, cue_runs, is_blank, line_of, present, spacer
@@ -111,10 +112,11 @@ def missing_notes(song: Song) -> list[str]:
     ccli, copyright_text = _ccli_parts(song)
     if present(song.composer) is None:
         notes.append("no {composer}: the authors line is left out")
-    if ccli is None and copyright_text is None:
-        notes.append("no {meta: ccli} and no {copyright}: the CCLI line is left out")
-    elif ccli is None:
-        notes.append("no {meta: ccli}: the CCLI line has no song number")
+    if ccli is None:
+        if copyright_text is None:
+            notes.append("no {meta: ccli} and no {copyright}: the CCLI line is left out")
+        elif not is_public_domain(copyright_text):
+            notes.append("no {meta: ccli}: the CCLI line has no song number")
     elif copyright_text is None:
         notes.append("no {copyright}: the CCLI line has no copyright")
     return notes

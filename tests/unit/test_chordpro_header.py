@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from songsheets.chordpro import ChordProError, HeaderEdit, check_value, header_lines, set_header
+from songsheets.chordpro import (
+    ChordProError,
+    HeaderEdit,
+    check_value,
+    header_lines,
+    parse_hymnal_line,
+    read,
+    set_header,
+    set_hymnal,
+)
 
 
 class TestCheckValue:
@@ -353,3 +362,401 @@ class TestSetHeader:
         # Act / Assert
         with pytest.raises(ValueError, match="title"):
             set_header(text, {"title": "Ipsum"}, add_missing=True)
+
+
+class TestParseHymnalLine:
+    """Tests of :func:`songsheets.chordpro.parse_hymnal_line`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("{meta: hymnal TWC 77}", ("TWC", "77")),
+            ("  {Meta : HYMNAL twc  7 }  ", ("twc", "7")),
+            ("{meta: hymnal TWC 7x}", ("TWC", "7x")),
+            ("{title: Lorem}", None),
+            ("{meta: ccli 1234}", None),
+            ("# {meta: hymnal TWC 77}", None),
+        ],
+    )
+    def test_a_hymnal_line_gives_its_code_and_number_and_others_give_none(
+        self, text: str, expected: tuple[str, str] | None
+    ) -> None:
+        """When given a line, parse_hymnal_line should return its code and number or None.
+
+        Function under test: :func:`songsheets.chordpro.parse_hymnal_line`
+        """
+        # Act
+        found = parse_hymnal_line(text)
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize(
+        "text", ["{meta: hymnal}", "{meta: hymnal TWC}", "{meta: hymnal A 1 2}"]
+    )
+    def test_a_hymnal_line_without_a_code_and_a_number_is_refused(self, text: str) -> None:
+        """When a hymnal line lacks the code or the number, parse_hymnal_line should refuse it.
+
+        Function under test: :func:`songsheets.chordpro.parse_hymnal_line`
+        """
+        # Act / Assert
+        with pytest.raises(ChordProError, match=r"write it as \{meta: hymnal CODE number\}"):
+            parse_hymnal_line(text)
+
+
+class TestSetHymnal:
+    """Tests of :func:`songsheets.chordpro.set_hymnal`."""
+
+    def test_a_line_that_stands_after_a_section_is_changed(self) -> None:
+        """When the code's line follows a section, set_hymnal should change its number.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = (
+            "{title: Lorem}\n{start_of_verse}\nLorem ipsum\n{end_of_verse}\n{meta: hymnal TWC 7}\n"
+        )
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == text.replace("TWC 7}", "TWC 77}")
+        assert (edit.changed, edit.added, edit.missing) == (("hymnal",), (), ())
+
+    @pytest.mark.parametrize("written", ["TWC", "twc", "Twc"])
+    def test_the_line_of_that_code_is_changed_in_any_letter_case(self, written: str) -> None:
+        """When the code's line is in any letter case, set_hymnal should rewrite its number.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = f"{{title: Lorem}}\n{{meta: hymnal {written} 7}}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{meta: hymnal TWC 77}\n"
+        assert (edit.changed, edit.added, edit.missing) == (("hymnal",), (), ())
+
+    def test_another_hymnals_line_is_kept(self) -> None:
+        """When a song is in two hymnals, set_hymnal should change only the one named.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal ABC 5}\n{meta: hymnal TWC 7}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{meta: hymnal ABC 5}\n{meta: hymnal TWC 77}\n"
+
+    def test_spacing_line_endings_and_byte_order_mark_are_kept(self) -> None:
+        """When the line has spacing, CRLF endings and a mark, set_hymnal should keep them.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        mark = chr(0xFEFF)
+        text = f"{mark}{{title: Lorem}}\r\n  {{meta: hymnal TWC 7}}  \r\n{{key: G}}\r\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert (
+            edit.text == f"{mark}{{title: Lorem}}\r\n  {{meta: hymnal TWC 77}}  \r\n{{key: G}}\r\n"
+        )
+
+    def test_a_new_line_goes_after_the_last_header_line(self) -> None:
+        """When the song has no line for the code, set_hymnal should add one after the header.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{key: G}\n\n{start_of_verse}\nLorem\n{end_of_verse}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == (
+            "{title: Lorem}\n{key: G}\n{meta: hymnal TWC 77}\n\n"
+            "{start_of_verse}\nLorem\n{end_of_verse}\n"
+        )
+        assert (edit.changed, edit.added, edit.missing) == ((), ("hymnal",), ())
+
+    def test_a_new_line_goes_after_the_last_hymnal_line(self) -> None:
+        """When the song holds another hymnal's line last, set_hymnal should add after it.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal ABC 5}\n{key: G}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert (
+            edit.text == "{title: Lorem}\n{meta: hymnal ABC 5}\n{key: G}\n{meta: hymnal TWC 77}\n"
+        )
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("[G]Lorem ipsum\nDolor sit\n", id="no header lines"),
+            pytest.param("{start_of_verse}\nLorem\n{end_of_verse}\n", id="a section on line 1"),
+            pytest.param("# Lorem\n{start_of_verse}\nLorem\n{end_of_verse}\n", id="a comment"),
+            pytest.param(
+                "{comment: Lorem}\n{start_of_verse}\nLorem\n{end_of_verse}\n", id="a note"
+            ),
+        ],
+    )
+    def test_a_new_line_in_a_song_with_no_header_goes_first(self, text: str) -> None:
+        """When the song has no header line, set_hymnal should add the line first in the file.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange & Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == f"{{meta: hymnal TWC 77}}\n{text}"
+        assert (edit.changed, edit.added, edit.missing) == ((), ("hymnal",), ())
+
+    def test_a_new_line_keeps_the_byte_order_mark_first(self) -> None:
+        """When the song starts with a byte order mark, a new first line should come after it.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        mark = chr(0xFEFF)
+        text = f"{mark}{{start_of_verse}}\r\nLorem\r\n{{end_of_verse}}\r\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert (
+            edit.text == f"{mark}{{meta: hymnal TWC 77}}\r\n{{start_of_verse}}\r\nLorem\r\n"
+            f"{{end_of_verse}}\r\n"
+        )
+
+    def test_a_new_line_after_the_header_of_a_song_with_a_byte_order_mark(self) -> None:
+        """When a marked song has a header, the new line should follow it, in its line ending.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        mark = chr(0xFEFF)
+        text = f"{mark}{{title: Lorem}}\r\n{{key: G}}\r\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == f"{mark}{{title: Lorem}}\r\n{{key: G}}\r\n{{meta: hymnal TWC 77}}\r\n"
+
+    def test_a_missing_line_is_reported_when_not_to_be_added(self) -> None:
+        """When add_missing is false and there is no line, set_hymnal should list it missing.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=False)
+
+        # Assert
+        assert edit == HeaderEdit(text=text, changed=(), added=(), missing=("hymnal",))
+
+    def test_the_same_number_changes_nothing(self) -> None:
+        """When the line already holds the number, set_hymnal should leave the text as written.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta:hymnal twc 77}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit == HeaderEdit(text=text, changed=(), added=(), missing=())
+
+    def test_two_lines_for_the_code_are_refused(self) -> None:
+        """When two lines are for the code, set_hymnal should raise, as song_number does.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal TWC 7}\n{meta: hymnal twc 8}\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="second"):
+            set_hymnal(text, "TWC", "77", add_missing=True)
+
+    @pytest.mark.parametrize("line", ["{meta: hymnal TWC}", "{meta: hymnal ABC 5 6}"])
+    def test_a_hymnal_line_of_the_wrong_shape_is_refused(self, line: str) -> None:
+        """When a hymnal line is not CODE number, set_hymnal should raise, as song_number does.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = f"{{title: Lorem}}\n{line}\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="CODE number"):
+            set_hymnal(text, "TWC", "77", add_missing=True)
+
+    def test_a_number_that_is_not_whole_is_refused(self) -> None:
+        """When the code's line holds a number with a letter, set_hymnal should raise.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal TWC 7a}\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="whole number"):
+            set_hymnal(text, "TWC", "77", add_missing=True)
+
+    def test_a_commented_line_is_not_a_hymnal_line(self) -> None:
+        """When the only line is commented out, set_hymnal should add a new one.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n# {meta: hymnal TWC 7}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{meta: hymnal TWC 77}\n# {meta: hymnal TWC 7}\n"
+
+    def test_everything_else_in_the_song_reads_the_same(self) -> None:
+        """When the hymnal line is set, set_hymnal should leave the rest of the song as read.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = (
+            "{title: Lorem}\n{meta: hymnal TWC 7}\n{x_other: a}\n{key: G}\n\n"
+            "{start_of_verse}\n[G]Lorem\n{end_of_verse}\n"
+        )
+        before = read(text)
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        after = read(edit.text)
+        assert after.body == before.body
+        assert [extra.text for extra in after.extras] == [
+            "{meta: hymnal TWC 77}",
+            "{x_other: a}",
+        ]
+
+    def test_a_new_line_stays_in_the_header_when_a_hymnal_line_follows_a_section(self) -> None:
+        """When another hymnal's line comes after a section, set_hymnal should add in the header.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = (
+            "{title: Lorem}\n{start_of_verse}\nLorem\n{end_of_verse}\n"
+            "{meta: hymnal ABC 5}\n{start_of_verse}\nIpsum\n{end_of_verse}\n"
+        )
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text.startswith("{title: Lorem}\n{meta: hymnal TWC 77}\n{start_of_verse}\n")
+        assert edit.text.count("{meta: hymnal") == 2
+
+    def test_the_directive_name_may_be_in_any_letter_case(self) -> None:
+        """When the line is written ``{META: Hymnal ...}``, set_hymnal should change that line.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{META: Hymnal twc 7}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{meta: hymnal TWC 77}\n"
+
+    def test_a_new_line_goes_after_a_hymnal_line_that_is_the_last_header_line(self) -> None:
+        """When another hymnal's line ends the header, set_hymnal should add right after it.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal ABC 5}\n\n{start_of_verse}\nLorem\n{end_of_verse}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text.startswith(
+            "{title: Lorem}\n{meta: hymnal ABC 5}\n{meta: hymnal TWC 77}\n\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("{title: Lorem}\n{key: G}", "{title: Lorem}\n{key: G}\n{meta: hymnal TWC 77}\n"),
+            (
+                "{title: Lorem}\r\n{key: G}\r\n",
+                "{title: Lorem}\r\n{key: G}\r\n{meta: hymnal TWC 77}\r\n",
+            ),
+        ],
+    )
+    def test_a_new_line_takes_the_file_s_ending(self, text: str, expected: str) -> None:
+        """When the file has no final newline, or CRLF endings, set_hymnal should add cleanly.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == expected
+
+    def test_a_hymnal_line_inside_a_section_is_left_alone(self) -> None:
+        """When a section holds a hymnal-shaped line, set_hymnal should not treat it as a line.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{start_of_verse}\n{meta: hymnal TWC 7}\nLorem\n{end_of_verse}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == (
+            "{title: Lorem}\n{meta: hymnal TWC 77}\n"
+            "{start_of_verse}\n{meta: hymnal TWC 7}\nLorem\n{end_of_verse}\n"
+        )
+
+    def test_a_wrong_shape_is_refused_with_its_line_number(self) -> None:
+        """When a hymnal line has the wrong shape, set_hymnal's message should give its line.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n\n{meta: hymnal TWC}\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match=r"^line 3: "):
+            set_hymnal(text, "TWC", "77", add_missing=True)

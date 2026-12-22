@@ -6,19 +6,24 @@ positions in millipoints.
 """
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from songsheets.chordpro import ChordMark, Line, LineKind, Song, write
 from songsheets.importers.lines import PLAIN, SourceLine, Style, text_lines
 from songsheets.importers.marks import (
     Spelling,
+    _has_bass,
     chord_only_line,
     chord_tokens,
+    chord_word,
     is_chord,
     is_chord_line_word,
     note_text,
     pair_line,
 )
 from songsheets.importers.result import NoteKind, NoteList, SongImportError
+from songsheets.importers.syllables import corrected, word_bounds
 
 LETTERS = Spelling(numbers=False, key="G")
 NUMBERS_IN_G = Spelling(numbers=True, key="G")
@@ -30,6 +35,29 @@ ITALIC = Style(italic=True)
 BOLD_SUPER = Style(bold=True, superscript=True)
 SUPERSCRIPT_NOTE = "Verse 1, line 1: a superscript in a cue was put on the line"
 DEGREE_SIGN = chr(0xB0)
+ELLIPSIS = chr(0x2026)
+WORDS = (
+    "lorem",
+    "ipsum",
+    "dolor",
+    "sit",
+    "amet",
+    "strength",
+    "come",
+    "day",
+    "Lorem",
+    "(ipsum",
+    "dolor)",
+    '"sit',
+    "amet,",
+    "don't",
+    "caf\u00e9",
+    "\u201cipsum",
+    "lo-rem",
+    "\u2014",
+    "&",
+    "\u2014\u2014",
+)
 
 
 def pair(chords: str, lyric: str, spelling: Spelling = LETTERS) -> Line:
@@ -334,11 +362,11 @@ class TestPairLine:
         assert line.lyric == "Lorem ipsum dolor"
         assert line.chords == (
             ChordMark(0, "G"),
-            ChordMark(4, "|", annotation=True),
+            ChordMark(6, "|", annotation=True),
             ChordMark(8, "C"),
         )
         assert [note.kind for note in notes.all()] == [NoteKind.GUESSED]
-        assert write(Song(body=(line,))) == "[G]Lore[*|]m ip[C]sum dolor\n"
+        assert write(Song(body=(line,))) == "[G]Lorem [*|]ip[C]sum dolor\n"
 
     def test_a_cue_after_the_words_is_an_annotation(self) -> None:
         """When an italic cue ends a lyric line, pair_line should annotate it after the words.
@@ -572,6 +600,7 @@ class TestPairLine:
 
         # Assert
         assert [note.kind for note in notes.all()] == [NoteKind.GUESSED]
+        assert notes.all()[0].text.endswith("a bar line over the words is kept as an annotation")
 
     def test_a_pointing_cue_on_the_chord_line_goes_to_the_letter_under_its_caret(self) -> None:
         """When a caret cue sits over a point of the words, pair_line should go to that letter.
@@ -801,6 +830,508 @@ class TestPairLine:
         assert [note.kind for note in notes.all()] == [NoteKind.CHANGED]
 
 
+def hand_made(chord_text: str, chord_xs: tuple[int, ...], lyric_text: str) -> Line:
+    """Return the line ``pair_line`` makes when each chord of the chord line starts at ``chord_xs``.
+
+    ``chord_xs`` has one x per character and one for the end; a column a letter, so two chords
+    can start a column apart, which a text line cannot show.
+    """
+    chord_line = SourceLine(
+        number=1,
+        text=chord_text,
+        xs=chord_xs,
+        styles=(BOLD,) * len(chord_text),
+        space=1,
+        allowance=0,
+    )
+    (lyric_line,) = text_lines(lyric_text)
+    return pair_line(chord_line, lyric_line, LETTERS, NoteList(), "Verse 1, line 1")
+
+
+class TestPairLineSyllables:
+    """Tests of :func:`songsheets.importers.marks.pair_line` that put marks on syllables."""
+
+    def test_a_chord_after_a_vowelless_piece_goes_to_the_start_of_the_word(self) -> None:
+        """When no vowel stands before a chord, pair_line should put it on the word's first letter.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(" G", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"),)
+
+    def test_a_chord_over_the_end_of_a_word_goes_to_the_next_word_when_it_is_nearer(self) -> None:
+        """When a chord is nearer the next word than the last syllable, pair_line should use it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("     G", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(6, "G"),)
+
+    def test_a_tie_goes_to_the_last_syllable(self) -> None:
+        """When a chord is as near the last syllable as the next word, pair_line should pick it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("    G", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(2, "G"),)
+
+    def test_a_chord_drawn_past_the_last_letters_right_edge_goes_past_the_words(self) -> None:
+        """When a chord starts past the last letter, pair_line should put it past the words.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("     G", "lorem")
+
+        # Assert
+        assert line.lyric == "lorem"
+        assert line.chords == (ChordMark(5, "G"),)
+
+    def test_a_chord_over_the_end_of_the_last_word_goes_to_its_last_syllable(self) -> None:
+        """When a chord over the last word's end has no next word, it should never leave the line.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("    G", "lorem")
+
+        # Assert
+        assert line.lyric == "lorem"
+        assert line.chords == (ChordMark(2, "G"),)
+
+    def test_a_chord_over_the_end_of_a_one_syllable_last_word_goes_to_its_start(self) -> None:
+        """When a one-syllable last word has a chord over its end, it should go to the word's start.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G" + " " * 12 + "D", "lorem strength")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(6, "D"))
+
+    def test_a_chord_in_the_middle_of_a_word_is_left_alone(self) -> None:
+        """When a syllable can start at a chord inside a word, pair_line should not move it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line, lyric_line = text_lines("   G\nlorem ipsum")
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(3, "G"),)
+        assert notes.all() == ()
+
+    def test_a_blocked_nearer_place_makes_the_chord_use_the_other(self) -> None:
+        """When another mark stands on the nearer place, pair_line should use the other one.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("     G C", "lorem  ipsum")
+
+        # Assert
+        assert line.lyric == "lorem ipsum"
+        assert line.chords == (ChordMark(2, "G"), ChordMark(6, "C"))
+
+    def test_a_chord_with_both_places_blocked_stays(self) -> None:
+        """When both places are blocked by neighbors, pair_line should leave the chord where it is.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("  D G C", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(2, "D"), ChordMark(4, "G"), ChordMark(6, "C"))
+
+    def test_the_second_chord_in_a_vowelless_start_stays_when_the_first_takes_the_word_start(
+        self,
+    ) -> None:
+        """When two chords both belong at a word start, pair_line should move only the first.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = hand_made(" G D", (0, 1, 2, 2, 3), "strem")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(2, "D"))
+
+    def test_a_chord_on_a_hyphen_goes_to_the_letter_after_it(self) -> None:
+        """When a chord stands on a hyphen inside a word, pair_line should use the next letter.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("  G", "lo-rem")
+
+        # Assert
+        assert line.chords == (ChordMark(3, "G"),)
+
+    def test_a_chord_on_a_spaced_hyphen_goes_to_the_next_syllable_of_the_joined_word(self) -> None:
+        """When a chord stands on a spaced hyphen, pair_line should use the next letter, joined.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("   G", "lo - rem")
+
+        # Assert
+        assert line.lyric == "lorem"
+        assert line.chords == (ChordMark(2, "G"),)
+
+    def test_a_cue_inside_a_word_stays(self) -> None:
+        """When a cue stands inside a word, pair_line should not move it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("G   cresc.", [BOLD] * 4 + [BOLD_ITALIC] * 6)
+        (lyric,) = text_lines("lorem ipsum")
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(4, "cresc.", annotation=True))
+
+    def test_a_bar_goes_with_the_chord_after_it_inside_the_word(self) -> None:
+        """When a bar precedes a chord in the same word, pair_line should put both on its letter.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(" | G", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(3, "|", annotation=True), ChordMark(3, "G"))
+
+    def test_a_bar_goes_with_a_chord_at_the_start_of_the_next_word(self) -> None:
+        """When a bar precedes a chord at the next word's start, pair_line should join them there.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("  |   G", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(6, "|", annotation=True), ChordMark(6, "G"))
+
+    def test_a_bar_goes_with_a_chord_that_moves(self) -> None:
+        """When the chord after a bar moves, pair_line should move the bar with it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(" |  G", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(2, "|", annotation=True), ChordMark(2, "G"))
+
+    def test_a_bar_goes_past_the_words_with_a_chord_that_does(self) -> None:
+        """When a chord moves past the words, pair_line should write the bar before it, plain.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line, lyric_line = text_lines("        |   G\nlorem ipsum")
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert line.lyric.startswith("lorem ipsum |")
+        assert [mark.text for mark in line.chords] == ["G"]
+        assert not line.chords[0].annotation
+        assert not notes.all()
+
+    def test_a_lone_bar_goes_to_the_next_word(self) -> None:
+        """When a bar inside a word has no chord after it, pair_line should put it on the next word.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("  |", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(6, "|", annotation=True),)
+
+    @pytest.mark.parametrize(
+        ("chords_text", "text", "expected"),
+        [
+            (" |", "(lorem ipsum)", ChordMark(1, "|", annotation=True)),
+            ("       |", "lorem (ipsum)", ChordMark(7, "|", annotation=True)),
+            (" |", '"lorem ipsum"', ChordMark(1, "|", annotation=True)),
+        ],
+    )
+    def test_a_bar_on_the_first_letter_after_a_quote_or_parenthesis_stays(
+        self, chords_text: str, text: str, expected: ChordMark
+    ) -> None:
+        """When a bar is on the first letter after an opening mark, pair_line should leave it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(chords_text, text)
+
+        # Assert
+        assert line.chords == (expected,)
+
+    @pytest.mark.parametrize("dash", ["\u2014", "&"])
+    def test_a_lone_bar_skips_a_punctuation_token_to_the_next_word(self, dash: str) -> None:
+        """When a bar inside a word is followed by a standalone mark, pair_line should skip it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("  |", f"lorem {dash} ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(len(f"lorem {dash} "), "|", annotation=True),)
+
+    def test_a_chord_skips_a_punctuation_token_to_the_next_word(self) -> None:
+        """When a chord ends a word and a dash follows, pair_line should go to the next word.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("       G", "strength \u2014 ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(11, "G"),)
+
+    @pytest.mark.parametrize(
+        ("chords_text", "text", "expected"),
+        [
+            ("G     D A", "dolorisstt", ((0, "G"), (6, "D"), (8, "A"))),
+            ("G D", "sed", ((0, "G"), (2, "D"))),
+            ("Gsus  D", "dolorist", ((0, "Gsus"), (6, "D"))),
+            ("C  G", "lore", ((0, "C"), (3, "G"))),
+            ("G   D", "dolor", ((0, "G"), (4, "D"))),
+            ("       G     D", "strength dolor", ((9, "G"), (13, "D"))),
+            ("   G D", "lo-rem", ((3, "G"), (5, "D"))),
+        ],
+        ids=[
+            "three chords",
+            "held vowel",
+            "a longer first chord name",
+            "silent e",
+            "end consonant",
+            "earlier chord moved to the start of this word",
+            "hyphenated word",
+        ],
+    )
+    def test_a_later_chord_on_a_word_an_earlier_chord_started_stays_where_it_is(
+        self, chords_text: str, text: str, expected: tuple[tuple[int, str], ...]
+    ) -> None:
+        """When a word starts on one chord and changes chord, pair_line should keep the later one.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(chords_text, text)
+
+        # Assert
+        assert tuple((mark.index, mark.text) for mark in line.chords) == expected
+
+    @pytest.mark.parametrize(
+        ("chords_text", "text", "index"),
+        [
+            ("G    D", "dolor, ipsum", 7),
+            ("G         D", "lorem dolor", 8),
+            ("       D", "strength dolor", 9),
+            ("     D", "lo-rem", 3),
+        ],
+        ids=[
+            "over the punctuation after the word",
+            "earlier chord on the word before",
+            "first chord of its word",
+            "earlier chord on the other piece of a hyphenated word",
+        ],
+    )
+    def test_a_chord_that_is_not_held_still_moves(
+        self, chords_text: str, text: str, index: int
+    ) -> None:
+        """When the chord is the first of its word or past it, pair_line should still move it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(chords_text, text)
+
+        # Assert
+        (placed,) = [mark for mark in line.chords if mark.text == "D"]
+        assert placed.index == index
+
+    def test_a_bar_before_a_held_chord_stays_where_it_has_room(self) -> None:
+        """When a bar has room before a chord that holds the word, pair_line should leave it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G     | D", "dolorisstt")
+
+        # Assert
+        assert [(mark.index, mark.text) for mark in line.chords] == [
+            (0, "G"),
+            (6, "|"),
+            (8, "D"),
+        ]
+
+    def test_a_bar_with_no_room_before_a_held_chord_goes_with_it(self) -> None:
+        """When a bar stands on the held chord's own letter, pair_line should go with the chord.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        xs = (0, 1, 2, 3, 4, 5, 8, 8, 8, 9)
+        text = "G     | D"
+
+        # Act
+        line = hand_made(text, xs[: len(text) + 1], "dolorisstt")
+
+        # Assert
+        assert [(mark.index, mark.text) for mark in line.chords] == [
+            (0, "G"),
+            (8, "|"),
+            (8, "D"),
+        ]
+
+    def test_a_cue_between_two_chords_of_a_word_is_not_a_chord(self) -> None:
+        """When a cue stands between the chords of a word, pair_line should still hold the later.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("G  cue D", [BOLD] * 3 + [ITALIC] * 3 + [BOLD] * 2)
+        (lyric,) = text_lines("dolorisstt")
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert (7, "D") in [(mark.index, mark.text) for mark in line.chords]
+
+    def test_a_lone_bar_stays_when_a_cue_is_in_the_way(self) -> None:
+        """When the next mark is a cue on the next word, pair_line should leave the bar.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("  |   cue", [BOLD] * 6 + [BOLD_ITALIC] * 3)
+        (lyric,) = text_lines("lorem ipsum")
+
+        # Act
+        line = pair_line(chord_line, lyric, LETTERS, NoteList(), "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (
+            ChordMark(2, "|", annotation=True),
+            ChordMark(6, "cue", annotation=True),
+        )
+
+    @pytest.mark.parametrize(
+        ("chords_text", "text"),
+        [(" G     D", "lorem dolor"), (" G", "lorem ipsum")],
+    )
+    def test_one_note_counts_the_chords_moved(self, chords_text: str, text: str) -> None:
+        """When chords move on a line, pair_line should make one note that counts them.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line, lyric_line = text_lines(f"{chords_text}\n{text}")
+        count = len(chords_text.split())
+
+        # Act
+        pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        noun = "chords" if count > 1 else "chord"
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (NoteKind.CHANGED, f"Verse 1, line 1: {count} {noun} moved to the nearest syllable")
+        ]
+
+    def test_a_bar_that_moves_past_the_words_makes_no_bar_note(self) -> None:
+        """When a bar ends up past the words, pair_line should not note a bar over the words.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+        chord_line, lyric_line = text_lines("  |\nlorem")
+
+        # Act
+        pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert not any("bar line" in note.text for note in notes.all())
+
+    @settings(max_examples=300, deadline=None)
+    @given(
+        words=st.lists(st.sampled_from(WORDS), min_size=1, max_size=4),
+        marks=st.lists(
+            st.tuples(st.sampled_from(("G", "Am", "D7", "|")), st.integers(0, 6)),
+            min_size=1,
+            max_size=5,
+        ),
+    )
+    def test_every_line_it_makes_can_be_written(
+        self, words: list[str], marks: list[tuple[str, int]]
+    ) -> None:
+        """When any chord line meets any lyric, pair_line should give a writable ordered line.
+
+        A chord over a letter of a word that an earlier chord stands on never moves.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        lyric = " ".join(words)
+        places = [index for index, char in enumerate(lyric) if char != " "]
+        chord_text = ""
+        stays: list[ChordMark] = []
+        for name, gap in marks:
+            chord_text += " " * (gap + (1 if chord_text else 0))
+            column = len(chord_text)
+            chord_text += name
+            nearest = min([*places, len(lyric)], key=lambda i: (abs(i - column), i))
+            if name != "|" and nearest < len(lyric):
+                start, end = word_bounds(lyric, nearest)
+                over_letter = any(char.isalnum() for char in lyric[nearest:end])
+                held = any(start <= mark.index < end for mark in stays) and over_letter
+                if corrected(lyric, nearest) is None or held:
+                    stays.append(ChordMark(nearest, name))
+        if not chord_text.strip():
+            return
+
+        # Act
+        line = pair(chord_text, lyric)
+
+        # Assert
+        indexes = [mark.index for mark in line.chords]
+        assert indexes == sorted(indexes)
+        past = [index >= len(lyric) for index in indexes]
+        assert past == sorted(past)
+        assert all(mark in line.chords for mark in stays)
+        assert write(Song(body=(line,)))
+
+
 class TestSuperscriptInACue:
     """Tests of the note for a superscript in a cue, in pair_line and chord_only_line."""
 
@@ -994,3 +1525,477 @@ class TestNoteText:
         # Assert
         assert in_letters == "[A] 2 lorem"
         assert in_numbers == "A [A] lorem"
+
+
+class TestChordWord:
+    """Tests of :func:`songsheets.importers.marks.chord_word`."""
+
+    @pytest.mark.parametrize(
+        ("word", "expected"),
+        [
+            ("5^7", "57"),
+            ("6^7/#1", "67/#1"),
+            ("G...", "G"),
+            ("G" + ELLIPSIS, "G"),
+            ("^7", "^7"),
+            ("lorem", "lorem"),
+            ("^one", "^one"),
+            ("lorem...", "lorem..."),
+        ],
+    )
+    def test_when_given_a_word_should_drop_a_caret_or_dots_only_from_a_chord(
+        self, word: str, expected: str
+    ) -> None:
+        """When given a word, chord_word should drop a ^ and dots only when a chord is left.
+
+        Function under test: :func:`songsheets.importers.marks.chord_word`
+        """
+        assert chord_word(word) == expected
+
+    @pytest.mark.parametrize("word", ["5^7", "6^7/#1", "G...", "G" + ELLIPSIS])
+    def test_when_a_word_reads_as_a_chord_should_be_a_chord_and_a_chord_line_word(
+        self, word: str
+    ) -> None:
+        """When chord_word turns a word into a chord, is_chord and is_chord_line_word accept it.
+
+        Function under test: :func:`songsheets.importers.marks.chord_word`
+        """
+        assert is_chord(word)
+        assert is_chord_line_word(word)
+
+    def test_when_given_a_numbers_chord_with_a_caret_should_name_it_without_the_caret(self) -> None:
+        """When a chord is written 5^7, Spelling.name should give the letter chord of 57.
+
+        Function under test: :func:`songsheets.importers.marks.Spelling.name`
+        """
+        assert NUMBERS_IN_G.name("5^7", 1, 1) == NUMBERS_IN_G.name("57", 1, 1)
+        assert NUMBERS_IN_G.reads("5^7")
+
+    def test_when_given_a_chord_with_dots_should_name_it_without_the_dots(self) -> None:
+        """When a chord is written G..., Spelling.name should give G.
+
+        Function under test: :func:`songsheets.importers.marks.Spelling.name`
+        """
+        assert LETTERS.name("G...", 1, 1) == "G"
+
+    def test_when_an_italic_word_starts_with_a_caret_should_stay_a_cue(self) -> None:
+        """When an italic ^one beat stands on a chord line, chord_tokens should keep it a cue.
+
+        Function under test: :func:`songsheets.importers.marks.chord_tokens`
+        """
+        # Arrange
+        line = styled("G  ^one beat", [BOLD] * 3 + [ITALIC] * 9)
+
+        # Act
+        tokens = chord_tokens(line)
+
+        # Assert
+        assert [(t.text, t.kind) for t in tokens] == [("G", "chord"), ("^one beat", "cue")]
+
+    def test_when_chord_tokens_read_dotted_and_caret_chords_should_give_the_chord_text(
+        self,
+    ) -> None:
+        """When a chord line holds G... and 5^7, chord_tokens should give G and 57.
+
+        Function under test: :func:`songsheets.importers.marks.chord_tokens`
+        """
+        # Arrange
+        (line,) = text_lines("G...   5^7")
+
+        # Act
+        tokens = chord_tokens(line)
+
+        # Assert
+        assert [(t.text, t.start, t.kind) for t in tokens] == [
+            ("G", 0, "chord"),
+            ("57", 7, "chord"),
+        ]
+
+
+class TestTrailingDotsNote:
+    """Tests of the note on dots left out of a chord line (:func:`pair_line`, chord-only)."""
+
+    def test_when_two_chords_have_dots_should_note_the_line_once(self) -> None:
+        """When a chord line has two chords with dots, pair_line should note it once.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line, lyric_line = text_lines("G...   C...\nlorem ipsum")
+        notes = NoteList()
+
+        # Act
+        result = pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 2")
+
+        # Assert
+        assert [mark.text for mark in result.chords] == ["G", "C"]
+        assert [note.text for note in notes.all()] == [
+            "Verse 1, line 2: trailing dots were left out"
+        ]
+
+    def test_when_a_chord_only_line_has_dots_should_note_it(self) -> None:
+        """When a chord-only line has a dotted chord, chord_only_line should note it.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        (line,) = text_lines("G   C...")
+        notes = NoteList()
+
+        # Act
+        result = chord_only_line(line, LETTERS, notes, "line 1")
+
+        # Assert
+        assert result == Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "C"))
+        assert [note.text for note in notes.all()] == ["line 1: trailing dots were left out"]
+
+    def test_when_a_chord_line_has_no_dots_should_note_nothing(self) -> None:
+        """When no chord has dots, chord_only_line should add no note.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        (line,) = text_lines("G   C")
+        notes = NoteList()
+
+        # Act
+        chord_only_line(line, LETTERS, notes, "line 1")
+
+        # Assert
+        assert notes.all() == ()
+
+
+def drawn_chords(*chords: tuple[str, int]) -> SourceLine:
+    """Return a chord line whose chords start at the given x (millipoints), each 500 wide."""
+    text = " ".join(name for name, _ in chords)
+    xs: list[int] = []
+    for position, (name, x) in enumerate(chords):
+        xs += [
+            x,
+            *([x + 400] * (len(name) - 1)),
+            x + 450 if position + 1 < len(chords) else x + 500,
+        ]
+    return SourceLine(
+        number=1,
+        text=text,
+        xs=tuple(xs),
+        styles=(BOLD,) * len(text),
+        space=1000,
+        allowance=800,
+    )
+
+
+class TestPairLineChordsAreWide:
+    """Tests of :func:`songsheets.importers.marks.pair_line` for a chord drawn near a word's end.
+
+    Each letter of the lyric is 1000 wide, so the last letter of ``lorem`` is drawn from 4000.
+    """
+
+    @staticmethod
+    def placed(
+        lyric_text: str, *chords: tuple[str, int], notes: NoteList | None = None
+    ) -> list[tuple[int, str]]:
+        """Return (index, name) of every mark pair_line makes."""
+        line = pair_line(
+            drawn_chords(*chords),
+            measured(lyric_text),
+            LETTERS,
+            notes if notes is not None else NoteList(),
+            "Verse 1, line 1",
+        )
+        return [(mark.index, mark.text) for mark in line.chords]
+
+    @pytest.mark.parametrize(
+        ("lyric_text", "chords", "expected"),
+        [
+            *[
+                ("lorem ipsum", (("G", 0), ("D/F#", 4000 + share)), [(0, "G"), (6, "D/F#")])
+                for share in (0, 310, 390, 450, 470, 500, 560, 700)
+            ],
+            (
+                "lorem ipsum",
+                (("G", 0), ("D/F#", 4700), ("A", 6000)),
+                [(0, "G"), (4, "D/F#"), (6, "A")],
+            ),
+            ("lorem ipsum", (("G", 6000), ("D/F#", 10450)), [(6, "G"), (10, "D/F#")]),
+            ("dolorisstt", (("G", 0), ("D/F#", 7000)), [(0, "G"), (7, "D/F#")]),
+            ("lorem, ipsum", (("G", 0), ("D/F#", 4450)), [(0, "G"), (4, "D/F#")]),
+            ("lorem \u2014 ipsum", (("G", 0), ("D/F#", 4450)), [(0, "G"), (4, "D/F#")]),
+            ("lorem (ipsum", (("G", 0), ("D/F#", 4450)), [(0, "G"), (7, "D/F#")]),
+        ],
+        ids=[
+            *[
+                f"slash at {share / 1000:.2f} goes to the next word"
+                for share in (0, 310, 390, 450, 470, 500, 560, 700)
+            ],
+            "slash with the next word taken stays",
+            "slash at the end of the line stays",
+            "slash over an earlier letter stays",
+            "slash with a comma after the word stays",
+            "slash with a dash after the word stays",
+            "slash before an opening parenthesis goes to the next word",
+        ],
+    )
+    def test_a_slash_chord_near_the_end_of_a_word_may_be_the_next_words(
+        self, lyric_text: str, chords: tuple[tuple[str, int], ...], expected: list[tuple[int, str]]
+    ) -> None:
+        """When a later slash chord is on a last letter, it goes to a free next word with no breath.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        found = self.placed(lyric_text, *chords)
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize(
+        ("x", "index", "noted"),
+        [(3500, 3, False), (4000, 4, False), (4340, 4, False), (4410, 4, True), (4620, 4, True)],
+        ids=["-0.5", "0.0", "0.34", "0.41", "0.62"],
+    )
+    def test_a_later_plain_chord_stays_and_is_noted_from_0_4_on(
+        self, x: int, index: int, noted: bool
+    ) -> None:
+        """When a later plain chord is drawn on a last letter, it stays, noted from 0.4 of it on.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+
+        # Act
+        found = self.placed("lorem ipsum", ("G", 0), ("D", x), notes=notes)
+
+        # Assert
+        assert found == [(0, "G"), (index, "D")]
+        assert [(note.kind, note.text) for note in notes.all()] == (
+            [
+                (
+                    NoteKind.GUESSED,
+                    "Verse 1, line 1: a chord drawn at the end of a word was left there; "
+                    "it may belong to the next word",
+                )
+            ]
+            if noted
+            else []
+        )
+
+    def test_a_plain_chord_before_a_comma_stays_with_no_note(self) -> None:
+        """When a later plain chord is at the end of a word that a comma follows, it is not noted.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+
+        # Act
+        found = self.placed("lorem, ipsum", ("G", 0), ("D", 4450), notes=notes)
+
+        # Assert
+        assert found == [(0, "G"), (4, "D")]
+        assert not notes.all()
+
+    def test_several_plain_chords_at_the_end_of_words_are_noted_once(self) -> None:
+        """When two later chords sit at the end of words, pair_line should note the line once.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+
+        # Act
+        self.placed(
+            "lorem ipsum dolor sit",
+            ("G", 0),
+            ("D", 4500),
+            ("A", 12000),
+            ("E", 16500),
+            notes=notes,
+        )
+
+        # Assert
+        assert [note.text for note in notes.all()] == [
+            "Verse 1, line 1: chords drawn at the end of a word were left there; "
+            "they may belong to the next word"
+        ]
+
+    def test_a_slash_chord_in_a_text_file_goes_to_the_next_word(self) -> None:
+        """When a text file's slash chord is on a last letter, pair_line should move it on.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("G   D/F#", "lorem ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "G"), ChordMark(6, "D/F#"))
+
+    @pytest.mark.parametrize(
+        ("word", "expected"),
+        [
+            ("D/F#", True),
+            ("4/2", True),
+            ("6/#1", True),
+            ("D", False),
+            ("6/9", False),
+        ],
+    )
+    def test_a_bass_note_after_a_slash_makes_a_slash_chord(self, word: str, expected: bool) -> None:
+        """When given a chord name, _has_bass should say whether it has a bass note.
+
+        Function under test: :func:`songsheets.importers.marks._has_bass`
+        """
+        assert _has_bass(word) is expected
+
+    def test_a_held_chord_nearer_the_comma_stands_over_the_last_letter(self) -> None:
+        """When a held chord is drawn over a last letter nearer the comma, it should stay on it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        found = self.placed("lorem, ipsum", ("G", 0), ("D", 4800))
+
+        # Assert
+        assert found == [(0, "G"), (4, "D")]
+
+    def test_a_held_chord_starting_at_the_commas_left_edge_follows_the_present_rule(self) -> None:
+        """When a held chord starts at the comma's own left edge, it should move on as before.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        found = self.placed("lorem, ipsum", ("G", 0), ("D", 5000))
+
+        # Assert
+        assert found == [(0, "G"), (7, "D")]
+
+    def test_a_plain_chord_whose_next_word_has_a_chord_gets_no_note(self) -> None:
+        """When the next word has a chord of its own, a later plain chord is left with no note.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+
+        # Act
+        found = self.placed("lorem ipsum", ("G", 0), ("D", 4450), ("A", 6000), notes=notes)
+
+        # Assert
+        assert found == [(0, "G"), (4, "D"), (6, "A")]
+        assert not notes.all()
+
+    def test_a_slash_move_is_counted_among_the_chords_moved(self) -> None:
+        """When a slash chord goes to the next word, the line's note should count it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        notes = NoteList()
+
+        # Act
+        self.placed("lorem ipsum", ("G", 0), ("D/F#", 4450), notes=notes)
+
+        # Assert
+        assert [(note.kind, note.text) for note in notes.all()] == [
+            (NoteKind.CHANGED, "Verse 1, line 1: 1 chord moved to the nearest syllable")
+        ]
+
+    def test_a_slash_chord_stays_when_a_cue_stands_on_the_next_words_first_letter(self) -> None:
+        """When a cue stands where a slash chord would go, pair_line should leave the chord.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        text = "G D/F# cue"
+        xs = (0, 450, 4400, 4500, 4600, 4700, 4900, 6000, 6300, 6600, 6900)
+        chord_line = SourceLine(
+            number=1,
+            text=text,
+            xs=xs,
+            styles=(BOLD,) * 6 + (BOLD,) + (ITALIC,) * 3,
+            space=1000,
+            allowance=800,
+        )
+
+        # Act
+        line = pair_line(
+            chord_line, measured("lorem ipsum"), LETTERS, NoteList(), "Verse 1, line 1"
+        )
+
+        # Assert
+        assert [(mark.index, mark.text) for mark in line.chords] == [
+            (0, "G"),
+            (4, "D/F#"),
+            (6, "cue"),
+        ]
+
+    @pytest.mark.parametrize(
+        ("lyric_text", "x"), [("holy dolor", 3450), ("magna dolor", 4450)], ids=["holy", "magna"]
+    )
+    def test_a_slash_chord_on_a_place_where_a_syllable_can_start_never_moves(
+        self, lyric_text: str, x: int
+    ) -> None:
+        """When the last letter can start a syllable, a slash chord over it should stay.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        found = self.placed(lyric_text, ("G", 0), ("D/F#", x))
+
+        # Assert
+        assert found == [(0, "G"), (int(x / 1000), "D/F#")]
+
+    @pytest.mark.parametrize(
+        ("lyric_text", "x", "expected"),
+        [
+            ("the lorem", 2500, 4),
+            ("the lorem", 2000, 0),
+            ("the lorem", 1000, 0),
+            ("the, lorem", 2500, 0),
+            ("lorem the", 8500, 6),
+        ],
+        ids=[
+            "nearer the next word",
+            "a tie goes to its own word",
+            "nearer its own start",
+            "punctuation between the words",
+            "no next word",
+        ],
+    )
+    def test_the_first_chord_before_a_words_first_vowel_goes_to_the_nearer_word_start(
+        self, lyric_text: str, x: int, expected: int
+    ) -> None:
+        """When a first chord is before a word's first vowel, it goes to the nearer word start.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        found = self.placed(lyric_text, ("D", x))
+
+        # Assert
+        assert found == [(expected, "D")]
+
+    def test_the_first_chord_before_a_first_vowel_stays_off_a_next_word_that_has_a_chord(
+        self,
+    ) -> None:
+        """When the next word has a chord, a first chord before a first vowel keeps its own word.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        found = self.placed("the lorem", ("D", 2500), ("A", 4000))
+
+        # Assert
+        assert found == [(0, "D"), (4, "A")]
+
+    def test_in_a_text_file_distance_is_counted_in_characters(self) -> None:
+        """When a text file's chord is nearer the next word, pair_line should put it there.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("   D", "brrr lorem")
+
+        # Assert
+        assert line.chords == (ChordMark(5, "D"),)

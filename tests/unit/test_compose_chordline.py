@@ -13,7 +13,7 @@ from songsheets.compose.chordline import (
     note_line,
     sheet_widths,
 )
-from songsheets.compose.model import ComposeError
+from songsheets.compose.model import TOO_WIDE, ComposeError, is_layout_note
 from songsheets.compose.sections import sections
 from songsheets.compose.text import SYMBOL_FONT, run_width
 from songsheets.docx_io import Line, Run
@@ -685,3 +685,23 @@ class TestCueLine:
 
         # Assert
         assert line == Line((Run("piano only", 11, bold=True, italic=True),), 12)
+
+
+class TestIsLayoutNote:
+    """Tests of :func:`songsheets.compose.model.is_layout_note` on the notes of a wide line."""
+
+    def test_both_wide_notes_are_layout_notes(self) -> None:
+        """When a lyric line and a chord line are too wide, their notes should be layout notes.
+
+        Function under test: :func:`songsheets.compose.model.is_layout_note`
+        """
+        # Arrange
+        notes: list[str] = []
+        wide = source_line(" ".join(["[G]"] * 40))
+        chords_only_line(wide, IN_G, CHART, "Intro, line 1", notes)
+        words = " ".join(["Lorem ipsum dolor sit amet"] * 4)
+        lyric_lines(source_line(f"[G]{words}"), IN_G, CHART, "Verse 1, line 1", notes)
+
+        # Act & Assert
+        assert len(notes) == 2
+        assert all(note.endswith(TOO_WIDE) and is_layout_note(note) for note in notes)

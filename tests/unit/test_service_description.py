@@ -336,13 +336,22 @@ class TestParseDescription:
             pytest.param(
                 ["song Ipsum | key Em,G"],
                 "line 3: key 'Em,G' names one key twice (Em and G share a chart key); "
-                "a key change needs two different keys",
+                "a key change needs two different keys; "
+                "for one key throughout write key Em | no-key-change",
                 id="a key change to the same chart key",
+            ),
+            pytest.param(
+                ["song Ipsum | key F#,Gb"],
+                "line 3: key 'F#,Gb' names one key twice (F# and Gb share a chart key); "
+                "a key change needs two different keys; "
+                "for one key throughout write key F# | no-key-change",
+                id="two spellings of one chart key",
             ),
             pytest.param(
                 ["song Ipsum | key D,D"],
                 "line 3: key 'D,D' names one key twice (D and D share a chart key); "
-                "a key change needs two different keys",
+                "a key change needs two different keys; "
+                "for one key throughout write key D | no-key-change",
                 id="the same key twice",
             ),
             pytest.param(
@@ -373,13 +382,14 @@ class TestParseDescription:
             pytest.param(
                 ["song Ipsum | key G | tempo 120"],
                 "line 3: song lines take key, arrangement, capo, note:, chart:, skip, "
-                "roadmap, hymnal; "
+                "roadmap, hymnal, no-key-change, repeat-chorus; "
                 "not 'tempo'",
                 id="an option songs do not take",
             ),
             pytest.param(
                 ["item Prayer | txt:Lorem ipsum dolor"],
-                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading; "
+                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading, "
+                "not-in-lyrics; "
                 "not 'txt:'",
                 id="an option glued to its value",
             ),
@@ -405,13 +415,15 @@ class TestParseDescription:
             ),
             pytest.param(
                 ["item Prayer | key G"],
-                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading; "
+                "line 3: item lines take note:, reading, paragraphs, text:, lyrics-heading, "
+                "not-in-lyrics; "
                 "not 'key'",
                 id="an option items do not take",
             ),
             pytest.param(
                 ["reading Psalm 1 ESV | note: lorem"],
-                "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note:'",
+                "line 3: reading lines take paragraphs, text:, lyrics-heading, not-in-lyrics; "
+                "not 'note:'",
                 id="a note on a bare reading",
             ),
             pytest.param(
@@ -560,7 +572,8 @@ class TestParseDescription:
 
         # Assert
         assert problems == (
-            "line 3: reading lines take paragraphs, text:, lyrics-heading; not 'note:'",
+            "line 3: reading lines take paragraphs, text:, lyrics-heading, not-in-lyrics; "
+            "not 'note:'",
         )
 
     def test_reading_fault_clips_an_overlong_reference(self) -> None:
@@ -981,7 +994,7 @@ class TestParseDescription:
         # Assert
         assert problems == (
             "line 3: song lines take key, arrangement, capo, note:, chart:, skip, "
-            "roadmap, hymnal; "
+            "roadmap, hymnal, no-key-change, repeat-chorus; "
             "not 'text:'",
         )
 
@@ -1143,6 +1156,166 @@ class TestParseDescription:
         # Assert
         assert len(problems) == 1
         assert problems[0].startswith("line 3: hymnal: the hymnal code")
+
+
+class TestServiceLineFlags:
+    """Tests of the options that take no value: no-key-change, repeat-chorus, not-in-lyrics."""
+
+    def test_the_flags_are_read_from_a_song_line(self) -> None:
+        """When a song line gives both chart options, parse_description should set both.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("song Ipsum | key D | no-key-change | repeat-chorus")
+
+        # Act
+        (_, entry) = parse_description(text).songs
+
+        # Assert
+        assert (entry.no_key_change, entry.repeat_chorus) == (True, True)
+
+    def test_a_song_line_without_them_has_neither(self) -> None:
+        """When a song line gives neither option, parse_description should leave both off.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Act
+        (entry,) = parse_description(with_lines()).songs
+
+        # Assert
+        assert (entry.no_key_change, entry.repeat_chorus) == (False, False)
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "item Prayer | reading Psalm 1 ESV | text: Lorem ipsum | not-in-lyrics",
+            "reading Psalm 1 ESV | text: Lorem ipsum | not-in-lyrics",
+        ],
+    )
+    def test_not_in_lyrics_is_read_from_an_item_or_a_reading(self, line: str) -> None:
+        """When a reading is not-in-lyrics, parse_description should keep it out of the lyrics.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(line)
+
+        # Act
+        (section,) = [i for i in parse_description(text).items if isinstance(i, ServiceSection)]
+
+        # Assert
+        assert section.in_lyrics is False
+
+    def test_a_reading_is_in_the_lyrics_unless_told_otherwise(self) -> None:
+        """When a reading has no not-in-lyrics, parse_description should leave it in.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("item Prayer | reading Psalm 1 ESV | text: Lorem ipsum")
+
+        # Act
+        (section,) = [i for i in parse_description(text).items if isinstance(i, ServiceSection)]
+
+        # Assert
+        assert section.in_lyrics is True
+
+    @pytest.mark.parametrize(
+        ("line", "problem"),
+        [
+            pytest.param(
+                "song Ipsum | key D | no-key-change lorem",
+                "line 3: no-key-change takes no value, not 'lorem'",
+                id="no-key-change with a value",
+            ),
+            pytest.param(
+                "song Ipsum | key D | repeat-chorus lorem",
+                "line 3: repeat-chorus takes no value, not 'lorem'",
+                id="repeat-chorus with a value",
+            ),
+            pytest.param(
+                "item Prayer | reading Psalm 1 ESV | text: Lorem | not-in-lyrics lorem",
+                "line 3: not-in-lyrics takes no value, not 'lorem'",
+                id="not-in-lyrics with a value",
+            ),
+            pytest.param(
+                "song Ipsum | key D | no-key-change | no-key-change",
+                "line 3: no-key-change is given twice",
+                id="no-key-change twice",
+            ),
+            pytest.param(
+                "song Ipsum | key D | repeat-chorus | repeat-chorus",
+                "line 3: repeat-chorus is given twice",
+                id="repeat-chorus twice",
+            ),
+            pytest.param(
+                "item Prayer | reading Psalm 1 ESV | text: Lorem | not-in-lyrics | not-in-lyrics",
+                "line 3: not-in-lyrics is given twice",
+                id="not-in-lyrics twice",
+            ),
+            pytest.param(
+                "song Ipsum | key D,E | no-key-change",
+                "line 3: no-key-change takes one key, not 'D,E'; write one key, or leave "
+                "no-key-change out",
+                id="no-key-change with two keys",
+            ),
+            pytest.param(
+                "song Ipsum | key D | chart: alt | no-key-change",
+                "line 3: no-key-change cannot go with chart:, which is pasted as it is; "
+                "leave no-key-change out, or leave chart: out to build the chart from the "
+                "song source",
+                id="no-key-change with chart:",
+            ),
+            pytest.param(
+                "song Ipsum | key D | chart: alt | repeat-chorus",
+                "line 3: repeat-chorus cannot go with chart:, which is pasted as it is; "
+                "leave repeat-chorus out, or leave chart: out to build the chart from the "
+                "song source",
+                id="repeat-chorus with chart:",
+            ),
+            pytest.param(
+                "item Prayer | reading Psalm 1 ESV | text: Lorem | lyrics-heading | not-in-lyrics",
+                "line 3: not-in-lyrics cannot go with lyrics-heading",
+                id="not-in-lyrics with lyrics-heading",
+            ),
+            pytest.param(
+                "item Prayer | not-in-lyrics",
+                "line 3: not-in-lyrics needs a reading on the same line",
+                id="not-in-lyrics on an item with no reading",
+            ),
+        ],
+    )
+    def test_a_fault_in_a_flag_is_named_by_its_line(self, line: str, problem: str) -> None:
+        """When a flag is given a value, twice, or with an option it cannot join, it is a fault.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Act
+        problems = problems_of(with_lines(line))
+
+        # Assert
+        assert problems == (problem,)
+
+    @pytest.mark.parametrize(
+        ("line", "option"),
+        [
+            ("item Prayer | no-key-change", "no-key-change"),
+            ("item Prayer | repeat-chorus", "repeat-chorus"),
+            ("song Ipsum | key D | not-in-lyrics", "not-in-lyrics"),
+        ],
+    )
+    def test_a_flag_on_the_wrong_kind_of_line_is_a_fault(self, line: str, option: str) -> None:
+        """When a flag is on a line that does not take it, parse_description should refuse it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Act
+        (problem,) = problems_of(with_lines(line))
+
+        # Assert
+        assert problem.startswith("line 3: ")
+        assert problem.endswith(f"; not {option!r}")
 
 
 class TestReadDescription:

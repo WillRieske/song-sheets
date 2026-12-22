@@ -378,6 +378,20 @@ class TestPacketChart:
         assert with_format(packet.document)[:-2] == with_format(keyed.document)[:-2]
         assert packet.notes == keyed.notes
 
+    def test_a_key_that_does_not_fit_the_source_is_refused_as_a_service_line_writes_it(
+        self,
+    ) -> None:
+        """When two keys are given for a one-key source, packet_chart should write ``key``.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange
+        song = song_of(*source_of())
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^key G,A: two keys need .*; give one key instead"):
+            packet_chart(song, ("G", "A"))
+
 
 CCLI = "CCLI Song # 0000000 \u00a9 0000 Lorem Ipsum Publishing"
 CHART_NAME = "Lorem Ipsum - C alt. 2.docx"

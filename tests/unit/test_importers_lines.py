@@ -9,10 +9,12 @@ import pytest
 from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run
 from songsheets.importers.lines import (
     TAB_MARKER,
+    SourceLine,
     Style,
     line_numbers,
     other_fonts,
     text_lines,
+    without_start,
     word_lines,
 )
 from songsheets.importers.result import SongImportError
@@ -242,3 +244,48 @@ class TestTextLines:
 
         # Assert
         assert [line.text for line in lines] == ["one", "two", "three", "four"]
+
+
+class TestWithoutStart:
+    """Tests of :func:`songsheets.importers.lines.without_start`."""
+
+    def test_when_cut_should_keep_the_positions_of_what_is_left_and_make_it_plain(self) -> None:
+        """When the first characters are cut, without_start should keep xs and drop styles.
+
+        Function under test: :func:`songsheets.importers.lines.without_start`
+        """
+        # Arrange
+        text = "3. Lorem"
+        bold_italic = Style(bold=True, italic=True, size=11.0)
+        line = SourceLine(
+            number=7,
+            text=text,
+            xs=tuple(range(0, 90, 10))[: len(text) + 1],
+            styles=(bold_italic,) * len(text),
+            space=10,
+            allowance=3,
+            held_tab=True,
+        )
+
+        # Act
+        result = without_start(line, 3)
+
+        # Assert
+        assert result.text == "Lorem"
+        assert result.xs == (30, 40, 50, 60, 70, 80)
+        assert result.styles == (Style(size=11.0),) * 5
+        assert (result.number, result.space, result.allowance, result.held_tab) == (7, 10, 3, True)
+
+    def test_when_nothing_is_cut_should_only_make_the_styles_plain(self) -> None:
+        """When given a count of 0, without_start should keep the text and plain the styles.
+
+        Function under test: :func:`songsheets.importers.lines.without_start`
+        """
+        # Arrange
+        (line,) = text_lines("Lorem")
+
+        # Act
+        result = without_start(line, 0)
+
+        # Assert
+        assert result == line

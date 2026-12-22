@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from songsheets import chordpro, compose
+from songsheets.chordpro import ChordMark, Line, Section, Song
 from songsheets.chords import ChordError
 from songsheets.docx_io import Footer, Run, read_docx, to_bytes
 from songsheets.importers import ImportOptions
@@ -22,9 +23,15 @@ from tests.service_tree import make_songs_tree
 OPTIONS = ImportOptions(numbers_key="G", ccli_license=LICENSE)
 
 
-def write_built(folder: Path, *, numbers: bool) -> Path:
-    """Write the toolkit's chart of the Lorem sample source into ``folder``; return its path."""
+def write_built(folder: Path, *, numbers: bool, corrected: bool = False) -> Path:
+    """Write the toolkit's chart of the Lorem sample source into ``folder``; return its path.
+
+    With ``corrected`` the chart is of :func:`sample_after_import`, whose chords all stand on
+    syllable starts, so an import of it moves and notes nothing.
+    """
     song = chordpro.read(SAMPLE_SOURCE.read_text(encoding="utf-8"))
+    if corrected:
+        song = sample_after_import(song)
     if numbers:
         built = compose.numbers_chart(song)
     else:
@@ -32,6 +39,42 @@ def write_built(folder: Path, *, numbers: bool) -> Path:
     path = folder / ("Lorem Ipsum - #.docx" if numbers else "Lorem Ipsum - G.docx")
     path.write_bytes(to_bytes(built.document))
     return path
+
+
+SAMPLE_MOVES = (
+    ("Dolor sit amet lorem", "G"),
+    ("Ut enim ad minim veniam", "G/B"),
+    ("Duis aute irure dolor in repre", "G/B"),
+    ("Accusantium doloremque lau", "Am"),
+)
+"""The four chords of the Lorem sample source (line lyric, chord) typed inside a word where no
+syllable can start; an import puts each on its word's first letter (spec section 1)."""
+
+
+def _at_word_start(line: Line) -> Line:
+    """Return ``line`` with each chord of :data:`SAMPLE_MOVES` on the first letter of its word."""
+    marks = tuple(
+        ChordMark(line.lyric.rfind(" ", 0, mark.index) + 1, mark.text, mark.annotation)
+        if (line.lyric, mark.text) in SAMPLE_MOVES
+        else mark
+        for mark in line.chords
+    )
+    return replace(line, chords=marks)
+
+
+def sample_after_import(source: Song) -> Song:
+    """Return the Lorem sample source as an import of its chart gives it back.
+
+    Four chords of the source stand inside a word where no syllable can start; the import
+    moves each to the word's first letter (spec section 1), so the song is not quite the source.
+    """
+    body = tuple(
+        replace(item, lines=tuple(_at_word_start(line) for line in item.lines))
+        if isinstance(item, Section)
+        else item
+        for item in source.body
+    )
+    return replace(source, body=body)
 
 
 KEY_CHANGE = """{title: Lorem Mutatio}

@@ -723,6 +723,10 @@ def name_problem(name: str) -> str | None:
     return None
 
 
+class AsNameExistsError(AsNameError):
+    """An ``--as`` name that is already a file in the folder."""
+
+
 def _as_name_problem(name: str, suffix: str) -> str | None:
     """Return why ``name`` cannot be an ``--as`` name ending in ``suffix``, or None."""
     if "/" in name or "\\" in name:
@@ -732,27 +736,27 @@ def _as_name_problem(name: str, suffix: str) -> str | None:
     return name_problem(name)
 
 
-def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
+def check_as_name(name: str, *, folder: Path, suffix: str, allow_existing: bool = False) -> Path:
     """Return the path ``--as <name>`` names in ``folder``, or refuse the name.
 
     The name must be a bare file name (no folder), end in ``suffix`` (``.docx`` for
     ``build``, ``.cho`` for ``import``; letter case ignored), be a name Windows can hold
-    unchanged, and not exist in ``folder``. ``--as`` never replaces a file, with or without
-    ``--overwrite``.
+    unchanged, and not exist in ``folder``. ``--as`` never replaces a file on its own: a caller
+    that judges an existing file itself (``build --overwrite`` for a sheet it wrote) passes
+    ``allow_existing`` and takes over that judging.
 
     Raises:
-        AsNameError: the name is refused; the message starts ``--as`` and says why.
+        AsNameExistsError: the name exists; the message says so and no more, for the caller to
+            add what it does about it.
+        AsNameError: the name is refused for another reason; the message starts ``--as``.
 
     """
     problem = _as_name_problem(name, suffix)
     if problem is not None:
         raise AsNameError(f"--as {name!r}: {problem}")
     target = folder / name
-    if target.exists():
-        raise AsNameError(
-            f"--as {name!r}: {name} already exists in {folder.name}; --as never replaces a "
-            "file, even with --overwrite"
-        )
+    if target.exists() and not allow_existing:
+        raise AsNameExistsError(f"--as {name!r}: {name} already exists in {folder.name}")
     return target
 
 
@@ -874,6 +878,9 @@ def record_written(target: Path, data: bytes) -> None:
     The record is the tool's own file and is rewritten freely (spec section 7.2 covers the
     user's files, not this one). It is written under a temporary name and renamed.
 
+    An entry for the same name in another letter case (the same file on Windows, where a
+    replace gives the file its new spelling) is dropped, so the record has one entry per file.
+
     A record that exists but cannot be read is not overwritten, so one unreadable moment does
     not lose the entries of the other files; a record that holds no valid JSON object is
     replaced.
@@ -888,6 +895,9 @@ def record_written(target: Path, data: bytes) -> None:
         record = _load_record(target)
     except OSError as error:
         raise WriteError(_record_not_saved(path, error)) from error
+    # An entry for the same name in another letter case is the same file on Windows: keep one.
+    wanted = os.path.normcase(target.name)
+    record = {name: digest for name, digest in record.items() if os.path.normcase(name) != wanted}
     record[target.name] = hashlib.sha256(data).hexdigest()
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
     try:
@@ -903,6 +913,16 @@ def record_written(target: Path, data: bytes) -> None:
     except BaseException:
         _remove_quietly(temporary)
         raise
+
+
+def is_recorded(target: Path) -> bool:
+    """Whether the record beside ``target`` has an entry for its name, as the OS compares names.
+
+    The file itself is not read, so a file that was deleted still counts. A record that cannot
+    be read has no entries.
+    """
+    wanted = os.path.normcase(target.name)
+    return any(os.path.normcase(name) == wanted for name in _read_record(target))
 
 
 def judge_written(target: Path) -> Written:

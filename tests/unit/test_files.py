@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import itertools
+import json
 import logging
 import os
 import stat
@@ -2051,6 +2052,30 @@ class TestCheckAsName:
         # Assert
         assert _names(tmp_path) == []
 
+    def test_an_existing_name_is_returned_when_allowed(self, tmp_path: Path) -> None:
+        """When the name exists and allow_existing is set, check_as_name should return its path.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        # Arrange
+        existing = tmp_path / "Lorem Ipsum - G (new).docx"
+        existing.write_bytes(b"lorem ipsum")
+
+        # Act
+        target = check_as_name(existing.name, folder=tmp_path, suffix=".docx", allow_existing=True)
+
+        # Assert
+        assert target == existing
+        assert existing.read_bytes() == b"lorem ipsum"
+
+    def test_a_bad_name_is_refused_even_when_existing_is_allowed(self, tmp_path: Path) -> None:
+        """When allow_existing is set, check_as_name should still refuse a bad name.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        with pytest.raises(AsNameError, match="without a folder"):
+            check_as_name("a/b.docx", folder=tmp_path, suffix=".docx", allow_existing=True)
+
     @pytest.mark.parametrize("name", ["Lorem Ipsum - G (new).docx", "lorem ipsum - g (new).docx"])
     def test_an_existing_name_is_refused(self, tmp_path: Path, name: str) -> None:
         """When the name exists, in any letter case, check_as_name should refuse it.
@@ -2066,7 +2091,8 @@ class TestCheckAsName:
             check_as_name(name, folder=tmp_path, suffix=".docx")
 
         # Assert
-        assert "even with --overwrite" in str(caught.value)
+        assert str(caught.value) == (f"--as {name!r}: {name} already exists in {tmp_path.name}")
+        assert "even with --overwrite" not in str(caught.value)
         assert existing.read_bytes() == b"lorem ipsum"
 
 
@@ -2231,3 +2257,40 @@ class TestProposedName:
 
         # Assert
         assert check_as_name(proposed, folder=tmp_path, suffix=".docx") == tmp_path / proposed
+
+
+class TestRecordWrittenInAnotherLetterCase:
+    """Tests of :func:`songsheets.files.record_written` for a name in another letter case."""
+
+    @pytest.mark.skipif(os.name != "nt", reason="letter case is ignored on Windows only")
+    def test_an_entry_in_another_letter_case_is_replaced_not_kept(self, tmp_path: Path) -> None:
+        """When the name is recorded in another letter case, the new spelling should replace it.
+
+        Function under test: :func:`songsheets.files.record_written`
+        """
+        # Arrange
+        (tmp_path / "Lorem Ipsum - G.docx").write_bytes(b"lorem")
+        files.record_written(tmp_path / "Lorem Ipsum - G.docx", b"lorem")
+        other = tmp_path / "LOREM IPSUM - g.DOCX"
+
+        # Act
+        files.record_written(other, b"ipsum")
+
+        # Assert
+        record = json.loads((tmp_path / BACKUPS_FOLDER / files.RECORD_NAME).read_text("utf-8"))
+        assert list(record) == ["LOREM IPSUM - g.DOCX"]
+
+    def test_an_entry_of_another_name_is_kept(self, tmp_path: Path) -> None:
+        """When another file is recorded, recording this one should keep that entry.
+
+        Function under test: :func:`songsheets.files.record_written`
+        """
+        # Arrange
+        files.record_written(tmp_path / "Lorem Ipsum - A.docx", b"lorem")
+
+        # Act
+        files.record_written(tmp_path / "Lorem Ipsum - G.docx", b"ipsum")
+
+        # Assert
+        record = json.loads((tmp_path / BACKUPS_FOLDER / files.RECORD_NAME).read_text("utf-8"))
+        assert sorted(record) == ["Lorem Ipsum - A.docx", "Lorem Ipsum - G.docx"]

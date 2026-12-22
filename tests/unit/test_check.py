@@ -37,6 +37,7 @@ from songsheets.check import (
     is_chord_only,
     is_label,
     is_ppt_lyrics_name,
+    is_public_domain,
     kind_from_name,
     kind_from_path,
     label_breaks,
@@ -1153,6 +1154,32 @@ class TestIsLabel:
         """
         # Act & Assert
         assert is_label(text) is expected
+
+
+class TestIsPublicDomain:
+    """Tests of :func:`songsheets.check.is_public_domain`."""
+
+    @pytest.mark.parametrize(
+        ("credit", "expected"),
+        [
+            ("Public Domain", True),
+            ("public domain", True),
+            ("Lorem/Ipsum: Public Domain", True),
+            ("Lorem & Ipsum: Public Domain", True),
+            ("  Public Domain", True),
+            ("0000 Lorem Ipsum Publishing", False),
+            ("Public Domainlorem", False),
+            ("Lorem: Dolor: Public Domain", False),
+            ("", False),
+        ],
+    )
+    def test_credits(self, credit: str, expected: bool) -> None:
+        """When a copyright text is read, is_public_domain should accept a public domain credit.
+
+        Function under test: :func:`songsheets.check.is_public_domain`
+        """
+        # Act & Assert
+        assert is_public_domain(credit) is expected
 
 
 class TestLabelBreaks:

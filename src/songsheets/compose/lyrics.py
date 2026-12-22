@@ -2,8 +2,16 @@
 
 from songsheets.chordpro import LineKind, Song
 from songsheets.compose.header import closing_lines, missing_notes, page_setup, title_lines
+from songsheets.compose.join import join_notes, joined_for_lyrics
 from songsheets.compose.model import Built, ComposeError, FolderChart
-from songsheets.compose.roadmap import Block, Marker, congregation_order, slide_order
+from songsheets.compose.roadmap import (
+    Block,
+    Marker,
+    congregation_order,
+    doubled_note,
+    named_groups,
+    slide_order,
+)
 from songsheets.compose.sections import (
     dropped_notes,
     lyric_words,
@@ -41,6 +49,11 @@ def slide_lyrics(
     A combined file passes ``with_license=False``: its license number is in the page footer
     (rules 1.5 item 4).
 
+    A verse written in two parts, the second under a new ``{key}``, is printed as one, with a
+    note (:func:`~songsheets.compose.join.join_notes`); a verse the road map never names has
+    no slide, and only that is noted. A skip that leaves a chorus twice running in the road
+    map is noted too (:func:`~songsheets.compose.roadmap.doubled_note`).
+
     Raises:
         ComposeError: no title, a ``skip`` name that matches nothing, two sections with one
             label and different words, a road map token that names no section, no words, or a
@@ -52,6 +65,11 @@ def slide_lyrics(
     _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    notes.extend(join_notes(song, skipped, named=named_groups(song, skipped)))
+    song, skipped = joined_for_lyrics(song, skipped)
+    doubled = doubled_note(song, skipped)
+    if doubled is not None:
+        notes.append(doubled)
     items = slide_order(song, skipped, folder_charts, notes)
     lines = title_lines(song, sheet, authors_break_italic=True)
     lines.append(spacer(sheet))
@@ -74,7 +92,8 @@ def congregation_lyrics(
     """Build the congregation lyrics sheet: each section with words once (rules 3.2).
 
     In the order each is first sung, with no bold (the chorus is set like a verse, rules 3.2
-    rule 2), no slides and no repeat markers.
+    rule 2), no slides and no repeat markers. A verse written in two parts is printed as one,
+    with a note (:func:`~songsheets.compose.join.join_notes`).
 
     Raises:
         ComposeError: as :func:`slide_lyrics`.
@@ -85,6 +104,8 @@ def congregation_lyrics(
     _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    notes.extend(join_notes(song, skipped))
+    song, skipped = joined_for_lyrics(song, skipped)
     blocks = congregation_order(song, skipped, folder_charts, notes)
     lines = title_lines(song, sheet, authors_break_italic=False)
     lines.append(spacer(sheet))

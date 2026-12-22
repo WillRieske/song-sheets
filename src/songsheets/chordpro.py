@@ -255,6 +255,16 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
 _DIRECTIVE_WORDS = ("verse", "chorus", "bridge")
 _DEFAULT_LABELS = {"verse": "Verse", "chorus": "Chorus", "bridge": "Bridge"}
 _FIRST_WORD = re.compile(r"[A-Za-z]+")
+
+
+def default_label(kind: SectionKind) -> str | None:
+    """Return the label a bare ``{start_of_<kind>}`` gets, or None for a kind with none.
+
+    A reading always has a written label.
+    """
+    return _DEFAULT_LABELS.get(kind.value)
+
+
 _LABEL = re.compile(r'label\s*=\s*(?:"([^"]*)"|(\S.*))')
 
 
@@ -305,9 +315,13 @@ class _Parser:
         self.open: _Open | None = None
         self.pending_key: tuple[str, int] | None = None
         self.field_lines: dict[str, int] = {}
+        self.extra_lines: list[int] = []
+        self.first_body: int | None = None
+        self.current = 0
 
     def feed(self, number: int, raw: str) -> None:
         """Read line ``number`` (counted from 1)."""
+        self.current = number
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             return
@@ -331,6 +345,8 @@ class _Parser:
 
     def _add_line(self, line: Line) -> None:
         """Put a line in the open section, or in the body when none is open."""
+        if self.first_body is None:
+            self.first_body = self.current
         if self.open is not None:
             self.open.lines.append(line)
         else:
@@ -360,6 +376,8 @@ class _Parser:
 
     def _start(self, number: int, word: str, value: str) -> None:
         """Open a section."""
+        if self.first_body is None:
+            self.first_body = number
         if self.open is not None:
             raise ChordProError(
                 f"line {number}: {{start_of_{self.open.word}}} on line {self.open.start} "
@@ -422,6 +440,7 @@ class _Parser:
             raise ChordProError(f"line {number}: {{{shown}}} is not allowed inside a section")
         elif field is None:
             self.extras.append(Extra(text=stripped, position=len(self.body)))
+            self.extra_lines.append(number)
         elif field in self.fields:
             raise ChordProError(f"line {number}: {{{shown}}} appears twice")
         else:
@@ -538,6 +557,26 @@ def _replace_directive(content: str, directive: str) -> str:
     return content[:start] + directive + rest[len(old) :]
 
 
+def _put_line(pairs: list[list[str]], index: int, directive: str) -> str:
+    """Return the text of ``pairs`` with a ``directive`` line inserted as line ``index + 1``.
+
+    The new line takes the file's first line ending, or LF. When it goes first, byte order marks
+    at the start of the file stay its first characters. ``pairs`` is changed.
+    """
+    ending = next((pair[1] for pair in pairs if pair[1]), "\n")
+    new = [directive, ending]
+    if index > 0:
+        if pairs[index - 1][1] == "":
+            pairs[index - 1][1] = ending
+    else:
+        first = pairs[0][0]
+        marks = len(first) - len(first.lstrip(_BOM))
+        pairs[0][0] = first[marks:]
+        new[0] = _BOM * marks + new[0]
+    pairs.insert(index, new)
+    return "".join(content + end for content, end in pairs)
+
+
 def _insert_line(text: str, field: str, value: str) -> str:
     """Return ``text`` with ``field``'s header line added where spec rule 5 puts it.
 
@@ -550,21 +589,8 @@ def _insert_line(text: str, field: str, value: str) -> str:
     earlier = [name for name in _HOUSE_ORDER[:place] if name in lines]
     later = [name for name in _HOUSE_ORDER[place + 1 :] if name in lines]
     pairs = _split_lines(text)
-    ending = next((pair[1] for pair in pairs if pair[1]), "\n")
-    new = [_header_directive(field, value), ending]
-    if earlier:
-        index = lines[earlier[-1]]
-        if pairs[index - 1][1] == "":
-            pairs[index - 1][1] = ending
-    else:
-        index = lines[later[0]] - 1 if later else 0
-        if index == 0:
-            first = pairs[0][0]
-            marks = len(first) - len(first.lstrip(_BOM))
-            pairs[0][0] = first[marks:]
-            new[0] = _BOM * marks + new[0]
-    pairs.insert(index, new)
-    return "".join(content + end for content, end in pairs)
+    index = lines[earlier[-1]] if earlier else (lines[later[0]] - 1 if later else 0)
+    return _put_line(pairs, index, _header_directive(field, value))
 
 
 def set_header(text: str, changes: Mapping[str, str], *, add_missing: bool) -> HeaderEdit:
@@ -617,6 +643,121 @@ def set_header(text: str, changes: Mapping[str, str], *, add_missing: bool) -> H
         raise ChordProError("the header edit would change more than the fields named")
     return HeaderEdit(
         text=new_text, changed=tuple(changed), added=tuple(to_add), missing=tuple(missing)
+    )
+
+
+_HYMNAL_LINE = re.compile(r"^\{\s*meta\s*:\s*hymnal(?:\s+([^}]*?))?\s*\}$", re.IGNORECASE)
+
+
+def parse_hymnal_line(text: str) -> tuple[str, str] | None:
+    """Return ``(code, number)`` of a ``{meta: hymnal CODE number}`` line, or None for any other.
+
+    The directive name is found in any letter case and the line's surrounding spaces are
+    ignored. This is the one reader of such lines: ``set_hymnal`` and
+    ``songsheets.service.hymnal.song_number`` both use it. The number is returned as written:
+    the caller checks that it is a whole number.
+
+    Raises:
+        ChordProError: The line is a hymnal line but not ``hymnal <code> <number>``.
+
+    """
+    match = _HYMNAL_LINE.match(text.strip())
+    if match is None:
+        return None
+    parts = (match.group(1) or "").split()
+    if len(parts) != 2:
+        raise ChordProError(f"{text.strip()}: write it as {{meta: hymnal CODE number}}")
+    return parts[0], parts[1]
+
+
+def _hymnal_lines(text: str) -> list[tuple[int, str, str]]:
+    """Return ``(line number, code, number)`` of each ``{meta: hymnal ...}`` line, in file order.
+
+    These are the lines ``read`` keeps as unknown directives outside a section, in any letter
+    case, as ``songsheets.service.hymnal.song_number`` finds them. A ``#`` line is not one.
+
+    Raises:
+        ChordProError: A hymnal line is not ``hymnal <code> <number>``.
+
+    """
+    parser = _parse(text)
+    parser.finish()  # called for its checks only
+    found: list[tuple[int, str, str]] = []
+    for extra, number in zip(parser.extras, parser.extra_lines, strict=True):
+        try:
+            entry = parse_hymnal_line(extra.text)
+        except ChordProError as error:
+            raise ChordProError(f"line {number}: {error}") from error
+        if entry is not None:
+            found.append((number, *entry))
+    return found
+
+
+def _without_hymnal(song: Song, code: str) -> Song:
+    """Return ``song`` without the extras that are hymnal lines of ``code``."""
+    kept = []
+    for extra in song.extras:
+        match = _HYMNAL_LINE.match(extra.text.strip())
+        first = ((match.group(1) or "").split() or [""])[0] if match else None
+        if first is None or first.upper() != code.upper():
+            kept.append(extra)
+    return dataclasses.replace(song, extras=tuple(kept))
+
+
+def set_hymnal(text: str, code: str, number: str, *, add_missing: bool) -> HeaderEdit:
+    """Set a song's number in one hymnal, changing nothing else.
+
+    ``code`` (letters and digits, already checked) and ``number`` (digits) are written as
+    ``{meta: hymnal CODE number}``. The line of that code, in any letter case, is rewritten,
+    keeping what comes before its ``{``, any spaces after its ``}`` and its line ending; one that
+    already holds ``number`` is left as written. Other hymnals' lines are kept. With no line for
+    the code, one is added when ``add_missing`` is true, after the last header or hymnal line
+    that stands before the first section (taking the file's first line ending, or LF; first in
+    the file when there is none) and reported as missing otherwise. The field is named
+    ``hymnal`` in the result.
+
+    Raises:
+        ChordProError: ``text`` is not a song source, a hymnal line is not ``hymnal <code>
+            <number>``, two lines are for ``code``, the number on the line for ``code`` is not a
+            whole number, or the new text would not read as the same song with only that line
+            changed.
+
+    """
+    before = read(text)
+    lines = _hymnal_lines(text)
+    own = [(line, old) for line, name, old in lines if name.upper() == code.upper()]
+    if len(own) > 1:
+        raise ChordProError(f"a second {{meta: hymnal ...}} line for {code.upper()}")
+    directive = _directive_text("meta", f"hymnal {code} {number}")
+    pairs = _split_lines(text)
+    changed = added = False
+    if own:
+        line, old = own[0]
+        if not (old.isascii() and old.isdigit()):
+            raise ChordProError(f"{{meta: hymnal {code} {old}}}: the number must be a whole number")
+        if old != number:
+            pairs[line - 1][0] = _replace_directive(pairs[line - 1][0], directive)
+            changed = True
+        new_text = "".join(content + end for content, end in pairs)
+    elif add_missing:
+        end = _parse(text).first_body or len(pairs) + 1
+        stands = [*header_lines(text).values(), *(line for line, _, _ in lines)]
+        last = max((line for line in stands if line < end), default=0)
+        new_text = _put_line(pairs, last, directive)
+        added = True
+    else:
+        return HeaderEdit(text=text, changed=(), added=(), missing=("hymnal",))
+    after = read(new_text)
+    ours = [(c, n) for _, c, n in _hymnal_lines(new_text) if c.upper() == code.upper()]
+    if _without_hymnal(after, code) != _without_hymnal(before, code) or [n for _, n in ours] != [
+        number
+    ]:
+        raise ChordProError("the hymnal edit would change more than the hymnal line")
+    return HeaderEdit(
+        text=new_text,
+        changed=("hymnal",) if changed else (),
+        added=("hymnal",) if added else (),
+        missing=(),
     )
 
 

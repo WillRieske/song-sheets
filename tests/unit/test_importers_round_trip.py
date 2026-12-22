@@ -11,13 +11,15 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from songsheets import chordpro, compose
-from songsheets.chordpro import LineKind, Section, Song
+from songsheets.chordpro import LineKind, Section, Song, write
 from songsheets.docx_io import from_bytes, to_bytes
 from songsheets.importers import ImportOptions, import_word
-from songsheets.importers.lines import TAB_MARKER
+from songsheets.importers.lines import TAB_MARKER, text_lines
+from songsheets.importers.marks import Spelling, pair_line
+from songsheets.importers.result import NoteList
 from tests.compose_helpers import LICENSE, with_format
 from tests.docx_helpers import FIXTURES
-from tests.import_helpers import KEY_CHANGE
+from tests.import_helpers import KEY_CHANGE, sample_after_import
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -59,14 +61,21 @@ def lyric_lines(song: Song) -> list[chordpro.Line]:
     ]
 
 
-def check_round_trip(source: Song, *, numbers: bool) -> None:
-    """Assert the three promises of a build, an import and a second build of ``source``."""
+def check_round_trip(source: Song, *, numbers: bool, expected: Song | None = None) -> None:
+    """Assert the three promises of a build, an import and a second build of ``source``.
+
+    ``expected`` is the song the import should give when it differs from ``source``: one whose
+    chords stand where no syllable can start is corrected on import (spec section 1), so the
+    second build matches a build of ``expected``, not of ``source``.
+    """
     first = build(source, numbers=numbers)
     song = imported(first, numbers=numbers)
     second = build(song, numbers=numbers)
+    kept = source if expected is None else expected
+    reference = first if expected is None else build(kept, numbers=numbers)
 
-    assert with_format(second.document) == with_format(first.document)
-    assert lyric_lines(song) == lyric_lines(source)
+    assert with_format(second.document) == with_format(reference.document)
+    assert lyric_lines(song) == lyric_lines(kept)
     assert imported(second, numbers=numbers) == song
 
 
@@ -83,7 +92,7 @@ class TestSampleSource:
         source = chordpro.read(SOURCE.read_text(encoding="utf-8"))
 
         # Act & Assert
-        check_round_trip(source, numbers=numbers)
+        check_round_trip(source, numbers=numbers, expected=sample_after_import(source))
 
 
 class TestKeyChangeSource:
@@ -99,6 +108,36 @@ class TestKeyChangeSource:
 
         # Act & Assert
         check_round_trip(source, numbers=False)
+
+
+class TestChordOverTheEndOfTheLastWord:
+    """Round trip of a bar and a chord typed over the end of a line's last word."""
+
+    def test_the_built_lyric_line_holds_the_word_whole(self) -> None:
+        """When a bar and a chord end a line, the build should not cut the word with a hyphen.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line, lyric_line = text_lines("        | G\nlorem ipsum")
+        line = pair_line(chord_line, lyric_line, Spelling(numbers=False, key="G"), NoteList(), "x")
+        body = write(Song(body=(line,))).strip()
+        text = "\n".join((*HEADER, "{start_of_verse: Verse 1}", body, "{end_of_verse}"))
+        song = chordpro.read(text)
+
+        # Act
+        built = build(song, numbers=False)
+
+        # Assert
+        lines = [
+            "".join(run.text for run in docx_line.runs)
+            for paragraph in built.document.paragraphs
+            for docx_line in paragraph.lines
+        ]
+        lyric_texts = [text for text in lines if "ipsum" in text]
+        assert len(lyric_texts) == 1
+        assert " - " not in lyric_texts[0]
+        assert lyric_texts[0].startswith("lorem ipsum")
 
 
 WORDS = ("Lorem", "ipsum", "dolor", "sit", "amet")

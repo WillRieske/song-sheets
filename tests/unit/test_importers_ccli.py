@@ -2,7 +2,7 @@
 
 import pytest
 
-from songsheets.importers.ccli import CcliLine, read_ccli_line
+from songsheets.importers.ccli import CcliLine, credits_authors, read_ccli_line
 
 SIGN = chr(0xA9)
 
@@ -95,3 +95,36 @@ class TestReadCcliLine:
 
         # Assert
         assert found is None
+
+
+class TestAuthorsOfCredits:
+    """Tests of :func:`songsheets.importers.ccli.credits_authors`."""
+
+    def test_a_name_line_is_the_authors(self) -> None:
+        """When a credits line is a plain name, credits_authors should return it trimmed.
+
+        Function under test: :func:`songsheets.importers.ccli.credits_authors`
+        """
+        assert credits_authors("  Lorem Ipsum, Dolor Sit ") == "Lorem Ipsum, Dolor Sit"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Used by permission",
+            "Lorem used with permission",
+            "For use at Lorem Ipsum only",
+            "Lorem Ipsum License # 00000",
+            "CCLI Licence 00000",
+            "Lorem Ipsum licensed to Dolor",
+            "Lorem Ipsum licenced",
+            "Lorem Ipsum 1234567",
+            "Lorem Ipsum #00000",
+            "",
+        ],
+    )
+    def test_a_line_about_use_or_a_license_is_not_the_authors(self, text: str) -> None:
+        """When a credits line speaks of use, permission or a license, it should give None.
+
+        Function under test: :func:`songsheets.importers.ccli.credits_authors`
+        """
+        assert credits_authors(text) is None

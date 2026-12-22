@@ -7,6 +7,7 @@ from songsheets.compose.chordline import (
     Spelling,
     chords_only_line,
     cue_line,
+    holds_brackets,
     lyric_lines,
     note_line,
 )
@@ -19,14 +20,15 @@ from songsheets.compose.header import (
     with_cues,
     with_hymnal,
 )
-from songsheets.compose.model import Built, ComposeError, PacketOptions
-from songsheets.compose.roadmap import kept_roadmap
+from songsheets.compose.model import Built, ComposeError, PacketOptions, outside_the_sections
+from songsheets.compose.roadmap import doubled_note, kept_roadmap
 from songsheets.compose.sections import (
     dropped_notes,
     has_chords,
     section_names,
     sections,
     skipped_sections,
+    source_keys,
 )
 from songsheets.compose.text import check_text, cue_runs, is_blank, line_of, present, spacer
 from songsheets.docx_io import Document, Line, Paragraph, Run
@@ -106,62 +108,40 @@ def chart_keys(song: Song, keys: tuple[str, ...] | None) -> tuple[str, ...]:
     return tuple(key for key in _targets(found, keys) if key is not None)
 
 
-def source_keys(song: Song) -> tuple[str, ...]:
-    """Return the song's key, then each later ``{key}``, every one checked.
+def _targets(
+    found_keys: tuple[str, ...], keys: tuple[str, ...] | None, option: str = "--key"
+) -> tuple[str | None, ...]:
+    """Return the key each source key is written in; None throughout for numbers.
 
-    A later ``{key}`` must change the key: one naming the key already in force (the same
-    pitch, however spelled) has no key-change cue to print, so it is an error (decision 6).
-
-    Raises:
-        ComposeError: no ``{key}``, a key that is not a major key, or a later ``{key}`` naming
-            the key already in force.
-
+    ``option`` is how the caller writes the key option (``--key``, or ``key`` on a service
+    line); a refusal starts with it.
     """
-    keys: list[tuple[str | None, str | None]] = [(None, song.key)]
-    keys += [(section.label, section.key) for section in sections(song) if section.key is not None]
-    checked: list[str] = []
-    for label, key in keys:
-        if key is None:
-            raise ComposeError("the song source has chords but no {key}")
-        try:
-            checked.append(check_key(key))
-        except ChordError as error:
-            raise ComposeError(f"{{key: {key}}}: {error}") from error
-        if label is not None and _PITCH[checked[-1]] == _PITCH[checked[-2]]:
-            raise ComposeError(
-                f"{label}: {{key: {key}}} names the key already in force, so there is no key change"
-            )
-    return tuple(checked)
-
-
-def _targets(found_keys: tuple[str, ...], keys: tuple[str, ...] | None) -> tuple[str | None, ...]:
-    """Return the key each source key is written in; None throughout for numbers."""
     if keys is None:
         return (None,) * len(found_keys)
     try:
         wanted = [check_key(key) for key in keys]
     except ChordError as error:
-        raise ComposeError(f"--key {','.join(keys)}: {error}") from error
+        raise ComposeError(f"{option} {','.join(keys)}: {error}") from error
     if len(wanted) == 2:
         if len(found_keys) != 2:
             raise ComposeError(
-                f"--key {','.join(keys)}: two keys need a song source with two {{key}} "
-                f"directives, and this one has {len(found_keys)}"
+                f"{option} {','.join(keys)}: two keys need a song source with two {{key}} "
+                f"directives, and this one has {len(found_keys)}; give one key instead"
             )
         return tuple(wanted)
     first = found_keys[0]
-    return tuple(_moved(key, first, wanted[0]) for key in found_keys)
+    return tuple(_moved(key, first, wanted[0], option) for key in found_keys)
 
 
-def _moved(key: str, first: str, target: str) -> str:
+def _moved(key: str, first: str, target: str, option: str) -> str:
     """Return ``key`` moved by the distance from ``first`` to ``target``, keeping spelling."""
     root = to_letters(to_numbers(Chord(key), first), target).root
     try:
         return check_key(root)
     except ChordError as error:
         raise ComposeError(
-            f"--key {target}: moving the source's {{key: {key}}} as far gives {root}, "
-            "which is not a key the charts are written in"
+            f"{option} {target}: moving the source's {{key: {key}}} as far gives {root}, "
+            "which is not a key the charts are written in; give another key"
         ) from error
 
 
@@ -233,18 +213,25 @@ def _chart(
     columns: bool,
     sheet: SheetProfile,
     packet: PacketOptions | None = None,
+    option: str = "--key",
 ) -> Built:
-    """Build a numbers chart (``keys`` None) or a keyed chart."""
+    """Build a numbers chart (``keys`` None) or a keyed chart.
+
+    ``option`` is how the caller writes the key option; see :func:`_targets`.
+    """
     if not has_chords(song):
         raise ComposeError(
             "the song source has no chords, so it has no chart; build a lyrics sheet instead"
         )
     found_keys = source_keys(song)
-    targets = _targets(found_keys, keys)
+    targets = _targets(found_keys, keys, option)
     cue_keys = _cue_keys(targets, packet.minor if packet is not None else ())
     skipped = skipped_sections(song, skip)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    doubled = doubled_note(song, skipped)
+    if doubled is not None:
+        notes.append(doubled)
     header = title_lines(song, sheet, authors_break_italic=False)
     if packet is not None and packet.hymnal is not None:
         header = with_hymnal(header, packet.hymnal, sheet)
@@ -288,12 +275,12 @@ WORDS_BEFORE_LABEL = "words before the first section label, printed with no labe
 """The note for a chart whose source has words outside any section (decision 11)."""
 
 
-def _words_after(name: str) -> str:
+def words_after(name: str) -> str:
     """Return the note for words after the last section, ``name`` (decision 11)."""
     return f"words after {name} are printed with no label"
 
 
-def _words_between(before: str, after: str) -> str:
+def words_between(before: str, after: str) -> str:
     """Return the note for words between two sections, named by position (decision 11)."""
     return f"words between {before} and {after} are printed with no label"
 
@@ -336,7 +323,7 @@ def _body(
             index = position
             position += 1
             if between:
-                notes.append(_words_between(names[index - 1], names[index]))
+                notes.append(words_between(names[index - 1], names[index]))
                 between = False
             if item.key is not None:
                 key_number += 1
@@ -364,7 +351,7 @@ def _body(
             elif item.kind is LineKind.LYRIC and item.lyric.strip(" |"):
                 between = True
     if between:
-        notes.append(_words_after(names[position - 1]))
+        notes.append(words_after(names[position - 1]))
     return first, second, lead
 
 
@@ -384,7 +371,7 @@ def _section(
     body = sheet.body_pt
     lines = list(section.lines)
     cues = [] if modulate is None else [modulate]
-    if lines and lines[0].kind is LineKind.COMMENT:
+    if lines and lines[0].kind is LineKind.COMMENT and not holds_brackets(lines[0].text):
         check_text(lines[0].text, f"{name}, line 1")
         cues.append(lines.pop(0).text)
     label = [Run(section.label, body, bold=True)]
@@ -415,7 +402,7 @@ def _loose(
 
     ``number`` counts the lines outside the sections from 1; errors and notes name it.
     """
-    where = f"item {number} outside the sections"
+    where = outside_the_sections(number)
     if line.kind is LineKind.COMMENT:
         return [note_line(line.text, spelling, sheet, labels, where)]
     return _line(line, spelling, sheet, labels, where, notes)
@@ -435,6 +422,8 @@ def _line(
     if line.kind is LineKind.CHORDS_ONLY:
         return [chords_only_line(line, spelling, sheet, where, notes)]
     if line.kind is LineKind.COMMENT:
+        if holds_brackets(line.text):
+            return [note_line(line.text, spelling, sheet, labels, where)]
         check_text(line.text, where)
         return [cue_line(line.text, sheet)]
     notes.append(f"{where}: {line.text} is not printed")

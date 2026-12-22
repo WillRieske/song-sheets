@@ -12,6 +12,9 @@ from songsheets.profile import SheetProfile
 SYMBOL_FONT = "Segoe UI Symbol"
 """The font of the numbers chart's flat sign (rules document 1.3, item 1)."""
 
+BRACKET = re.compile(r"\[([^\]]*)\]")
+"""A bracket in a note, with what it holds in group 1: a chord, as a chart reads it."""
+
 _ORDINAL = re.compile(r"(?<=\d)(?:st|nd|rd|th)\b")
 _FACES = {
     (False, False): Face.REGULAR,

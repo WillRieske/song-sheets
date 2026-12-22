@@ -10,11 +10,13 @@ from pathlib import Path
 import pytest
 
 from songsheets import files
+from songsheets.chordpro import read
 from songsheets.cli import COMMANDS, main
 from songsheets.commands import CommandError
 from songsheets.commands.meta import Details, Edit, plan_edits, read_details, run_meta
 from songsheets.files import lock_path
 from songsheets.profile import SONGS_ENV
+from songsheets.service.hymnal import song_number
 from tests.service_tree import make_songs_tree, write_source
 
 
@@ -45,7 +47,10 @@ class TestReadDetails:
         Function under test: :func:`songsheets.commands.meta.read_details`
         """
         # Act / Assert
-        with pytest.raises(CommandError, match="give at least one of --ccli, --copyright"):
+        with pytest.raises(
+            CommandError,
+            match=r"give at least one of --ccli, --copyright, --composer and --hymnal",
+        ):
             read_details(None, None, None)
 
     @pytest.mark.parametrize("value", ["#1234", "12 34", "CCLI Song # 1234", ""])
@@ -749,3 +754,257 @@ class TestMain:
         assert code == 0
         out = capsys.readouterr().out
         assert out.startswith("changed  Dolor Sit.cho: composer added (backup _backups/")
+
+    def test_the_hymnal_option_sets_the_number_of_that_hymnal(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When run with --hymnal, main should write the hymnal line and print the result.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.setenv(SONGS_ENV, str(songs))
+
+        # Act
+        code = main(["meta", "dolor sit", "--hymnal", "twc 77"])
+
+        # Assert
+        assert code == 0
+        assert "hymnal added" in capsys.readouterr().out
+        text = (songs / "Dolor Sit" / "Dolor Sit.cho").read_text(encoding="utf-8")
+        assert "{meta: hymnal TWC 77}" in text
+        assert song_number(read(text), "TWC") == "77"
+
+
+class TestHymnalOption:
+    """Tests of ``--hymnal`` in :func:`read_details`, :func:`plan_edits` and :func:`run_meta`."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"), [("TWC 77", ("TWC", "77")), ("twc 77", ("TWC", "77"))]
+    )
+    def test_a_code_and_a_number_are_read(self, value: str, expected: tuple[str, str]) -> None:
+        """When --hymnal holds a code and digits, read_details should give the code in capitals.
+
+        Function under test: :func:`songsheets.commands.meta.read_details`
+        """
+        # Act
+        details = read_details(None, None, None, value)
+
+        # Assert
+        assert details.hymnal == expected
+        assert details.changes == {}
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            ("77", "a hymnal code and a number"),
+            ("TWC", "a hymnal code and a number"),
+            ("TWC 77a", "a hymnal code and a number"),
+            ("TWC 7 7", "a hymnal code and a number"),
+            ("none 7", "not a hymnal code"),
+            ("a/b 7", "short word"),
+        ],
+    )
+    def test_a_value_that_is_not_a_code_and_a_number_is_refused(
+        self, value: str, message: str
+    ) -> None:
+        """When --hymnal is not a checked code and digits, read_details should refuse it.
+
+        Function under test: :func:`songsheets.commands.meta.read_details`
+        """
+        # Act / Assert
+        with pytest.raises(CommandError, match=message):
+            read_details(None, None, None, value)
+
+    def test_hymnal_counts_as_an_option(self) -> None:
+        """When only --hymnal is given, read_details should not ask for another option.
+
+        Function under test: :func:`songsheets.commands.meta.read_details`
+        """
+        # Act
+        details = read_details(None, None, None, "TWC 1")
+
+        # Assert
+        assert details.fields == ("hymnal",)
+
+    def test_a_run_with_hymnal_alone_adds_the_line_to_the_source(self, songs: Path) -> None:
+        """When only a hymnal is given, plan_edits should still edit the source.
+
+        Function under test: :func:`songsheets.commands.meta.plan_edits`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "Dolor Sit.cho", "{title: Dolor Sit}\n")
+
+        # Act
+        [edit] = plan_edits(folder, {}, None, ("TWC", "77"))
+
+        # Assert
+        assert edit.new == b"{title: Dolor Sit}\n{meta: hymnal TWC 77}\n"
+
+    def test_ccli_and_hymnal_in_one_run_make_one_backup(self, songs: Path) -> None:
+        """When --ccli and --hymnal are both given, run_meta should write once, after one backup.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        source = write_text(folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: hymnal TWC 7}\n")
+
+        # Act
+        code, said, _ = run(songs, read_details("5", None, None, "twc 77"))
+
+        # Assert
+        assert code == 0
+        assert source.read_bytes() == b"{title: Dolor}\n{meta: ccli 5}\n{meta: hymnal TWC 77}\n"
+        [backup] = backups(folder)
+        assert said == [
+            f"changed  Dolor Sit.cho: ccli added, hymnal changed (backup _backups/{backup})"
+        ]
+
+    def test_an_arrangement_with_the_line_changes_and_one_without_is_left(
+        self, songs: Path
+    ) -> None:
+        """When arrangements differ in holding the line, run_meta should change only the holder.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        holder = write_text(
+            folder / "blues.cho", "{title: Dolor}\n{x_arrangement: blues}\n{meta: hymnal TWC 7}\n"
+        )
+        bare = write_text(folder / "jazz.cho", "{title: Dolor}\n{x_arrangement: jazz}\n")
+
+        # Act
+        code, said, _ = run(songs, read_details(None, None, None, "TWC 77"))
+
+        # Assert
+        assert code == 0
+        assert holder.read_bytes().endswith(b"{meta: hymnal TWC 77}\n")
+        assert bare.read_bytes() == b"{title: Dolor}\n{x_arrangement: jazz}\n"
+        assert "left     jazz.cho: holds none of hymnal" in said
+
+    def test_the_result_is_read_by_song_number(self, songs: Path) -> None:
+        """When the hymnal is set, song_number should read the number back.
+
+        Function under test: :func:`songsheets.service.hymnal.song_number`
+        """
+        # Arrange
+        source = songs / "Dolor Sit" / "Dolor Sit.cho"
+
+        # Act
+        run(songs, read_details(None, None, None, "TWC 77"))
+
+        # Assert
+        assert song_number(read(source.read_text(encoding="utf-8")), "TWC") == "77"
+
+    def test_a_refused_file_means_nothing_is_written(self, songs: Path) -> None:
+        """When an arrangement has two lines for the code, run_meta should write nothing.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        source = folder / "Dolor Sit.cho"
+        old = source.read_bytes()
+        write_text(
+            folder / "blues.cho",
+            "{title: Dolor}\n{x_arrangement: blues}\n{meta: hymnal TWC 7}\n{meta: hymnal TWC 8}\n",
+        )
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"blues\.cho: a second"):
+            run(songs, read_details(None, None, None, "TWC 77"))
+        assert source.read_bytes() == old
+        assert backups(folder) == []
+
+    def test_hymnal_with_arrangement_changes_only_that_file(self, songs: Path) -> None:
+        """When --hymnal and --arrangement are given, plan_edits should add the line there only.
+
+        Function under test: :func:`songsheets.commands.meta.plan_edits`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(folder / "blues.cho", "{title: Dolor}\n{x_arrangement: blues}\n")
+
+        # Act
+        edits = plan_edits(folder, {}, "blues", ("TWC", "77"))
+
+        # Assert
+        [edit] = edits
+        assert edit.new == b"{title: Dolor}\n{x_arrangement: blues}\n{meta: hymnal TWC 77}\n"
+
+    def test_changed_and_missing_fields_of_both_halves_are_reported(self, songs: Path) -> None:
+        """When ccli changes and hymnal is added or missing, plan_edits should report each.
+
+        Function under test: :func:`songsheets.commands.meta.plan_edits`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(
+            folder / "Dolor Sit.cho", "{title: Dolor}\n{meta: ccli 1}\n{meta: hymnal TWC 7}\n"
+        )
+        write_text(folder / "blues.cho", "{title: Dolor}\n{x_arrangement: blues}\n{meta: ccli 5}\n")
+
+        # Act
+        source, blues = plan_edits(folder, {"ccli": "5"}, None, ("TWC", "77"))
+
+        # Assert
+        assert source.result is not None
+        assert source.result.changed == ("ccli", "hymnal")
+        assert blues.result is not None
+        assert blues.result.missing == ("hymnal",)
+
+    def test_an_arrangement_that_holds_the_same_number_is_the_same(self, songs: Path) -> None:
+        """When an arrangement already holds the hymnal number, run_meta should say it is the same.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        write_text(
+            folder / "blues.cho",
+            "{title: Dolor}\n{x_arrangement: blues}\n{meta: hymnal TWC 77}\n",
+        )
+
+        # Act
+        _, said, _ = run(songs, read_details(None, None, None, "TWC 77"))
+
+        # Assert
+        assert "same     blues.cho" in said
+
+    def test_a_refusal_in_the_ccli_half_writes_nothing(self, songs: Path) -> None:
+        """When a file is refused, run_meta should write nothing, though --hymnal is good.
+
+        Function under test: :func:`songsheets.commands.meta.run_meta`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+        source = folder / "Dolor Sit.cho"
+        old = source.read_bytes()
+        write_text(
+            folder / "blues.cho",
+            "{title: Dolor}\n{x_arrangement: blues}\n{meta: ccli 1}\n{meta: ccli 2}\n",
+        )
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"blues\.cho"):
+            run(songs, read_details("5", None, None, "TWC 77"))
+        assert source.read_bytes() == old
+        assert backups(folder) == []
+
+    def test_added_fields_of_both_halves_are_reported(self, songs: Path) -> None:
+        """When ccli and hymnal are both new to the source, plan_edits should report both added.
+
+        Function under test: :func:`songsheets.commands.meta.plan_edits`
+        """
+        # Arrange
+        folder = songs / "Dolor Sit"
+
+        # Act
+        [edit] = plan_edits(folder, {"ccli": "5"}, None, ("TWC", "77"))
+
+        # Assert
+        assert edit.result is not None
+        assert edit.result.added == ("ccli", "hymnal")

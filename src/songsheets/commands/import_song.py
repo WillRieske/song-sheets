@@ -129,8 +129,70 @@ def _same_name_entries(folder: Path, name: str) -> list[Path]:
         raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
 
 
+def _found_path(path: Path, songs_root: Path) -> Path | None:
+    """Return ``path`` where the command runs, else under the Songs folder, else ``None``.
+
+    A full path is looked for once.
+
+    Raises:
+        OSError: the operating system cannot say whether a path exists.
+
+    """
+    if path.exists():
+        return path
+    if path.is_absolute():
+        return None
+    inside = songs_root / path
+    return inside if inside.exists() else None
+
+
+def _missing(path: Path, option: str) -> CommandError:
+    """Return the refusal for a file found nowhere; a relative path was tried in two places."""
+    where = "" if path.is_absolute() else ", here or in the Songs folder"
+    return CommandError(f"{option}{path}: no such file{where}")
+
+
+def located(path: Path, songs_root: Path, *, option: str = "") -> Path:
+    """Return the path of a file named on the command line.
+
+    A relative path is looked for where the command runs, then in the Songs folder. ``option``
+    is the text before the path in a refusal (``--words ``).
+
+    Raises:
+        CommandError: neither place has the file, or the operating system cannot say.
+
+    """
+    try:
+        found = _found_path(path, songs_root)
+    except OSError as error:
+        raise CommandError(f"{path}: cannot be read: {why(error)}") from error
+    if found is None:
+        raise _missing(path, option)
+    return found
+
+
+def located_request(request: Request, songs_root: Path) -> Request:
+    """Return ``request`` with its file and ``--words`` file located (see :func:`located`).
+
+    A ``--words`` file found nowhere is left as given; :func:`find_place` refuses it after the
+    file's own checks.
+
+    Raises:
+        CommandError: the file is found in neither place.
+
+    """
+    words = request.words
+    if words is not None:
+        with contextlib.suppress(CommandError):
+            words = located(words, songs_root, option="--words ")
+    return replace(request, file=located(request.file, songs_root), words=words)
+
+
 def find_place(request: Request, songs_root: Path) -> Place:
-    """Check the file, the ``--words`` file and the target, reading no file's contents.
+    """Check the file, the ``--words`` file and the target of a located request.
+
+    ``request`` comes from :func:`located_request`, so a relative file is already found in the
+    Songs folder. No file's contents are read.
 
     Raises:
         CommandError: any refusal of spec section 1, steps 2 to 4; the message names the
@@ -139,8 +201,6 @@ def find_place(request: Request, songs_root: Path) -> Place:
     """
     file = request.file
     try:
-        if not file.exists():
-            raise CommandError(f"{file}: no such file")
         if not file.is_file():
             raise CommandError(f"{file}: not a file")
     except OSError as error:
@@ -152,7 +212,7 @@ def find_place(request: Request, songs_root: Path) -> Place:
     if words is not None:
         try:
             if not words.exists():
-                raise CommandError(f"--words {words}: no such file")
+                raise _missing(words, "--words ")
             if not words.is_file():
                 raise CommandError(f"--words {words}: not a file")
         except OSError as error:
@@ -183,6 +243,8 @@ def find_place(request: Request, songs_root: Path) -> Place:
         )
     try:
         target = files.check_as_name(request.as_name, folder=folder, suffix=_SOURCE_SUFFIX)
+    except files.AsNameExistsError as error:
+        raise CommandError(f"{error}; import never replaces a source or file") from error
     except files.AsNameError as error:
         raise CommandError(str(error)) from error
     return Place(folder, target, entry)
@@ -476,6 +538,7 @@ def run_import(
         CommandError: a refusal of spec section 1; nothing is written.
 
     """
+    request = located_request(request, songs_root)
     place = find_place(request, songs_root)
     folder = place.folder
     skipped: list[str] = []
@@ -489,6 +552,7 @@ def run_import(
             numbers_key=key_chart[0] if key_chart else None,
             ccli_license=license_number,
             sheet_kind=hint,
+            song_name=place.name,
         )
         read = _read(request.file, options, to_docx, stack)
         lines = [f"{place.entry.relative_to(songs_root).as_posix()}/"]
@@ -556,13 +620,19 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         "file",
         metavar="<file>",
         type=Path,
-        help="the chart, lyrics sheet or text file to read, in its song folder",
+        help=(
+            "the chart, lyrics sheet or text file to read, in its song folder; a relative "
+            "path is looked for here, then in the Songs folder"
+        ),
     )
     parser.add_argument(
         "--words",
         metavar="<lyrics.docx>",
         type=Path,
-        help="take the words from this lyrics sheet and the chords from <file>",
+        help=(
+            "take the words from this lyrics sheet and the chords from <file>; a relative "
+            "path is looked for here, then in the Songs folder"
+        ),
     )
     parser.add_argument(
         "--as",

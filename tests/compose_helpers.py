@@ -12,14 +12,22 @@ from songsheets.docx_io import Document, Line
 from songsheets.service.model import SongEntry
 
 __all__ = [
+    "CHORUS_AFTER",
+    "JOIN_NOTE",
     "LICENSE",
+    "THIRD_PART",
     "all_lines",
+    "bridge",
     "chord_starts",
+    "chorus",
     "entry",
     "license_words_in",
+    "section",
     "song_of",
+    "split_verse",
     "text_of",
     "texts",
+    "verse",
     "with_format",
 ]
 
@@ -27,9 +35,67 @@ LICENSE = "00000"
 """The Lorem CCLI license number the compose tests set; no real number is written anywhere."""
 
 
+JOIN_NOTE = "Verse 3 is printed as one: it changes key half way"
+"""The note a joined ``Verse 3`` gets."""
+
+THIRD_PART = ("{key: E}", "{start_of_verse: Verse 3}", "[E]Amet minim", "{end_of_verse}")
+"""A third part of ``Verse 3``, in a third key, with words of its own."""
+
+CHORUS_AFTER = ("{start_of_chorus}", "[D]Amet minim", "{end_of_chorus}")
+"""A chorus written between or after the parts of a verse (a ``between`` or ``after`` line)."""
+
+
+def section(directive: str, label: str, *lines: str) -> list[str]:
+    """Return the ChordPro lines of one section; a bare directive when ``label`` is empty."""
+    head = f"{{start_of_{directive}: {label}}}" if label else f"{{start_of_{directive}}}"
+    return [head, *lines, f"{{end_of_{directive}}}"]
+
+
+def verse(label: str, *lines: str) -> list[str]:
+    """Return the ChordPro lines of a verse called ``label`` (a bare verse when it is empty)."""
+    return section("verse", label, *lines)
+
+
+def chorus(*lines: str, label: str = "") -> list[str]:
+    """Return the ChordPro lines of a chorus (named ``label`` when one is given)."""
+    return section("chorus", label, *lines)
+
+
+def bridge(*lines: str) -> list[str]:
+    """Return the ChordPro lines of a bridge."""
+    return section("bridge", "", *lines)
+
+
 def song_of(*lines: str) -> Song:
     """Read a Lorem song source given as lines of ChordPro text."""
     return read("\n".join(lines) + "\n")
+
+
+def split_verse(
+    *,
+    roadmap: str | None = "V3",
+    second: tuple[str, ...] = ("[D]Dolor sit",),
+    key: str | None = "D",
+    label: str = "Verse 3",
+    between: tuple[str, ...] = (),
+    after: tuple[str, ...] = (),
+) -> Song:
+    """Read a Lorem song in C whose ``Verse 3`` goes on in a second section after a ``{key}``.
+
+    ``second`` is the lines of the second part, ``key`` the ``{key}`` before it (None for no
+    ``{key}``), ``label`` its label, ``between`` lines written between the two parts and
+    ``after`` lines written after the second part.
+    """
+    head = ["{title: Lorem}", "{key: C}"]
+    head += [f"{{x_roadmap: {roadmap}}}"] if roadmap is not None else []
+    return song_of(
+        *head,
+        "{start_of_verse: Verse 3}", "[C]Lorem ipsum", "{end_of_verse}",
+        *between,
+        *([f"{{key: {key}}}"] if key is not None else []),
+        f"{{start_of_verse: {label}}}", *second, "{end_of_verse}",
+        *after,
+    )  # fmt: skip
 
 
 def all_lines(document: Document) -> list[Line]:

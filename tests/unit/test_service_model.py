@@ -248,3 +248,29 @@ class TestServiceLyricsSongs:
 
         # Assert
         assert numbers == expected
+
+
+class TestOptionDefaults:
+    """Tests of the options that default to off."""
+
+    def test_a_song_entry_changes_nothing_unless_asked(self) -> None:
+        """When a song entry is made without the chart options, both should be off.
+
+        Function under test: :class:`songsheets.service.model.SongEntry`
+        """
+        # Arrange & Act
+        entry = song(1)
+
+        # Assert
+        assert (entry.no_key_change, entry.repeat_chorus) == (False, False)
+
+    def test_a_section_is_in_the_lyrics_unless_told_otherwise(self) -> None:
+        """When a section is made without in_lyrics, its reading should be in the lyrics.
+
+        Function under test: :class:`songsheets.service.model.ServiceSection`
+        """
+        # Arrange & Act
+        section = ServiceSection(line=1, heading="Prayer")
+
+        # Assert
+        assert section.in_lyrics is True

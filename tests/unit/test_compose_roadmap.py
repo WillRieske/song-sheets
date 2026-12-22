@@ -11,21 +11,18 @@ from songsheets.compose.roadmap import (
     RoadmapDrop,
     Token,
     congregation_order,
+    doubled_note,
     kept_roadmap,
+    named_groups,
     parse_roadmap,
+    resolved_tokens,
     slide_order,
     split_blocks,
     unnamed_sections,
 )
-from tests.compose_helpers import song_of
+from tests.compose_helpers import CHORUS_AFTER, section, song_of, split_verse
 
 NONE: frozenset[int] = frozenset()
-
-
-def section(directive: str, label: str, *lines: str) -> list[str]:
-    """Return the ChordPro lines of one section."""
-    head = f"{{start_of_{directive}: {label}}}" if label else f"{{start_of_{directive}}}"
-    return [head, *lines, f"{{end_of_{directive}}}"]
 
 
 def song(roadmap: str | None, *parts: list[str]) -> Song:
@@ -38,6 +35,9 @@ VERSE_1 = section("verse", "Verse 1", "Lorem ipsum", "Dolor sit")
 VERSE_2 = section("verse", "Verse 2", "Amet lorem", "Ipsum dolor")
 CHORUS = section("chorus", "", "Dolor sit amet", "Lorem ipsum")
 BRIDGE = section("bridge", "", "Excepteur sint")
+VERSE_3 = section("verse", "Verse 3", "Lorem sit", "Amet ipsum")
+VERSE_4 = section("verse", "Verse 4", "Sit lorem", "Dolor amet")
+VERSE_5 = section("verse", "Verse 5", "Ipsum amet", "Sit dolor")
 
 CHORUS_IN_TWO_KEYS = song_of(
     "{title: Lorem}",
@@ -93,6 +93,52 @@ class TestParseRoadmap:
             Token("Int", "Int", 1),
             Token("V2", "V2", 1),
         )
+
+    def test_a_mixed_starred_token_is_two_tokens(self) -> None:
+        """When a token mixes plain and starred letters, parse_roadmap should split it.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("V1-CC*")
+
+        # Assert
+        assert [token.base for token in tokens] == ["V1", "C", "C*"]
+        assert tokens[1:] == (Token("C", "C", 1, "CC*"), Token("C*", "C*", 1, "CC*"))
+
+    def test_a_star_before_a_plain_letter_splits_too(self) -> None:
+        """When a starred letter comes first, parse_roadmap should split it from the plain one.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("C*C")
+
+        # Assert
+        assert [token.base for token in tokens] == ["C*", "C"]
+        assert {token.whole for token in tokens} == {"C*C"}
+
+    def test_a_starred_letter_repeated_is_one_token_with_a_count(self) -> None:
+        """When one starred letter is written twice, parse_roadmap should count it, not split it.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("C*C*-C*")
+
+        # Assert
+        assert tokens == (Token("C*C*", "C*", 2), Token("C*", "C*", 1))
+
+    def test_a_starred_pre_chorus_stays_one_token(self) -> None:
+        """When letters differ, parse_roadmap should keep ``PC*`` as one starred token.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("PC*")
+
+        # Assert
+        assert tokens == (Token("PC*", "PC*", 1),)
 
 
 class TestResolverResolve:
@@ -307,12 +353,12 @@ class TestResolverResolve:
         assert resolver.notes == []
 
     def test_a_star_with_no_such_label_stops(self) -> None:
-        """When C* has no Chorus* section, resolve should stop and name the token.
+        """When C* has no Chorus* or Chorus section, resolve should stop and name the token.
 
         Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
         """
         # Arrange
-        resolver = Resolver(song(None, CHORUS))
+        resolver = Resolver(song(None, VERSE_1))
 
         # Act & Assert
         with pytest.raises(ComposeError, match=r"road map token C\* names no section"):
@@ -398,6 +444,117 @@ class TestResolverResolve:
             "road map token T is taken to mean Tag",
         ]
 
+    def test_a_starred_token_finds_the_starred_section(self) -> None:
+        """When the song has a starred chorus, resolve should find it for ``C*``, with no note.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(
+            song(
+                None,
+                section("chorus", "Chorus", "Lorem ipsum"),
+                section("chorus", "Chorus*", "Amet"),
+            )
+        )
+
+        # Act
+        found = resolver.resolve(Token("C*", "C*", 1))
+
+        # Assert
+        assert found is not None and found.section == 1
+        assert resolver.notes == []
+
+    @pytest.mark.parametrize(
+        ("token", "label", "name"),
+        [
+            pytest.param("C*", "Chorus", "Chorus", id="a starred chorus token, a plain chorus"),
+            pytest.param("PC*", "Pre-Chorus", "Pre-Chorus", id="a starred pre-chorus token"),
+        ],
+    )
+    def test_a_starred_token_with_no_starred_section_means_the_plain_one(
+        self, token: str, label: str, name: str
+    ) -> None:
+        """When no section is starred, resolve should take the plain section and say so.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(song(None, section("verse", label, "Lorem ipsum")))
+
+        # Act
+        found = resolver.resolve(Token(token, token, 1))
+
+        # Assert
+        assert found is not None and found.section == 0
+        assert resolver.notes == [f"road map token {token} is taken to mean {name}"]
+
+
+class TestResolvedTokens:
+    """Tests of :func:`songsheets.compose.roadmap.resolved_tokens`."""
+
+    def test_each_token_comes_with_its_section(self) -> None:
+        """When every token names a section, resolved_tokens should pair each with its section.
+
+        Function under test: :func:`songsheets.compose.roadmap.resolved_tokens`
+        """
+        # Arrange
+        source = song("V1-C", VERSE_1, CHORUS)
+
+        # Act
+        found = list(resolved_tokens(Resolver(source), "V1-C"))
+
+        # Assert
+        assert [(token.text, item.section) for token, item in found if item] == [
+            ("V1", 0),
+            ("C", 1),
+        ]
+
+    def test_a_token_that_names_nothing_raises_unless_lenient(self) -> None:
+        """When a token names no section, resolved_tokens should raise, or give None if lenient.
+
+        Function under test: :func:`songsheets.compose.roadmap.resolved_tokens`
+        """
+        # Arrange
+        source = song("V1-B", VERSE_1, CHORUS)
+
+        # Act
+        lenient = [item for _, item in resolved_tokens(Resolver(source), "V1-B", lenient=True)]
+
+        # Assert
+        assert [item is None for item in lenient] == [False, True]
+        with pytest.raises(ComposeError, match="road map token B"):
+            list(resolved_tokens(Resolver(source), "V1-B"))
+
+
+class TestNamedGroups:
+    """Tests of :func:`songsheets.compose.roadmap.named_groups`."""
+
+    def test_the_groups_the_road_map_names(self) -> None:
+        """When the road map names two sections of three, named_groups should give their groups.
+
+        Function under test: :func:`songsheets.compose.roadmap.named_groups`
+        """
+        # Arrange
+        source = song("V1-C", VERSE_1, VERSE_2, CHORUS)
+
+        # Act & Assert
+        assert named_groups(source, NONE) == frozenset({0, 2})
+
+    @pytest.mark.parametrize(
+        "roadmap", [None, "V1-B"], ids=["no road map", "a token naming nothing"]
+    )
+    def test_a_missing_or_unreadable_road_map_gives_none(self, roadmap: str | None) -> None:
+        """When there is no road map or one that cannot be read, named_groups should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.named_groups`
+        """
+        # Arrange
+        source = song(roadmap, VERSE_1, CHORUS)
+
+        # Act & Assert
+        assert named_groups(source, NONE) is None
+
 
 class TestKeptRoadmap:
     """Tests of :func:`songsheets.compose.roadmap.kept_roadmap`."""
@@ -458,6 +615,55 @@ class TestKeptRoadmap:
 
         # Assert
         assert kept is None
+
+    def test_a_mixed_starred_token_prints_as_written_when_all_is_kept(self) -> None:
+        """When no section of a mixed token is skipped, kept_roadmap should print it as written.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = song("V1-CC*", VERSE_1, CHORUS, section("chorus", "Chorus*", "Amet"))
+
+        # Act
+        kept = kept_roadmap(source, NONE)
+
+        # Assert
+        assert kept == "V1-CC*"
+
+    def test_a_mixed_starred_token_loses_only_its_skipped_part(self) -> None:
+        """When the starred chorus is skipped, kept_roadmap should keep the plain part only.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = song("V1-CC*", VERSE_1, CHORUS, section("chorus", "Chorus*", "Amet"))
+
+        # Act
+        kept = kept_roadmap(source, frozenset({2}))
+
+        # Assert
+        assert kept == "V1-C"
+
+    @pytest.mark.parametrize(
+        ("skipped", "expected"),
+        [
+            pytest.param({0, 1}, "C", id="both parts skipped: V3 goes"),
+            pytest.param({1}, "V3-C", id="the second part alone: V3 stays"),
+        ],
+    )
+    def test_one_token_stands_for_both_parts(self, skipped: set[int], expected: str) -> None:
+        """When a verse has two parts, kept_roadmap should drop V3 only when both are skipped.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        kept = kept_roadmap(source, frozenset(skipped))
+
+        # Assert
+        assert kept == expected
 
 
 class TestSplitBlocks:
@@ -868,6 +1074,56 @@ class TestSlideOrder:
         # Assert
         assert notes == []
 
+    def test_a_mixed_starred_token_prints_both_sections(self) -> None:
+        """When the song has both choruses, slide_order should print each for ``CC*``.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song(
+            "V1-C-V2-CC*",
+            VERSE_1,
+            CHORUS,
+            VERSE_2,
+            section("chorus", "Chorus*", "Amet dolor"),
+        )
+        notes: list[str] = []
+
+        # Act
+        items = slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert shape(items) == [
+            "Lorem ipsum",
+            "*Dolor sit amet",
+            "Amet lorem",
+            "(Chorus)",
+            "*Amet dolor",
+        ]
+        assert notes == []
+
+    def test_a_mixed_starred_token_with_no_starred_section_builds_with_a_note(self) -> None:
+        """When no chorus is starred, slide_order should still build and say what ``C*`` meant.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song("V1-C-V2-CC*", VERSE_1, CHORUS, VERSE_2)
+        notes: list[str] = []
+
+        # Act
+        items = slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert shape(items) == [
+            "Lorem ipsum",
+            "*Dolor sit amet",
+            "Amet lorem",
+            "(Chorus)",
+            "(Chorus)",
+        ]
+        assert notes == ["road map token C* is taken to mean Chorus"]
+
 
 class TestCongregationOrder:
     """Tests of :func:`songsheets.compose.roadmap.congregation_order`."""
@@ -1096,6 +1352,29 @@ class TestUnnamedSections:
         assert drop == RoadmapDrop(names, ())
 
     @pytest.mark.parametrize(
+        ("skip", "names"),
+        [
+            pytest.param((), (), id="both choruses named"),
+            pytest.param(("Chorus*",), (), id="the starred chorus skipped, still named"),
+        ],
+    )
+    def test_a_mixed_starred_token_names_both_sections(
+        self, skip: tuple[str, ...], names: tuple[str, ...]
+    ) -> None:
+        """When a road map has ``CC*``, unnamed_sections should count both choruses as named.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange
+        source = song(None, VERSE_1, CHORUS, section("chorus", "Chorus*", "Amet dolor"))
+
+        # Act
+        drop = unnamed_sections(source, "V1-CC*", skip)
+
+        # Assert
+        assert drop == RoadmapDrop(names, ())
+
+    @pytest.mark.parametrize(
         ("roadmap", "note"),
         [
             ("V1-V2-Chor", "road map token Chor is taken to mean Chorus"),
@@ -1165,3 +1444,137 @@ class TestUnnamedSections:
         # Arrange & Act & Assert
         with pytest.raises(ComposeError, match="--skip Nope: the song has no section"):
             unnamed_sections(THREE_SECTIONS, "V1", ("Nope",))
+
+    @pytest.mark.parametrize(
+        ("roadmap", "names"),
+        [
+            pytest.param("V3-C", (), id="V3 names both parts"),
+            pytest.param("C", ("Verse 3", "Verse 3#2"), id="left out, both parts"),
+        ],
+    )
+    def test_a_service_road_map_names_or_leaves_out_both_parts(
+        self, roadmap: str, names: tuple[str, ...]
+    ) -> None:
+        """When a service line gives a road map, unnamed_sections should treat parts as one.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange
+        source = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        dropped = unnamed_sections(source, roadmap)
+
+        # Assert
+        assert dropped.names == names
+
+
+class TestDoubledNote:
+    """Tests of :func:`songsheets.compose.roadmap.doubled_note`."""
+
+    def test_a_skip_that_doubles_the_chorus_is_noted(self) -> None:
+        """When skipping a verse leaves the chorus twice running, doubled_note should say so.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-C-V5", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note == (
+            "skipping Verse 4 leaves C twice running in the road map (V3-C-C-V5); to change it, "
+            "give the whole road map (roadmap ... on the service line)"
+        )
+
+    @pytest.mark.parametrize(
+        ("roadmap", "skipped"),
+        [
+            pytest.param("V3-CC-V4-V5", {2}, id="the source doubles it as CC"),
+            pytest.param("V3-C-C-V4-V5", {2}, id="the source doubles it as C-C"),
+            pytest.param("V3-C-V4-C-V5", {3}, id="the skip is another section"),
+            pytest.param("V3-C-V4-V5", {3}, id="the skip leaves no repeat"),
+            pytest.param("V3-CC*-V4-V5", {2}, id="the source doubles a mixed token"),
+        ],
+    )
+    def test_a_skip_that_doubles_nothing_gives_no_note(
+        self, roadmap: str, skipped: set[int]
+    ) -> None:
+        """When no new repeat appears, doubled_note should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song(roadmap, VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act & Assert
+        assert doubled_note(source, frozenset(skipped)) is None
+
+    def test_a_mixed_token_is_read_by_its_tokens(self) -> None:
+        """When a skip puts the chorus before a mixed CC* token, doubled_note should note it.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-CC*-V5", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note is not None
+        assert "leaves C twice running in the road map (V3-C-CC*-V5)" in note
+
+    def test_a_song_with_no_road_map_gives_no_note(self) -> None:
+        """When the source has no road map, doubled_note should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song(None, VERSE_3, CHORUS, VERSE_4)
+
+        # Act & Assert
+        assert doubled_note(source, frozenset({2})) is None
+
+    def test_only_a_chorus_is_noted(self) -> None:
+        """When skipping the chorus leaves a verse twice running, doubled_note should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V3-C-V3", VERSE_3, CHORUS)
+
+        # Act & Assert
+        assert doubled_note(source, frozenset({1})) is None
+
+    def test_a_run_of_three_is_counted(self) -> None:
+        """When a skip leaves the chorus three times running, doubled_note should say 3 times.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-CC-V5", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note is not None
+        assert note.startswith("skipping Verse 4 leaves C 3 times running in the road map (")
+
+    def test_several_places_are_counted(self) -> None:
+        """When a skip doubles the chorus in two places, doubled_note should say how many.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-C-V5-C-V4-C", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note is not None
+        assert "leaves C twice running in the road map, in 2 places (V3-C-C-V5-C-C);" in note

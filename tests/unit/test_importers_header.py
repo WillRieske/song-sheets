@@ -2,7 +2,7 @@
 
 import pytest
 
-from songsheets.importers.header import HeaderLine, read_header_line
+from songsheets.importers.header import HeaderLine, authors_in, leftover, read_header_line
 
 EN = chr(0x2013)
 
@@ -84,6 +84,26 @@ class TestReadHeaderLine:
                 id="the Key: label in capitals",
             ),
             pytest.param(
+                "V1-C-V2-C*  72 bpm",
+                HeaderLine("V1-C-V2-C*", "72", None, has_key_field=False, unread=()),
+                id="a starred token at the end",
+            ),
+            pytest.param(
+                "V1-C-CC*  Key: ",
+                HeaderLine("V1-C-CC*", None, None, has_key_field=True, unread=()),
+                id="a mixed starred token before an empty Key:",
+            ),
+            pytest.param(
+                "V1-C*-V2-C*  72 bpm",
+                HeaderLine("V1-C*-V2-C*", "72", None, has_key_field=False, unread=()),
+                id="starred tokens in the middle",
+            ),
+            pytest.param(
+                "V1-C*C-V2",
+                HeaderLine("V1-C*C-V2", None, None, has_key_field=False, unread=()),
+                id="a star inside a mixed token",
+            ),
+            pytest.param(
                 "V1-C  lorem ipsum",
                 HeaderLine("V1-C", None, None, has_key_field=False, unread=("text",)),
                 id="unreadable text",
@@ -112,3 +132,70 @@ class TestReadHeaderLine:
 
         # Assert
         assert found is None
+
+    def test_the_text_left_over_is_kept_in_rest(self) -> None:
+        """When parts are taken out of a line, read_header_line should keep the rest, trimmed.
+
+        Function under test: :func:`songsheets.importers.header.read_header_line`
+        """
+        # Arrange & Act
+        found = read_header_line("A. Lorem, B. Ipsum    72 bpm   Key: G")
+
+        # Assert
+        assert found is not None and found.rest == "A. Lorem, B. Ipsum"
+
+
+class TestAuthorsIn:
+    """Tests of :func:`songsheets.importers.header.authors_in`."""
+
+    @pytest.mark.parametrize(
+        ("rest", "expected"),
+        [
+            pytest.param("A. Lorem, B. Ipsum", "A. Lorem, B. Ipsum", id="whole"),
+            pytest.param("A. Lorem  Capo 3", "A. Lorem", id="a capo is taken out"),
+            pytest.param("A. Lorem  3/4", "A. Lorem", id="a time signature is taken out"),
+            pytest.param("A. Lorem (dolor)", "A. Lorem", id="parentheses are taken out"),
+            pytest.param("; A. Lorem ~", "A. Lorem", id="edge punctuation is trimmed"),
+            pytest.param("Tune: Lorem", None, id="a tune line is not authors"),
+            pytest.param("vv. 1-3 Lorem", None, id="a verse range is not authors"),
+            pytest.param("~", None, id="a tilde alone holds no word"),
+            pytest.param("", None, id="nothing"),
+            pytest.param("Capo 3", None, id="only a capo"),
+        ],
+    )
+    def test_reads_the_authors(self, rest: str, expected: str | None) -> None:
+        """When the text beside a tempo is read, authors_in should give the authors.
+
+        Function under test: :func:`songsheets.importers.header.authors_in`
+        """
+        # Arrange & Act
+        found = authors_in(rest)
+
+        # Assert
+        assert found == expected
+
+
+class TestLeftover:
+    """Tests of :func:`songsheets.importers.header.leftover`."""
+
+    def test_gives_the_text_with_the_road_map_tempo_and_key_taken_out(self) -> None:
+        """When text holds parts and words, leftover should give the words alone.
+
+        Function under test: :func:`songsheets.importers.header.leftover`
+        """
+        # Arrange & Act
+        left = leftover("lorem  V1-C  72 bpm   Key: G  ipsum")
+
+        # Assert
+        assert left == "lorem ipsum"
+
+    def test_a_text_with_no_part_comes_back_trimmed(self) -> None:
+        """When text holds none of the parts, leftover should give it trimmed.
+
+        Function under test: :func:`songsheets.importers.header.leftover`
+        """
+        # Arrange & Act
+        left = leftover("  Bb, C ")
+
+        # Assert
+        assert left == "Bb, C"

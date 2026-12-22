@@ -75,12 +75,15 @@ class ImportOptions:
     church's license number, to report a CCLI line that names another; ``None`` skips that. It is
     left out of the repr, so a printed option never holds the number. ``sheet_kind`` is the kind
     of lyrics sheet the file's name gives (a slide or congregation sheet); ``None`` leaves the
-    kind to the guess.
+    kind to the guess. ``song_name`` is the name of the song's folder: a chart whose title has the
+    same letters takes that spelling, and a text file's remark in parentheses gives way to it;
+    ``None`` leaves the title as written.
     """
 
     numbers_key: str | None = None
     ccli_license: str | None = field(default=None, repr=False)
     sheet_kind: SourceKind | None = None
+    song_name: str | None = None
 
     def __post_init__(self) -> None:
         """Refuse a ``sheet_kind`` that is not a kind of lyrics sheet."""

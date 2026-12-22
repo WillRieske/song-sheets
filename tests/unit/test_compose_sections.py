@@ -1,8 +1,11 @@
 """Unit tests for :mod:`songsheets.compose.sections` (spec 4.1, 4.3, D27)."""
 
+from collections.abc import Sequence
+
 import pytest
 
 from songsheets import compose
+from songsheets.chordpro import Song
 from songsheets.compose.model import ComposeError
 from songsheets.compose.sections import (
     check_repeated_labels,
@@ -12,14 +15,16 @@ from songsheets.compose.sections import (
     has_words,
     lyric_words,
     removed_groups,
+    rest_of,
     section_keys,
     section_names,
     skipped_sections,
+    source_keys,
     word_lines,
     words_key,
 )
 from songsheets.compose.sections import sections as sections_of
-from tests.compose_helpers import song_of
+from tests.compose_helpers import CHORUS_AFTER, song_of, split_verse, verse
 
 KEY_CHANGE = song_of(
     "{title: Lorem}",
@@ -74,8 +79,9 @@ class TestSectionNames:
         )
 
         # Act & Assert
-        with pytest.raises(ComposeError, match="Chorus#2"):
+        with pytest.raises(ComposeError, match="Chorus#2") as caught:
             section_names(song)
+        assert "--skip" not in str(caught.value)
 
 
 class TestSkippedSections:
@@ -112,6 +118,15 @@ class TestSkippedSections:
             skipped_sections(KEY_CHANGE, (name,))
         assert f"--skip {name}" in str(caught.value)
 
+    def test_a_refusal_starts_with_the_option_as_the_caller_writes_it(self) -> None:
+        """When a name matches nothing, skipped_sections should start with the option it is given.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match=r"^skip Tag: the song has no section"):
+            skipped_sections(KEY_CHANGE, ("Tag",), "skip")
+
     def test_skipping_every_section_leaves_nothing_to_build(self) -> None:
         """When every section is named, skipped_sections should refuse.
 
@@ -146,6 +161,29 @@ class TestSkippedSections:
         with pytest.raises(ComposeError, match="--skip Bridge is given twice"):
             skipped_sections(KEY_CHANGE, ("Bridge", "Bridge"))
 
+    @pytest.mark.parametrize(
+        ("skip", "expected"),
+        [
+            pytest.param(("Verse 3",), {0, 1}, id="the first name takes its rest too"),
+            pytest.param(("Verse 3#2",), {1}, id="the second name is the rest alone"),
+        ],
+    )
+    def test_skipping_a_verse_skips_its_parts(
+        self, skip: tuple[str, ...], expected: set[int]
+    ) -> None:
+        """When a verse has a second part, skipped_sections should add the parts it skips.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        found = skipped_sections(song, skip)
+
+        # Assert
+        assert found == expected
+
 
 class TestDroppedNotes:
     """Tests of :func:`songsheets.compose.sections.dropped_notes`."""
@@ -175,6 +213,20 @@ class TestDroppedNotes:
         # Assert
         assert notes == ["dropped Interlude"]
 
+    def test_one_dropped_note_is_made_for_each_part(self) -> None:
+        """When both parts of a verse are skipped, dropped_notes should name each part.
+
+        Function under test: :func:`songsheets.compose.sections.dropped_notes`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        notes = dropped_notes(song, skipped_sections(song, ("Verse 3",)))
+
+        # Assert
+        assert notes == ["dropped Verse 3: Lorem ipsum", "dropped Verse 3#2: Dolor sit"]
+
 
 class TestLyricWords:
     """Tests of :func:`songsheets.compose.sections.lyric_words`."""
@@ -194,6 +246,30 @@ class TestLyricWords:
 
         # Assert
         assert words == "Lorem ipsum"
+
+    @pytest.mark.parametrize(
+        ("chords", "expected"),
+        [
+            pytest.param("[C] | [G] x2", "", id="chords, a bar and a count"),
+            pytest.param("[C] [G] (x2)", "", id="chords and a count in brackets"),
+            pytest.param("[C] [G] X2", "", id="a capital X"),
+            pytest.param("x2", "x2", id="a count with no chords"),
+            pytest.param("[C]lorem x2", "lorem x2", id="a count after a word"),
+        ],
+    )
+    def test_a_repeat_count_on_a_chord_line_is_no_word(self, chords: str, expected: str) -> None:
+        """When a chord line's only words are a repeat count, lyric_words should find none.
+
+        Function under test: :func:`songsheets.compose.sections.lyric_words`
+        """
+        # Arrange
+        line = sections_of(song_of("{start_of_verse: V}", chords, "{end_of_verse}"))[0].lines[0]
+
+        # Act
+        words = lyric_words(line)
+
+        # Assert
+        assert words == expected
 
 
 class TestWordLines:
@@ -247,6 +323,140 @@ class TestWordsKey:
         assert words_key(joined) == words_key(spaced) == "lorem ipsum dolor"
 
 
+def two_sections(first: Sequence[str], second: Sequence[str], *, key: str = "D") -> Song:
+    """Read a Lorem song in C of two sections written one after the other, with a ``{key}``.
+
+    ``first`` and ``second`` are the section lines, the directives included.
+    """
+    return song_of("{title: Lorem}", "{key: C}", *first, f"{{key: {key}}}", *second)
+
+
+class TestRestOf:
+    """Tests of :func:`songsheets.compose.sections.rest_of`."""
+
+    @pytest.mark.parametrize(
+        ("song", "expected"),
+        [
+            pytest.param(split_verse(), (None, 0), id="same label, a new key, other words"),
+            pytest.param(
+                split_verse(label="Verse 4"), (None, None), id="another label is another verse"
+            ),
+            pytest.param(split_verse(key=None), (None, None), id="no key between them"),
+            pytest.param(
+                split_verse(key="C"), (None, None), id="a key that is the key in force"
+            ),
+            pytest.param(
+                split_verse(second=("[D]Lorem ipsum, [A]sit",)),
+                (None, 0),
+                id="a word line that only starts the same is another line",
+            ),
+            pytest.param(
+                split_verse(second=("[D]LOREM, ipsum!", "[D]Dolor sit")),
+                (None, None),
+                id="a line shared, capitals and punctuation ignored",
+            ),
+            pytest.param(
+                split_verse(between=("Loose words",)),
+                (None, None),
+                id="a line of words between them",
+            ),
+            pytest.param(
+                split_verse(between=CHORUS_AFTER),
+                (None, None, None),
+                id="another section between them",
+            ),
+            pytest.param(
+                split_verse(after=("{key: E}", "{start_of_verse: Verse 3}", "[E]Amet minim",
+                                   "{end_of_verse}")),
+                (None, 0, 0),
+                id="a third part gives the first part's position",
+            ),
+            pytest.param(
+                split_verse(after=("{key: E}", "{start_of_verse: Verse 3}", "[E]Dolor sit",
+                                   "{end_of_verse}")),
+                (None, 0, None),
+                id="a third part that repeats a second part's line is not the rest",
+            ),
+            pytest.param(
+                split_verse(
+                    after=("{key: E}", "{start_of_verse: Verse 3}", "[E]Lorem ipsum",
+                           "[E]Amet minim", "{end_of_verse}")
+                ),
+                (None, 0, None),
+                id="a third part that repeats a line of the first part is not the rest",
+            ),
+            pytest.param(
+                two_sections(verse("Interlude", "[C] [G]"), verse("Interlude", "[D] [A]")),
+                (None, None),
+                id="two sections of chords alone",
+            ),
+            pytest.param(
+                two_sections(verse("Verse 3", "[C]Lorem ipsum"), verse("Verse 3", "[D] [A]")),
+                (None, None),
+                id="a second part of chords alone",
+            ),
+            pytest.param(
+                two_sections(verse("Verse 3", "[C] [G]"), verse("Verse 3", "[D]Dolor sit")),
+                (None, None),
+                id="a first part of chords alone",
+            ),
+            pytest.param(
+                two_sections(
+                    verse("Verse 3", "[C] | [G] x2"), verse("Verse 3", "[D]Dolor sit")
+                ),
+                (None, None),
+                id="a first part whose only words are a repeat count",
+            ),
+            pytest.param(
+                two_sections(
+                    verse("Verse 3", "[C]Lorem ipsum"),
+                    ("{start_of_chorus: Verse 3}", "[D]Dolor sit", "{end_of_chorus}"),
+                ),
+                (None, None),
+                id="a verse and a chorus given one label",
+            ),
+            pytest.param(
+                two_sections(verse("", "[C]Lorem ipsum"), verse("", "[D]Dolor sit")),
+                (None, None),
+                id="two verses with no label",
+            ),
+            pytest.param(
+                two_sections(
+                    ("{start_of_chorus}", "[C]Lorem ipsum", "{end_of_chorus}"),
+                    ("{start_of_chorus}", "[D]Dolor sit", "{end_of_chorus}"),
+                ),
+                (None, None),
+                id="two choruses with no label",
+            ),
+            pytest.param(
+                two_sections(
+                    ("{start_of_chorus: Chorus 2}", "[C]Lorem ipsum", "{end_of_chorus}"),
+                    ("{start_of_chorus: Chorus 2}", "[D]Dolor sit", "{end_of_chorus}"),
+                ),
+                (None, 0),
+                id="two choruses with one label",
+            ),
+            pytest.param(
+                two_sections(verse("Chorus", "[C]Lorem ipsum"), verse("Chorus", "[D]Dolor sit")),
+                (None, 0),
+                id="two verses labeled Chorus are not bare choruses",
+            ),
+        ],
+    )  # fmt: skip
+    def test_a_section_is_the_rest_of_the_one_before_it_by_the_rule(
+        self, song: Song, expected: tuple[int | None, ...]
+    ) -> None:
+        """When a section follows another, rest_of should apply the rule of decision S8.
+
+        Function under test: :func:`songsheets.compose.sections.rest_of`
+        """
+        # Arrange & Act
+        found = rest_of(song)
+
+        # Assert
+        assert found == expected
+
+
 class TestGroups:
     """Tests of :func:`songsheets.compose.sections.groups`."""
 
@@ -260,6 +470,31 @@ class TestGroups:
 
         # Assert
         assert found == (0, 1, 2, 1)
+
+    def test_the_rest_of_a_verse_is_in_its_first_part_group(self) -> None:
+        """When a verse goes on in a new key, groups should give both parts one group.
+
+        Function under test: :func:`songsheets.compose.sections.groups`
+        """
+        # Arrange & Act
+        found = groups(split_verse(after=CHORUS_AFTER))
+
+        # Assert
+        assert found == (0, 0, 2)
+
+    def test_a_chorus_written_again_with_a_changed_line_is_not_a_part(self) -> None:
+        """When a chorus returns in a new key sharing a line, groups should keep it apart.
+
+        Function under test: :func:`songsheets.compose.sections.groups`
+        """
+        # Arrange
+        song = split_verse(second=("[D]Lorem ipsum", "[D]Dolor sit"))
+
+        # Act
+        found = groups(song)
+
+        # Assert
+        assert found == (0, 1)
 
 
 class TestRemovedGroups:
@@ -397,8 +632,19 @@ class TestHasWords:
             (("Lorem ipsum",), True),
             (("{start_of_verse: Intro}", "[G] [C] | [D]", "{end_of_verse}"), False),
             (("{comment_italic: intro: [G] [C]}",), False),
+            (
+                ("{start_of_verse: Verse 1}", "[C] | [G] x2", "[C] [G] (x2)", "{end_of_verse}"),
+                False,
+            ),
         ],
-        ids=["lyric", "reading", "loose lyric line", "chord-only", "note only"],
+        ids=[
+            "lyric",
+            "reading",
+            "loose lyric line",
+            "chord-only",
+            "note only",
+            "repeat counts only",
+        ],
     )
     def test_words_are_lyric_lines_with_text(self, body: tuple[str, ...], expected: bool) -> None:
         """When a source has a lyric line with words, in a section or loose, has_words says so.
@@ -410,6 +656,53 @@ class TestHasWords:
 
         # Act & Assert
         assert has_words(song) is expected
+
+
+class TestSourceKeys:
+    """Tests of :func:`songsheets.compose.sections.source_keys`."""
+
+    VERSE = ("{start_of_verse: Verse 1}", "[D]Lorem ipsum", "{end_of_verse}")
+    CHORUS = ("{start_of_chorus}", "[E]Dolor sit", "{end_of_chorus}")
+
+    def test_one_key_and_a_key_change(self) -> None:
+        """When a source has a later {key}, source_keys should give both in order.
+
+        Function under test: :func:`songsheets.compose.sections.source_keys`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{key: D}", *self.VERSE, "{key: E}", *self.CHORUS)
+
+        # Act
+        keys = source_keys(song)
+
+        # Assert
+        assert keys == ("D", "E")
+
+    @pytest.mark.parametrize(
+        ("lines", "match"),
+        [
+            (("{title: Lorem}", *VERSE), r"no \{key\}"),
+            (("{title: Lorem}", "{key: Bm}", *VERSE), "minor key"),
+            (
+                ("{title: Lorem}", "{key: F#}", *VERSE, "{key: Gb}", *CHORUS),
+                "already in force",
+            ),
+        ],
+        ids=["no key", "minor key", "same pitch again"],
+    )
+    def test_a_source_with_no_usable_key_is_refused(
+        self, lines: tuple[str, ...], match: str
+    ) -> None:
+        """When a source has no {key}, a minor one or a repeat, source_keys should say which.
+
+        Function under test: :func:`songsheets.compose.sections.source_keys`
+        """
+        # Arrange
+        song = song_of(*lines)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=match):
+            source_keys(song)
 
 
 class TestPackageExports:

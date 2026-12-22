@@ -399,7 +399,10 @@ def _pitch(note: str) -> int:
 
 def _offset(pitch: int, reference: int) -> int:
     """Return the signed semitones from ``reference`` to ``pitch``, from -6 to 5."""
-    return (pitch - reference + 6) % 12 - 6
+    gap = pitch - reference
+    # gremlin: pardon[equivalent] + 6 and - 6 differ by 12, so the % 12 below gives the same
+    shifted = gap + 6
+    return shifted % 12 - 6
 
 
 def _degree(note: str, key: str) -> str:

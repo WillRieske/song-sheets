@@ -1,36 +1,22 @@
 {
   "target": "songsheets.chords",
   "summary": {
-    "total": 80,
-    "zapped": 77,
+    "total": 108,
+    "zapped": 107,
     "unscored": 0,
-    "survived": 3,
+    "survived": 0,
     "error": 0,
     "timeout": 0,
-    "pardoned": 0,
-    "unresolved": 3
+    "pardoned": 1,
+    "unresolved": 0
   },
   "not_zapped": [
     {
-      "gremlin_id": "chords_b714_g007",
-      "status": "survived",
-      "line_number": 90,
-      "operator": "boolean",
-      "description": "True to False"
-    },
-    {
-      "gremlin_id": "chords_b714_g046",
-      "status": "survived",
-      "line_number": 301,
+      "gremlin_id": "chords_g074",
+      "status": "pardoned",
+      "line_number": 404,
       "operator": "arithmetic",
       "description": "+ to -"
-    },
-    {
-      "gremlin_id": "chords_b714_g064",
-      "status": "survived",
-      "line_number": 335,
-      "operator": "boolean",
-      "description": "True to False"
     }
   ]
 }

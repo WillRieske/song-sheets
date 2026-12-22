@@ -782,7 +782,7 @@ def test_a_cue_in_a_section_prints_its_chords(self) -> None:
   `out: Path | None = None`; `sheet_name(..., changes: tuple[str, ...] = ())` for the notes after
   the arrangement; `files.check_as_name(name, *, folder, suffix, allow_existing: bool = False)`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `check_options`: `--key A,A` refused with `--key A,A: the same key twice; for one key
     throughout give --key A --no-key-change` (also `F#,Gb`, by pitch; a key that is not a major key keeps today's message); `--no-key-change` with two
     keys; `--as` with `--overwrite` now accepted.
@@ -828,7 +828,7 @@ def test_an_as_sheet_the_tool_wrote_can_be_rebuilt(self, tmp_path: Path) -> None
 
   (Use the file's own run helper; write `change_a_chord` beside it if there is none.)
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement.** Make the arranged songs once in
+- [x] **Step 2: Run; expect failures. Step 3: Implement.** Make the arranged songs once in
   `plan_sheets`: charts take `with_repeated_chorus(in_one_key(song), skip)` as asked, then build
   with no `skip` when it was arranged; lyrics take the source. Put the arranged notes before the
   sheet's own. File safety, in full:
@@ -845,8 +845,10 @@ def test_an_as_sheet_the_tool_wrote_can_be_rebuilt(self, tmp_path: Path) -> None
     (`is_relative_to`); checked before anything is built. Only `target`'s folder changes.
   - The old case in `test_command_build.py` that refuses `--as` with `--overwrite` becomes the
     accepted case.
-- [ ] **Step 4: Run the five files; expect PASS.**
-- [ ] **Step 5: Commit** `feat: sheets build --no-key-change, --repeat-chorus and --out`
+- [x] **Step 4: Run the five files; expect PASS.**
+- [x] **Step 5: Commit** `feat: sheets build --no-key-change, --repeat-chorus and --out`
+
+> **As built (`b1a293e`):** diverged — `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review.
 
 ---
 
@@ -1076,3 +1078,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 5 | `fe70ac5` | the title with more punctuation wins, then the one with fewer capital small words; one candidate line only is authors; a text file may head its title with `#` and set its authors above the CCLI line; a CCLI line in the header no longer ends the body; reason: the real folders and charts (controller rulings). |
 | 6 | `b9da29d` | every kind of section takes its nth written copy at its nth turn, and a copy with no turn is kept unless identical to a printed one; reason: a real chart writes each verse out twice, and a written section must not be lost (controller ruling). |
 | 7 | `7b0b3c8` | the doubled-token note is about the chorus only, says how many times running, and in how many places; one test outside the named files (`test_command_service_build.py`) sets the new note aside and asserts it; reason: per-task review (controller ruling). |
+| 8 | `b1a293e` | `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review. |

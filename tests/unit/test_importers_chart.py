@@ -9,7 +9,7 @@ import pytest
 
 from songsheets import compose
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
-from songsheets.docx_io import Document
+from songsheets.docx_io import Document, Run
 from songsheets.docx_io import Line as DocxLine
 from songsheets.importers.chart import read_chart
 from songsheets.importers.lines import text_lines, word_lines
@@ -1676,3 +1676,170 @@ class TestReadChart:
         # Assert
         assert result.song.composer == "Dolor Sit"
         assert result.song.copyright == "0000 Lorem"
+
+
+def authors_with(text: str, *, bold: bool = False, parts: str = "    72 bpm") -> DocxLine:
+    """Return an italic authors line with a tempo (or other parts) on the same line."""
+    return DocxLine(
+        runs=(Run(text, 10, bold=bold, italic=True), Run(parts, 12)),
+        break_size=12,
+    )
+
+
+def chorus_label(*runs: Run) -> DocxLine:
+    """Return a label line made of the given runs."""
+    return DocxLine(runs=runs, break_size=12.0, break_bold=True)
+
+
+class TestAuthorsWithTheTempo:
+    """Tests of :func:`songsheets.importers.chart.read_chart` on header lines (spec section 3)."""
+
+    @staticmethod
+    def read(*header: DocxLine, loose: bool = False) -> Imported:
+        """Return what read_chart gives for a title, ``header`` lines and one verse."""
+        document = chart(
+            title("Lorem Ipsum"), *header, spacer(), label("Verse 1"), lyric("Lorem"), ccli()
+        )
+        return read_loose(document) if loose else imported(document)
+
+    def test_authors_tempo_and_a_road_map_line_are_all_kept(self) -> None:
+        """When authors share a line with the tempo, read_chart should keep all three parts.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(authors_with("Dolor Sit, Amet"), roadmap("V1-C-V2-CC*"))
+
+        # Assert
+        song = result.song
+        assert (song.composer, song.tempo, song.roadmap) == ("Dolor Sit, Amet", "72", "V1-C-V2-CC*")
+        assert (NoteKind.LEFT_OUT, "line 3: a header line that was not placed") not in (
+            notes_of(result)
+        )
+
+    def test_authors_with_a_key_field_give_the_key(self) -> None:
+        """When authors share a line with ``Key: G``, read_chart should keep both.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(authors_with("Dolor Sit", parts="    Key: G"), roadmap("V1-C"))
+
+        # Assert
+        assert (result.song.composer, result.song.key, result.song.roadmap) == (
+            "Dolor Sit",
+            "G",
+            "V1-C",
+        )
+
+    def test_a_bold_italic_line_is_not_authors_on_a_house_chart(self) -> None:
+        """When a bold italic line holds a tempo, read_chart should read the tempo, not authors.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(authors_with("Dolor Sit", bold=True), roadmap("V1-C"))
+
+        # Assert
+        assert (result.song.composer, result.song.tempo) == (None, "72")
+        assert (NoteKind.LEFT_OUT, "line 2: the text in the road map line was not read") in (
+            notes_of(result)
+        )
+
+    def test_a_loose_chart_line_in_any_style_may_be_authors(self) -> None:
+        """When a loose chart's line holds text and a tempo, read_chart should guess authors.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(authors_with("Dolor Sit"), roadmap("V1-C", key="G"), loose=True)
+
+        # Assert
+        assert (result.song.composer, result.song.tempo) == ("Dolor Sit", "72")
+        assert (NoteKind.GUESSED, "line 2: read as the authors line") in notes_of(result)
+
+    def test_a_second_authors_line_is_noted(self) -> None:
+        """When authors were read with the tempo, read_chart should note a second authors line.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(authors_with("Dolor Sit"), authors("Amet Consectetur"))
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+        assert (NoteKind.LEFT_OUT, "line 3: a header line that was not placed") in (
+            notes_of(result)
+        )
+
+    def test_each_thing_taken_out_of_the_authors_is_noted(self) -> None:
+        """When the authors hold a capo, 3/4 and parentheses, read_chart should note each.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(authors_with("Dolor Sit capo 3 3/4 (amet)"), roadmap("V1-C"))
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+        assert [text for kind, text in notes_of(result) if kind is NoteKind.LEFT_OUT][:3] == [
+            "line 2: the capo in the authors line was not kept",
+            "line 2: the time signature in the authors line was not kept",
+            "line 2: the parentheses in the authors line were not kept",
+        ]
+
+    def test_each_part_comes_from_the_first_line_that_has_it(self) -> None:
+        """When two header lines hold a tempo, read_chart should keep the first and note the second.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = self.read(
+            authors_with("Dolor Sit"), roadmap("V1-C", tempo="90", key="G"), roadmap("V1")
+        )
+
+        # Assert
+        assert (result.song.tempo, result.song.roadmap, result.song.key) == ("72", "V1-C", "G")
+        assert [text for _, text in notes_of(result)][:2] == [
+            "line 3: the tempo was already read from an earlier line",
+            "line 4: a header line that was not placed",
+        ]
+
+
+class TestStarredLabels:
+    """Tests of :func:`songsheets.importers.chart.read_chart` on a ``*`` after a label word."""
+
+    @staticmethod
+    def read(line: DocxLine) -> Imported:
+        """Return what read_chart gives for a chart with one section opened by ``line``."""
+        return imported(chart(*verse(line, lyric("Lorem")), ccli()))
+
+    def test_an_italic_star_after_a_label_belongs_to_the_label(self) -> None:
+        """When a bold label is followed by an italic ``*``, read_chart should label it ``Chorus*``.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = chorus_label(Run("Chorus", 12, bold=True), Run("*", 12, italic=True))
+
+        # Act
+        result = self.read(line)
+
+        # Assert
+        assert section(result.song).label == "Chorus*"
+        assert section(result.song).lines == (lyric_line("Lorem"),)
+
+    def test_a_cue_after_the_star_is_kept(self) -> None:
+        """When an italic cue follows the star, read_chart should keep the cue as a comment.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = chorus_label(Run("Chorus", 12, bold=True), Run("* cresc.", 12, italic=True))
+
+        # Act
+        result = self.read(line)
+
+        # Assert
+        assert section(result.song).label == "Chorus*"
+        assert section(result.song).lines[0] == Line(LineKind.COMMENT, text="cresc.")

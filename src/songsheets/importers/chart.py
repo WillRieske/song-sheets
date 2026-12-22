@@ -18,7 +18,12 @@ from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, parse_numbers
 from songsheets.importers.ccli import CcliLine, read_ccli_line
 from songsheets.importers.classify import Role, classify
-from songsheets.importers.header import HeaderLine, read_header_line
+from songsheets.importers.header import (
+    HeaderLine,
+    authors_in,
+    dropped_from_authors,
+    read_header_line,
+)
 from songsheets.importers.key_cues import find_key_cue, key_moved
 from songsheets.importers.labels import (
     is_house_label,
@@ -79,6 +84,49 @@ class _Header:
     line: HeaderLine | None = None
 
 
+def _take_authors(
+    found: HeaderLine, line: SourceLine, header: _Header, notes: NoteList, *, house: bool
+) -> HeaderLine:
+    """Read the text beside a tempo or ``Key:`` as the authors; return the line without it."""
+    written, _ = authors_in(found.rest)
+    if written is None:
+        return found
+    header.composer = written
+    if not house:
+        notes.guessed(f"line {line.number}: read as the authors line")
+    for thing in dropped_from_authors(found.rest):
+        plural = "were" if thing == "parentheses" else "was"
+        notes.left_out(f"line {line.number}: the {thing} in the authors line {plural} not kept")
+    return replace(found, unread=tuple(part for part in found.unread if part != "text"))
+
+
+def _add_header_line(header: _Header, found: HeaderLine, number: int, notes: NoteList) -> None:
+    """Keep each part of ``found`` that no earlier header line gave; note each that did."""
+    held = header.line
+    if held is None:
+        header.line = found
+        for part in found.unread:
+            notes.left_out(f"line {number}: the {part} in the road map line was not read")
+        return
+    taken = {
+        "road map": (held.roadmap, found.roadmap),
+        "tempo": (held.tempo, found.tempo),
+        "key": (held.key, found.key),
+    }
+    for name, (first, later) in taken.items():
+        if first is not None and later is not None:
+            notes.left_out(f"line {number}: the {name} was already read from an earlier line")
+    header.line = replace(
+        held,
+        roadmap=held.roadmap or found.roadmap,
+        tempo=held.tempo or found.tempo,
+        key=held.key or found.key,
+        has_key_field=held.has_key_field or found.has_key_field,
+    )
+    for part in found.unread:
+        notes.left_out(f"line {number}: the {part} in the road map line was not read")
+
+
 def _read_header(
     lines: Sequence[SourceLine], roles: Sequence[Role], *, house: bool, notes: NoteList
 ) -> tuple[_Header, int]:
@@ -106,10 +154,20 @@ def _read_header(
     for line in lines[first + 1 : end]:
         found = read_header_line(line.text)
         style = line.first_style()
-        if found is not None and header.line is None:
-            header.line = found
-            for part in found.unread:
-                notes.left_out(f"line {line.number}: the {part} in the road map line was not read")
+        may_be_authors = style is not None and (
+            (style.italic and not style.bold) if house else True
+        )
+        if (
+            found is not None
+            and found.roadmap is None
+            and found.rest
+            and "tempo" not in found.unread
+            and header.composer is None
+            and may_be_authors
+        ):
+            found = _take_authors(found, line, header, notes, house=house)
+        if found is not None:
+            _add_header_line(header, found, line.number, notes)
         elif (
             header.composer is None
             and header.line is None
@@ -306,10 +364,12 @@ class _Body:
         """Start a section at a label line, with its cue as the section's first comment."""
         text = line.text
         italic = [i for i, style in enumerate(line.styles) if style.italic and self.house]
-        bold_part = text[: italic[0]] if italic else text
-        written, cue = split_cue(bold_part)
+        cut = italic[0] if italic else len(text)
+        if italic and text[cut] == "*" and cut > 0 and not text[cut - 1].isspace():
+            cut += 1  # a star straight after the label word belongs to the label
+        written, cue = split_cue(text[:cut])
         if italic:
-            cue = f"{cue} {text[italic[0] :].strip()}".strip()
+            cue = f"{cue} {text[cut:].strip()}".strip()
         if has_brackets(written) or has_brackets(cue):
             note_parenthesized(self.notes, f"line {line.number}")
             written, cue = parenthesized(written), parenthesized(cue)

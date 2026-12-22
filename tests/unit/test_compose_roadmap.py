@@ -94,6 +94,52 @@ class TestParseRoadmap:
             Token("V2", "V2", 1),
         )
 
+    def test_a_mixed_starred_token_is_two_tokens(self) -> None:
+        """When a token mixes plain and starred letters, parse_roadmap should split it.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("V1-CC*")
+
+        # Assert
+        assert [token.base for token in tokens] == ["V1", "C", "C*"]
+        assert tokens[1:] == (Token("C", "C", 1, "CC*"), Token("C*", "C*", 1, "CC*"))
+
+    def test_a_star_before_a_plain_letter_splits_too(self) -> None:
+        """When a starred letter comes first, parse_roadmap should split it from the plain one.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("C*C")
+
+        # Assert
+        assert [token.base for token in tokens] == ["C*", "C"]
+        assert {token.whole for token in tokens} == {"C*C"}
+
+    def test_a_starred_letter_repeated_is_one_token_with_a_count(self) -> None:
+        """When one starred letter is written twice, parse_roadmap should count it, not split it.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("C*C*-C*")
+
+        # Assert
+        assert tokens == (Token("C*C*", "C*", 2), Token("C*", "C*", 1))
+
+    def test_a_starred_pre_chorus_stays_one_token(self) -> None:
+        """When letters differ, parse_roadmap should keep ``PC*`` as one starred token.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap("PC*")
+
+        # Assert
+        assert tokens == (Token("PC*", "PC*", 1),)
+
 
 class TestResolverResolve:
     """Tests of :meth:`songsheets.compose.roadmap.Resolver.resolve`."""
@@ -307,12 +353,12 @@ class TestResolverResolve:
         assert resolver.notes == []
 
     def test_a_star_with_no_such_label_stops(self) -> None:
-        """When C* has no Chorus* section, resolve should stop and name the token.
+        """When C* has no Chorus* or Chorus section, resolve should stop and name the token.
 
         Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
         """
         # Arrange
-        resolver = Resolver(song(None, CHORUS))
+        resolver = Resolver(song(None, VERSE_1))
 
         # Act & Assert
         with pytest.raises(ComposeError, match=r"road map token C\* names no section"):
@@ -398,6 +444,51 @@ class TestResolverResolve:
             "road map token T is taken to mean Tag",
         ]
 
+    def test_a_starred_token_finds_the_starred_section(self) -> None:
+        """When the song has a starred chorus, resolve should find it for ``C*``, with no note.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(
+            song(
+                None,
+                section("chorus", "Chorus", "Lorem ipsum"),
+                section("chorus", "Chorus*", "Amet"),
+            )
+        )
+
+        # Act
+        found = resolver.resolve(Token("C*", "C*", 1))
+
+        # Assert
+        assert found is not None and found.section == 1
+        assert resolver.notes == []
+
+    @pytest.mark.parametrize(
+        ("token", "label", "name"),
+        [
+            pytest.param("C*", "Chorus", "Chorus", id="a starred chorus token, a plain chorus"),
+            pytest.param("PC*", "Pre-Chorus", "Pre-Chorus", id="a starred pre-chorus token"),
+        ],
+    )
+    def test_a_starred_token_with_no_starred_section_means_the_plain_one(
+        self, token: str, label: str, name: str
+    ) -> None:
+        """When no section is starred, resolve should take the plain section and say so.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(song(None, section("verse", label, "Lorem ipsum")))
+
+        # Act
+        found = resolver.resolve(Token(token, token, 1))
+
+        # Assert
+        assert found is not None and found.section == 0
+        assert resolver.notes == [f"road map token {token} is taken to mean {name}"]
+
 
 class TestKeptRoadmap:
     """Tests of :func:`songsheets.compose.roadmap.kept_roadmap`."""
@@ -458,6 +549,34 @@ class TestKeptRoadmap:
 
         # Assert
         assert kept is None
+
+    def test_a_mixed_starred_token_prints_as_written_when_all_is_kept(self) -> None:
+        """When no section of a mixed token is skipped, kept_roadmap should print it as written.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = song("V1-CC*", VERSE_1, CHORUS, section("chorus", "Chorus*", "Amet"))
+
+        # Act
+        kept = kept_roadmap(source, NONE)
+
+        # Assert
+        assert kept == "V1-CC*"
+
+    def test_a_mixed_starred_token_loses_only_its_skipped_part(self) -> None:
+        """When the starred chorus is skipped, kept_roadmap should keep the plain part only.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = song("V1-CC*", VERSE_1, CHORUS, section("chorus", "Chorus*", "Amet"))
+
+        # Act
+        kept = kept_roadmap(source, frozenset({2}))
+
+        # Assert
+        assert kept == "V1-C"
 
 
 class TestSplitBlocks:
@@ -867,6 +986,56 @@ class TestSlideOrder:
 
         # Assert
         assert notes == []
+
+    def test_a_mixed_starred_token_prints_both_sections(self) -> None:
+        """When the song has both choruses, slide_order should print each for ``CC*``.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song(
+            "V1-C-V2-CC*",
+            VERSE_1,
+            CHORUS,
+            VERSE_2,
+            section("chorus", "Chorus*", "Amet dolor"),
+        )
+        notes: list[str] = []
+
+        # Act
+        items = slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert shape(items) == [
+            "Lorem ipsum",
+            "*Dolor sit amet",
+            "Amet lorem",
+            "(Chorus)",
+            "*Amet dolor",
+        ]
+        assert notes == []
+
+    def test_a_mixed_starred_token_with_no_starred_section_builds_with_a_note(self) -> None:
+        """When no chorus is starred, slide_order should still build and say what ``C*`` meant.
+
+        Function under test: :func:`songsheets.compose.roadmap.slide_order`
+        """
+        # Arrange
+        source = song("V1-C-V2-CC*", VERSE_1, CHORUS, VERSE_2)
+        notes: list[str] = []
+
+        # Act
+        items = slide_order(source, NONE, (), notes)
+
+        # Assert
+        assert shape(items) == [
+            "Lorem ipsum",
+            "*Dolor sit amet",
+            "Amet lorem",
+            "(Chorus)",
+            "(Chorus)",
+        ]
+        assert notes == ["road map token C* is taken to mean Chorus"]
 
 
 class TestCongregationOrder:

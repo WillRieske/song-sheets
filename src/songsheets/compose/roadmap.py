@@ -7,7 +7,7 @@ Spec section 4.1, "Slide order comes from the road map". The token table is
 import re
 from dataclasses import dataclass
 
-from songsheets.chordpro import SectionKind, Song
+from songsheets.chordpro import Section, SectionKind, Song
 from songsheets.compose.model import ComposeError, FolderChart
 from songsheets.compose.sections import (
     check_repeated_labels,
@@ -27,6 +27,7 @@ _NEED_NO_SECTION = frozenset({"I", "E", "O"})
 """Letters that may name a passage written only as a note: with no section, no slide."""
 
 _TABLE = re.compile(r"(?P<letter>[A-Z])(?P<number>\d*)(?P<star>\*?)")
+_PIECE = re.compile(r"[A-Z]\*?")
 _WORD_BREAK = re.compile(r"[\s-]+")
 
 
@@ -34,12 +35,14 @@ _WORD_BREAK = re.compile(r"[\s-]+")
 class Token:
     """One road map token: ``text`` as written, the ``base`` it repeats, and ``count``.
 
-    ``CC`` is ``Token("CC", "C", 2)``; ``V1`` is ``Token("V1", "V1", 1)``.
+    ``CC`` is ``Token("CC", "C", 2)``; ``V1`` is ``Token("V1", "V1", 1)``. A part of a mixed
+    token such as ``CC*`` has the token as written in ``whole``.
     """
 
     text: str
     base: str
     count: int
+    whole: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,11 +68,31 @@ class Marker:
     text: str
 
 
+def _mixed(part: str) -> list[str] | None:
+    """Return the pieces of a token that mixes one letter plain and starred, else None.
+
+    ``CC*`` gives the pieces ``C`` and ``C*``. ``C*C*`` is one piece repeated, and ``PC*``
+    has two different letters, so neither is mixed.
+    """
+    if "*" not in part or not re.fullmatch(r"(?:[A-Z]\*?){2,}", part):
+        return None
+    pieces = _PIECE.findall(part)
+    letters = {piece[0] for piece in pieces}
+    return pieces if len(letters) == 1 and len(set(pieces)) > 1 else None
+
+
 def parse_roadmap(text: str) -> tuple[Token, ...]:
-    """Split a road map into tokens; a token made of one part repeated counts the repeats."""
+    """Split a road map into tokens; a token made of one part repeated counts the repeats.
+
+    A token that mixes one letter plain and starred (``CC*``) is split letter by letter.
+    """
     tokens: list[Token] = []
     for part in (piece.strip() for piece in text.split("-")):
         if not part:
+            continue
+        mixed = _mixed(part)
+        if mixed is not None:
+            tokens.extend(Token(piece, piece, 1, part) for piece in mixed)
             continue
         size = next(
             size
@@ -81,7 +104,12 @@ def parse_roadmap(text: str) -> tuple[Token, ...]:
 
 
 def _abbreviates(token: str, label: str) -> bool:
-    """Whether ``token`` is the initials of ``label`` (``PC``) or starts it (``Int``)."""
+    """Whether ``token`` is the initials of ``label`` (``PC``) or starts it (``Int``).
+
+    A starred token (``PC*``) names a starred label only.
+    """
+    if token.endswith("*"):
+        return label.endswith("*") and _abbreviates(token[:-1], label[:-1])
     initials = "".join(word[0] for word in _WORD_BREAK.split(label) if word)
     return initials == token or label.startswith(token)
 
@@ -135,17 +163,29 @@ class Resolver:
                 raise ComposeError(f"road map token {token.text}: a reading is not repeated")
             if not number and not star:
                 return self._reading(token)
-        for name in (ROADMAP_TOKENS[letter], *_ALSO.get(letter, ())):
-            label = (f"{name} {number}" if number else name) + star
-            index = self._first_kept(label)
+        index = self._table_section(letter, number, star)
+        if index is None and star:
+            index = self._table_section(letter, number, "")
             if index is not None:
-                if letter == "R" and index in self._readings:
-                    self._readings.remove(index)
-                return Found(index, self._groups[index])
+                self._note(
+                    f"road map token {token.text} is taken to mean {self._sections[index].label}"
+                )
+        if index is not None:
+            if letter == "R" and index in self._readings:
+                self._readings.remove(index)
+            return Found(index, self._groups[index])
         if letter in _NEED_NO_SECTION:
             self._note(f"road map token {token.text} has no section, so it makes no slide")
             return None
         raise ComposeError(f"road map token {token.text} names no section of the song source")
+
+    def _table_section(self, letter: str, number: str, star: str) -> int | None:
+        """Return the first kept section a table letter, number and star name, else None."""
+        for name in (ROADMAP_TOKENS[letter], *_ALSO.get(letter, ())):
+            index = self._first_kept((f"{name} {number}" if number else name) + star)
+            if index is not None:
+                return index
+        return None
 
     def _note(self, text: str) -> None:
         """Report ``text`` once, however many tokens give rise to it."""
@@ -168,13 +208,19 @@ class Resolver:
         self._readings.remove(index)
         return Found(index, self._groups[index])
 
-    def _look_up(self, token: Token) -> Found:
-        """Match a token that is not in the table by the song's labels, then the charts'."""
-        candidates = [
+    def _abbreviated(self, base: str) -> list[tuple[int, Section]]:
+        """Return each section whose label ``base`` abbreviates, with its index."""
+        return [
             (index, section)
             for index, section in enumerate(self._sections)
-            if _abbreviates(token.base, section.label)
+            if _abbreviates(base, section.label)
         ]
+
+    def _look_up(self, token: Token) -> Found:
+        """Match a token that is not in the table by the song's labels, then the charts'."""
+        candidates = self._abbreviated(token.base)
+        if not candidates and token.base.endswith("*"):
+            candidates = self._abbreviated(token.base[:-1])
         kept = [item for item in candidates if item[0] not in self._skipped]
         first_of: dict[int, int] = {}
         for index, _ in kept or candidates:
@@ -202,6 +248,13 @@ class Resolver:
         raise ComposeError(f"road map token {token.text} matches no section of the song source")
 
 
+def _printed(parts: list[tuple[Token, bool]]) -> str:
+    """Return a mixed token as written when all its parts are kept, else its kept parts."""
+    if all(stays for _, stays in parts):
+        return parts[0][0].whole or ""
+    return "".join(token.text for token, stays in parts if stays)
+
+
 def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
     """Return the road map a chart prints: the tokens of fully skipped sections removed.
 
@@ -213,14 +266,22 @@ def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
     removed = removed_groups(song, skipped)
     resolver = Resolver(song, skipped=skipped)
     kept: list[str] = []
+    parts: list[tuple[Token, bool]] = []  # the parts of one mixed token, and whether each is kept
     for token in parse_roadmap(song.roadmap):
         try:
             found = resolver.resolve(token)
         except ComposeError:
             found = None
-        if found is None or found.group not in removed:
-            kept.append(token.text)
-    return "-".join(kept) or None
+        stays = found is None or found.group not in removed
+        if token.whole is None:
+            if stays:
+                kept.append(token.text)
+            continue
+        parts.append((token, stays))
+        if len(parts) == len(_PIECE.findall(token.whole)):
+            kept.append(_printed(parts))
+            parts = []
+    return "-".join(text for text in kept if text) or None
 
 
 NOTHING_LEFT = "the road map and skip leave no section"

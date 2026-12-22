@@ -189,20 +189,16 @@ def located_request(request: Request, songs_root: Path) -> Request:
 
 
 def find_place(request: Request, songs_root: Path) -> Place:
-    """Check the file, the ``--words`` file and the target, reading no file's contents.
+    """Check the file, the ``--words`` file and the target of a located request.
 
-    Both files may be relative to the Songs folder (see :func:`located`).
+    ``request`` comes from :func:`located_request`, so a relative file is already found in the
+    Songs folder. No file's contents are read.
 
     Raises:
         CommandError: any refusal of spec section 1, steps 2 to 4; the message names the
             file or the option.
 
     """
-    return _place_of(located_request(request, songs_root), songs_root)
-
-
-def _place_of(request: Request, songs_root: Path) -> Place:
-    """Check an already located request; see :func:`find_place`."""
     file = request.file
     try:
         if not file.is_file():
@@ -543,7 +539,7 @@ def run_import(
 
     """
     request = located_request(request, songs_root)
-    place = _place_of(request, songs_root)
+    place = find_place(request, songs_root)
     folder = place.folder
     skipped: list[str] = []
     with contextlib.ExitStack() as stack:
@@ -577,9 +573,7 @@ def run_import(
                     raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
         else:
             words_hint = sheet_hint(_resolved(request.words))
-            words_options = ImportOptions(
-                ccli_license=license_number, sheet_kind=words_hint, song_name=place.name
-            )
+            words_options = ImportOptions(ccli_license=license_number, sheet_kind=words_hint)
             words = _read(request.words, words_options, to_docx, stack)
             lines.append(_read_line(words, words_hint is not None))
             lines.append(_key_line(read.imported, key_chart))
@@ -626,13 +620,19 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         "file",
         metavar="<file>",
         type=Path,
-        help="the chart, lyrics sheet or text file to read, in its song folder",
+        help=(
+            "the chart, lyrics sheet or text file to read, in its song folder; a relative "
+            "path is looked for here, then in the Songs folder"
+        ),
     )
     parser.add_argument(
         "--words",
         metavar="<lyrics.docx>",
         type=Path,
-        help="take the words from this lyrics sheet and the chords from <file>",
+        help=(
+            "take the words from this lyrics sheet and the chords from <file>; a relative "
+            "path is looked for here, then in the Songs folder"
+        ),
     )
     parser.add_argument(
         "--as",

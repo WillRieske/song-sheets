@@ -7,8 +7,11 @@ and the notes the build reports. Nothing here reads or writes a file; the caller
 for a combined chords file (``packet_chart``, or ``pasted_chart`` for an existing chart), and
 the combined chords file (``combined_chords``) and combined lyrics file (``combined_lyrics``).
 It also says what a source can build: ``has_chords``, ``has_words``, ``source_keys`` and
-``chart_keys`` (the keys a keyed chart is named after). ``in_one_key`` and
-``with_repeated_chorus`` arrange a song before a chart is built.
+``chart_keys`` (the keys a keyed chart is named after). A song is arranged before a chart is
+built: ``one_key_for_chart`` (``--no-key-change``) and ``repeated_for_chart``
+(``--repeat-chorus``) each give back the song to chart, and ``chart_notes`` puts the notes of
+that chart back in the source's names. ``join_notes`` and ``joined_sections`` are the join of a
+verse that changes key half way, which the lyrics sheets make too.
 Not here yet: large print and cutting lines wider than the column.
 """
 
@@ -16,15 +19,10 @@ from songsheets.compose.arrange import (
     Arranged,
     OneKey,
     chart_notes,
-    in_one_key,
-    in_source_names,
-    join_notes,
-    names_in_one_key,
     one_key_for_chart,
     repeated_for_chart,
-    with_repeated_chorus,
 )
-from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart, source_keys
+from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart
 from songsheets.compose.combined import (
     SectionPart,
     SongPart,
@@ -35,6 +33,7 @@ from songsheets.compose.combined import (
     lyrics_block,
 )
 from songsheets.compose.header import ccli_line
+from songsheets.compose.join import join_notes, joined_sections
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import (
     Built,
@@ -44,7 +43,7 @@ from songsheets.compose.model import (
     is_layout_note,
 )
 from songsheets.compose.packet import packet_chart, pasted_chart
-from songsheets.compose.sections import has_chords, has_words, section_names
+from songsheets.compose.sections import has_chords, has_words, section_names, source_keys
 
 __all__ = [
     "Arranged",
@@ -63,15 +62,13 @@ __all__ = [
     "congregation_lyrics",
     "has_chords",
     "has_words",
-    "in_one_key",
-    "in_source_names",
     "is_layout_note",
     "join_notes",
+    "joined_sections",
     "keyed_chart",
     "license_footer",
     "long_date",
     "lyrics_block",
-    "names_in_one_key",
     "numbers_chart",
     "one_key_for_chart",
     "packet_chart",
@@ -80,5 +77,4 @@ __all__ = [
     "section_names",
     "slide_lyrics",
     "source_keys",
-    "with_repeated_chorus",
 ]

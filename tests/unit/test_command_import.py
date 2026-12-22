@@ -18,6 +18,7 @@ from songsheets.commands.import_song import (
     find_place,
     folder_lyrics_sheet,
     located,
+    located_request,
     plain_keyed_charts,
     reference_key,
     sheet_hint,
@@ -74,7 +75,7 @@ class TestFindPlace:
         assert place.folder == folder.resolve()
 
     def test_a_missing_file_is_refused(self, songs: Path) -> None:
-        """When the file does not exist, find_place should refuse it as no such file.
+        """When the file does not exist, located_request should refuse it as no such file.
 
         Function under test: :func:`songsheets.commands.import_song.find_place`
         """
@@ -83,7 +84,9 @@ class TestFindPlace:
 
         # Act / Assert
         with pytest.raises(CommandError, match="no such file"):
-            find_place(Request(songs / "Lorem Ipsum" / "Missing.docx"), songs)
+            find_place(
+                located_request(Request(songs / "Lorem Ipsum" / "Missing.docx"), songs), songs
+            )
         assert listing(songs / "Lorem Ipsum") == before
 
     def test_a_folder_given_as_the_file_is_refused(self, songs: Path) -> None:
@@ -518,6 +521,50 @@ class TestFindPlace:
         monkeypatch.undo()
         assert listing(folder) == before
 
+    def test_a_file_and_a_words_file_relative_to_the_songs_folder_are_found(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When both paths are relative to the Songs folder, find_place should find them.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        copy_sample(folder, "Lorem Ipsum - lyrics.docx", "keyed")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        request = Request(
+            Path("Lorem Ipsum") / "Lorem Ipsum - #.docx",
+            words=Path("Lorem Ipsum") / "Lorem Ipsum - lyrics.docx",
+        )
+
+        # Act
+        place = find_place(located_request(request, songs), songs)
+
+        # Assert
+        assert place.folder == folder.resolve()
+
+    def test_a_words_file_found_nowhere_names_both_places(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a relative --words file is in neither place, find_place should say both.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        monkeypatch.chdir(tmp_path)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"^--words Missing\.docx: no such file, here or in the Songs folder$",
+        ):
+            find_place(located_request(Request(file, words=Path("Missing.docx")), songs), songs)
+
 
 class TestPlainKeyedCharts:
     """Tests of :func:`songsheets.commands.import_song.plain_keyed_charts`."""
@@ -928,50 +975,69 @@ class TestLocated:
             located(missing, songs)
         assert str(raised.value) == f"{missing}: no such file"
 
-
-class TestFindPlaceFromTheSongsFolder:
-    """Tests of :func:`songsheets.commands.import_song.find_place` with relative paths."""
-
-    def test_a_file_and_a_words_file_relative_to_the_songs_folder_are_found(
-        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    def test_a_path_the_system_cannot_check_is_a_refusal(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """When both paths are relative to the Songs folder, find_place should find them.
+        """When the operating system cannot say whether a path exists, located should refuse.
 
-        Function under test: :func:`songsheets.commands.import_song.find_place`
+        Function under test: :func:`songsheets.commands.import_song.located`
         """
+
         # Arrange
-        folder = sourceless(songs)
-        copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
-        copy_sample(folder, "Lorem Ipsum - lyrics.docx", "keyed")
-        elsewhere = tmp_path / "elsewhere"
-        elsewhere.mkdir()
-        monkeypatch.chdir(elsewhere)
-        request = Request(
-            Path("Lorem Ipsum") / "Lorem Ipsum - #.docx",
-            words=Path("Lorem Ipsum") / "Lorem Ipsum - lyrics.docx",
-        )
+        def failing_exists(self: Path) -> bool:
+            raise OSError("denied")
 
-        # Act
-        place = find_place(request, songs)
-
-        # Assert
-        assert place.folder == folder.resolve()
-
-    def test_a_words_file_found_nowhere_names_both_places(
-        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """When a relative --words file is in neither place, find_place should say both.
-
-        Function under test: :func:`songsheets.commands.import_song.find_place`
-        """
-        # Arrange
-        folder = sourceless(songs)
-        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
-        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(Path, "exists", failing_exists)
 
         # Act / Assert
-        with pytest.raises(
-            CommandError,
-            match=r"^--words Missing\.docx: no such file, here or in the Songs folder$",
-        ):
-            find_place(Request(file, words=Path("Missing.docx")), songs)
+        with pytest.raises(CommandError) as raised:
+            located(Path("Lorem.docx"), songs)
+        assert str(raised.value) == "Lorem.docx: cannot be read: denied"
+
+
+class TestLocatedRequest:
+    """Tests of :func:`songsheets.commands.import_song.located_request`."""
+
+    def test_a_file_the_system_cannot_check_is_a_refusal(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file cannot be checked, located_request should refuse naming the file.
+
+        Function under test: :func:`songsheets.commands.import_song.located_request`
+        """
+
+        # Arrange
+        def failing_exists(self: Path) -> bool:
+            raise OSError("denied")
+
+        monkeypatch.setattr(Path, "exists", failing_exists)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=r"^Lorem\.docx: cannot be read: denied$"):
+            located_request(Request(Path("Lorem.docx")), songs)
+
+    def test_a_words_file_that_cannot_be_checked_is_left_as_given(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When only the --words file cannot be checked, located_request should leave it as given.
+
+        Function under test: :func:`songsheets.commands.import_song.located_request`
+        """
+        # Arrange
+        chart = songs / "Lorem Ipsum" / "Lorem Ipsum - G.docx"
+        words = Path("Lyrics.docx")
+        real_exists = Path.exists
+
+        def failing_exists(self: Path) -> bool:
+            if self == words:
+                raise OSError("denied")
+            return real_exists(self)
+
+        monkeypatch.setattr(Path, "exists", failing_exists)
+        chart.write_bytes(b"")
+
+        # Act
+        found = located_request(Request(chart, words=words), songs)
+
+        # Assert
+        assert found == Request(chart, words=words)

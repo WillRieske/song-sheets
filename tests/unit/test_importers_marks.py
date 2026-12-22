@@ -35,7 +35,28 @@ BOLD_SUPER = Style(bold=True, superscript=True)
 SUPERSCRIPT_NOTE = "Verse 1, line 1: a superscript in a cue was put on the line"
 DEGREE_SIGN = chr(0xB0)
 ELLIPSIS = chr(0x2026)
-WORDS = ("lorem", "ipsum", "dolor", "sit", "amet", "strength", "come", "day")
+WORDS = (
+    "lorem",
+    "ipsum",
+    "dolor",
+    "sit",
+    "amet",
+    "strength",
+    "come",
+    "day",
+    "Lorem",
+    "(ipsum",
+    "dolor)",
+    '"sit',
+    "amet,",
+    "don't",
+    "caf\u00e9",
+    "\u201cipsum",
+    "lo-rem",
+    "\u2014",
+    "&",
+    "\u2014\u2014",
+)
 
 
 def pair(chords: str, lyric: str, spelling: Spelling = LETTERS) -> Line:
@@ -1027,6 +1048,50 @@ class TestPairLineSyllables:
 
         # Assert
         assert line.chords == (ChordMark(6, "|", annotation=True),)
+
+    @pytest.mark.parametrize(
+        ("chords_text", "text", "expected"),
+        [
+            (" |", "(lorem ipsum)", ChordMark(1, "|", annotation=True)),
+            ("       |", "lorem (ipsum)", ChordMark(7, "|", annotation=True)),
+            (" |", '"lorem ipsum"', ChordMark(1, "|", annotation=True)),
+        ],
+    )
+    def test_a_bar_on_the_first_letter_after_a_quote_or_parenthesis_stays(
+        self, chords_text: str, text: str, expected: ChordMark
+    ) -> None:
+        """When a bar is on the first letter after an opening mark, pair_line should leave it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair(chords_text, text)
+
+        # Assert
+        assert line.chords == (expected,)
+
+    @pytest.mark.parametrize("dash", ["\u2014", "&"])
+    def test_a_lone_bar_skips_a_punctuation_token_to_the_next_word(self, dash: str) -> None:
+        """When a bar inside a word is followed by a standalone mark, pair_line should skip it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("  |", f"lorem {dash} ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(len(f"lorem {dash} "), "|", annotation=True),)
+
+    def test_a_chord_skips_a_punctuation_token_to_the_next_word(self) -> None:
+        """When a chord ends a word and a dash follows, pair_line should go to the next word.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange & Act
+        line = pair("       G", "strength \u2014 ipsum")
+
+        # Assert
+        assert line.chords == (ChordMark(11, "G"),)
 
     def test_a_lone_bar_stays_when_a_cue_is_in_the_way(self) -> None:
         """When the next mark is a cue on the next word, pair_line should leave the bar.

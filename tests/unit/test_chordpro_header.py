@@ -9,6 +9,7 @@ from songsheets.chordpro import (
     HeaderEdit,
     check_value,
     header_lines,
+    parse_hymnal_line,
     read,
     set_header,
     set_hymnal,
@@ -363,8 +364,65 @@ class TestSetHeader:
             set_header(text, {"title": "Ipsum"}, add_missing=True)
 
 
+class TestParseHymnalLine:
+    """Tests of :func:`songsheets.chordpro.parse_hymnal_line`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("{meta: hymnal TWC 77}", ("TWC", "77")),
+            ("  {Meta : HYMNAL twc  7 }  ", ("twc", "7")),
+            ("{meta: hymnal TWC 7x}", ("TWC", "7x")),
+            ("{title: Lorem}", None),
+            ("{meta: ccli 1234}", None),
+            ("# {meta: hymnal TWC 77}", None),
+        ],
+    )
+    def test_a_hymnal_line_gives_its_code_and_number_and_others_give_none(
+        self, text: str, expected: tuple[str, str] | None
+    ) -> None:
+        """When given a line, parse_hymnal_line should return its code and number or None.
+
+        Function under test: :func:`songsheets.chordpro.parse_hymnal_line`
+        """
+        # Act
+        found = parse_hymnal_line(text)
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize(
+        "text", ["{meta: hymnal}", "{meta: hymnal TWC}", "{meta: hymnal A 1 2}"]
+    )
+    def test_a_hymnal_line_without_a_code_and_a_number_is_refused(self, text: str) -> None:
+        """When a hymnal line lacks the code or the number, parse_hymnal_line should refuse it.
+
+        Function under test: :func:`songsheets.chordpro.parse_hymnal_line`
+        """
+        # Act / Assert
+        with pytest.raises(ChordProError, match=r"write it as \{meta: hymnal CODE number\}"):
+            parse_hymnal_line(text)
+
+
 class TestSetHymnal:
     """Tests of :func:`songsheets.chordpro.set_hymnal`."""
+
+    def test_a_line_that_stands_after_a_section_is_changed(self) -> None:
+        """When the code's line follows a section, set_hymnal should change its number.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = (
+            "{title: Lorem}\n{start_of_verse}\nLorem ipsum\n{end_of_verse}\n{meta: hymnal TWC 7}\n"
+        )
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == text.replace("TWC 7}", "TWC 77}")
+        assert (edit.changed, edit.added, edit.missing) == (("hymnal",), (), ())
 
     @pytest.mark.parametrize("written", ["TWC", "twc", "Twc"])
     def test_the_line_of_that_code_is_changed_in_any_letter_case(self, written: str) -> None:

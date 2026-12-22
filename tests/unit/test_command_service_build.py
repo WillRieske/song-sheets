@@ -1655,7 +1655,10 @@ class TestPlanServiceChartOptions:
         description = with_first_song(tmp_path, "key G,A | repeat-chorus", *body)
 
         # Act & Assert
-        with pytest.raises(CommandError, match=f"^{FIRST}repeat-chorus: the song source changes"):
+        with pytest.raises(
+            CommandError,
+            match=f"^{FIRST}repeat-chorus: the song source changes key; give no-key-change too",
+        ):
             plan_of(description)
 
 

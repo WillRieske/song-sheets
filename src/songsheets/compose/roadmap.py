@@ -6,6 +6,7 @@ Spec section 4.1, "Slide order comes from the road map". The token table is
 
 import itertools
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from songsheets.chordpro import Section, SectionKind, Song
@@ -145,9 +146,11 @@ class Resolver:
     def resolve(self, token: Token) -> Found | None:
         """Return the section ``token`` names, or None for ``I``, ``E`` or ``O`` with none.
 
-        A table letter names the first kept section with its label: ``C*`` names ``Chorus*``,
-        ``R2`` names ``Reading 2``. Each plain ``R`` takes the next ``Reading`` section in
-        the order written, leaving out any that an ``R<n>`` token has named.
+        A table letter names the first kept section with its label: ``C`` names ``Chorus``,
+        ``R2`` names ``Reading 2``, ``C*`` names ``Chorus*``; when there is no ``Chorus*``, ``C*``
+        names the plain ``Chorus`` and the build notes the guess. Each plain ``R`` takes the next
+        ``Reading`` section in the order written, leaving out any that an ``R<n>`` token has
+        named.
 
         Raises:
             ComposeError: naming the token, when it names no section (and is not ``I``,
@@ -249,6 +252,26 @@ class Resolver:
         raise ComposeError(f"road map token {token.text} matches no section of the song source")
 
 
+def resolved_tokens(
+    resolver: Resolver, roadmap: str, *, lenient: bool = False
+) -> Iterator[tuple[Token, Found | None]]:
+    """Yield each token of ``roadmap`` with the section ``resolver`` finds for it.
+
+    The section is None for an ``I``, ``E`` or ``O`` token with no section. A token that
+    names no section raises ``ComposeError`` as :meth:`Resolver.resolve` does, unless
+    ``lenient``: then its section is None too, for a caller that keeps such a token as
+    written (spec 4.1).
+    """
+    for token in parse_roadmap(roadmap):
+        try:
+            found = resolver.resolve(token)
+        except ComposeError:
+            if not lenient:
+                raise
+            found = None
+        yield token, found
+
+
 def _printed(parts: list[tuple[Token, bool]]) -> str:
     """Return a mixed token as written when all its parts are kept, else its kept parts."""
     if all(stays for _, stays in parts):
@@ -268,11 +291,7 @@ def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
     resolver = Resolver(song, skipped=skipped)
     kept: list[str] = []
     parts: list[tuple[Token, bool]] = []  # the parts of one mixed token, and whether each is kept
-    for token in parse_roadmap(song.roadmap):
-        try:
-            found = resolver.resolve(token)
-        except ComposeError:
-            found = None
+    for token, found in resolved_tokens(resolver, song.roadmap, lenient=True):
         stays = found is None or found.group not in removed
         if token.whole is None:
             if stays:
@@ -303,11 +322,7 @@ def doubled_note(song: Song, skipped: frozenset[int]) -> str | None:
     kept: list[tuple[str, int, bool]] = []  # token, place among all tokens sung, is a chorus
     dropped: list[tuple[int, str]] = []  # place and section name of each token skipped
     place = 0
-    for token in parse_roadmap(song.roadmap):
-        try:
-            found = resolver.resolve(token)
-        except ComposeError:
-            found = None
+    for token, found in resolved_tokens(resolver, song.roadmap, lenient=True):
         for _ in range(token.count):
             if found is not None and found.group in removed:
                 dropped.append((place, names[found.section]))
@@ -377,8 +392,7 @@ def unnamed_sections(
         raise ComposeError(NOTHING_LEFT)
     resolver = Resolver(song, skipped=skipped_sections(song, skip, option))
     named: set[int] = set()
-    for token in parse_roadmap(roadmap):
-        found = resolver.resolve(token)
+    for _, found in resolved_tokens(resolver, roadmap):
         if found is not None:
             named.add(found.group)
     found_groups = groups(song)
@@ -386,6 +400,25 @@ def unnamed_sections(
     if names and set(skip) | set(dropped) >= set(names):
         raise ComposeError(NOTHING_LEFT)
     return RoadmapDrop(dropped, tuple(resolver.notes))
+
+
+def named_groups(song: Song, skipped: frozenset[int]) -> frozenset[int] | None:
+    """Return the groups the road map names, or None when it has none or cannot be read.
+
+    ``skipped`` is as for :class:`Resolver`. A road map that names no section is not an error
+    here: the sheet that prints from it raises that error.
+    """
+    if not parse_roadmap(song.roadmap or ""):
+        return None
+    resolver = Resolver(song, skipped=skipped)
+    try:
+        return frozenset(
+            found.group
+            for _, found in resolved_tokens(resolver, song.roadmap or "")
+            if found is not None
+        )
+    except ComposeError:
+        return None
 
 
 def _walk(
@@ -404,8 +437,7 @@ def _walk(
     removed = removed_groups(song, skipped)
     resolver = Resolver(song, folder_charts, skipped)
     walked: list[tuple[Found, int]] = []
-    for token in tokens:
-        found = resolver.resolve(token)
+    for token, found in resolved_tokens(resolver, song.roadmap or ""):
         if found is not None and found.group not in removed:
             walked.append((found, token.count))
     notes.extend(resolver.notes)

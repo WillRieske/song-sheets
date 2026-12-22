@@ -424,6 +424,42 @@ class TestQuiet:
         assert quiet.isatty() is False
 
 
+class TestQuietStreamState:
+    """Tests of ``Quiet.close`` and ``Quiet.writable``."""
+
+    def test_closing_leaves_the_wrapped_stream_open(self) -> None:
+        """When a Quiet is closed, it should leave the stream it wraps open.
+
+        Function under test: :meth:`songsheets.cli.Quiet.close`
+        """
+        # Arrange
+        stream = io.StringIO()
+        quiet = Quiet(stream)
+
+        # Act
+        quiet.close()
+
+        # Assert
+        assert stream.closed is False
+
+    def test_it_is_writable_even_when_the_reader_has_closed(self) -> None:
+        """When the reader has closed, a Quiet should still say it is writable.
+
+        Function under test: :meth:`songsheets.cli.Quiet.writable`
+        """
+        # Arrange
+        quiet = Quiet(Closing(OSError(errno.EPIPE, "closed")))
+        quiet.write("lorem")
+        quiet.write("ipsum")
+
+        # Act
+        writable = quiet.writable()
+
+        # Assert
+        assert quiet.reader_closed is True
+        assert writable is True
+
+
 class TestRunClosedReader:
     """Tests of :func:`songsheets.cli.run` when the output reader closes early."""
 
@@ -509,26 +545,37 @@ class TestRunClosedReader:
         assert sys.stderr is err
 
     def test_the_installed_program_survives_a_closed_stdout(self) -> None:
-        """When the reader of `sheets --help` closes at once, the program should exit 0 quietly.
+        """When the reader of `sheets --help` is closed before it starts, it should exit 0 quietly.
+
+        The program's standard output is the write end of a pipe whose read end is already
+        closed, so every run meets a closed pipe. ``test_a_child_always_meets_a_closed_pipe``
+        proves the same for a command that prints a great deal.
 
         Function under test: :func:`songsheets.cli.main`
         """
         # Arrange
         program = shutil.which("sheets")
         assert program is not None, "no `sheets` program on PATH: run `uv sync`"
+        read_end, write_end = os.pipe()
+        os.close(read_end)
 
         # Act
-        proc = subprocess.Popen(
-            [program, "--help"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        status, error = finish_with_closed_output(proc)
+        try:
+            finished = subprocess.run(
+                [program, "--help"],
+                stdin=subprocess.DEVNULL,
+                stdout=write_end,
+                stderr=subprocess.PIPE,
+                timeout=CHILD_LIMIT_SECONDS,
+                check=False,
+            )
+        finally:
+            os.close(write_end)
+        error = finished.stderr.decode(errors="replace")
 
         # Assert
         assert "Traceback" not in error, error
-        assert status == 0, error
+        assert finished.returncode == 0, error
 
     def test_the_second_stream_is_finished_when_the_first_fails(
         self, monkeypatch: pytest.MonkeyPatch

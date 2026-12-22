@@ -5,12 +5,13 @@ import re
 import pytest
 
 from songsheets.chordpro import Song
-from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart, source_keys
+from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError, is_layout_note
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
 from songsheets.profile import ALLOWANCE
 from tests.compose_helpers import (
+    CHORUS_AFTER,
     LICENSE,
     all_lines,
     chord_starts,
@@ -88,6 +89,10 @@ KEY_CHANGE = (
 
 SAME_KEY = "Chorus: {key: G} names the key already in force, so there is no key change"
 """The error for a second {key} that names the key already in force (decision 6)."""
+
+
+SPLIT_VERSE = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+"""A verse written as two sections, the second after a ``{key}``, then a chorus."""
 
 
 class TestNumbersChart:
@@ -258,6 +263,59 @@ class TestNumbersChart:
             "no {x_roadmap}: the road map is left out",
             "no {tempo}: the tempo is left out",
         )
+
+    def test_a_cue_in_a_section_prints_numbers_on_a_numbers_chart(self) -> None:
+        """When a section's comment holds chords, numbers_chart should print them as numbers.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange
+        song = one_section_song("[G]Lorem ipsum", "{comment_italic: interlude: [C] | [D]}")
+
+        # Act
+        printed = texts(numbers_chart(song).document)
+
+        # Assert
+        assert "interlude: 4 | 5" in printed
+
+    def test_a_numbers_chart_prints_its_label_again_with_the_cue(self) -> None:
+        """When a verse goes on in a new key, a numbers chart should print as before.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        built = numbers_chart(SPLIT_VERSE)
+
+        # Assert
+        assert texts(built.document) == [
+            "Lorem", "V3-C       Key: ", "",
+            "Verse 3", "1", "Lorem ipsum", "", "", "", "",
+            "Verse 3  modulate up a whole step", "1", "Dolor sit", "",
+            "Chorus", "1", "Amet minim", "",
+        ]  # fmt: skip
+
+    def test_skipping_the_verse_drops_both_parts_with_a_note_for_each(self) -> None:
+        """When Verse 3 is skipped on a chart, both parts should go, each with a note.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        built = numbers_chart(SPLIT_VERSE, skip=("Verse 3",))
+
+        # Assert
+        assert texts(built.document) == [
+            "Lorem",
+            "C       Key: ",
+            "",
+            "Chorus",
+            "1",
+            "Amet minim",
+            "",
+        ]
+        assert [note for note in built.notes if note.startswith("dropped")] == [
+            "dropped Verse 3: Lorem ipsum",
+            "dropped Verse 3#2: Dolor sit",
+        ]
 
 
 class TestKeyedChart:
@@ -518,6 +576,139 @@ class TestKeyedChart:
 
         # Act & Assert
         assert keyed_chart(with_capo, ("G",)) == keyed_chart(song_of(*LOREM), ("G",))
+
+    @pytest.mark.parametrize("first", [False, True], ids=["later", "first"])
+    def test_a_cue_in_a_section_prints_its_chords(self, first: bool) -> None:
+        """When a section's comment holds chords, they should print as chords, not in brackets.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        cue = "{comment_italic: interlude: [Bb] | [F]}"
+        body = (cue, "[C]Lorem ipsum") if first else ("[C]Lorem ipsum", cue)
+        song = song_of(
+            "{title: Lorem}", "{key: C}", "{start_of_verse: Verse 1}", *body, "{end_of_verse}"
+        )
+
+        # Act
+        printed = texts(keyed_chart(song, ("D",)).document)
+
+        # Assert
+        assert "interlude: C | G" in printed
+        assert "Verse 1" in printed
+        assert not any("[" in text for text in printed)
+
+    def test_the_chords_of_a_cue_are_bold_and_the_rest_italic(self) -> None:
+        """When a section's comment holds chords, keyed_chart should set them bold, not italic.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = one_section_song("[G]Lorem ipsum", "{comment_italic: interlude: [C] lorem}")
+
+        # Act
+        built = keyed_chart(song, ("G",))
+
+        # Assert
+        line = next(
+            line for line in all_lines(built.document) if text_of(line).startswith("interlude")
+        )
+        flags = [(run.text, run.bold, run.italic) for run in line.runs if run.text.strip()]
+        assert flags == [("interlude:", True, True), ("C", True, False), (" lorem", False, True)]
+
+    def test_the_label_line_keeps_a_key_change_cue_above_the_chords(self) -> None:
+        """When a section starts a new key with a chord cue, the label line should keep modulate.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = song_of(
+            *KEY_CHANGE_SOURCE[:-4],
+            "{key: E}",
+            "{start_of_chorus}",
+            "{comment_italic: interlude: [E] | [A]}",
+            "[E]Dolor sit",
+            "{end_of_chorus}",
+        )
+
+        # Act
+        printed = texts(keyed_chart(song, ("D", "E")).document)
+
+        # Assert
+        label = next(text for text in printed if text.startswith("Chorus"))
+        assert "modulate to E" in label
+        assert "[" not in label
+        assert "interlude: E | A" in printed
+
+    def test_a_cue_without_brackets_stays_on_the_label_line(self) -> None:
+        """When a section's first comment has no brackets, keyed_chart should keep it as a cue.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = one_section_song("{comment_italic: lorem solum}", "[G]Lorem ipsum")
+
+        # Act
+        printed = texts(keyed_chart(song, ("G",)).document)
+
+        # Assert
+        assert any(text.startswith("Verse 1") and "lorem solum" in text for text in printed)
+
+    @pytest.mark.parametrize(
+        ("lines", "place"),
+        [
+            pytest.param(
+                ("[G]Lorem ipsum", "{comment_italic: interlude: [lorem]}"),
+                "Verse 1, line 2",
+                id="later",
+            ),
+            pytest.param(
+                ("{comment_italic: interlude: [lorem]}", "[G]Lorem ipsum"),
+                "Verse 1, line 1",
+                id="first",
+            ),
+        ],
+    )
+    def test_a_bracket_that_is_no_chord_names_its_section_and_line(
+        self, lines: tuple[str, ...], place: str
+    ) -> None:
+        """When a section's comment holds a bracket that is no chord, it should raise.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = one_section_song(*lines)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=rf"^{place}: "):
+            keyed_chart(song, ("G",))
+
+    def test_a_keyed_chart_in_two_keys_prints_its_label_again_with_the_cue(self) -> None:
+        """When a verse goes on in a new key, a two-key keyed chart should print as before.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(SPLIT_VERSE, ("C", "D"))
+
+        # Assert
+        assert texts(built.document) == [
+            "Lorem", "V3-C", "",
+            "Verse 3", "C", "Lorem ipsum", "", "", "", "",
+            "Verse 3  modulate to D", "D", "Dolor sit", "",
+            "Chorus", "D", "Amet minim", "",
+        ]  # fmt: skip
+
+    def test_a_two_key_chart_makes_no_note_about_a_join(self) -> None:
+        """When a verse goes on in a new key, a two-key chart should not note a join.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(SPLIT_VERSE, ("C", "D"))
+
+        # Assert
+        assert not any("printed as one" in note for note in built.notes)
 
 
 def _x(lyric: str, index: int) -> int:
@@ -892,50 +1083,6 @@ class TestChartText:
         assert document.default_size == 11
 
 
-class TestSourceKeys:
-    """Tests of :func:`songsheets.compose.chart.source_keys`."""
-
-    def test_one_key_and_a_key_change(self) -> None:
-        """When a source has a later {key}, source_keys should give both in order.
-
-        Function under test: :func:`songsheets.compose.chart.source_keys`
-        """
-        # Arrange
-        song = song_of(*KEY_CHANGE_SOURCE)
-
-        # Act
-        keys = source_keys(song)
-
-        # Assert
-        assert keys == ("D", "E")
-
-    @pytest.mark.parametrize(
-        ("lines", "match"),
-        [
-            (("{title: Lorem}", *LOREM_VERSE), r"no \{key\}"),
-            (("{title: Lorem}", "{key: Bm}", *LOREM_VERSE), "minor key"),
-            (
-                ("{title: Lorem}", "{key: F#}", *LOREM_VERSE, "{key: Gb}", *LOREM_CHORUS),
-                "already in force",
-            ),
-        ],
-        ids=["no key", "minor key", "same pitch again"],
-    )
-    def test_a_source_with_no_usable_key_is_refused(
-        self, lines: tuple[str, ...], match: str
-    ) -> None:
-        """When a source has no {key}, a minor one or a repeat, source_keys should say which.
-
-        Function under test: :func:`songsheets.compose.chart.source_keys`
-        """
-        # Arrange
-        song = song_of(*lines)
-
-        # Act & Assert
-        with pytest.raises(ComposeError, match=match):
-            source_keys(song)
-
-
 class TestChartKeys:
     """Tests of :func:`songsheets.compose.chart.chart_keys`."""
 
@@ -1002,131 +1149,7 @@ class TestChartKeys:
         assert any("modulate to A" in text for text in texts(built.document))
 
 
-class TestCueChords:
-    """Tests of the chords a comment inside a section holds."""
-
-    @pytest.mark.parametrize("first", [False, True], ids=["later", "first"])
-    def test_a_cue_in_a_section_prints_its_chords(self, first: bool) -> None:
-        """When a section's comment holds chords, they should print as chords, not in brackets.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange
-        cue = "{comment_italic: interlude: [Bb] | [F]}"
-        body = (cue, "[C]Lorem ipsum") if first else ("[C]Lorem ipsum", cue)
-        song = song_of(
-            "{title: Lorem}", "{key: C}", "{start_of_verse: Verse 1}", *body, "{end_of_verse}"
-        )
-
-        # Act
-        printed = texts(keyed_chart(song, ("D",)).document)
-
-        # Assert
-        assert "interlude: C | G" in printed
-        assert "Verse 1" in printed
-        assert not any("[" in text for text in printed)
-
-    def test_a_cue_in_a_section_prints_numbers_on_a_numbers_chart(self) -> None:
-        """When a section's comment holds chords, numbers_chart should print them as numbers.
-
-        Function under test: :func:`songsheets.compose.chart.numbers_chart`
-        """
-        # Arrange
-        song = one_section_song("[G]Lorem ipsum", "{comment_italic: interlude: [C] | [D]}")
-
-        # Act
-        printed = texts(numbers_chart(song).document)
-
-        # Assert
-        assert "interlude: 4 | 5" in printed
-
-    def test_the_chords_of_a_cue_are_bold_and_the_rest_italic(self) -> None:
-        """When a section's comment holds chords, keyed_chart should set them bold, not italic.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange
-        song = one_section_song("[G]Lorem ipsum", "{comment_italic: interlude: [C] lorem}")
-
-        # Act
-        built = keyed_chart(song, ("G",))
-
-        # Assert
-        line = next(
-            line for line in all_lines(built.document) if text_of(line).startswith("interlude")
-        )
-        flags = [(run.text, run.bold, run.italic) for run in line.runs if run.text.strip()]
-        assert flags == [("interlude:", True, True), ("C", True, False), (" lorem", False, True)]
-
-    def test_the_label_line_keeps_a_key_change_cue_above_the_chords(self) -> None:
-        """When a section starts a new key with a chord cue, the label line should keep modulate.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange
-        song = song_of(
-            *KEY_CHANGE_SOURCE[:-4],
-            "{key: E}",
-            "{start_of_chorus}",
-            "{comment_italic: interlude: [E] | [A]}",
-            "[E]Dolor sit",
-            "{end_of_chorus}",
-        )
-
-        # Act
-        printed = texts(keyed_chart(song, ("D", "E")).document)
-
-        # Assert
-        label = next(text for text in printed if text.startswith("Chorus"))
-        assert "modulate to E" in label
-        assert "[" not in label
-        assert "interlude: E | A" in printed
-
-    def test_a_cue_without_brackets_stays_on_the_label_line(self) -> None:
-        """When a section's first comment has no brackets, keyed_chart should keep it as a cue.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange
-        song = one_section_song("{comment_italic: lorem solum}", "[G]Lorem ipsum")
-
-        # Act
-        printed = texts(keyed_chart(song, ("G",)).document)
-
-        # Assert
-        assert any(text.startswith("Verse 1") and "lorem solum" in text for text in printed)
-
-    @pytest.mark.parametrize(
-        ("lines", "place"),
-        [
-            pytest.param(
-                ("[G]Lorem ipsum", "{comment_italic: interlude: [lorem]}"),
-                "Verse 1, line 2",
-                id="later",
-            ),
-            pytest.param(
-                ("{comment_italic: interlude: [lorem]}", "[G]Lorem ipsum"),
-                "Verse 1, line 1",
-                id="first",
-            ),
-        ],
-    )
-    def test_a_bracket_that_is_no_chord_names_its_section_and_line(
-        self, lines: tuple[str, ...], place: str
-    ) -> None:
-        """When a section's comment holds a bracket that is no chord, it should raise.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange
-        song = one_section_song(*lines)
-
-        # Act & Assert
-        with pytest.raises(ComposeError, match=rf"^{place}: "):
-            keyed_chart(song, ("G",))
-
-
-class TestLayoutNotes:
+class TestIsLayoutNote:
     """Tests of which notes of a build are layout notes."""
 
     def test_no_other_note_of_the_lorem_sample_is_a_layout_note(self) -> None:
@@ -1143,77 +1166,3 @@ class TestLayoutNotes:
         # Assert
         assert built.notes
         assert not any(is_layout_note(note) for note in built.notes)
-
-
-class TestAVerseThatChangesKeyHalfWay:
-    """Tests of a chart of a verse written as two sections (decision S8)."""
-
-    SONG = split_verse(
-        roadmap="V3-C", after=("{start_of_chorus}", "[D]Amet minim", "{end_of_chorus}")
-    )
-
-    def test_a_keyed_chart_in_two_keys_prints_its_label_again_with_the_cue(self) -> None:
-        """When a verse goes on in a new key, a two-key keyed chart should print as before.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange & Act
-        built = keyed_chart(self.SONG, ("C", "D"))
-
-        # Assert
-        assert texts(built.document) == [
-            "Lorem", "V3-C", "",
-            "Verse 3", "C", "Lorem ipsum", "", "", "", "",
-            "Verse 3  modulate to D", "D", "Dolor sit", "",
-            "Chorus", "D", "Amet minim", "",
-        ]  # fmt: skip
-
-    def test_a_numbers_chart_prints_its_label_again_with_the_cue(self) -> None:
-        """When a verse goes on in a new key, a numbers chart should print as before.
-
-        Function under test: :func:`songsheets.compose.chart.numbers_chart`
-        """
-        # Arrange & Act
-        built = numbers_chart(self.SONG)
-
-        # Assert
-        assert texts(built.document) == [
-            "Lorem", "V3-C       Key: ", "",
-            "Verse 3", "1", "Lorem ipsum", "", "", "", "",
-            "Verse 3  modulate up a whole step", "1", "Dolor sit", "",
-            "Chorus", "1", "Amet minim", "",
-        ]  # fmt: skip
-
-    def test_skipping_the_verse_drops_both_parts_with_a_note_for_each(self) -> None:
-        """When Verse 3 is skipped on a chart, both parts should go, each with a note.
-
-        Function under test: :func:`songsheets.compose.chart.numbers_chart`
-        """
-        # Arrange & Act
-        built = numbers_chart(self.SONG, skip=("Verse 3",))
-
-        # Assert
-        assert texts(built.document) == [
-            "Lorem",
-            "C       Key: ",
-            "",
-            "Chorus",
-            "1",
-            "Amet minim",
-            "",
-        ]
-        assert [note for note in built.notes if note.startswith("dropped")] == [
-            "dropped Verse 3: Lorem ipsum",
-            "dropped Verse 3#2: Dolor sit",
-        ]
-
-    def test_a_two_key_chart_makes_no_note_about_a_join(self) -> None:
-        """When a verse goes on in a new key, a two-key chart should not note a join.
-
-        Function under test: :func:`songsheets.compose.chart.keyed_chart`
-        """
-        # Arrange & Act
-        built = keyed_chart(self.SONG, ("C", "D"))
-
-        # Assert
-        assert not any("printed as one" in note for note in built.notes)

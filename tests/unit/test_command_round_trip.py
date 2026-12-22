@@ -39,7 +39,9 @@ KEYED_HEADING = "round trip: built again as a keyed chart and compared with Lore
 class TestRoundTrip:
     """Tests of :func:`songsheets.commands.round_trip.round_trip`."""
 
-    def test_a_chart_the_toolkit_built_comes_back_the_same(self, tmp_path: Path) -> None:
+    def test_a_chart_the_toolkit_built_comes_back_with_only_the_four_corrected_chords_moved(
+        self, tmp_path: Path
+    ) -> None:
         """When a toolkit-built chart is imported, round_trip should list only the four corrected.
 
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
@@ -56,7 +58,9 @@ class TestRoundTrip:
         assert result.lines == ("4 chords moved", "largest move: 10.01 pt", *SAMPLE_MOVES)
         assert result.comparison is not None and not result.comparison.same
 
-    def test_a_numbers_chart_comes_back_the_same(self, tmp_path: Path) -> None:
+    def test_a_numbers_chart_comes_back_with_only_the_four_corrected_chords_moved(
+        self, tmp_path: Path
+    ) -> None:
         """When a numbers chart is imported, round_trip should build it as a numbers chart.
 
         Function under test: :func:`songsheets.commands.round_trip.round_trip`

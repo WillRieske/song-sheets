@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, parse_numbers
-from songsheets.importers.ccli import credits_authors, read_ccli_line
+from songsheets.importers.ccli import CcliLine, credits_authors, read_ccli_line
 from songsheets.importers.classify import Role, classify, verse_number
 from songsheets.importers.header import (
     HeaderLine,
@@ -337,6 +337,13 @@ def _reference_key(
     return key, f"{key}, from {origin}"
 
 
+_CREDIT_START = re.compile(
+    r"\s*(?:(?:words\s+and\s+music|words|music|written)\s+by\b|by\b|(?:text|tune)\s*:)",
+    re.IGNORECASE,
+)
+"""How a line starts that names its authors, as in a hymnal's credit line."""
+
+
 @dataclass
 class _Credits:
     """What the credits at the end of a chart hold."""
@@ -352,7 +359,8 @@ def _authors_above(
     """Return the one line of words standing alone between a blank line and the CCLI at ``stop``.
 
     It is a one-line block: the blank line above it, the CCLI line straight under it, no chords.
-    A line that follows a section label, blank lines between allowed, is that section's lyric.
+    A line that follows a section label, blank lines between allowed, is that section's lyric,
+    unless it starts like a credit (:data:`_CREDIT_START`): then the last section has no words.
     """
     above = stop - 1
     if above - 1 < start or roles[above] is not Role.LYRIC or roles[above - 1] is not Role.BLANK:
@@ -360,9 +368,31 @@ def _authors_above(
     before = above - 1
     while before >= start and roles[before] is Role.BLANK:
         before -= 1
-    if before >= start and roles[before] is Role.LABEL:
+    if (
+        before >= start
+        and roles[before] is Role.LABEL
+        and not _CREDIT_START.match(lines[above].text)
+    ):
         return None
     return lines[above] if credits_authors(lines[above].text) is not None else None
+
+
+def _note_second(parts: CcliLine, credits: _Credits, number: int, notes: NoteList) -> None:
+    """Note a later credits line that holds a song number, copyright or authors not kept.
+
+    A line that repeats what is kept, or holds a part where none is kept yet, prints nothing.
+    """
+    differ = [
+        name
+        for name, kept, found in (
+            ("song number", credits.ccli, parts.ccli),
+            ("copyright", credits.copyright, parts.copyright),
+            ("authors", credits.composer, parts.composer),
+        )
+        if kept is not None and found is not None and found != kept
+    ]
+    if differ:
+        notes.left_out(f"line {number}: a second {' and '.join(differ)} was not kept")
 
 
 def _ccli(
@@ -409,6 +439,7 @@ def _ccli(
         if parts is None:
             notes.left_out(f"line {line.number}: CCLI line not read")
             continue
+        _note_second(parts, credits, line.number, notes)
         credits.ccli = credits.ccli or parts.ccli
         credits.copyright = credits.copyright or parts.copyright
         credits.composer = credits.composer or parts.composer
@@ -425,7 +456,9 @@ def _ccli(
     )
     if above is not None:
         credits.composer = above.text.strip()
-        notes.guessed(f"line {above.number}: read as the authors line")
+        notes.guessed(
+            f"line {above.number}: read as the authors line; the line was taken out of the words"
+        )
         stop = first - 1
     usable = [line for line in others if credits_authors(line.text) is not None]
     take = usable[0] if len(usable) == 1 and not authors_read and credits.composer is None else None
@@ -564,6 +597,8 @@ class _Body:
         if inside and self.current is not None:
             self.old_key_section, self.old_key_noted = self.current, False
         before, after = text[: cue.start].strip(" ;,"), text[cue.end :].strip(" ;,")
+        if before.endswith("(") and after.startswith(")"):
+            before, after = before[:-1].rstrip(" ;,"), after[1:].lstrip(" ;,")
         return f"{before} {after}".strip()
 
     def start_section(self, label: str, kind: SectionKind) -> _Section:

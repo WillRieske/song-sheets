@@ -795,6 +795,54 @@ class TestReadChart:
         assert second.key == "D"
         assert second.lines[0] == lyric_line("Dolor sit", (0, "D"))
 
+    def test_a_note_that_is_only_a_cue_in_parentheses_leaves_no_comment(self) -> None:
+        """When a note is a key cue in parentheses, read_chart should drop the empty pair.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), chords("Lorem ipsum", {0: "1"}), lyric("Lorem ipsum"),
+                note("(modulate up a step)"), spacer(),
+                label("Verse 2"), chords("Dolor sit", {0: "1"}), lyric("Dolor sit"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document, "Lorem - #.docx", numbers_key="C")
+
+        # Assert
+        assert section(result.song, 1).key == "D"
+        comments = [
+            line.text for item in sections_of(result.song) for line in item.lines
+            if line.kind is LineKind.COMMENT
+        ]  # fmt: skip
+        assert comments == []
+
+    def test_a_label_cue_in_parentheses_leaves_no_comment(self) -> None:
+        """When a label's cue is a key cue in parentheses, read_chart should keep no comment.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), chords("Lorem ipsum", {0: "1"}), lyric("Lorem ipsum"), spacer(),
+                label("Verse 2", "(mod up 2 steps)"),
+                chords("Dolor sit", {0: "1"}), lyric("Dolor sit"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document, "Lorem - #.docx", numbers_key="C")
+
+        # Assert
+        assert section(result.song, 1).key == "E"
+        assert all(line.kind is not LineKind.COMMENT for line in section(result.song, 1).lines)
+
     def test_a_distance_cue_on_a_label_applies_to_its_own_section(self) -> None:
         """When a label's cue is a distance, read_chart should read that section in the new key.
 
@@ -2626,6 +2674,55 @@ class TestCreditsOnSeveralLines:
         assert (result.song.ccli, result.song.copyright) == ("0000000", "0000 Amet")
         assert "line 2: an earlier CCLI line was not kept" in kinds(result, NoteKind.LEFT_OUT)
 
+    @pytest.mark.parametrize(
+        ("later", "note"),
+        [
+            (f"{chr(0xA9)} 2010 Ipsum Press", "line 8: a second copyright was not kept"),
+            (
+                f"CCLI Song # 7654321 {chr(0xA9)} 2010 Ipsum Press",
+                "line 8: a second song number and copyright was not kept",
+            ),
+            ("CCLI Song # 7654321", "line 8: a second song number was not kept"),
+        ],
+    )
+    def test_a_later_credits_line_that_differs_from_what_is_kept_is_noted(
+        self, later: str, note: str
+    ) -> None:
+        """When a later credits line holds another number or copyright, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        sign = chr(0xA9)
+        text = (
+            f"Lorem\n\n  G\nLorem ipsum\n\nCCLI Song # 1234567\n{sign} 2000 Lorem Music\n{later}\n"
+        )
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert (result.song.ccli, result.song.copyright) == ("1234567", "2000 Lorem Music")
+        assert kinds(result, NoteKind.LEFT_OUT) == [note]
+
+    def test_a_later_credits_line_that_repeats_what_is_kept_prints_nothing(self) -> None:
+        """When a later credits line repeats the kept number and copyright, read_chart is silent.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        sign = chr(0xA9)
+        text = (
+            "Lorem\n\n  G\nLorem ipsum\n\nCCLI Song # 1234567\n"
+            f"{sign} 2000 Lorem Music\nCCLI Song # 1234567 {sign} 2000 Lorem Music\n"
+        )
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert kinds(result, NoteKind.LEFT_OUT) == []
+
     def test_a_line_about_permission_is_not_taken_as_authors(self) -> None:
         """When the line after the CCLI line speaks of permission, it should not be the authors.
 
@@ -2969,7 +3066,9 @@ class TestAuthorsAboveTheCredits:
         # Assert
         assert result.song.composer == "Dolor Sit"
         assert [item.label for item in sections_of(result.song)] == ["Verse 1"]
-        assert kinds(result, NoteKind.GUESSED) == ["line 7: read as the authors line"]
+        assert kinds(result, NoteKind.GUESSED) == [
+            "line 7: read as the authors line; the line was taken out of the words"
+        ]
 
     def test_a_two_line_block_above_the_credits_stays_words(self) -> None:
         """When two lines stand above the CCLI line, read_chart should keep them as words.
@@ -3014,6 +3113,31 @@ class TestAuthorsAboveTheCredits:
         assert not any(
             "read as the authors line" in text for text in kinds(result, NoteKind.GUESSED)
         )
+
+    @pytest.mark.parametrize(
+        "start",
+        ["Words and music by", "Words by", "Music by", "Written by", "By", "Text:", "Tune:"],
+    )
+    def test_a_credit_after_a_last_section_with_no_words_is_the_authors(self, start: str) -> None:
+        """When a label has no words and a credit line follows a blank line, it should be authors.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = (
+            "Lorem\n\nVerse 1\n  G\nLorem ipsum\n\nChorus\n\n"
+            f"{start} Dolor Sit\nCCLI Song # 0000000\n"
+        )
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer == f"{start} Dolor Sit"
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1", "Chorus"]
+        assert kinds(result, NoteKind.GUESSED) == [
+            "line 9: read as the authors line; the line was taken out of the words"
+        ]
 
     def test_authors_already_read_stay(self) -> None:
         """When the header gave authors, a line above the CCLI line should stay words.

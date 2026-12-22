@@ -1,18 +1,36 @@
-"""Arrange a song for one build: one key throughout, or the chorus where the road map sings it.
+"""Arrange a song for the charts of one build: one key throughout, or the chorus where it is sung.
 
-Spec section 5, decisions S5 and S6. Both functions take a ``Song`` and give back the ``Song`` to
-build, so the builders need no knowledge of either option.
+Spec section 5, decisions S5 and S6. Each arrangement takes a ``Song`` and gives back the
+``Song`` to chart, so the chart builders need no knowledge of either option. The functions
+the commands call, one per option:
+
+- ``--no-key-change``: :func:`one_key_for_chart` writes every chord in the first key, joins the
+  parts of a verse (:mod:`songsheets.compose.join`) and turns the ``skip`` names to the joined
+  song's.
+- ``--repeat-chorus``: :func:`repeated_for_chart` puts the sections in road map order, a chorus
+  at each turn it is sung.
+- Both options: :func:`chart_notes` turns the notes of a chart of the arranged song back to the
+  source's section names and line numbers, and puts the arrangement's own notes in their place.
+
+The rest of the module is private to them. The lyrics sheets are not arranged here; they join
+verses themselves.
 """
 
-import re
 from dataclasses import dataclass, replace
 
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, format_chord, parse_letters, transpose
-from songsheets.compose.chart import source_keys, words_after, words_between
+from songsheets.compose.chart import words_after, words_between
 from songsheets.compose.header import missing_notes
-from songsheets.compose.model import ComposeError
-from songsheets.compose.roadmap import Resolver, doubled_note, kept_roadmap, parse_roadmap
+from songsheets.compose.join import join_notes, joined_by, joined_sections
+from songsheets.compose.model import ComposeError, outside_the_sections, renumbered
+from songsheets.compose.roadmap import (
+    Resolver,
+    doubled_note,
+    kept_roadmap,
+    parse_roadmap,
+    resolved_tokens,
+)
 from songsheets.compose.sections import (
     dropped_notes,
     groups,
@@ -21,9 +39,9 @@ from songsheets.compose.sections import (
     section_names,
     sections,
     skipped_sections,
+    source_keys,
 )
-
-_BRACKET = re.compile(r"\[([^\]]*)\]")
+from songsheets.compose.text import BRACKET
 
 
 @dataclass(frozen=True)
@@ -34,6 +52,8 @@ class Arranged:
     notes: tuple[str, ...]
     printed_names: tuple[str, ...] = ()
     """Each section of ``song``, in order, as the source names it (``Chorus#2`` for a copy)."""
+    loose: tuple[int, ...] = ()
+    """Each line of ``song`` outside the sections, in order, as the source numbers it from 1."""
 
 
 def _moved(name: str, first: str, current: str, where: str) -> str:
@@ -50,15 +70,14 @@ def _moved(name: str, first: str, current: str, where: str) -> str:
 
 
 def _move_line(line: Line, first: str, current: str, where: str) -> Line:
-    """Return ``line`` with its chords moved from ``current`` to ``first``."""
+    """Return ``line`` with its chords moved from ``current`` to ``first``.
+
+    Every bracket of a note is a chord, as a chart reads it: ``[*cresc.]`` in a note is refused
+    here as it is by the chart.
+    """
     if line.kind is LineKind.COMMENT:
-        text = _BRACKET.sub(
-            lambda found: (
-                found.group(0)
-                if found.group(1).startswith("*")
-                else f"[{_moved(found.group(1), first, current, where)}]"
-            ),
-            line.text,
+        text = BRACKET.sub(
+            lambda found: f"[{_moved(found.group(1), first, current, where)}]", line.text
         )
         return replace(line, text=text)
     if line.kind is LineKind.CHORDS_ONLY:
@@ -79,85 +98,10 @@ def _move_line(line: Line, first: str, current: str, where: str) -> Line:
     return replace(line, chords=marks, lead_in=lead_in)
 
 
-def _join(
-    song: Song, parents: tuple[int | None, ...], skipped: frozenset[int] = frozenset()
-) -> tuple[Song, frozenset[int]]:
-    """Return ``song`` with each section that is the rest of another moved into it.
-
-    ``parents`` is :func:`~songsheets.compose.sections.rest_of` of the song as written. A part
-    that is in ``skipped``, or whose first part is, is dropped. The second result is
-    ``skipped`` as positions of the new song's sections.
-    """
-    body: list[Section | Line] = []
-    moved: dict[int, int] = {}  # position as written -> index in ``body``, of each kept section
-    position = -1
-    for item in song.body:
-        if not isinstance(item, Section):
-            body.append(item)
-            continue
-        position += 1
-        parent = parents[position]
-        if parent is None:
-            moved[position] = len(body)
-            body.append(item)
-        elif position not in skipped and parent not in skipped:
-            first = body[moved[parent]]
-            assert isinstance(first, Section)
-            body[moved[parent]] = replace(first, lines=(*first.lines, *item.lines))
-    order = {index: number for number, index in enumerate(sorted(moved))}
-    return replace(song, body=tuple(body)), frozenset(
-        order[index] for index in skipped if index in moved
-    )
-
-
-def joined_sections(song: Song) -> Song:
-    """Return ``song`` with the rest of each verse moved into its first section (decision S8).
-
-    A section that is the rest of another (:func:`~songsheets.compose.sections.rest_of`) loses
-    its place: its lines follow the lines of its first part, words and chords in order. The
-    first part keeps its label, its kind and its ``{key}``.
-    """
-    return _join(song, rest_of(song))[0]
-
-
-def joined_for_lyrics(song: Song, skipped: frozenset[int]) -> tuple[Song, frozenset[int]]:
-    """Return ``song`` joined as :func:`joined_sections` does, and ``skipped`` in the joined song.
-
-    ``skipped`` holds positions of the song as written. A part named on its own (``Verse 3#2``)
-    is left out of its first section; the positions that are returned are those of the sections
-    left in the joined song.
-    """
-    return _join(song, rest_of(song), skipped)
-
-
-def join_notes(
-    song: Song, skipped: frozenset[int] = frozenset(), sheet: str = ""
-) -> tuple[str, ...]:
-    """Return one note for each verse of ``song`` that a join prints as one section.
-
-    ``skipped`` holds positions of the song as written. A verse that is skipped, or whose rest
-    is skipped in every part, is not joined, so it is not noted. Two sections given one label
-    by mistake look the same as a verse that changes key, which is why each join is noted.
-    ``sheet`` says where the join is when it is not the sheet the note is on (``" on the lyrics
-    sheet"``, for a lyrics sheet beside a chart that keeps both keys).
-    """
-    found = sections(song)
-    parents = rest_of(song)
-    joined = dict.fromkeys(
-        parent
-        for index, parent in enumerate(parents)
-        if parent is not None and index not in skipped and parent not in skipped
-    )
-    return tuple(
-        f"{found[parent].label} is printed as one{sheet}: it changes key half way"
-        for parent in joined
-    )
-
-
-def names_in_one_key(
+def _names_in_one_key(
     song: Song, skip: tuple[str, ...], option: str = "--no-key-change"
 ) -> tuple[str, ...]:
-    """Return ``skip``, names as ``song`` is written, as the names of ``in_one_key(song)``.
+    """Return ``skip``, names as ``song`` is written, as the names of ``_in_one_key(song)``.
 
     Joining two parts of a verse leaves one section, so ``Verse 3#2`` would name nothing, and
     a later ``Verse 3`` written again would be counted one place sooner. ``option`` is how the
@@ -197,44 +141,48 @@ class OneKey:
 
 
 def one_key_for_chart(song: Song, skip: tuple[str, ...], option: str = "--no-key-change") -> OneKey:
-    """Return ``song`` in one key (:func:`in_one_key`) with ``skip`` as names of that song.
-
-    ``notes`` says which verses were joined. ``option`` is how the caller writes the option; it
-    starts the message of an error that :func:`in_one_key` or :func:`names_in_one_key` raises
-    for it.
-
-    Raises:
-        ComposeError: as :func:`in_one_key` (its message starts with ``option``) and
-            :func:`names_in_one_key`.
-
-    """
-    try:
-        joined = in_one_key(song)
-    except ComposeError as error:
-        raise ComposeError(f"{option}: {error}") from error
-    names = names_in_one_key(song, skip, option)
-    return OneKey(joined, names, join_notes(song, skipped_sections(song, skip)))
-
-
-def in_one_key(song: Song) -> Song:
-    """Return ``song`` with every chord written in its first key, and no later ``{key}``.
+    """Return ``song`` with every chord in its first key, and ``skip`` as names of that song.
 
     A section, or a line outside the sections, after a later ``{key}`` is moved by its numbers
     (as :func:`songsheets.chords.transpose` does): chords over words, lead-ins, chord-only
     lines and chords in notes alike. Annotations and bar lines are left alone. A line outside
-    the sections is in the key in force at its place in ``song.body``. The rest of a verse
-    (:func:`~songsheets.compose.sections.rest_of`) is then joined to its first section, so the
-    song has one section for it; use :func:`names_in_one_key` for the names ``skip`` takes.
+    the sections is in the key in force at its place in ``song.body``. The result has no
+    ``{key}`` after the first, and the rest of each verse
+    (:func:`~songsheets.compose.sections.rest_of`) is joined to its first section
+    (:func:`~songsheets.compose.join.joined_sections`), so the skip names are those of the
+    joined song. ``notes`` says which verses were joined.
+
+    ``option`` is how the caller writes the option (``--no-key-change``, or ``no-key-change`` on
+    a service line); every refusal starts with it and says what to do, in the caller's form.
 
     Raises:
         ComposeError: the source has no key change, a ``{key}`` is missing, bad or names the key
-            already in force (from :func:`~songsheets.compose.chart.source_keys`), or a chord
-            cannot be moved (the message names its section).
+            already in force, a chord cannot be moved (the message names its section), a
+            ``skip`` name matches nothing, or it names the second part of a verse alone.
+
+    """
+    try:
+        joined = _in_one_key(song, option)
+    except ComposeError as error:
+        raise ComposeError(f"{option}: {error}") from error
+    names = _names_in_one_key(song, skip, option)
+    return OneKey(joined, names, join_notes(song, skipped_sections(song, skip)))
+
+
+def _in_one_key(song: Song, option: str = "--no-key-change") -> Song:
+    """Return ``song`` with every chord written in its first key, and no later ``{key}``.
+
+    Raises:
+        ComposeError: the source has no key change, a ``{key}`` is missing, bad or names the key
+            already in force (from :func:`~songsheets.compose.sections.source_keys`), or a chord
+            cannot be moved. The message does not start with ``option``, which the caller adds.
 
     """
     keys = source_keys(song)
     if len(keys) == 1:
-        raise ComposeError("the song source has no key change")
+        raise ComposeError(
+            f"the song source has no key change, so there is nothing to do; leave {option} out"
+        )
     first = keys[0]
     number = 0
     body: list[Section | Line] = []
@@ -247,12 +195,11 @@ def in_one_key(song: Song) -> Song:
             body.append(replace(item, lines=lines, key=None))
         else:
             loose += 1
-            where = f"item {loose} outside the sections"
-            body.append(_move_line(item, first, keys[number], where))
-    return _join(replace(song, body=tuple(body)), rest_of(song))[0]
+            body.append(_move_line(item, first, keys[number], outside_the_sections(loose)))
+    return joined_by(replace(song, body=tuple(body)), rest_of(song))
 
 
-def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
+def _printing_order(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
     """Return the sections the road map prints, in order, and the resolver's notes.
 
     The nth turn of a group takes its nth kept written copy. When the copies run out a chorus
@@ -265,8 +212,7 @@ def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
     resolver = Resolver(song, skipped=skipped)
     printed: list[int] = []
     turns: dict[int, int] = {}
-    for token in parse_roadmap(song.roadmap or ""):
-        found = resolver.resolve(token)
+    for token, found in resolved_tokens(resolver, song.roadmap or ""):
         if found is None or found.group in removed:
             continue
         copies = [
@@ -287,8 +233,11 @@ def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
     return printed, resolver.notes
 
 
-def with_repeated_chorus(
-    song: Song, skip: tuple[str, ...] = (), option: str = "--repeat-chorus"
+def _with_repeated_chorus(
+    song: Song,
+    skip: tuple[str, ...] = (),
+    option: str = "--repeat-chorus",
+    no_key_change: str = "--no-key-change",
 ) -> Arranged:
     """Return ``song`` with its sections in road map order, a chorus at each turn it is sung.
 
@@ -298,33 +247,37 @@ def with_repeated_chorus(
     turn (unless it repeats a printed one), a section the road map never names, and a line
     between sections. Each stays after the first printing of the section written before it:
     the nearest earlier one that is printed, else the first. The notes are the dropped
-    sections and the resolver's. ``option`` is how the caller writes the option
-    (``--repeat-chorus``, or ``repeat-chorus`` on a service line); a refusal starts with it.
+    sections and the resolver's. ``option`` and ``no_key_change`` are how the caller writes the
+    two options; see :func:`repeated_for_chart`.
 
     Raises:
-        ComposeError: the source has no road map or changes key, a ``skip`` name matches nothing
-            or every section is skipped, or a road map token names no section.
+        ComposeError: as :func:`repeated_for_chart`.
 
     """
     if not parse_roadmap(song.roadmap or ""):
-        raise ComposeError(f"{option}: the song source has no road map")
+        fix = "write {x_roadmap: ...} in the song source"
+        if not option.startswith("--"):
+            fix = f"give roadmap ... on the service line, or {fix}"
+        raise ComposeError(f"{option}: the song source has no road map; {fix}")
     if any(section.key is not None for section in sections(song)):
         raise ComposeError(
-            f"{option}: the song source changes key; give no-key-change too, "
+            f"{option}: the song source changes key; give {no_key_change} too, "
             "since the key a repeated chorus belongs in would be a guess"
         )
     skipped = skipped_sections(song, skip)
-    printed, resolver_notes = _walk(song, skipped)
+    printed, resolver_notes = _printing_order(song, skipped)
     found_sections = sections(song)
     group_of = groups(song)
     names = section_names(song)
     attached: dict[int | None, list[Section | Line]] = {}
     source_name: dict[int, str] = {}  # id of an attached Section object -> its source name
+    source_number: dict[int, int] = {}  # id of a Line outside the sections -> its number
     home: dict[int, int | None] = {index: index for index in printed}
     last: int | None = None
     position = 0
     for item in song.body:
         if not isinstance(item, Section):
+            source_number[id(item)] = len(source_number) + 1
             attached.setdefault(None if last is None else home[last], []).append(item)
             continue
         index = position
@@ -352,33 +305,48 @@ def with_repeated_chorus(
             body.extend(extra)
             printed_names.extend(source_name[id(x)] for x in extra if isinstance(x, Section))
     arranged = replace(song, body=tuple(body), roadmap=kept_roadmap(song, skipped))
+    loose = tuple(source_number[id(item)] for item in body if isinstance(item, Line))
     return Arranged(
-        arranged, (*dropped_notes(song, skipped), *resolver_notes), tuple(printed_names)
+        arranged, (*dropped_notes(song, skipped), *resolver_notes), tuple(printed_names), loose
     )
 
 
 def repeated_for_chart(
-    song: Song, skip: tuple[str, ...] = (), option: str = "--repeat-chorus"
+    song: Song,
+    skip: tuple[str, ...] = (),
+    option: str = "--repeat-chorus",
+    no_key_change: str = "--no-key-change",
 ) -> Arranged:
-    """Return :func:`with_repeated_chorus`, plus the note that ``skip`` doubles a chorus.
+    """Return ``song`` with its sections in road map order, and the notes the ordering makes.
 
-    The arranged song is built with no skip, so a chart of it cannot make the note that a skip
-    leaves a chorus twice running in the road map; it is made here, from ``song`` and ``skip``,
-    and put after the other notes unless they hold it already.
+    The nth turn of a group takes its nth written copy, and a chorus is at each turn it is
+    sung. ``skip`` names sections of the source as written; they and their road map tokens are
+    gone from the result, whose ``roadmap`` is the kept one. The result is built with no skip,
+    so a chart of it cannot make the note that a skip leaves a chorus twice running in the road
+    map; it is made here, from ``song`` and ``skip``, and put after the other notes.
+
+    ``option`` and ``no_key_change`` are how the caller writes the two options
+    (``--repeat-chorus`` and ``--no-key-change``, or ``repeat-chorus`` and ``no-key-change`` on
+    a service line); a refusal starts with ``option`` and says what to do, in that form.
 
     Raises:
-        ComposeError: as :func:`with_repeated_chorus`, which ``option`` is passed to.
+        ComposeError: the source has no road map or changes key, a ``skip`` name matches nothing
+            or every section is skipped, or a road map token names no section.
 
     """
-    arranged = with_repeated_chorus(song, skip, option)
+    arranged = _with_repeated_chorus(song, skip, option, no_key_change)
     doubled = doubled_note(song, skipped_sections(song, skip))
-    if doubled is None or doubled in arranged.notes:
+    if doubled is None:
         return arranged
     return replace(arranged, notes=(*arranged.notes, doubled))
 
 
-def _turned_back(note: str, pairs: tuple[tuple[str, str], ...]) -> str:
-    """Return ``note`` with the section names it holds turned from ``pairs`` (built, source)."""
+def _turned_back(note: str, pairs: tuple[tuple[str, str], ...], loose: tuple[int, ...]) -> str:
+    """Return ``note`` with the section names and line numbers it holds turned back.
+
+    ``pairs`` holds each section's name as built and as the source has it; ``loose`` is
+    :attr:`Arranged.loose`.
+    """
     for name, source in pairs:
         if note.startswith(f"{name}, "):
             return f"{source}, {note[len(name) + 2 :]}"
@@ -388,17 +356,18 @@ def _turned_back(note: str, pairs: tuple[tuple[str, str], ...]) -> str:
         for after, source_after in pairs:
             if note == words_between(before, after):
                 return words_between(source_before, source_after)
-    return note
+    return renumbered(note, loose)
 
 
-def in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ...]:
+def _in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ...]:
     """Return ``notes`` of a build of ``arranged.song`` with section names as the source has them.
 
     A note that starts ``<section>, ``, or says words come between two sections or after one,
     names the section as the arranged song counts it (``Chorus#2`` for the chorus printed a
-    second time); it is turned back to the source's name, and a note that is then the same as
-    one before it is dropped, so a chorus printed four times warns once. Notes that name no
-    section are kept as they are.
+    second time); it is turned back to the source's name. A note that starts ``item N outside
+    the sections`` names the line as the arranged song orders them; it is turned back to the
+    source's number. A note that is then the same as one before it is dropped, so a chorus
+    printed four times warns once. Notes that name no section or line are kept as they are.
     """
     try:
         built = section_names(arranged.song)
@@ -407,7 +376,7 @@ def in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ..
     pairs = tuple(zip(built, arranged.printed_names, strict=False))
     turned: list[str] = []
     for note in notes:
-        note = _turned_back(note, pairs)
+        note = _turned_back(note, pairs, arranged.loose)
         if note not in turned:
             turned.append(note)
     return tuple(turned)
@@ -416,11 +385,16 @@ def in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ..
 def chart_notes(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ...]:
     """Return the notes of a chart of ``arranged.song``, in the order a chart without it has.
 
-    ``notes`` are the chart's own, which :func:`in_source_names` turns to the source's names.
-    A chart built from the source with a skip gives the missing-header notes (``no {composer}``)
-    first, then the dropped sections and the road map's; the arrangement's notes
-    (``arranged.notes``) go where those stand, after the missing-header notes.
+    ``notes`` are the chart's own, turned to the source's section names and line numbers (see
+    :func:`_in_source_names`). A chart built from the source with a skip gives the
+    missing-header notes (``no {composer}``) first, then the dropped sections and the road
+    map's; the arrangement's notes (``arranged.notes``) go where those stand, after the
+    missing-header notes.
     """
-    turned = in_source_names(arranged, notes)
-    lead = len(missing_notes(arranged.song))
-    return (*turned[:lead], *arranged.notes, *turned[lead:])
+    turned = _in_source_names(arranged, notes)
+    header = set(missing_notes(arranged.song))
+    return (
+        *(note for note in turned if note in header),
+        *arranged.notes,
+        *(note for note in turned if note not in header),
+    )

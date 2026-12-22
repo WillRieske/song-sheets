@@ -113,7 +113,7 @@ class TestWordBounds:
 
 
 @given(
-    word=st.text(alphabet="abcdeilmoprstuy'", min_size=1, max_size=9),
+    word=st.text(alphabet="abcdeilmoprstuyLMS'\u2019\u00e9\u00cb\"(),.&", min_size=1, max_size=9),
     data=st.data(),
 )
 def test_a_fix_names_a_syllable_start(word: str, data: st.DataObject) -> None:

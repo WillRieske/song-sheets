@@ -47,7 +47,10 @@ class TestReadDetails:
         Function under test: :func:`songsheets.commands.meta.read_details`
         """
         # Act / Assert
-        with pytest.raises(CommandError, match="give at least one of --ccli, --copyright"):
+        with pytest.raises(
+            CommandError,
+            match=r"give at least one of --ccli, --copyright, --composer and --hymnal",
+        ):
             read_details(None, None, None)
 
     @pytest.mark.parametrize("value", ["#1234", "12 34", "CCLI Song # 1234", ""])
@@ -751,6 +754,26 @@ class TestMain:
         assert code == 0
         out = capsys.readouterr().out
         assert out.startswith("changed  Dolor Sit.cho: composer added (backup _backups/")
+
+    def test_the_hymnal_option_sets_the_number_of_that_hymnal(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When run with --hymnal, main should write the hymnal line and print the result.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.setenv(SONGS_ENV, str(songs))
+
+        # Act
+        code = main(["meta", "dolor sit", "--hymnal", "twc 77"])
+
+        # Assert
+        assert code == 0
+        assert "hymnal added" in capsys.readouterr().out
+        text = (songs / "Dolor Sit" / "Dolor Sit.cho").read_text(encoding="utf-8")
+        assert "{meta: hymnal TWC 77}" in text
+        assert song_number(read(text), "TWC") == "77"
 
 
 class TestHymnalOption:

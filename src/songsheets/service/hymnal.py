@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from songsheets.chordpro import Song
+from songsheets.chordpro import ChordProError, Song, parse_hymnal_line
 
 DEFAULTS_NAME = "service-defaults.txt"
 """A church's defaults file, kept in the church's own folder, above its service folders."""
@@ -31,7 +31,6 @@ __all__ = [
 
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
 _SETTING = re.compile(r"^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*$")
-_SONG_LINE = re.compile(r"^\{\s*meta\s*:\s*hymnal(?:\s+([^}]*?))?\s*\}$", re.IGNORECASE)
 
 
 class HymnalError(ValueError):
@@ -176,12 +175,13 @@ def song_number(song: Song, code: str) -> str | None:
     """
     number: str | None = None
     for extra in song.extras:
-        found = _SONG_LINE.match(extra.text.strip())
+        try:
+            found = parse_hymnal_line(extra.text)
+        except ChordProError as error:
+            raise HymnalError(str(error)) from error
         if found is None:
             continue
-        parts = (found.group(1) or "").split()
-        if len(parts) != 2:
-            raise HymnalError(f"{extra.text.strip()}: write it as {{meta: hymnal CODE number}}")
+        parts = found
         if parts[0].upper() != code.upper():
             continue
         if number is not None:

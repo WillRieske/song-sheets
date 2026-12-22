@@ -19,11 +19,11 @@ from songsheets.compose import (
     chart_notes,
     is_layout_note,
     join_notes,
+    joined_sections,
     one_key_for_chart,
     repeated_for_chart,
     slide_lyrics,
 )
-from songsheets.compose.arrange import joined_sections
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.roadmap import unnamed_sections
@@ -257,7 +257,7 @@ def _for_the_chart(
         song, skip, notes = one.song, one.skip, one.notes
     if not entry.repeat_chorus:
         return song, skip, None, notes
-    arranged = repeated_for_chart(song, skip, "repeat-chorus")
+    arranged = repeated_for_chart(song, skip, "repeat-chorus", "no-key-change")
     return arranged.song, (), arranged, notes
 
 

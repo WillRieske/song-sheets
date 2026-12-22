@@ -255,6 +255,16 @@ def _content_line(number: int, raw: str, *, reading: bool) -> Line:
 _DIRECTIVE_WORDS = ("verse", "chorus", "bridge")
 _DEFAULT_LABELS = {"verse": "Verse", "chorus": "Chorus", "bridge": "Bridge"}
 _FIRST_WORD = re.compile(r"[A-Za-z]+")
+
+
+def default_label(kind: SectionKind) -> str | None:
+    """Return the label a bare ``{start_of_<kind>}`` gets, or None for a kind with none.
+
+    A reading always has a written label.
+    """
+    return _DEFAULT_LABELS.get(kind.value)
+
+
 _LABEL = re.compile(r'label\s*=\s*(?:"([^"]*)"|(\S.*))')
 
 
@@ -639,6 +649,27 @@ def set_header(text: str, changes: Mapping[str, str], *, add_missing: bool) -> H
 _HYMNAL_LINE = re.compile(r"^\{\s*meta\s*:\s*hymnal(?:\s+([^}]*?))?\s*\}$", re.IGNORECASE)
 
 
+def parse_hymnal_line(text: str) -> tuple[str, str] | None:
+    """Return ``(code, number)`` of a ``{meta: hymnal CODE number}`` line, or None for any other.
+
+    The directive name is found in any letter case and the line's surrounding spaces are
+    ignored. This is the one reader of such lines: ``set_hymnal`` and
+    ``songsheets.service.hymnal.song_number`` both use it. The number is returned as written:
+    the caller checks that it is a whole number.
+
+    Raises:
+        ChordProError: The line is a hymnal line but not ``hymnal <code> <number>``.
+
+    """
+    match = _HYMNAL_LINE.match(text.strip())
+    if match is None:
+        return None
+    parts = (match.group(1) or "").split()
+    if len(parts) != 2:
+        raise ChordProError(f"{text.strip()}: write it as {{meta: hymnal CODE number}}")
+    return parts[0], parts[1]
+
+
 def _hymnal_lines(text: str) -> list[tuple[int, str, str]]:
     """Return ``(line number, code, number)`` of each ``{meta: hymnal ...}`` line, in file order.
 
@@ -653,29 +684,24 @@ def _hymnal_lines(text: str) -> list[tuple[int, str, str]]:
     parser.finish()  # called for its checks only
     found: list[tuple[int, str, str]] = []
     for extra, number in zip(parser.extras, parser.extra_lines, strict=True):
-        match = _HYMNAL_LINE.match(extra.text)
-        if match is None:
-            continue
-        parts = (match.group(1) or "").split()
-        if len(parts) != 2:
-            raise ChordProError(
-                f"line {number}: {extra.text}: write it as {{meta: hymnal CODE number}}"
-            )
-        found.append((number, parts[0], parts[1]))
+        try:
+            entry = parse_hymnal_line(extra.text)
+        except ChordProError as error:
+            raise ChordProError(f"line {number}: {error}") from error
+        if entry is not None:
+            found.append((number, *entry))
     return found
 
 
 def _without_hymnal(song: Song, code: str) -> Song:
     """Return ``song`` without the extras that are hymnal lines of ``code``."""
-    kept = tuple(
-        extra
-        for extra in song.extras
-        if not (
-            (match := _HYMNAL_LINE.match(extra.text)) is not None
-            and [part.upper() for part in (match.group(1) or "").split()[:1]] == [code.upper()]
-        )
-    )
-    return dataclasses.replace(song, extras=kept)
+    kept = []
+    for extra in song.extras:
+        match = _HYMNAL_LINE.match(extra.text.strip())
+        first = ((match.group(1) or "").split() or [""])[0] if match else None
+        if first is None or first.upper() != code.upper():
+            kept.append(extra)
+    return dataclasses.replace(song, extras=tuple(kept))
 
 
 def set_hymnal(text: str, code: str, number: str, *, add_missing: bool) -> HeaderEdit:

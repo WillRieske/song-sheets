@@ -959,8 +959,27 @@ class TestPlanSheetsRepeatChorus:
         write_song(sample_songs, "Lorem", *KEY_CHANGE)
 
         # Act & Assert
-        with pytest.raises(CommandError, match="give no-key-change too"):
+        with pytest.raises(CommandError, match="give --no-key-change too"):
             planned(sample_songs, song="Lorem", keys=("A",), repeat_chorus=True)
+
+    def test_a_source_with_no_road_map_is_refused_and_told_what_to_write(
+        self, sample_songs: Path
+    ) -> None:
+        """When the source has no road map, plan_sheets should say how to give one.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(
+            sample_songs, "Lorem", "{key: G}", "{start_of_verse}", "[G]Lorem", "{end_of_verse}"
+        )
+
+        # Act & Assert
+        with pytest.raises(
+            CommandError, match=r"--repeat-chorus: the song source has no road map"
+        ) as caught:
+            planned(sample_songs, song="Lorem", keys=("G",), repeat_chorus=True)
+        assert str(caught.value).endswith("write {x_roadmap: ...} in the song source")
 
     def test_a_label_written_like_a_counted_name_is_refused_without_blaming_skip(
         self, sample_songs: Path

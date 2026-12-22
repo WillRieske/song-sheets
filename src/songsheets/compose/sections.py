@@ -2,15 +2,13 @@
 
 import re
 
-from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
-from songsheets.chords import ChordError, key_pitch
+from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song, default_label
+from songsheets.chords import ChordError, check_key, key_pitch
 from songsheets.compose.model import ComposeError
 from songsheets.compose.text import first_words
 
 _PUNCTUATION = re.compile(r"[^\w\s]")
 _REPEAT_COUNT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
-_BARE_LABELS = frozenset({"Verse", "Chorus", "Bridge"})
-"""The labels a section gets when none is written (``{start_of_verse}`` is ``Verse``)."""
 
 
 def sections(song: Song) -> tuple[Section, ...]:
@@ -105,17 +103,21 @@ def word_lines(section: Section) -> tuple[str, ...]:
     return tuple(words for words in found if words)
 
 
+def _normal(text: str) -> str:
+    """Return ``text`` with capitals and punctuation ignored, for comparing."""
+    return " ".join(_PUNCTUATION.sub(" ", text).casefold().split())
+
+
 def words_key(section: Section) -> str:
     """Return a section's words with capitals and punctuation ignored, for comparing."""
-    text = " ".join(word_lines(section))
-    return " ".join(_PUNCTUATION.sub(" ", text).casefold().split())
+    return _normal(" ".join(word_lines(section)))
 
 
 def _rest_of_before(found: Section, earlier: tuple[Section, ...], key: str | None) -> bool:
     """Whether ``found`` is the rest of the verse ``earlier`` holds, which ends in ``key``."""
     if found.key is None or key is None or found.label != earlier[0].label:
         return False
-    if found.kind is not earlier[0].kind or found.label in _BARE_LABELS:
+    if found.kind is not earlier[0].kind or found.label == default_label(found.kind):
         return False
     if not all(word_lines(part) for part in (*earlier, found)):
         return False
@@ -130,10 +132,7 @@ def _rest_of_before(found: Section, earlier: tuple[Section, ...], key: str | Non
 
 def _line_keys(section: Section) -> set[str]:
     """Return each line of words of a section with capitals and punctuation ignored."""
-    keys = (
-        " ".join(_PUNCTUATION.sub(" ", words).casefold().split()) for words in word_lines(section)
-    )
-    return {key for key in keys if key}
+    return {key for key in map(_normal, word_lines(section)) if key}
 
 
 def rest_of(song: Song) -> tuple[int | None, ...]:
@@ -247,6 +246,34 @@ def _lines_of(song: Song) -> list[Line]:
     ]
 
 
+def source_keys(song: Song) -> tuple[str, ...]:
+    """Return the song's key, then each later ``{key}``, every one checked.
+
+    A later ``{key}`` must change the key: one naming the key already in force (the same
+    pitch, however spelled) has no key-change cue to print, so it is an error (decision 6).
+
+    Raises:
+        ComposeError: no ``{key}``, a key that is not a major key, or a later ``{key}`` naming
+            the key already in force.
+
+    """
+    keys: list[tuple[str | None, str | None]] = [(None, song.key)]
+    keys += [(section.label, section.key) for section in sections(song) if section.key is not None]
+    checked: list[str] = []
+    for label, key in keys:
+        if key is None:
+            raise ComposeError("the song source has chords but no {key}")
+        try:
+            checked.append(check_key(key))
+        except ChordError as error:
+            raise ComposeError(f"{{key: {key}}}: {error}") from error
+        if label is not None and key_pitch(checked[-1]) == key_pitch(checked[-2]):
+            raise ComposeError(
+                f"{label}: {{key: {key}}} names the key already in force, so there is no key change"
+            )
+    return tuple(checked)
+
+
 def has_chords(song: Song) -> bool:
     """Whether any line of the song carries a chord (annotations do not count)."""
     lines = _lines_of(song)
@@ -261,7 +288,8 @@ def has_chords(song: Song) -> bool:
 def has_words(song: Song) -> bool:
     """Whether any lyric line of the song holds words, in a section or loose in the body.
 
-    A reading's text counts.
+    A reading's text counts; a chord line whose only words are a repeat count (``[C] | [G] x2``)
+    does not (:func:`lyric_words`).
     """
     lines = _lines_of(song)
-    return any(line.kind is LineKind.LYRIC and line.lyric.strip() for line in lines)
+    return any(line.kind is LineKind.LYRIC and lyric_words(line) for line in lines)

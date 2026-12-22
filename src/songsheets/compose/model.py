@@ -1,5 +1,6 @@
 """What every builder in :mod:`songsheets.compose` returns, takes and raises."""
 
+import re
 from dataclasses import dataclass
 
 from songsheets.docx_io import Document
@@ -19,6 +20,26 @@ def is_layout_note(note: str) -> bool:
     The notes that a lyric line or a chord line is wider than its column.
     """
     return note.endswith(TOO_WIDE)
+
+
+_OUTSIDE = re.compile(r"^item (\d+) outside the sections")
+
+
+def outside_the_sections(number: int) -> str:
+    """Return how a note or error names the ``number``th line outside the sections, from 1."""
+    return f"item {number} outside the sections"
+
+
+def renumbered(note: str, numbers: tuple[int, ...]) -> str:
+    """Return ``note`` with a leading :func:`outside_the_sections` naming ``numbers`` instead.
+
+    ``numbers[n - 1]`` is the number to give the line the note calls ``n``. A note that names
+    no such line, or a line ``numbers`` does not hold, is returned as it is.
+    """
+    found = _OUTSIDE.match(note)
+    if found is None or not 1 <= int(found[1]) <= len(numbers):
+        return note
+    return outside_the_sections(numbers[int(found[1]) - 1]) + note[found.end() :]
 
 
 @dataclass(frozen=True)

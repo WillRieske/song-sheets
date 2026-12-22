@@ -332,9 +332,7 @@ def _nearest(places: Sequence[int], xs: Sequence[int], start: int) -> int:
 def _next_word(raw: str, index: int, last: int) -> int:
     """Return the index of the first letter of the next word, or ``last`` when there is none."""
     _, end = word_bounds(raw, index)
-    while end < last and (raw[end].isspace() or raw[end] == "-"):
-        end += 1
-    while end < last and not raw[end].isalnum() and not raw[end].isspace():
+    while end < last and not raw[end].isalnum():
         end += 1
     return min(end, last)
 
@@ -373,8 +371,9 @@ def _settle_places(
     for i in reversed(range(len(tokens))):
         if tokens[i].kind != "bar" or places[i] >= last:
             continue
-        start, _ = word_bounds(raw, places[i])
-        if places[i] == start:
+        start, end = word_bounds(raw, places[i])
+        first = next((j for j in range(start, end) if raw[j].isalnum()), start)
+        if places[i] in (start, first):
             continue
         following = _next_word(raw, places[i], last)
         ceiling = settled[i + 1] if i + 1 < len(tokens) else last + 1

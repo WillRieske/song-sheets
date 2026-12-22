@@ -35,13 +35,21 @@ _DIGITS = re.compile(r"[0-9]+")
 _SIGN = re.compile(r"(?:\N{COPYRIGHT SIGN}|\([cC]\))\s*")
 _SIGN_NOTE = "the copyright sign was left off --copyright; the build adds it"
 
+HYMNAL_FIELD = "hymnal"
+"""The name of the hymnal number in a result line and in ``Details.fields``."""
+
 Role = Literal["source", "arrangement", "other"]
 """What a ``.cho`` of the song is: its source, an arrangement, or neither."""
 
 
 @dataclass(frozen=True)
 class Details:
-    """The checked values to set, keyed by field name in house order, and notes for the user."""
+    """The checked values to set, keyed by field name in house order, and notes for the user.
+
+    ``changes`` holds the header fields (``ccli``, ``copyright``, ``composer``). ``hymnal`` is
+    kept apart because it is not a header field: a pair of the hymnal code in capitals and the
+    number (digits), or None when ``--hymnal`` was not given. ``fields`` names all of them.
+    """
 
     changes: dict[str, str]
     notes: tuple[str, ...]
@@ -50,7 +58,7 @@ class Details:
     @property
     def fields(self) -> tuple[str, ...]:
         """The names of the fields to set, in the order the result lines use."""
-        return (*self.changes, *(("hymnal",) if self.hymnal is not None else ()))
+        return (*self.changes, *((HYMNAL_FIELD,) if self.hymnal is not None else ()))
 
 
 def _read_hymnal(value: str) -> tuple[str, str]:
@@ -268,7 +276,7 @@ def _fields_text(result: HeaderEdit) -> str:
         field: "added" for field in result.added
     }
     text = ", ".join(
-        f"{field} {said[field]}" for field in (*HEADER_FIELDS, "hymnal") if field in said
+        f"{field} {said[field]}" for field in (*HEADER_FIELDS, HYMNAL_FIELD) if field in said
     )
     if result.missing:
         text += f"; {', '.join(result.missing)} not added, {_KEEPS}"

@@ -52,7 +52,7 @@ def packet_chart(
         )
     if minor and len(minor) != len(keys):
         raise ComposeError(f"key {','.join(keys)}: give one minor flag per key")
-    return _chart(song, keys, skip, False, sheet, PacketOptions(hymnal, cues, minor))
+    return _chart(song, keys, skip, False, sheet, PacketOptions(hymnal, cues, minor), "key")
 
 
 def _without_license(line: Line) -> Line | None:

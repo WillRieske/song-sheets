@@ -647,7 +647,9 @@ class TestRunImport:
         )
         assert any(line.startswith("  round trip: built again as") for line in printed)
 
-    def test_a_toolkit_built_chart_comes_back_the_same(self, songs: Path) -> None:
+    def test_a_toolkit_built_chart_comes_back_with_only_the_four_corrected_chords_moved(
+        self, songs: Path
+    ) -> None:
         """When a toolkit-built chart is imported, the round trip should list only the four moved.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
@@ -1061,6 +1063,94 @@ def emmanuel(folder: Path, header: str = "V1 64 bpm Key: G") -> tuple[Path, Path
     sheet = lyrics_sheet(folder / CONGREGATION_SHEET, ["Lorem ipsum dolor sit amet"])
     return chords, sheet
 
+    def test_a_title_with_more_marks_than_the_folders_name_is_kept(self, songs: Path) -> None:
+        """When a text file's title has commas the folder lacks, the source should keep them.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        text = folder / "Lorem Ipsum - G.txt"
+        text.write_text(CHORDS_TEXT.replace("Lorem Ipsum", "Lorem, Ipsum", 1), encoding="utf-8")
+
+        # Act
+        status, printed = run(songs, text)
+
+        # Assert
+        assert status == 0
+        assert chordpro.read_file(folder / "Lorem Ipsum.cho").title == "Lorem, Ipsum"
+        assert all("spelling" not in line for line in printed)
+
+    def test_each_path_is_located_once(self, songs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When run_import is given a file, it should look the path up once.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        text = folder / "Lorem Ipsum - G.txt"
+        text.write_text(CHORDS_TEXT, encoding="utf-8")
+        calls: list[Path] = []
+        real = import_module.located
+
+        def counting(path: Path, root: Path, *, option: str = "") -> Path:
+            calls.append(path)
+            return real(path, root, option=option)
+
+        monkeypatch.setattr(import_module, "located", counting)
+
+        # Act
+        run(songs, text)
+
+        # Assert
+        assert calls == [text]
+
+    def test_the_folders_name_goes_to_the_chord_file_of_a_words_import(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When --words is given, run_import should pass the folder's name for the chord file.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        chords, words = emmanuel(sourceless(songs))
+        names: list[tuple[str, str | None]] = []
+        real = import_file
+
+        def spy(path: Path, options: ImportOptions | None = None) -> Imported:
+            names.append((path.name, options.song_name if options else None))
+            return real(path, options)
+
+        monkeypatch.setattr(import_module, "import_file", spy)
+
+        # Act
+        run(songs, chords, words=words)
+
+        # Assert
+        assert (chords.name, "Lorem Ipsum") in names
+        assert (words.name, None) in names
+
+    def test_a_file_relative_to_the_songs_folder_is_imported(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the file is given relative to the Songs folder, run_import should import it.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        (folder / "Lorem Ipsum - G.txt").write_text(CHORDS_TEXT, encoding="utf-8")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+
+        # Act
+        status, _ = run(songs, Path("Lorem Ipsum") / "Lorem Ipsum - G.txt")
+
+        # Assert
+        assert status == 0
+        assert (folder / "Lorem Ipsum.cho").is_file()
+
 
 class TestRunImportWithWords:
     """Tests of :func:`songsheets.commands.import_song.run_import` with ``--words``."""
@@ -1223,100 +1313,26 @@ class TestQuotedThreeWords:
         assert quoted_three_words(["  line 7 (Lorem ipsum)"], ["Lorem ipsum dolor sit amet"]) == []
 
 
-class TestRunImportTitleAndPaths:
-    """Tests of the song name the run passes on and of paths relative to the Songs folder."""
-
-    def test_a_title_with_more_marks_than_the_folders_name_is_kept(self, songs: Path) -> None:
-        """When a text file's title has commas the folder lacks, the source should keep them.
-
-        Function under test: :func:`songsheets.commands.import_song.run_import`
-        """
-        # Arrange
-        folder = sourceless(songs)
-        text = folder / "Lorem Ipsum - G.txt"
-        text.write_text(CHORDS_TEXT.replace("Lorem Ipsum", "Lorem, Ipsum", 1), encoding="utf-8")
-
-        # Act
-        status, printed = run(songs, text)
-
-        # Assert
-        assert status == 0
-        assert chordpro.read_file(folder / "Lorem Ipsum.cho").title == "Lorem, Ipsum"
-        assert all("spelling" not in line for line in printed)
-
-    def test_each_path_is_located_once(self, songs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """When run_import is given a file, it should look the path up once.
-
-        Function under test: :func:`songsheets.commands.import_song.run_import`
-        """
-        # Arrange
-        folder = sourceless(songs)
-        text = folder / "Lorem Ipsum - G.txt"
-        text.write_text(CHORDS_TEXT, encoding="utf-8")
-        calls: list[Path] = []
-        real = import_module.located
-
-        def counting(path: Path, root: Path, *, option: str = "") -> Path:
-            calls.append(path)
-            return real(path, root, option=option)
-
-        monkeypatch.setattr(import_module, "located", counting)
-
-        # Act
-        run(songs, text)
-
-        # Assert
-        assert calls == [text]
-
-    def test_the_folders_name_goes_to_both_files_of_a_words_import(
-        self, songs: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """When --words is given, run_import should pass the folder's name for both files.
-
-        Function under test: :func:`songsheets.commands.import_song.run_import`
-        """
-        # Arrange
-        chords, words = emmanuel(sourceless(songs))
-        names: list[tuple[str, str | None]] = []
-        real = import_file
-
-        def spy(path: Path, options: ImportOptions | None = None) -> Imported:
-            names.append((path.name, options.song_name if options else None))
-            return real(path, options)
-
-        monkeypatch.setattr(import_module, "import_file", spy)
-
-        # Act
-        run(songs, chords, words=words)
-
-        # Assert
-        assert (chords.name, "Lorem Ipsum") in names
-        assert (words.name, "Lorem Ipsum") in names
-
-    def test_a_file_relative_to_the_songs_folder_is_imported(
-        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """When the file is given relative to the Songs folder, run_import should import it.
-
-        Function under test: :func:`songsheets.commands.import_song.run_import`
-        """
-        # Arrange
-        folder = sourceless(songs)
-        (folder / "Lorem Ipsum - G.txt").write_text(CHORDS_TEXT, encoding="utf-8")
-        elsewhere = tmp_path / "elsewhere"
-        elsewhere.mkdir()
-        monkeypatch.chdir(elsewhere)
-
-        # Act
-        status, _ = run(songs, Path("Lorem Ipsum") / "Lorem Ipsum - G.txt")
-
-        # Assert
-        assert status == 0
-        assert (folder / "Lorem Ipsum.cho").is_file()
-
-
 class TestCommand:
     """Tests of the `import` command through :func:`songsheets.cli.run`."""
+
+    def test_the_help_of_both_files_says_a_relative_path_is_looked_for_in_the_songs_folder(
+        self,
+    ) -> None:
+        """When the help of file and --words is read, it should say where a path is looked for.
+
+        Function under test: :func:`songsheets.commands.import_song.COMMAND`
+        """
+        # Arrange
+        parser = argparse.ArgumentParser()
+        import_module.COMMAND.add_arguments(parser)
+
+        # Act
+        helps = {action.dest: " ".join((action.help or "").split()) for action in parser._actions}
+
+        # Assert
+        assert "then in the Songs folder" in helps["file"]
+        assert "then in the Songs folder" in helps["words"]
 
     def test_no_songs_folder_is_a_refusal(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

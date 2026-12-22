@@ -687,8 +687,8 @@ class TestCueLine:
         assert line == Line((Run("piano only", 11, bold=True, italic=True),), 12)
 
 
-class TestWideLineNotes:
-    """Tests of the notes for a line wider than the column."""
+class TestIsLayoutNote:
+    """Tests of :func:`songsheets.compose.model.is_layout_note` on the notes of a wide line."""
 
     def test_both_wide_notes_are_layout_notes(self) -> None:
         """When a lyric line and a chord line are too wide, their notes should be layout notes.

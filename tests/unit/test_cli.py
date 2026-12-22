@@ -239,6 +239,34 @@ class TestMain:
         assert finished.stdout.startswith("usage: sheets ")
 
 
+CHILD_LIMIT_SECONDS = 60
+"""How long a child program may take before a test ends it."""
+
+
+def finish_with_closed_output(
+    proc: subprocess.Popen[bytes], limit: float = CHILD_LIMIT_SECONDS
+) -> tuple[int, str]:
+    """Close ``proc``'s output (and input), then return its status and standard error text.
+
+    The limit covers reading standard error too. A child that outlives it is killed, and
+    ``subprocess.TimeoutExpired`` is raised.
+    """
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+    proc.stdout.close()
+    proc.stdout = None
+    if proc.stdin is not None:
+        proc.stdin.close()
+        proc.stdin = None
+    try:
+        _, error = proc.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise
+    return proc.returncode, error.decode(errors="replace")
+
+
 class Closing(io.StringIO):
     """A stream whose reader goes away: every write after the first raises ``error``."""
 
@@ -444,14 +472,13 @@ class TestRunClosedReader:
         assert program is not None, "no `sheets` program on PATH: run `uv sync`"
 
         # Act
-        with subprocess.Popen(
-            [program, "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        ) as proc:
-            assert proc.stdout is not None
-            assert proc.stderr is not None
-            proc.stdout.close()
-            error = proc.stderr.read().decode(errors="replace")
-            status = proc.wait(timeout=60)
+        proc = subprocess.Popen(
+            [program, "--help"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        status, error = finish_with_closed_output(proc)
 
         # Assert
         assert "Traceback" not in error, error
@@ -540,21 +567,9 @@ class TestRunClosedReader:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        assert proc.stdin is not None
-        assert proc.stdout is not None
-        assert proc.stderr is not None
 
         # Act
-        try:
-            proc.stdout.close()
-            proc.stdin.close()
-            error = proc.stderr.read().decode(errors="replace")
-            status = proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            raise
-        finally:
-            proc.stderr.close()
+        status, error = finish_with_closed_output(proc)
 
         # Assert
         assert "Traceback" not in error, error

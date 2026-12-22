@@ -122,7 +122,10 @@ class Quiet(io.TextIOBase):
                 self.reader_closed = True
 
     def close(self) -> None:
-        """Do nothing: the wrapped stream is not ours to close or flush when this is dropped."""
+        """Do nothing: the wrapped stream is not ours to close or flush when this is dropped.
+
+        ``run`` flushes both streams itself, which is what guarantees the output.
+        """
 
     @property
     def encoding(self) -> str:  # type: ignore[override]

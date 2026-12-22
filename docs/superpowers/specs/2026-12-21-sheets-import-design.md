@@ -30,7 +30,7 @@ this spec adds the command around it:
    samples on 2026-12-21. A chart the toolkit built itself did not come back the same: chords
    after a line's last word moved up to 5.56 pt, and a cue at the end of a lyric line lost its
    caret and its place. Section 6 fixes both, so such a chart comes back with every chord
-   where it was.
+   where it was, bar the chords section 6 now corrects.
 
 ## Key terms
 
@@ -428,7 +428,9 @@ belong to this section:
 
 - A chord moves to the nearest syllable start when it stands where none can start, and a bar
   goes with its chord (that spec's section 1). A chart the toolkit built comes back with those
-  four chords of the Lorem sample moved and every other chord where it was.
+  four chords of the Lorem sample moved. The chord after a corrected one on the same line can shift
+  by up to about half a point (under 0.8 pt), since the build spaces it from the one before; every
+  other chord is where it was.
 - A key-change cue that gives a distance is read, on keyed and numbers charts (section 2).
 - Authors beside the tempo, starred road map tokens and labels, numbered verse lines, trailing
   dots, the title's spelling and the credits at the foot of a chart are read (section 3).
@@ -596,8 +598,9 @@ test):
   cause, as parent 12.4 does for the chords of decisions B2 and B12.
   Measured on 2026-12-21, as LibreOffice draws them: the numbers sample's largest move is
   1.65 pt, with 39 chords more than 0.8 pt from the sample; the keyed sample's is 1.43 pt,
-  with 25; neither shows a changed line. The three toolkit-built charts (keyed, numbers,
-  key change) come back at 0.00 pt.
+  with 25; neither shows a changed line. The toolkit-built keyed and numbers charts
+  come back with the four corrected chords moved (the chord after one on its line within 0.8 pt)
+  and the rest at 0.00 pt; the key change chart comes back at 0.00 pt.
 - A `.doc` made from the Lorem keyed sample with `render.convert`: imported, the `.doc`'s
   bytes and its folder's listing unchanged apart from the new `.cho`.
 

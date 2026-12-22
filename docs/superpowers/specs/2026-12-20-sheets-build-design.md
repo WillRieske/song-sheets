@@ -136,7 +136,8 @@ The run stops at the first of these that fails, prints its message to standard e
   and every other section once, in the charts only. It is refused on a source with no road map,
   or that changes key unless `--no-key-change` is given too.
 - **`--out <folder>`** writes the sheets in that existing folder, outside the Songs folder,
-  instead of beside the source, for a trial.
+  instead of beside the source, for a trial. It is refused when it cannot be read, is not an
+  existing folder, is the Songs folder or inside it, or is the song's own folder.
 - **`--overwrite`** replaces a target that differs from the new build, after a dated backup
   (section 3).
 
@@ -333,7 +334,9 @@ After judging, each missing target is written with `files.write_new(target, data
 each different target, under `--overwrite` only, with
 `files.replace_with_backup(target, data, expected=<the bytes read when judging>)`, which
 makes the dated backup in `_backups` first and refuses a file that changed since it was
-judged (parent 7.2). `--as` writes with `write_new` only.
+judged (parent 7.2). `--as` writes a new name with `write_new`; a name that exists is replaced the
+same way only under `--overwrite`, when it is a file `build --as` wrote and nobody has edited since
+(section 1, the `--as` option).
 
 A failure during the writes (a lock that appeared, a file changed since judging, a rename
 Windows refused: `FileSafetyError` or `OSError`) stops the run there. The message names the
@@ -462,7 +465,7 @@ change; a test pins that the new fixture passes `sheets check`.
 | B3 | Tell an old congregation sheet named `- lyrics.docx` from a slide sheet by its content before comparing it (parent decision D7)? | No; compare it by its lines like any lyrics sheet, detail capped at 12 lines | Probe of 2026-12-20 over the real Songs folder: of 13 sheets named `(congregation sheet)`, 1 has repeat markers and 4 have no bold chorus; most slide sheets (`PPT lyrics`, `- lyrics`) have no repeat marker, long blocks appear in both kinds, and line spacing (1.0, 1.08, 1.15) and body size (11 to 24 pt) are mixed in both. Since 2026-12-10 a new congregation sheet has no bold chorus either. No content rule separates them, and a wrong guess would hide a real difference. The old file is never written over without `--overwrite`, whatever its kind. The importer keeps its own guess (section 5), since it only names a kind in its report. Narrowed by B13: in a folder with a `PPT lyrics` sheet the name settles the kind, so this applies only to folders without one. Narrowed again on 2026-12-21: `sheets import` gives the importer the kind where the name settles it (`ImportOptions.sheet_kind`; 2026-12-21 spec, section 2) |
 | B4 | Does one stopped sheet stop the whole run? | Yes: all targets are judged first; any different or blocked one means nothing is written | As `sheets service`: a run is all or nothing, and running it again finishes it |
 | B5 | `--large-print` before large print exists | Refused with a message; nothing written | A chart scaled up is not a large print chart (rules 3A item 10: laid out again at 14 pt); writing a wrong one is worse than none |
-| B6 | Record built sheets in `written.json`? | No | Parent 7.2 keeps that record for combined files; a single sheet's hand edit is seen by the comparison (D25) |
+| B6 | Record built sheets in `written.json`? | Only the files `build --as` writes (changed 2026-12-21, corrections spec decision S7) | Parent 7.2 keeps that record for combined files; a sheet under its usual name has `--overwrite`, which compares and backs up, so recording it would add a `_backups` folder to every song folder. An `--as` name has no such comparison with a usual file, so the record is what lets `--as --overwrite` tell a file the tool wrote and nobody edited from any other |
 | B7 | Name start for an arrangement in a version subfolder with no sheets | The parent song folder's name start | The subfolder's name (`Karen version`) is not the song's name |
 | B8 | Print page counts? | No | `sheets check` gives them and the `song-chart` skill runs it after a build; a build with no existing file draws nothing, so a page count would add a render to every build |
 | B9 | Where the shared drawing helper lives | `Drawn`, `draw_file` and the private `_Drawings` move together from `commands/check.py` to `songsheets/commands/drawings.py`, the class public as `Drawings`. `commands/check.py` imports them; tests that patch `draw_file` patch it where it is looked up, and the plan moves those patches | The comparison plan's "For sibling plans" allows this when a second command needs the class; `_Drawings.draw` calls `draw_file` in the same module, so they move together |
@@ -553,7 +556,8 @@ Unit tests (no LibreOffice) cover, with Lorem Ipsum sources in a temporary Songs
 - **The listing:** a full source; a words-only source; a chords-only source; a source with
   two `{key}`; a source with `{key: Bm}` (`cannot be built`).
 - **Option checks:** `--large-print`, `--key G,A,B`, `--as` with two sheets and with none,
-  `--as` with `--overwrite`, each before the Songs folder is read.
+  each before the Songs folder is read. `--as` with `--overwrite` is allowed: it is judged later, by
+  the record of what `build --as` wrote (section 1).
 - **`folder_charts`:** built from the folder's charts, newest first; a chart that cannot be
   imported prints its note and the build goes on.
 - **`format_difference`:** same documents; a bold change; an italic change; a size change; a

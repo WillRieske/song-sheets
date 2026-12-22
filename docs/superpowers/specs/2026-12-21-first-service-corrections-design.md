@@ -22,7 +22,7 @@ missing. This spec fixes the causes that belong to import, build and service:
    share a line with the tempo, a superscript written `5^7`, a verse that starts `3. ...`, and
    the credits at the foot of a text file. Where it cannot read something it says so plainly.
 3. **A song can be played in one key for one Sunday**, and **a chorus written once can be
-   printed after every verse**, each by one option, with no second source file.
+   printed each time the road map comes to it**, each by one option, with no second source file.
 4. **Smaller corrections**: chords inside a section's cue print as chords, a reading can stay
    out of the lyrics file, a chart written under a name of your own can be rebuilt, a sheet can
    be tried in another folder, a hymnal number can be set by command, and layout warnings are
@@ -153,7 +153,11 @@ step, which is how the user's charts use it. Letter case is ignored.
   or distance was not applied; add {key: ...} before the section that changes`. The cue stays in
   the source as a comment. `modulate & repeat ...` on a line of its own is such a cue.
 - **A cue that lands on the key already in force** is not applied: the build refuses such a `{key}`. It
-  stays as a comment, with a note.
+  stays as a comment, with a note: `left out: line 8: a key change to D, the key already in force,
+  was not applied`. When it is a distance and the file name's key is the key in force, one note
+  says so and agrees with the cue: `left out: line 8: the cue gives D and the file name C, the key
+  already in force; no key change was applied`. A cue and a file name that differ, with the cue
+  applied, give the guessed note `the file name's key was used`.
 - **A cue inside a line of words or chords** (an annotation) is not a place a key can change
   (parent 4.1). It gets the same kind of note, naming the section, and stays an annotation.
 
@@ -270,22 +274,25 @@ The source writes the rest of the verse as a second section with the same label 
 A section is **the rest of the section before it** when it comes straight after it with nothing but a
 `{key}` between them, is of the same kind and has the same label (not none), changes the key, both hold
 words, and has no line of words in common with it or with an earlier part of the
-same verse. An interlude of chords alone played again in the new key is therefore never joined. A chord line whose only words are a repeat count (`[C] | [G] x2`) holds no
-words, so it prints nothing on the lyrics sheets.
+same verse. An interlude of chords alone played again in the new key is therefore never joined.
 (A last chorus written again in a new key with a changed line shares its other lines, so it is not
 one; it stops the lyrics sheets as today.)
 
 - A keyed or numbers chart prints it as today: its label again, with the key-change cue.
 - Lyrics sheets, and a chart with `no-key-change`, join the two into one section, words and chords
   in order. So the label prints once. Each join is noted, since two sections given one label by
-  mistake look the same: `Verse 3 is printed as one: it changes key half way`.
+  mistake look the same: `Verse 3 is printed as one: it changes key half way`. A service whose chart
+  keeps both keys prints the join once for its lyrics sheet: `Verse 3 is printed as one on the lyrics
+  sheet: it changes key half way`.
+- A chord line whose only words are a repeat count (`[C] | [G] x2`) holds no words, so it prints
+  nothing on the lyrics sheets, and a section of such lines alone is not joined.
 - One road map token, `V3`, stands for both parts, and `skip Verse 3` drops both. `Verse 3#2` still
   names the second part alone; a chart with `no-key-change` refuses it and says to write
   `skip Verse 3`, since one section cannot lose half of itself.
 - Import's note about a key change inside a line now ends `; to write it, end the section there, add
   {key: ...}, and give the rest the same label`.
 
-### The chorus after every verse (decision S6)
+### The chorus each time the road map comes to it (decision S6)
 
 `--repeat-chorus`, and `| repeat-chorus` on a song line. The chart prints its sections in road map
 order: a section of the chorus kind each time the road map comes to it, every other section the
@@ -341,8 +348,9 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
 - **An `--as` name `sheets check` cannot read** is accepted with a note: `sheets check will not
   know what kind of sheet this name is; a name like "Lorem - G (one key).docx" can be checked`.
 - **`build --out <folder>`** writes the sheets there instead of beside the source, under the names
-  they would have, for a trial. The folder must exist and may not be in the Songs folder.
-  The test is made on resolved paths. The start of the names and the older-folder rule come from
+  they would have, for a trial. The folder is refused when it cannot be read, is not an existing
+  folder, is the Songs folder or inside it, or is the song's own folder. The test is made on resolved
+  paths. The start of the names and the older-folder rule come from
   the source's folder; judging, `--as` and `--overwrite` work on the `--out` folder.
 - **`sheets meta --hymnal "TWC 77"`** sets the `{meta: hymnal TWC 77}` line: changes the line of
   that hymnal, or adds one after the other header lines, keeping other hymnals' lines. The code is
@@ -452,7 +460,7 @@ All on Lorem Ipsum. Unit tests for each rule and each refusal above, and these i
 | `--repeat-chorus` with `skip` | The skipped verse gone, and its chorus printed at each remaining turn |
 | A cue with `[Bb]` in a section, keyed and numbers | Chords typeset, no brackets |
 | `--as X --overwrite`: as written; edited since; never written by the tool | Replaced after a backup; refused; refused |
-| `--out` in the Songs folder; not there; elsewhere | Refused; refused; written, song folder untouched |
+| `--out` in the Songs folder; not there; the song's own folder; elsewhere | Refused; refused; refused; written, song folder untouched |
 | Output closed after one line | Every file still written, usual exit status |
 
 **Against the local installation** (read-only on the user's files, results never committed): the

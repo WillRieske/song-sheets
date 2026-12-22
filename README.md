@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). The design document's section 11 table lists each piece |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). Then the corrections after the first real service (import puts chords on syllables and reads more of a chart; `build` and `service` can play a song in one key or print the chorus each time the road map comes to it). The design document's section 11 table lists each piece |
 
 ## How it works
 
@@ -30,13 +30,14 @@ Design approved, building in progress.
   A congregation lyrics sheet sets its chorus in regular type, as the rules document says
   since 2026-12-10; a lyrics sheet's file name may carry any note but `large print`.
   Two options change the song a chart is built from: `--no-key-change` plays a song that
-  changes key in its first key throughout, and `--repeat-chorus` prints the chorus after every
-  verse. Neither needs a second source file. `--out <folder>` writes a trial build elsewhere.
+  changes key in its first key throughout, and `--repeat-chorus` prints the chorus each time
+  the road map comes to it. Neither needs a second source file. `--out <folder>` writes a trial build elsewhere.
   A verse that changes key half way is two sections of the same label in the source: a chart
   prints both (the second with the key-change cue), and the lyrics sheets and `--no-key-change`
   join them into one verse and say so.
 - **Round trip.** An imported chart is built again and compared with the original. Every
-  chord should land over the same letter.
+  chord should land over the same letter, except the chords import corrects (a chord where no
+  syllable can start moves to the nearest one).
 - **Catalog conversion.** A one-time pass gives every song folder a song source and writes
   a report (see below).
 - **Service.** `sheets service <service.txt>` builds a Sunday's combined chords file,
@@ -63,7 +64,7 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 | `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
 | `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT] [--hymnal "CODE N"]` | Sets a song source's CCLI number, copyright, composer or hymnal number (`--hymnal "TWC 77"` changes that hymnal's `{meta: hymnal}` line, or adds one) after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
 | `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`), and take `no-key-change` and `repeat-chorus`. Layout warnings print after every other note, under `check the layout:`. |
-| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
+| `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. Needs `SONGSHEETS_SONGS`. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
 
 ## Hymnal numbers
 
@@ -139,7 +140,7 @@ nothing.
 
 ## When a command stops for want of the Songs folder or the license number
 
-`sheets build`, `import`, `meta` and `service` need `SONGSHEETS_SONGS`, and `import`, `build`
+`sheets build`, `import`, `meta`, `service` and `hymnal-index` need `SONGSHEETS_SONGS`, and `import`, `build`
 and `service` also need `SONGSHEETS_CCLI_LICENSE`. When one stops because a variable is not set, set
 it from a normal terminal, not from inside the Claude desktop app, then open a new terminal so
 it is read:

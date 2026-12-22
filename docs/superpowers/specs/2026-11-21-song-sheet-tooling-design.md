@@ -61,7 +61,7 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 | **ChordPro program** | The free reference program for the format (chordpro.org). It reads ChordPro and writes PDF, text, HTML or ChordPro; it has no Word output. |
 | **Import** | Making a song source from an existing Word chart, lyrics sheet or text file. The input file is never changed. |
 | **Build** | Making Word sheets in the house format from a song source. |
-| **Round trip** | Import a Word chart, then build it again; every chord should land over the same letter it was over. |
+| **Round trip** | Import a Word chart, then build it again; every chord should land over the same letter it was over, except the chords import corrects (a chord where no syllable can start moves to the nearest one). |
 | **Catalog conversion** | The one-time import of every song folder (section 4.5). |
 | **Catalog report** | The file the catalog conversion writes, one row per song folder: what was imported, or why nothing was (section 4.5). |
 | **Container folder** | A folder directly inside `Songs` that holds song folders and is not one itself (`Christmas songs`, `Psalms`); named in `profile`. |
@@ -138,7 +138,7 @@ most general prototypes so far:
 6. Every song folder holds a ChordPro song source or is listed in the catalog report with
    the reason it has none, and every new song starts as a song source.
 7. Conversion works both ways: Word to ChordPro (import) and ChordPro to Word (build). After a
-   round trip every chord sits over the same letter it was over, and the catalog report and
+   round trip every chord sits over the same letter it was over, except the chords import corrects (section 4.1, rule 8), and the catalog report and
    `check --against` list any chord that moved more than 0.8 pt. (ChordPro records a chord's place as a letter, not a
    distance, so a chord typed between two letters snaps to the nearer one.)
 
@@ -1694,7 +1694,7 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 | 18 | May `catalog` rewrite its own report? | Yes, without `--overwrite`: it is the tool's own file. A `--report` path naming any other existing file is refused. |
 | 19 | Running `service` again | Each output is judged: missing, write it; the same, leave it; different, stop before writing anything and say how it differs, unless `--overwrite` (an older build, or a shortcut that points elsewhere) or `--overwrite --discard-edits` (a file edited by hand; section 7.2). A shortcut that already points at the right folder is the same. |
 | 20 | Section headings in the combined lyrics file | Each reading prints with its reference and no section heading; a heading appears only on a line that carries `lyrics-heading`, for `Responsive Reading`. Sample of 2026-12-06: 130 past service lyrics files, 100 with a reading, 59 of those with no heading, `Responsive Reading` in 29. |
-| 21 | Building beside a chart that already exists | `build --as "<file name>"`. The "existing file differs" message suggests the usual name with a space and `(new)` before the file type. `--as` refuses any name that exists; nothing on that path deletes or replaces a file. |
+| 21 | Building beside a chart that already exists | `build --as "<file name>"`. The "existing file differs" message suggests the usual name with a space and `(new)` before the file type. `--as` refuses a name that exists, unless `--overwrite` is given and the file is one `build --as` wrote and nobody has edited since; it is then replaced after a backup. Nothing on that path deletes or renames a file. |
 | 22 | Where a reading's paragraph numbers and hash come from | `sheets paragraphs <notes file>` lists each paragraph's number, first two words and hash, for the skill to copy. |
 | 23 | Build order | By Claude: the rule checker is built before the skills, since `chart-format` depends on it (section 11). |
 | 24 | Goal 7's wording | By Claude: the catalog report and `check --against` list moved chords, not "the build". |
@@ -2061,7 +2061,7 @@ All at 12 pt.
 | A fixture chart with a picture, a comment, highlighted text and underlined text | the source has the chords and words; the import prints a count of each kind left behind |
 | File types `.DOC` and `.Docx` | read like `.doc` and `.docx` |
 | Fixture chart built by the toolkit with one chord moved one space (3.34 pt) right | imported at that letter; the round trip lists that chord with its move, and no other chord (`tests/integration/test_command_import_rendered.py`) |
-| Fixture chart built by the toolkit itself from a Lorem source, imported and built again | the round trip gives a largest move of 0.00 pt and lists no chord (`tests/integration/test_command_import_rendered.py`). (A hand-made chart cannot promise this: a chord up to 0.8 pt from its letter one way can be rebuilt up to 0.8 pt the other way.) |
+| Fixture chart built by the toolkit itself from a Lorem source, imported and built again | the round trip lists exactly the four chords import corrects (section 5, rule 8); a chart with a key change lists none and gives a largest move of 0.00 pt (`tests/integration/test_command_import_rendered.py`). (A hand-made chart cannot promise this: a chord up to 0.8 pt from its letter one way can be rebuilt up to 0.8 pt the other way.) |
 | `^one beat` on a chord line over a point of the words | an annotation `[*one beat]` at that letter |
 | `^one beat` at the end of a lyric line, under a chord past the words | `[*^one beat]` after every chord and bar of the line, as many spaces on as the chart has; built again, the caret and its place are back |
 | Two chords past a line's last word, the second at the build's minimum gap | each written at its distance from the last letter; built again, both are where they were (`tests/unit/test_importers_round_trip.py`) |
@@ -2154,7 +2154,8 @@ mistakes made on 2026-12-05.
 | `build` where the chart it would write already exists and is the same | says the existing file is the same; writes nothing |
 | `build` where the existing chart has one chord moved 3 pt by hand | says the existing file differs, with that one chord; proposes `<Song> - G (new).docx`; writes nothing; the existing file's bytes are unchanged |
 | The same build again with `--as "<Song> - G (new).docx"` | the new chart is written under that name beside the old one; the old file's bytes are unchanged |
-| `build --as` naming a file that exists, with and without `--overwrite`; a name with a folder in it; a name not ending in `.docx`; `--as` on a build of two sheets (`--key G --numbers`) | each is refused with a message naming the option; nothing is written, replaced, renamed or deleted, and no backup is made |
+| `build --as` naming a file that exists, without `--overwrite`; with `--overwrite` and a file the tool did not write, or edited since; a name with a folder in it; a name not ending in `.docx`; `--as` on a build of two sheets (`--key G --numbers`) | each is refused with a message naming the option; nothing is written, replaced, renamed or deleted, and no backup is made |
+| `build --as` naming a file that exists, with `--overwrite`, when `build --as` wrote it and nobody has edited it since | it is replaced after a backup into `_backups`, and recorded again |
 | `build` where the existing chart was made before the toolkit (a Template sample) | the same comparison works; no hidden property is needed or written |
 | `build --congregation` on the Lorem Ipsum source | every section once, in the order first sung in its road map, an eight-line verse in one block, no repeat markers; same lines and formatting as the fixture `lorem-sample-congregation.docx` |
 | `build --key G,A` on a Lorem Ipsum source where only the last chorus follows `{key: A}` (decision D12) | one page; column one holds the whole song in G; column two, after the one column break, holds only that chorus in A, with `modulate to A`, its label level with column one's first label; no other section is repeated; every chord in both columns within 0.8 pt of its syllable |
@@ -2173,7 +2174,7 @@ mistakes made on 2026-12-05.
 | `import` of a file in a version subfolder | refused: `in a version subfolder of <song>; importing an arrangement is not built yet`; nothing is written |
 | `import` of a chart whose round trip cannot run (a page footer; a drawing that fails) | prints `round trip: not run:` and the reason; the source is still written and the status is 0 |
 | `import` of a source that cannot be written out | refused before any line is printed, naming the source; no file is written |
-| The hand-made numbers and keyed samples, imported and built again, as LibreOffice draws them (measured 2026-12-21) | numbers sample: largest move 1.65 pt, 39 chords more than 0.8 pt from the sample; keyed sample: largest move 1.43 pt, 25 chords; neither shows a changed line. The three toolkit-built charts (keyed, numbers, key change) come back at 0.00 pt (`tests/integration/test_command_import_rendered.py`) |
+| The hand-made numbers and keyed samples, imported and built again, as LibreOffice draws them (measured 2026-12-21) | numbers sample: largest move 1.65 pt, 39 chords more than 0.8 pt from the sample; keyed sample: largest move 1.43 pt, 25 chords; neither shows a changed line. The toolkit-built keyed and numbers charts come back with the four chords import corrects moved, the chord after one on its line within 0.8 pt, and the rest at 0.00 pt; the key change chart comes back at 0.00 pt (`tests/integration/test_command_import_rendered.py`) |
 | `check` on a key-change chart (one column break, with a `modulate to` cue, or a numbers chart's `modulate up` / `modulate down` cue, at the top of column two), on a chart whose one column break sits directly before a section label (its spacer left at the bottom of column one, rules 2.8 item 3), and on a combined file | none is reported for having a column break or more than one paragraph |
 | `check` on a chart whose column break falls inside a section, on one whose break leaves a spacer above a label with no key change cue, on one with two column breaks each before a label, and on a kept-together chart whose spacer at the bottom of column one is 12 pt | the first two report the break, the second naming the spacer's place; the third reports both breaks; the fourth reports the spacer, which a kept-together break does not exempt the way a key change's lining-up lines are |
 | A song folder holding subfolders `mashup- Lorem + Ipsum`, `Mashup of Dolor`, `__MACOSX`, `thumbnail` (pictures only) and `Dolor version` (one chart) in the catalog fixture tree (decision D26) | the two mashup folders each get their own song source, named after the folder; `Dolor version` gets an arrangement source of the parent song; `__MACOSX` and `thumbnail` are not read; all five are listed in the report with what was done |
@@ -2393,7 +2394,7 @@ session can start from here without reading the plans.
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
 `service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
 comparison (`songsheets.compare`), `sheets service`, `sheets hymnal-index`, `sheets meta`
-and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21, in review).
+and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21).
 Seven commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
@@ -2423,7 +2424,7 @@ print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
 - **Settled since, 2026-12-21: corrections after the first real service.** Built by
   `2026-12-21-first-service-corrections.md` (design `2026-12-21-first-service-corrections-design.md`).
   Import puts a chord on a syllable and reads more of what charts say. A song can be built in one
-  key (`--no-key-change`) or with the chorus after every verse (`--repeat-chorus`), by option and
+  key (`--no-key-change`) or with the chorus each time the road map comes to it (`--repeat-chorus`), by option and
   with no second source file. A verse may change key half way. `build --as --overwrite`, `--out`
   and `sheets meta --hymnal` were added. The probe of the real Songs folder was run by hand and
   nothing from it is kept in the repository.

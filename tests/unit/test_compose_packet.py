@@ -569,13 +569,54 @@ class TestPastedChart:
         assert built.document.default_size == 12.0
         assert built.notes == ()
 
-    def test_a_chart_with_no_license_number_is_noted(self) -> None:
+    def test_a_public_domain_chart_needs_no_license_number(self) -> None:
+        """When the last line is a public domain credit, pasted_chart should not note it.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run("\N{COPYRIGHT SIGN} Lorem/Ipsum: Public Domain", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert built.document == chart
+        assert built.notes == ()
+
+    def test_a_public_domain_chart_loses_an_old_license_number(self) -> None:
+        """When a public domain line still has a license number, pasted_chart should cut it.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        credit = "\N{COPYRIGHT SIGN} Lorem/Ipsum: Public Domain"
+        chart = chart_with(Run(f"{credit} CCLI License # 00000", 6))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert credit in texts(built.document)
+        assert built.notes == ()
+
+    @pytest.mark.parametrize(
+        "last",
+        [
+            pytest.param("Public domain", id="no copyright sign"),
+            pytest.param(
+                "\N{COPYRIGHT SIGN} Lorem: Public Domain Ipsum: 2001 Dolor",
+                id="half in the public domain",
+            ),
+        ],
+    )
+    def test_a_chart_with_no_license_number_is_noted(self, last: str) -> None:
         """When the chart has no license on its last line, pasted_chart should say so in a note.
 
         Function under test: :func:`songsheets.compose.packet.pasted_chart`
         """
         # Arrange
-        chart = chart_with(Run("Public domain", 6))
+        chart = chart_with(Run(last, 6))
 
         # Act
         built = pasted_chart(chart, CHART_NAME)

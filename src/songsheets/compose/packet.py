@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
+from songsheets.check import is_public_domain_line
 from songsheets.chordpro import Song
 from songsheets.compose.chart import _chart
 from songsheets.compose.model import Built, ComposeError, PacketOptions
@@ -79,7 +80,9 @@ def pasted_chart(document: Document, name: str) -> Built:
     prints the license in its footer. Every other line is kept as it is, and so are the
     paragraphs' attributes, the page setup and the footer: the caller owns the first
     paragraph's column break and the page setup. A last line that held only the license is
-    dropped. ``name`` is the chart's file name, for the note and the error.
+    dropped. A last line with no license number is noted, unless it is a public domain song's,
+    which has none (rules 1.5 item 5). ``name`` is the chart's file name, for the note and the
+    error.
 
     Raises:
         ComposeError: The chart has no line with text.
@@ -96,6 +99,9 @@ def pasted_chart(document: Document, name: str) -> Built:
     p, n = places[-1]
     cut = _without_license(document.paragraphs[p].lines[n])
     if cut is None:
+        text = "".join(run.text for run in document.paragraphs[p].lines[n].runs)
+        if is_public_domain_line(text):
+            return Built(document, ())
         note = f"{name}: no license number on its last line; pasted as it is"
         return Built(document, (note,))
     lines = list(document.paragraphs[p].lines)

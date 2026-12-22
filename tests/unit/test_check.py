@@ -38,6 +38,7 @@ from songsheets.check import (
     is_label,
     is_ppt_lyrics_name,
     is_public_domain,
+    is_public_domain_line,
     kind_from_name,
     kind_from_path,
     label_breaks,
@@ -1167,6 +1168,12 @@ class TestIsPublicDomain:
             ("Lorem/Ipsum: Public Domain", True),
             ("Lorem & Ipsum: Public Domain", True),
             ("  Public Domain", True),
+            ("Lorem: Public Domain; Ipsum: Public Domain", True),
+            ("Lorem: Public Domain Ipsum: Public Domain", True),
+            ("Lorem/Ipsum: Public Domain;", True),
+            ("Lorem: Public Domain Ipsum: 0000 Dolor Publishing", False),
+            ("Lorem: Public Domain; Ipsum: Dolor Publishing", False),
+            ("Public Domain; arr. Lorem Ipsum", False),
             ("0000 Lorem Ipsum Publishing", False),
             ("Public Domainlorem", False),
             ("Lorem: Dolor: Public Domain", False),
@@ -1180,6 +1187,40 @@ class TestIsPublicDomain:
         """
         # Act & Assert
         assert is_public_domain(credit) is expected
+
+
+class TestIsPublicDomainLine:
+    """Tests of :func:`songsheets.check.is_public_domain_line`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("\N{COPYRIGHT SIGN} Lorem: Public Domain", True, id="the credit alone"),
+            pytest.param(
+                "\N{COPYRIGHT SIGN} Lorem: Public Domain CCLI License # 00000",
+                True,
+                id="with a license number",
+            ),
+            pytest.param("Lorem: Public Domain", False, id="no copyright sign"),
+            pytest.param(
+                "\N{COPYRIGHT SIGN} Lorem: Public Domain Ipsum: 2001 Dolor",
+                False,
+                id="half in the public domain",
+            ),
+            pytest.param(
+                "CCLI Song # 0000000 \N{COPYRIGHT SIGN} Lorem: Public Domain",
+                False,
+                id="with a song number",
+            ),
+        ],
+    )
+    def test_lines(self, text: str, expected: bool) -> None:
+        """When a line is read, is_public_domain_line should accept only a whole credit line.
+
+        Function under test: :func:`songsheets.check.is_public_domain_line`
+        """
+        # Act & Assert
+        assert is_public_domain_line(text) is expected
 
 
 class TestLabelBreaks:
@@ -2214,6 +2255,9 @@ class TestCheckEnds:
             "\N{COPYRIGHT SIGN} Lorem/Ipsum: public domain",
             "\N{COPYRIGHT SIGN} Lorem & Ipsum: Public Domain",
             "\N{COPYRIGHT SIGN} Public Domain",
+            "\N{COPYRIGHT SIGN} Lorem: Public Domain, CCLI License: 00000",
+            "\N{COPYRIGHT SIGN} Public Domain | CCLI License # 00000",
+            "\N{COPYRIGHT SIGN} Public Domain - CCLI License # 00000",
         ],
     )
     def test_public_domain_credit_ends_the_sheet(self, credit: str) -> None:
@@ -2235,8 +2279,9 @@ class TestCheckEnds:
         [
             "\N{COPYRIGHT SIGN} 2001 Lorem Music",
             "\N{COPYRIGHT SIGN} 2001 Lorem Music, arr. of a public domain hymn",
+            "\N{COPYRIGHT SIGN} Lorem: Public Domain Ipsum: 2001 Dolor CCLI License # 00000",
         ],
-        ids=["copyright", "arrangement of a public-domain song"],
+        ids=["copyright", "arrangement of a public-domain song", "half in the public domain"],
     )
     def test_copyright_line_is_not_the_ccli_line(self, copyright_text: str) -> None:
         """When a copyrighted song's sheet ends with a copyright line, check_ends should say so.

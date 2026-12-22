@@ -447,6 +447,62 @@ class TestSetHymnal:
             edit.text == "{title: Lorem}\n{meta: hymnal ABC 5}\n{key: G}\n{meta: hymnal TWC 77}\n"
         )
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("[G]Lorem ipsum\nDolor sit\n", id="no header lines"),
+            pytest.param("{start_of_verse}\nLorem\n{end_of_verse}\n", id="a section on line 1"),
+            pytest.param("# Lorem\n{start_of_verse}\nLorem\n{end_of_verse}\n", id="a comment"),
+            pytest.param(
+                "{comment: Lorem}\n{start_of_verse}\nLorem\n{end_of_verse}\n", id="a note"
+            ),
+        ],
+    )
+    def test_a_new_line_in_a_song_with_no_header_goes_first(self, text: str) -> None:
+        """When the song has no header line, set_hymnal should add the line first in the file.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange & Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == f"{{meta: hymnal TWC 77}}\n{text}"
+        assert (edit.changed, edit.added, edit.missing) == ((), ("hymnal",), ())
+
+    def test_a_new_line_keeps_the_byte_order_mark_first(self) -> None:
+        """When the song starts with a byte order mark, a new first line should come after it.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        mark = chr(0xFEFF)
+        text = f"{mark}{{start_of_verse}}\r\nLorem\r\n{{end_of_verse}}\r\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert (
+            edit.text == f"{mark}{{meta: hymnal TWC 77}}\r\n{{start_of_verse}}\r\nLorem\r\n"
+            f"{{end_of_verse}}\r\n"
+        )
+
+    def test_a_new_line_after_the_header_of_a_song_with_a_byte_order_mark(self) -> None:
+        """When a marked song has a header, the new line should follow it, in its line ending.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        mark = chr(0xFEFF)
+        text = f"{mark}{{title: Lorem}}\r\n{{key: G}}\r\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == f"{mark}{{title: Lorem}}\r\n{{key: G}}\r\n{{meta: hymnal TWC 77}}\r\n"
+
     def test_a_missing_line_is_reported_when_not_to_be_added(self) -> None:
         """When add_missing is false and there is no line, set_hymnal should list it missing.
 

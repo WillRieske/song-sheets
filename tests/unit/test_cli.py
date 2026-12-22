@@ -5,6 +5,7 @@ test files.
 """
 
 import argparse
+import contextlib
 import errno
 import io
 import os
@@ -242,6 +243,9 @@ class TestMain:
 CHILD_LIMIT_SECONDS = 60
 """How long a child program may take before a test ends it."""
 
+KILL_GRACE_SECONDS = 5
+"""How long to wait for a killed child's output to close (a child of it may hold it open)."""
+
 
 def finish_with_closed_output(
     proc: subprocess.Popen[bytes], limit: float = CHILD_LIMIT_SECONDS
@@ -262,9 +266,51 @@ def finish_with_closed_output(
         _, error = proc.communicate(timeout=limit)
     except subprocess.TimeoutExpired:
         proc.kill()
-        proc.communicate()
+        # a grandchild may still hold standard error open; the first timeout is the news
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.communicate(timeout=KILL_GRACE_SECONDS)
         raise
     return proc.returncode, error.decode(errors="replace")
+
+
+class StubbornChild:
+    """A stand-in for a child that is killed but whose standard error stays open."""
+
+    def __init__(self) -> None:
+        self.stdout: io.BytesIO | None = io.BytesIO()
+        self.stderr = io.BytesIO()
+        self.stdin: io.BytesIO | None = None
+        self.killed = False
+        self.timeouts: list[float | None] = []
+        self.first = subprocess.TimeoutExpired("sheets", 1)
+
+    def kill(self) -> None:
+        """Note that the child was killed."""
+        self.killed = True
+
+    def communicate(self, timeout: float | None = None) -> tuple[bytes, bytes]:
+        """Time out each time, the first time with ``self.first``."""
+        self.timeouts.append(timeout)
+        raise self.first if len(self.timeouts) == 1 else subprocess.TimeoutExpired("sheets", 2)
+
+
+class TestFinishWithClosedOutput:
+    """Tests of the ``finish_with_closed_output`` helper of these tests."""
+
+    def test_the_wait_after_the_kill_is_bounded_and_the_first_timeout_is_raised(self) -> None:
+        """When a killed child keeps standard error open, the helper should give up and raise.
+
+        Function under test: ``finish_with_closed_output`` in this module
+        """
+        # Arrange
+        child = StubbornChild()
+
+        # Act & Assert
+        with pytest.raises(subprocess.TimeoutExpired) as caught:
+            finish_with_closed_output(child)  # type: ignore[arg-type]
+        assert caught.value is child.first
+        assert child.killed
+        assert child.timeouts[1] is not None
 
 
 class Closing(io.StringIO):

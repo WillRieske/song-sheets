@@ -1074,6 +1074,26 @@ class TestRunServiceLayoutNotes:
         assert said[-1] == "nothing was written"
         assert sum("wider than" in line for line in said) == 1
 
+    def test_they_come_again_when_every_file_is_already_the_same(self, tmp_path: Path) -> None:
+        """When a rerun finds every file the same, run_service should still print the layout notes.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = with_a_wide_line(tmp_path)
+        run(description, tmp_path)
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 0
+        assert not any(line.startswith("wrote ") for line in said)
+        assert any("the same as this build" in line for line in said)
+        heading = said.index(LAYOUT)
+        assert said[heading + 1].endswith("wider than the column and is not cut")
+        assert sum("wider than" in line for line in said) == 1
+
     def test_no_heading_when_there_is_none(self, tmp_path: Path) -> None:
         """When no line is too wide, run_service should print no layout heading.
 

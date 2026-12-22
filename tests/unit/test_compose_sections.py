@@ -76,8 +76,9 @@ class TestSectionNames:
         )
 
         # Act & Assert
-        with pytest.raises(ComposeError, match="Chorus#2"):
+        with pytest.raises(ComposeError, match="Chorus#2") as caught:
             section_names(song)
+        assert "--skip" not in str(caught.value)
 
 
 class TestSkippedSections:
@@ -113,6 +114,15 @@ class TestSkippedSections:
         with pytest.raises(ComposeError, match="Verse 1, Chorus, Bridge, Chorus#2") as caught:
             skipped_sections(KEY_CHANGE, (name,))
         assert f"--skip {name}" in str(caught.value)
+
+    def test_a_refusal_starts_with_the_option_as_the_caller_writes_it(self) -> None:
+        """When a name matches nothing, skipped_sections should start with the option it is given.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match=r"^skip Tag: the song has no section"):
+            skipped_sections(KEY_CHANGE, ("Tag",), "skip")
 
     def test_skipping_every_section_leaves_nothing_to_build(self) -> None:
         """When every section is named, skipped_sections should refuse.

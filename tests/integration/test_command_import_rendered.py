@@ -248,6 +248,7 @@ class TestHandMadeSamplesComeBack:
         kept = [move for move in comparison.moved if (move.place, move.name) not in left_out]
         assert max((abs(move.millipoints) for move in kept), default=0) <= SAMPLE_ALLOWANCE
         corrected = [move for move in comparison.moved if (move.place, move.name) in left_out]
+        assert {(move.place, move.name) for move in corrected} == left_out
         assert all(abs(move.millipoints) <= LEFT_OUT_LIMIT for move in corrected)
         assert comparison.lines_added == ()
         assert comparison.lines_removed == ()

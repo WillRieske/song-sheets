@@ -11,6 +11,7 @@ from songsheets.compose.arrange import (
     joined_sections,
     names_in_one_key,
     one_key_for_chart,
+    repeated_for_chart,
     with_repeated_chorus,
 )
 from songsheets.compose.chart import keyed_chart, numbers_chart
@@ -605,6 +606,75 @@ class TestWithRepeatedChorus:
         # Assert
         assert texts(numbers.document).count("Chorus") == 2
         assert texts(packet.document).count("Chorus") == 2
+
+
+class TestRepeatedForChart:
+    """Tests for :func:`songsheets.compose.arrange.repeated_for_chart`."""
+
+    V1 = verse("Verse 1", "[G]Lorem")
+    V2 = verse("Verse 2", "[G]Dolor")
+    V3 = verse("Verse 3", "[G]Amet")
+    C = chorus("[C]Ipsum")
+
+    def test_with_no_skip_it_is_the_repeated_chorus_as_it_is(self) -> None:
+        """When nothing is skipped, repeated_for_chart should give what with_repeated_chorus does.
+
+        Function under test: :func:`songsheets.compose.arrange.repeated_for_chart`
+        """
+        # Arrange
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, self.V3)
+
+        # Act
+        arranged = repeated_for_chart(song)
+
+        # Assert
+        assert arranged == with_repeated_chorus(song)
+
+    def test_a_skip_that_doubles_a_chorus_adds_the_note_after_the_others(self) -> None:
+        """When a skip leaves the chorus twice running, the doubled-chorus note should come last.
+
+        The arranged song is built with the skip's section gone, so only the source can say
+        that the chorus now runs twice.
+
+        Function under test: :func:`songsheets.compose.arrange.repeated_for_chart`
+        """
+        # Arrange
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, self.V3)
+
+        # Act
+        arranged = repeated_for_chart(song, skip=("Verse 2",))
+
+        # Assert
+        plain = with_repeated_chorus(song, skip=("Verse 2",))
+        assert arranged.notes[:-1] == plain.notes
+        assert arranged.notes[-1].startswith("skipping Verse 2 leaves C twice running")
+        assert arranged.song == plain.song
+
+    def test_a_skip_that_doubles_nothing_adds_no_note(self) -> None:
+        """When a skip leaves no chorus twice running, repeated_for_chart should add no note.
+
+        Function under test: :func:`songsheets.compose.arrange.repeated_for_chart`
+        """
+        # Arrange
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, self.V3)
+
+        # Act
+        arranged = repeated_for_chart(song, skip=("Verse 1",))
+
+        # Assert
+        assert arranged.notes == with_repeated_chorus(song, skip=("Verse 1",)).notes
+
+    def test_a_refusal_starts_with_the_option_as_the_caller_writes_it(self) -> None:
+        """When the source has no road map, the refusal should start with the given option.
+
+        Function under test: :func:`songsheets.compose.arrange.repeated_for_chart`
+        """
+        # Arrange
+        song = road(None, self.V1, self.C)
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^repeat-chorus: the song source has no road map"):
+            repeated_for_chart(song, option="repeat-chorus")
 
 
 class TestInSourceNames:

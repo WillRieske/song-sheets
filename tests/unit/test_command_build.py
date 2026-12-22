@@ -962,6 +962,80 @@ class TestPlanSheetsRepeatChorus:
         with pytest.raises(CommandError, match="give no-key-change too"):
             planned(sample_songs, song="Lorem", keys=("A",), repeat_chorus=True)
 
+    def test_a_label_written_like_a_counted_name_is_refused_without_blaming_skip(
+        self, sample_songs: Path
+    ) -> None:
+        """When a chorus is labeled Chorus#2 and repeated, the message should not say --skip.
+
+        The repeated chorus is printed twice, so its second print would be named Chorus#2 as
+        the labeled section is. No --skip was given.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(
+            sample_songs,
+            "Lorem",
+            "{key: G}",
+            "{x_roadmap: V1-C-V2-C}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum",
+            "{end_of_verse}",
+            "{start_of_chorus}",
+            "[G]Dolor sit",
+            "{end_of_chorus}",
+            "{start_of_verse: Verse 2}",
+            "[G]Amet lorem",
+            "{end_of_verse}",
+            "{start_of_chorus: Chorus#2}",
+            "[G]Ipsum dolor",
+            "{end_of_chorus}",
+        )
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="Chorus#2") as caught:
+            planned(sample_songs, song="Lorem", keys=("G",), repeat_chorus=True)
+        assert "--skip" not in str(caught.value)
+
+    def test_the_notes_come_in_the_order_the_chart_has_without_the_option(
+        self, sample_songs: Path
+    ) -> None:
+        """When --repeat-chorus is given, the notes should be in the order they have without it.
+
+        Without it a chart gives its missing-header notes first, then the dropped sections.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(
+            sample_songs,
+            "Lorem",
+            "{key: G}",
+            "{x_roadmap: V1-C-V2-C}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem ipsum",
+            "{end_of_verse}",
+            "{start_of_chorus}",
+            "[G]Dolor sit",
+            "{end_of_chorus}",
+            "{start_of_verse: Verse 2}",
+            "[G]Amet lorem",
+            "{end_of_verse}",
+        )
+
+        # Act
+        (repeated,) = plan(
+            sample_songs, song="Lorem", keys=("G",), repeat_chorus=True, skip=("Verse 2",)
+        )
+        (plain,) = plan(sample_songs, song="Lorem", keys=("G",), skip=("Verse 2",))
+
+        # Assert
+        def order(notes: tuple[str, ...]) -> list[str]:
+            return [n.split(":")[0] for n in notes if n.startswith(("no {composer}", "dropped"))]
+
+        assert order(plain.notes)[:2] == ["no {composer}", "dropped Verse 2"]
+        assert order(repeated.notes) == order(plain.notes)
+
     def test_a_skip_is_named_as_asked_and_its_notes_are_kept_once(self, sample_songs: Path) -> None:
         """When a skip comes with --repeat-chorus, plan_sheets should keep the notes once.
 

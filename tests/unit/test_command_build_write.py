@@ -18,7 +18,17 @@ import pytest
 from songsheets import cli, files
 from songsheets.commands import CommandError
 from songsheets.commands import build as build_module
-from songsheets.commands.build import Planned, Request, State, find, judge, plan_sheets, run_build
+from songsheets.commands.build import (
+    Judged,
+    Planned,
+    Request,
+    State,
+    find,
+    judge,
+    plan_sheets,
+    run_build,
+)
+from songsheets.commands.sheet_names import SheetKind
 from songsheets.docx_io import Footer, Line, Run, read_docx, to_bytes
 from songsheets.profile import SONGS_ENV
 from songsheets.render import RenderError
@@ -2273,3 +2283,53 @@ class TestNameOnDisk:
 
         # Assert
         assert found.name == "Lorem - G.docx"
+
+
+class TestSameNameOnWindows:
+    """Tests of :func:`songsheets.commands.build._same_name_on_windows`."""
+
+    def test_a_name_in_another_letter_case_is_the_same(self) -> None:
+        """When two names differ in letter case only, they should be the same name.
+
+        Function under test: :func:`songsheets.commands.build._same_name_on_windows`
+        """
+        assert build_module._same_name_on_windows("Lorem - G.docx", "LOREM - g.DOCX")
+
+    def test_a_sharp_s_is_not_ss(self) -> None:
+        """When one name has a sharp s where the other has ss, they should be different names.
+
+        Windows upcases one character at a time, and a sharp s stays one character.
+
+        Function under test: :func:`songsheets.commands.build._same_name_on_windows`
+        """
+        assert not build_module._same_name_on_windows("Lorem - Stra\u00dfe", "Lorem - Strasse")
+
+
+class TestKeepsARecord:
+    """Tests of :func:`songsheets.commands.build._keeps_a_record`."""
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="letter case is ignored on Windows only")
+    def test_a_replaced_sheet_asked_for_in_another_letter_case_keeps_its_record(
+        self, tmp_path: Path
+    ) -> None:
+        """When the file on disk is spelled in another case, its record should be kept.
+
+        Function under test: :func:`songsheets.commands.build._keeps_a_record`
+        """
+        # Arrange
+        on_disk = tmp_path / "Lorem - G.docx"
+        on_disk.write_bytes(b"old")
+        files.record_written(on_disk, b"old")
+        planned = Planned(
+            SheetKind.KEYED,
+            tmp_path / "LOREM - g.DOCX",
+            b"new",
+            None,  # type: ignore[arg-type]
+            (),
+        )
+
+        # Act
+        keeps = build_module._keeps_a_record(Judged(planned, State.DIFFERENT, existing=b"old"))
+
+        # Assert
+        assert keeps

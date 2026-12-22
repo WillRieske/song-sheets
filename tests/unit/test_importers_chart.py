@@ -886,6 +886,36 @@ class TestReadChart:
             )
         ]
 
+    def test_a_name_key_that_is_the_key_in_force_gives_one_note_that_agrees(self) -> None:
+        """When the name's second key is the first and the cue says another, one note should say so.
+
+        The name's key is taken, which is the key in force, so no key change is applied; the
+        notes must not also say that the name's key was used.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), lyric("Lorem"), spacer(),
+                label("Chorus", "modulate up a step"), chords("Dolor", {0: "C"}), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document, "Lorem - C,C.docx")
+
+        # Assert
+        assert section(result.song, 1).key is None
+        assert notes_of(result) == [
+            (
+                NoteKind.LEFT_OUT,
+                "line 8: the cue gives D and the file name C, the key already in force; "
+                "no key change was applied",
+            )
+        ]
+
     def test_a_capo_name_has_no_second_key_for_a_distance(self) -> None:
         """When the name has a capo, read_chart should move the key by the distance.
 
@@ -2955,6 +2985,35 @@ class TestAuthorsAboveTheCredits:
         # Assert
         assert result.song.composer is None
         assert len(sections_of(result.song)) == 2
+
+    @pytest.mark.parametrize(
+        "gap",
+        ["\n", "\n\n", "\n\n\n"],
+        ids=["no blank line", "one blank line", "two blank lines"],
+    )
+    def test_a_line_after_a_section_label_is_a_lyric_not_the_authors(self, gap: str) -> None:
+        """When a label, blank lines and one line stand above the CCLI line, it should be words.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = f"Lorem\n\nVerse 1\n  G\nLorem ipsum\n\nChorus{gap}Dolor Sit\nCCLI Song # 0000000\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer is None
+        words = [
+            line.lyric
+            for item in sections_of(result.song)
+            for line in item.lines
+            if line.kind is LineKind.LYRIC
+        ]
+        assert words == ["Lorem ipsum", "Dolor Sit"]
+        assert not any(
+            "read as the authors line" in text for text in kinds(result, NoteKind.GUESSED)
+        )
 
     def test_authors_already_read_stay(self) -> None:
         """When the header gave authors, a line above the CCLI line should stay words.

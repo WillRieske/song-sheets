@@ -1657,3 +1657,153 @@ class TestPlanServiceChartOptions:
         # Act & Assert
         with pytest.raises(CommandError, match=f"^{FIRST}repeat-chorus: the song source changes"):
             plan_of(description)
+
+
+class TestPlanServiceSkipErrors:
+    """Tests of :func:`songsheets.commands.service.plan_service`: a skip that cannot be used."""
+
+    @pytest.mark.parametrize(
+        ("option", "body"),
+        [
+            pytest.param("key G | skip Nope", ROADMAP_BODY[:1] + ROADMAP_BODY[2:], id="alone"),
+            pytest.param("key G | roadmap V1-C | skip Nope", ROADMAP_BODY, id="with a road map"),
+            pytest.param(
+                "key G | no-key-change | skip Nope", KEY_CHANGE_BODY, id="with no-key-change"
+            ),
+            pytest.param(
+                "key G | repeat-chorus | skip Nope", ROADMAP_BODY, id="with repeat-chorus"
+            ),
+        ],
+    )
+    def test_a_skip_that_names_no_section_is_worded_as_a_service_line(
+        self, tmp_path: Path, option: str, body: tuple[str, ...]
+    ) -> None:
+        """When a skip names no section, the message should say skip, never --skip.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *body)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}skip Nope: ") as caught:
+            plan_of(description)
+        assert "--" not in str(caught.value)
+
+    def test_repeat_chorus_keeps_the_order_the_notes_have_without_it(self, tmp_path: Path) -> None:
+        """When a song line has repeat-chorus and a skip, the chart's notes should keep their order.
+
+        Without the option a chart gives its missing-header notes before the dropped sections.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = with_first_song(tmp_path / "a", "key G | skip Verse 2", *ROADMAP_BODY)
+        repeated = with_first_song(
+            tmp_path / "b", "key G | repeat-chorus | skip Verse 2", *ROADMAP_BODY
+        )
+
+        # Act
+        def order(description: Path) -> list[str]:
+            notes = [n for n in plan_of(description).notes if n.startswith(FIRST)]
+            return [
+                n.split(": ")[1].split(":")[0] for n in notes if "{composer}" in n or "dropped" in n
+            ]
+
+        # Assert
+        assert order(plain)[:2] == ["no {composer}", "dropped Verse 2"]
+        assert order(repeated) == order(plain)
+
+
+class TestPlanServiceAFolder:
+    """Tests of :func:`songsheets.commands.service.plan_service` given a folder."""
+
+    def test_a_folder_is_said_to_be_a_folder(self, tmp_path: Path) -> None:
+        """When the description is a folder, plan_service should say the command takes the file.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="is a folder") as caught:
+            plan_of(description.parent)
+        assert "service description file" in str(caught.value)
+        assert "Errno" not in str(caught.value)
+
+
+class TestPlanServiceTheLyricsSheetJoinsAVerse:
+    """Tests of :func:`songsheets.commands.service.plan_service` for the lyrics sheet's join."""
+
+    LYRICS_NOTE = f"{FIRST}Verse 1 is printed as one on the lyrics sheet: it changes key half way"
+
+    def test_a_chart_in_two_keys_notes_the_join_on_the_lyrics_sheet_once(
+        self, tmp_path: Path
+    ) -> None:
+        """When the chart keeps both keys, plan_service should note the lyrics sheet's join.
+
+        Only that note: the lyrics sheet's other notes repeat the chart's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G,A", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert notes.count(self.LYRICS_NOTE) == 1
+        assert not any("printed as one:" in note for note in notes)
+        assert sum("lyrics sheet" in note for note in notes) == 1
+        missing = [note for note in notes if note.startswith(FIRST) and "no {composer}" in note]
+        assert len(missing) == 1
+
+    def test_a_chart_that_joins_the_verse_too_gets_only_the_charts_note(
+        self, tmp_path: Path
+    ) -> None:
+        """When no-key-change joins the verse on the chart, only the chart's note should print.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert f"{FIRST}Verse 1 is printed as one: it changes key half way" in notes
+        assert not any("lyrics sheet" in note for note in notes)
+
+    @pytest.mark.parametrize("option", ["key G,A | skip Verse 1", "key G,A | roadmap C"])
+    def test_a_verse_left_out_is_not_noted(self, tmp_path: Path, option: str) -> None:
+        """When the verse is skipped or the road map leaves it out, no join should be noted.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert not any("printed as one" in note for note in notes)
+
+    def test_a_pasted_chart_does_not_join_so_the_lyrics_sheet_notes_it(
+        self, tmp_path: Path
+    ) -> None:
+        """When the chart is pasted, plan_service should note the lyrics sheet's join.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_pasted_chart(tmp_path, "", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert notes.count(self.LYRICS_NOTE) == 1

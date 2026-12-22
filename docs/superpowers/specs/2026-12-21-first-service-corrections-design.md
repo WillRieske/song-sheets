@@ -170,7 +170,8 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   not bold on a house chart; any on a loose one) and no authors were read yet. The other text,
   trimmed of spaces and `,;~`, becomes `{composer}` when it still holds a word. A `capo N`, a time
   signature (`3/4`) and text in parentheses are taken out first, and text that starts with `tune:`
-  or `vv.` is not authors; whatever is not kept is noted. A road map line may still follow: each of road map,
+  or `vv.` is not authors; whatever is not kept is noted. On a house chart the authors end at the
+  line's first bold character, since cues and keys there are bold. A road map line may still follow: each of road map,
   tempo and key is taken from the first header line that has it.
 - **Starred tokens and labels.** A road map token may end in `*`, so `V1-C-V2-C*` is read. A `*`
   straight after a label word belongs to the label, even in italic type (most of the user's charts

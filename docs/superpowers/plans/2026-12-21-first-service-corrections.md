@@ -451,7 +451,7 @@ _BARE = re.compile(r"\bmodulate\b|\bkey\s+change\b", re.IGNORECASE)
 - `compose.roadmap.Token` gains `whole: str | None = None`: for a part of a mixed token, the token
   as written. `parse_roadmap("CC*")` gives `Token("C", "C", 1, "CC*")`, `Token("C*", "C*", 1, "CC*")`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `read_header_line`: `V1-C-V2-C*  72 bpm`, `V1-C-CC*  Key:`, `C*` tokens in the middle.
   - `authors_in`: `"A. Lorem, B. Ipsum"` whole; with `Capo 3`, `3/4`, `(dolor)` taken out;
     `Tune: Lorem`, `vv. 1-3 Lorem`, `~`, `""` give no authors.
@@ -478,7 +478,7 @@ def test_a_mixed_starred_token_is_two_tokens(self) -> None:
     assert [token.base for token in parse_roadmap("V1-CC*")] == ["V1", "C", "C*"]
 ```
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement.** `_TOKEN` in `header.py` becomes
+- [x] **Step 2: Run; expect failures. Step 3: Implement.** `_TOKEN` in `header.py` becomes
   `(?:[A-Z]+\d*\*?|[A-Z][a-z]{1,2}\d*|(?:[A-Z]\*?)+)`; check the look-ahead still ends a road map
   at white space. In `parse_roadmap`, a part that matches `(?:[A-Z]\*?){2,}`, holds a `*` and is not
   one piece repeated is split on `[A-Z]\*?`,
@@ -488,8 +488,10 @@ def test_a_mixed_starred_token_is_two_tokens(self) -> None:
   prints `whole` when all are kept, else the kept parts. `_read_header` merges `HeaderLine`s with
   `dataclasses.replace` instead of keeping the first.
 
-- [ ] **Step 4: Run the three files plus `test_command_service_build.py`; expect PASS.**
-- [ ] **Step 5: Commit** `fix: import reads authors beside a tempo, and starred road map tokens`
+- [x] **Step 4: Run the three files plus `test_command_service_build.py`; expect PASS.**
+- [x] **Step 5: Commit** `fix: import reads authors beside a tempo, and starred road map tokens`
+
+> **As built (`656207d`):** diverged — on a house chart the authors stop at the first bold character; `authors_in` returns `str | None`; a repeated road map, tempo or key is noted; reason: two real charts took a bold cue or key as authors (controller ruling).
 
 ---
 
@@ -1061,3 +1063,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 |---|---|---|
 | 1 | `85b5604` | the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files. |
 | 2 | `cce1114` | a cue that lands on the key already in force is not applied and is noted, and the two-keys note now says `no key change cue was found`; reason: found on a real chart, whose source would not build (controller ruling). |
+| 3 | `656207d` | on a house chart the authors stop at the first bold character; `authors_in` returns `str \| None`; a repeated road map, tempo or key is noted; reason: two real charts took a bold cue or key as authors (controller ruling). |

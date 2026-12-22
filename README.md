@@ -127,7 +127,15 @@ the first real service it also:
 - **Moves a chord to a syllable.** A chord typed where no syllable can start (`r[D]ise`, the
   chord over the gap before a word) goes to the nearest place where one can, which may be inside
   the word. Every place where a syllable can start is left alone: it is never "moved to the start
-  of the word". It notes each line it changed. A bar goes with its chord.
+  of the word". It notes each line it changed. A bar goes with its chord. A chord that comes
+  after another on the same word (`[G]lor[D]m`: the vowel is held and the chord changes) stays
+  where it is, even where no syllable can start. A passing bass chord falls on the next
+  short syllable, and tight spacing draws it over the end of the word before: a slash chord over a
+  word's last letter goes to the next word (unless punctuation comes between, or the next word has
+  a chord); a plain chord there stays, with a note when it is drawn well into that letter. A word's
+  first chord, when it stands before the first vowel, goes to the nearer of its own word's start
+  and the next word's (if that word has no chord and no punctuation comes between); a chord over
+  the end of the line's last word goes to its last syllable.
 - **Reads a key change written as a distance**, such as `modulate up a step`, on keyed and
   numbers charts, and writes the `{key}` it gives. A cue that names neither a key nor a
   distance stays a comment, with a note. A verse that changes key half way is written as two

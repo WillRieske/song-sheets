@@ -352,7 +352,7 @@ a chord as moved only when its place changed.
 - [x] **Step 8: Format, lint, mypy, commit** (`uv run ruff format . && uv run ruff check . && uv
   run lint-imports && uv run mypy`): `feat: import puts a chord on the nearest syllable`
 
-> **As built (`85b5604`):** diverged — the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files.
+> **As built (`85b5604`):** diverged — the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files; later, on the user's rule of 2026-12-22, a chord on a word an earlier chord started stays where it is, unless it is a slash chord over the last letter with a free next word and no punctuation between; a first chord before a word's first vowel may go to the next word, and none leaves the line.
 
 ---
 
@@ -1147,7 +1147,7 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `85b5604` | the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files. |
+| 1 | `85b5604` | the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files; later, on the user's rule of 2026-12-22, a chord on a word an earlier chord started stays where it is, unless it is a slash chord over the last letter with a free next word and no punctuation between; a first chord before a word's first vowel may go to the next word, and none leaves the line. |
 | 2 | `cce1114` | a cue that lands on the key already in force is not applied and is noted, and the two-keys note now says `no key change cue was found`; reason: found on a real chart, whose source would not build (controller ruling). |
 | 3 | `656207d` | on a house chart the authors stop at the first bold character; `authors_in` returns `str \| None`; a repeated road map, tempo or key is noted; reason: two real charts took a bold cue or key as authors (controller ruling). |
 | 4 | `1273f7b` | a numbered line under a matching empty `Verse N` label continues that section; blocks are named by a pre-scan; the looks-like-chords note needs one real chord; reason: per-task review and a real chart (controller ruling). |

@@ -329,6 +329,26 @@ def _nearest(places: Sequence[int], xs: Sequence[int], start: int) -> int:
     return min(places, key=lambda place: (abs(xs[place] - start), place))
 
 
+def _place_of(start: int, raw: str, xs: Sequence[int], places: Sequence[int]) -> int:
+    """Return the letter a chord starting at ``start`` stands over (:func:`_nearest`).
+
+    A chord that starts within the drawn width of a word's last letter or digit stands over that
+    letter, even when it is nearer the punctuation after it; one that starts at or past the
+    punctuation's own left edge stands over the punctuation.
+    """
+    place = _nearest(places, xs, start)
+    before = place - 1
+    if (
+        place < len(raw)
+        and not raw[place].isalnum()
+        and before >= 0
+        and raw[before].isalnum()
+        and xs[before] <= start < xs[place]
+    ):
+        return before
+    return place
+
+
 def _next_word(raw: str, index: int, last: int) -> int:
     """Return the index of the first letter of the next word, or ``last`` when there is none."""
     _, end = word_bounds(raw, index)
@@ -337,34 +357,182 @@ def _next_word(raw: str, index: int, last: int) -> int:
     return min(end, last)
 
 
+NOTE_REACH = 0.4
+"""How far along its last letter a later plain chord starts, as a share of the letter's drawn
+width, before the import notes that it may belong to the next word. Chords are wide, so tight
+spacing draws a chord over the end of the word before the one it belongs to. The user judged
+real cases (2026-12-22): plain chords from 0.41 to 0.62 were right where they stood or could
+go either way, so they stay and are noted; a slash chord there always belonged to the next word."""
+
+_OPENING = frozenset("([{\"'\u201c\u2018\u00ab")
+
+
+def _has_bass(word: str) -> bool:
+    """Return whether ``word`` is a chord with a bass note after a slash (``D/F#``, ``4/2``)."""
+    for parse in (parse_letters, parse_numbers):
+        try:
+            return parse(chord_word(word)).bass is not None
+        except ChordError:
+            continue
+    return False
+
+
+def _next_free(
+    raw: str,
+    tokens: Sequence[Token],
+    settled: Sequence[int],
+    places: Sequence[int],
+    i: int,
+    last: int,
+) -> int | None:
+    """Return the first letter of the word after chord ``i``'s word, when a chord may go there.
+
+    That is when the line has such a word, no other chord stands on its first letter, and no
+    punctuation stands between the two words (after the word's last letter, or alone between them:
+    a comma, a dash or a closing quote falls in the breath between the words). An opening quote or
+    parenthesis of the next word is not between them. Otherwise ``None``.
+    """
+    start, end = word_bounds(raw, places[i])
+    following = _next_word(raw, places[i], last)
+    if following >= last:
+        return None
+    taken = any(
+        tokens[j].kind == "chord" and following in (places[j], settled[j])
+        for j in range(len(tokens))
+        if j != i
+    )
+    lastletter = max((j for j in range(start, end) if raw[j].isalnum()), default=start)
+    breath = bool(raw[lastletter + 1 : end]) or any(
+        not (char.isspace() or char in _OPENING) for char in raw[end:following]
+    )
+    return None if taken or breath else following
+
+
+def _held(
+    raw: str,
+    xs: Sequence[int],
+    tokens: Sequence[Token],
+    settled: Sequence[int],
+    places: Sequence[int],
+    i: int,
+    last: int,
+) -> Literal["no", "yes", "unsure", "next"]:
+    """Say whether chord ``i`` holds the word an earlier chord started (the user's rule).
+
+    A word can start on one chord and change chord before it is done, as a held vowel takes a
+    second chord. The later chord then stays where it is, where no syllable can start (``"yes"``).
+    It holds when the chord before it (bars and cues are not chords) stands, once settled, on the
+    same word, and it is over a letter of that word or before its last letter or digit. A chord
+    over the punctuation after the last letter is past the word (``"no"``).
+
+    One exception: a passing bass chord falls on the next short syllable, and tight spacing draws
+    it over the end of the word before. So a slash chord over the word's last letter or digit,
+    wherever on the letter it starts, belongs to the next word's first letter (``"next"``) when
+    :func:`_next_free` finds a place there. A plain chord there stays, and from :data:`NOTE_REACH`
+    of the letter's drawn width on it may belong to the next word too (``"unsure"``, for a note).
+
+    Only a chord that rule 1 would move is asked: a chord on a place where a syllable can start
+    (the last letter of ``holy`` or ``magna``) never moves, so neither exception reaches it.
+    """
+    before = i - 1
+    while before >= 0 and tokens[before].kind != "chord":
+        before -= 1
+    if before < 0:
+        return "no"
+    start, end = word_bounds(raw, places[i])
+    if not start <= settled[before] < end:
+        return "no"
+    if places[i] >= end or not any(char.isalnum() for char in raw[places[i] : end]):
+        return "no"
+    letter = places[i]
+    if any(char.isalnum() for char in raw[letter + 1 : end]):
+        return "yes"
+    following = _next_free(raw, tokens, settled, places, i, last)
+    if following is None:
+        return "yes"
+    if _has_bass(tokens[i].text):
+        return "next"
+    reach = tokens[i].start - xs[letter] >= NOTE_REACH * (xs[letter + 1] - xs[letter])
+    return "unsure" if reach else "yes"
+
+
+def _free(
+    settled: Sequence[int],
+    tokens: Sequence[Token],
+    places: Sequence[int],
+    i: int,
+    place: int,
+    last: int,
+) -> bool:
+    """Return whether chord ``i`` may stand on ``place``: after the mark before it, before the next.
+
+    The bars just before a chord go with it, so they never block it.
+    """
+    before = i - 1
+    while before >= 0 and tokens[before].kind == "bar":
+        before -= 1
+    floor = settled[before] if before >= 0 else -1
+    ceiling = places[i + 1] if i + 1 < len(tokens) else last + 1
+    return floor < place < ceiling or place == last == ceiling
+
+
+def _has_room(settled: Sequence[int], places: Sequence[int], i: int, held_chords: set[int]) -> bool:
+    """Return whether bar ``i``, just before a held chord, can stay where it was typed.
+
+    It can when it stands after the mark before it and before the held chord. A bar with no room
+    goes with the chord.
+    """
+    if i + 1 not in held_chords:
+        return False
+    return (i == 0 or settled[i - 1] < places[i]) and places[i] < settled[i + 1]
+
+
 def _settle_places(
     raw: str, xs: Sequence[int], tokens: Sequence[Token], places: Sequence[int], last: int
-) -> tuple[list[int], int]:
+) -> tuple[list[int], int, int]:
     """Move chords and bars off places no syllable starts at (spec section 1).
 
     ``places`` holds each token's letter, or ``last`` for one past the words. Returns the new
-    places and how many chords moved.
+    places, how many chords moved, and how many chords were left at the end of a word that may
+    belong to the next one (:func:`_held`).
     """
     settled = list(places)
-    moved = 0
+    moved = unsure = 0
+    held_chords: set[int] = set()
     for i, token in enumerate(tokens):
         if token.kind != "chord" or places[i] >= last:
             continue
         fix = corrected(raw[:last], places[i])
         if fix is None:
             continue
-        # The bars just before a chord go with it, so they never block it.
-        before = i - 1
-        while before >= 0 and tokens[before].kind == "bar":
-            before -= 1
-        floor = settled[before] if before >= 0 else -1
-        ceiling = places[i + 1] if i + 1 < len(tokens) else last + 1
+        held = _held(raw, xs, tokens, settled, places, i, last)
+        if held == "next":
+            # A passing bass chord belongs to the next word's first letter, never to the
+            # last syllable of its own word.
+            place = _next_word(raw, places[i], last)
+            if _free(settled, tokens, places, i, place, last):
+                settled[i] = place
+                moved += 1
+            continue
+        if held != "no":
+            unsure += held == "unsure"
+            held_chords.add(i)
+            continue
         options = [fix.last]
         if fix.next_word:
-            options.append(_next_word(raw, places[i], last))
-            options.sort(key=lambda p: (abs(xs[p] - token.start), p))
+            following = _next_word(raw, places[i], last)
+            # In the last word of the line the chord never leaves the line.
+            if following < last:
+                options.append(following)
+        elif raw[places[i]] != "-":
+            # Before the word's first vowel: its own start, or the next word when that is
+            # nearer by drawn distance and a chord may go there (a tie goes to its own word).
+            onward = _next_free(raw, tokens, settled, places, i, last)
+            if onward is not None:
+                options.append(onward)
+        options.sort(key=lambda p: (abs(xs[p] - token.start), p))
         for place in options:
-            if floor < place < ceiling or (place == last == ceiling):
+            if _free(settled, tokens, places, i, place, last):
                 settled[i] = place
                 moved += 1
                 break
@@ -375,13 +543,15 @@ def _settle_places(
         first = next((j for j in range(start, end) if raw[j].isalnum()), start)
         if places[i] in (start, first):
             continue
+        if _has_room(settled, places, i, held_chords):
+            continue
         following = _next_word(raw, places[i], last)
         ceiling = settled[i + 1] if i + 1 < len(tokens) else last + 1
         if i + 1 < len(tokens) and tokens[i + 1].kind != "cue" and ceiling <= following:
             settled[i] = ceiling
         elif following < ceiling or following == last == ceiling:
             settled[i] = following
-    return settled, moved
+    return settled, moved, unsure
 
 
 def pair_line(
@@ -434,15 +604,21 @@ def pair_line(
         chord_seen = chord_seen or token.kind == "chord"
         if not is_lead_in:
             placed.append((token, name))
-            places.append(_nearest([*letters, last], xs, token.start))
+            places.append(_place_of(token.start, raw, xs, [*letters, last]))
             gaps.append(None if previous_end is None else token.start - previous_end)
         else:
             lead_in = ChordMark(0, name)
         previous_end = token.end
-    settled, moved = _settle_places(raw, xs, [token for token, _ in placed], places, last)
+    settled, moved, unsure = _settle_places(raw, xs, [token for token, _ in placed], places, last)
     if moved:
         noun = "chord" if moved == 1 else "chords"
         notes.changed(f"{where}: {moved} {noun} moved to the nearest syllable")
+    if unsure:
+        left = "chords drawn at the end of a word were left there; they may belong to"
+        if unsure == 1:
+            left = "a chord drawn at the end of a word was left there; it may belong to"
+        what = f"{left} the next word"
+        notes.guessed(f"{where}: {what}")
     bar_noted = False
     for (token, name), place, gap in zip(placed, settled, gaps, strict=True):
         if place < last:

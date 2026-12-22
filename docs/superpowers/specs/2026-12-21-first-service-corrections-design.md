@@ -76,16 +76,48 @@ rule 8), and only for a chord strictly inside a word (not past the words, and no
 first letter; an opening quote mark or parenthesis is not a letter, so the chord in `([G]lorem` is
 at the first letter)::
 
-1. The piece before the chord has no vowel: the word's first syllable starts at its first letter,
-   so the chord goes there. `r[D]ise` becomes `[D]rise`; `str[D]ength` becomes `[D]strength`.
+1. The piece before the chord has no vowel: the word's first syllable starts at its first letter.
+   The chord goes to whichever is nearer to where it stands on the chart, by measured width (in a
+   text file, by characters): that letter, or the first letter of the next word when no chord
+   stands there and no punctuation stands between the two words (a tie goes to its own word).
+   `r[D]ise` becomes `[D]rise`; `str[D]ength` becomes `[D]strength`; the chord in `th[D]e lorem`
+   goes to `lorem` when it is drawn nearer that word (the user, 2026-12-22).
 2. Else the piece after the chord cannot be a syllable: the chord is over the end of the word's
    last one. It goes to whichever is nearer to where it stands on the chart, by measured width:
    the start of that last syllable, or the start of the next word (a tie goes to the last
-   syllable). After the line's last word, "the next word" is the place just past the words. If
-   another mark blocks the nearer place, the other is used.
+   syllable). In the line's last word there is no next word, and the chord goes to the start of
+   its last syllable (of a one-syllable word, to the word's start): it never leaves the line
+   (the user, 2026-12-22). A chord drawn past the last letter's right edge is past the words, as
+   before. If another mark blocks the nearer place, the other is used.
 3. Else it stays. `a[G]men`, `lo[G]rem` and every other possible syllable start is untouched.
 
 A chord on a hyphen inside a word goes to the letter after it.
+
+**A chord that holds the word** (the user, 2026-12-22). When a word starts on one chord and the
+chord changes before the word is finished, the later chord stays exactly where it is, even where
+no syllable can start: a held vowel takes a second chord (`[G]lor[D]m`, `[Dsus]lorst`, with the
+second chord over the end of the word). It holds when the chord before it, with bars and cues
+between them skipped, stands on the same word after its own placing, and it is over a letter of
+that word or before the word's last letter or digit. A chord that starts within the drawn width of
+the last letter stands over that letter, even when it is nearer a comma, a dash or a quote after
+it; one that starts at or past the punctuation's own left edge is over the punctuation, past the
+word, and the rules above apply to it. The first chord of a word follows the rules above
+(`t[F#m7]o` still moves). With three chords on one word the second and third both stay. A chord on
+a place where a syllable can start never moves, so none of what follows touches it (the last
+letter of `holy` or `magna`).
+
+A passing bass chord falls on the next short syllable, and tight spacing draws it over the end of
+the word before. So a slash chord (`D/F#`, `4/2`) over a word's last letter, wherever on the
+letter it starts, goes to the next word's first letter, when the line has a next word with no
+chord on its first letter and no punctuation stands between the two words (a comma, a dash, a
+closing quote or parenthesis: with one the chord falls in the breath between the words and stays;
+an opening quote or parenthesis of the next word does not count). A plain chord there stays; from 0.4 of the letter's width on, when the next word has
+no chord and no punctuation stands between, the line gets one note,
+`guessed: Verse 1, line 4: a chord drawn at the end of a word was left there; it may belong to the
+next word`. A text file can get that note too: a chord typed over the space after a word starts a
+whole character past the letter. A bar before a held chord stays where it was typed when it has room
+(after the mark before it, before the chord); with no room it goes with the chord. As the rule is
+decided on the line as typed, each piece of a hyphenated word is a word of its own.
 
 **Which pieces cannot be a syllable.** A piece with no vowel, a piece that is only punctuation, and
 a last piece that is one silent `e` (`com[G]e`). The vowels are a, e, i, o, u and y, in either case,
@@ -412,7 +444,12 @@ The README's command table and the service options change with them.
   about one letter of a word start". That would move `a[G]men` and `a[G]gain`, which are right.
   The vowel test fixes the reported cases and cannot touch a chord on a true syllable start,
   apart from the few vowelless syllables listed. It leaves some misplaced chords
-  (`wande[D]red`) for a person.
+  (`wande[D]red`) for a person. A later chord on a word an earlier chord started is never moved
+  (the user, 2026-12-22): the word is held on a vowel that changes chord. A first chord before a
+  word's first vowel goes to the nearer of its own word's start and the next word's, and a chord
+  over the end of the line's last word goes to that word's last syllable (the user, 2026-12-22).
+  These rules follow 19 real chords the user judged. Writing a held vowel with a hyphen
+  (`lo-[D]rem`) was raised and deferred.
 - **S2. A bar goes with its chord.** A measure can start on a syllable inside a word.
 - **S3. A numbered line is a verse.** The number is the label the chart has.
 - **S4. The fuller spelling of a title wins** when the letters are the same. The first rule, "the
@@ -442,6 +479,14 @@ All on Lorem Ipsum. Unit tests for each rule and each refusal above, and these i
 | `a[G]men`, `ip[G]sum`, `couldn't` with the chord on `n` | Not moved |
 | A chord over the last letter of a word's last syllable: next word nearer; last syllable nearer; no next word | The next word; the last syllable, inside the word; the last syllable |
 | Two chords that would land on one letter | The first keeps its place |
+| A later chord on a word an earlier chord started (Lorem words): over an end consonant, a silent `e`, or before the first vowel; three chords on a word; a cue between; an earlier chord moved to this word's start | Every later chord stays where it is; the earlier chord is placed as before |
+| A bar before the second chord: with room; on the chord's own letter | The bar stays where it was typed; the bar goes with the chord |
+| A held chord drawn over the last letter nearer a comma; one starting at the comma's left edge | Stays over the letter; moves by the rules above |
+| A slash chord over a last letter: with a free next word; a comma or dash between; the next word with a chord or a cue on its first letter; the end of the line; `holy`, `magna` | Goes to the next word's first letter; stays; stays; stays; stays |
+| A plain chord over a last letter from 0.4 on: free next word; chord on it; punctuation; a text file's chord over the space after the word | One note a line; no note; no note; one note |
+| The first chord before a word's first vowel: nearer the next word; a tie; punctuation between; a chord on the next word; the last word | The next word's first letter; its own word; its own word; its own word; its own word |
+| A chord over the end of the last word: drawn past the last letter; over the last letter | Past the words; the start of its last syllable, or the word's start for one syllable |
+| The same with the later chord over the punctuation after the word; the earlier chord on the word before; the first chord of the word; the other piece of a hyphenated word | The later chord is moved by the rules above |
 | A bar then a chord over the end of the last word | Both past the words, and a rebuild with no hyphen in the word |
 | A bar then a chord on a syllable inside a word; a bar before the next word's chord | Both on that syllable; the bar on the chord's letter |
 | `y[G]ou`, `da[G]y`, `com[G]e`, a chord on a hyphen, chords in `lo - rem` | As section 1 says |

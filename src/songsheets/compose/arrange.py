@@ -148,11 +148,10 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
 
     ``skip`` names sections of the source as written; they and their road map tokens are gone
     from the result, whose ``roadmap`` is the kept one. The nth turn of a group takes its nth
-    written copy. A written copy that gets no turn, unless it repeats a printed one, a section
-    the road map never names, and a line between sections, stay after the first printing of the
-    section written before it (the nearest earlier one that is printed, else first).
-    The notes are the dropped sections
-    and the resolver's.
+    written copy. These stay after the first printing of the section written before them (the
+    nearest earlier one that is printed, else first): a written copy that gets no turn, unless it
+    repeats a printed one; a section the road map never names; and a line between sections.
+    The notes are the dropped sections and the resolver's.
 
     Raises:
         ComposeError: the source has no road map or changes key, a ``skip`` name matches nothing

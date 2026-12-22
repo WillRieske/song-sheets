@@ -1138,10 +1138,14 @@ class TestPlanServiceRoadmapAndMinorKeys:
         by_road_map = with_first_song(tmp_path / "map", "key G | roadmap V1-C", *body)
 
         # Act
-        skipped = [n for n in plan_of(by_skip).notes if n.startswith(FIRST)]
+        noted = [n for n in plan_of(by_skip).notes if n.startswith(FIRST)]
         mapped = [n for n in plan_of(by_road_map).notes if n.startswith(FIRST)]
 
         # Assert
+        # Skipping Verse 2 leaves the chorus twice running, which spec section 6 notes; a road
+        # map given whole has no such repeat to note.
+        skipped = [note for note in noted if "twice running" not in note]
+        assert len(skipped) == len(noted) - 1
         at = next(i for i, note in enumerate(skipped) if "dropped Verse 2" in note)
         assert mapped[at] == f"{FIRST}the road map leaves out Verse 2"
         assert len(mapped) == len(skipped)

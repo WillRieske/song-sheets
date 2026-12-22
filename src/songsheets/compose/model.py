@@ -9,6 +9,18 @@ class ComposeError(ValueError):
     """A song source that cannot be built as the sheet asked for; the message says why."""
 
 
+TOO_WIDE = "wider than the column and is not cut"
+"""The end of both notes about a printed line that is wider than its column."""
+
+
+def is_layout_note(note: str) -> bool:
+    """Whether ``note`` is about the layout of a printed line, not about the song source.
+
+    The notes that a lyric line or a chord line is wider than its column.
+    """
+    return note.endswith(TOO_WIDE)
+
+
 @dataclass(frozen=True)
 class Built:
     """A built sheet and what the build has to tell the user.

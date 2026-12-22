@@ -11,6 +11,7 @@ from songsheets.compose.roadmap import (
     RoadmapDrop,
     Token,
     congregation_order,
+    doubled_note,
     kept_roadmap,
     parse_roadmap,
     slide_order,
@@ -1357,3 +1358,78 @@ class TestUnnamedSections:
         # Arrange & Act & Assert
         with pytest.raises(ComposeError, match="--skip Nope: the song has no section"):
             unnamed_sections(THREE_SECTIONS, "V1", ("Nope",))
+
+
+VERSE_3 = section("verse", "Verse 3", "Lorem sit", "Amet ipsum")
+VERSE_4 = section("verse", "Verse 4", "Sit lorem", "Dolor amet")
+VERSE_5 = section("verse", "Verse 5", "Ipsum amet", "Sit dolor")
+
+
+class TestDoubledNote:
+    """Tests of :func:`songsheets.compose.roadmap.doubled_note`."""
+
+    def test_a_skip_that_doubles_the_chorus_is_noted(self) -> None:
+        """When skipping a verse leaves the chorus twice running, doubled_note should say so.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-C-V5", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note == (
+            "skipping Verse 4 leaves C twice running in the road map (V3-C-C-V5); to change it, "
+            "give the whole road map (roadmap ... on the service line)"
+        )
+
+    @pytest.mark.parametrize(
+        ("roadmap", "skipped"),
+        [
+            pytest.param("V3-CC-V4-V5", {2}, id="the source doubles it as CC"),
+            pytest.param("V3-C-C-V4-V5", {2}, id="the source doubles it as C-C"),
+            pytest.param("V3-C-V4-C-V5", {3}, id="the skip is another section"),
+            pytest.param("V3-C-V4-V5", {3}, id="the skip leaves no repeat"),
+            pytest.param("V3-CC*-V4-V5", {2}, id="the source doubles a mixed token"),
+        ],
+    )
+    def test_a_skip_that_doubles_nothing_gives_no_note(
+        self, roadmap: str, skipped: set[int]
+    ) -> None:
+        """When no new repeat appears, doubled_note should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song(roadmap, VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act & Assert
+        assert doubled_note(source, frozenset(skipped)) is None
+
+    def test_a_mixed_token_is_read_by_its_tokens(self) -> None:
+        """When a skip puts the chorus before a mixed CC* token, doubled_note should note it.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-CC*-V5", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note is not None
+        assert "leaves C twice running in the road map (V3-C-CC*-V5)" in note
+
+    def test_a_song_with_no_road_map_gives_no_note(self) -> None:
+        """When the source has no road map, doubled_note should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song(None, VERSE_3, CHORUS, VERSE_4)
+
+        # Act & Assert
+        assert doubled_note(source, frozenset({2})) is None

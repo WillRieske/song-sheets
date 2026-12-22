@@ -3,7 +3,13 @@
 from songsheets.chordpro import LineKind, Song
 from songsheets.compose.header import closing_lines, missing_notes, page_setup, title_lines
 from songsheets.compose.model import Built, ComposeError, FolderChart
-from songsheets.compose.roadmap import Block, Marker, congregation_order, slide_order
+from songsheets.compose.roadmap import (
+    Block,
+    Marker,
+    congregation_order,
+    doubled_note,
+    slide_order,
+)
 from songsheets.compose.sections import (
     dropped_notes,
     lyric_words,
@@ -52,6 +58,9 @@ def slide_lyrics(
     _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    doubled = doubled_note(song, skipped)
+    if doubled is not None:
+        notes.append(doubled)
     items = slide_order(song, skipped, folder_charts, notes)
     lines = title_lines(song, sheet, authors_break_italic=True)
     lines.append(spacer(sheet))

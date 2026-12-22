@@ -4,6 +4,7 @@ Spec section 4.1, "Slide order comes from the road map". The token table is
 ``profile.ROADMAP_TOKENS``; a token not in it is looked up by the song's own labels.
 """
 
+import itertools
 import re
 from dataclasses import dataclass
 
@@ -282,6 +283,45 @@ def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
             kept.append(_printed(parts))
             parts = []
     return "-".join(text for text in kept if text) or None
+
+
+def doubled_note(song: Song, skipped: frozenset[int]) -> str | None:
+    """Return a note when skipping leaves a token twice running that the source does not.
+
+    The road map is read by what is sung: ``CC`` is two ``C``, and ``CC*`` is ``C`` then
+    ``C*``. Two neighbors in the kept road map that were not neighbors in the source's make the
+    note, which names the skipped sections between them and the kept road map as printed.
+    None when the source has no road map, or when no such repeat appears. Only the first is
+    noted.
+    """
+    if song.roadmap is None:
+        return None
+    removed = removed_groups(song, skipped)
+    names = section_names(song)
+    resolver = Resolver(song, skipped=skipped)
+    kept: list[tuple[str, int]] = []  # each token kept, and its place among all tokens sung
+    skipped_names: list[tuple[int, str]] = []  # each token dropped, and the section it names
+    place = 0
+    for token in parse_roadmap(song.roadmap):
+        try:
+            found = resolver.resolve(token)
+        except ComposeError:
+            found = None
+        for _ in range(token.count):
+            if found is not None and found.group in removed:
+                skipped_names.append((place, names[found.section]))
+            else:
+                kept.append((token.base, place))
+            place += 1
+    for (before, first), (after, second) in itertools.pairwise(kept):
+        if before == after and second != first + 1:
+            between = dict.fromkeys(name for where, name in skipped_names if first < where < second)
+            return (
+                f"skipping {', '.join(between)} leaves {before} twice running in the road map "
+                f"({kept_roadmap(song, skipped)}); to change it, give the whole road map "
+                "(roadmap ... on the service line)"
+            )
+    return None
 
 
 NOTHING_LEFT = "the road map and skip leave no section"

@@ -275,3 +275,46 @@ class TestLyricsText:
 
         # Assert
         assert "Bridge is not in the road map, so it has no slide" in built.notes
+
+
+class TestDoubledChorusNote:
+    """Tests of the note for a skip that doubles the chorus in a lyrics sheet."""
+
+    SOURCE = (
+        "{title: Lorem Ipsum}",
+        "{x_roadmap: V3-C-V4-C-V5}",
+        "{start_of_verse: Verse 3}",
+        "Lorem sit",
+        "{end_of_verse}",
+        "{start_of_chorus}",
+        "Dolor sit amet",
+        "{end_of_chorus}",
+        "{start_of_verse: Verse 4}",
+        "Sit lorem",
+        "{end_of_verse}",
+        "{start_of_verse: Verse 5}",
+        "Ipsum amet",
+        "{end_of_verse}",
+    )
+
+    def test_the_slide_sheet_carries_the_note(self) -> None:
+        """When skipping a verse doubles the chorus, slide_lyrics should say so.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange & Act
+        built = slide_lyrics(song_of(*self.SOURCE), skip=("Verse 4",))
+
+        # Assert
+        assert any("skipping Verse 4 leaves C twice running" in note for note in built.notes)
+
+    def test_the_congregation_sheet_has_no_such_note(self) -> None:
+        """When skipping a verse doubles the chorus, congregation_lyrics should not mention it.
+
+        Function under test: :func:`songsheets.compose.lyrics.congregation_lyrics`
+        """
+        # Arrange & Act
+        built = congregation_lyrics(song_of(*self.SOURCE), skip=("Verse 4",))
+
+        # Assert
+        assert not any("twice running" in note for note in built.notes)

@@ -7,6 +7,7 @@ from songsheets.compose.chordline import (
     Spelling,
     chords_only_line,
     cue_line,
+    holds_chords,
     lyric_lines,
     note_line,
 )
@@ -20,7 +21,7 @@ from songsheets.compose.header import (
     with_hymnal,
 )
 from songsheets.compose.model import Built, ComposeError, PacketOptions
-from songsheets.compose.roadmap import kept_roadmap
+from songsheets.compose.roadmap import doubled_note, kept_roadmap
 from songsheets.compose.sections import (
     dropped_notes,
     has_chords,
@@ -245,6 +246,9 @@ def _chart(
     skipped = skipped_sections(song, skip)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    doubled = doubled_note(song, skipped)
+    if doubled is not None:
+        notes.append(doubled)
     header = title_lines(song, sheet, authors_break_italic=False)
     if packet is not None and packet.hymnal is not None:
         header = with_hymnal(header, packet.hymnal, sheet)
@@ -384,7 +388,7 @@ def _section(
     body = sheet.body_pt
     lines = list(section.lines)
     cues = [] if modulate is None else [modulate]
-    if lines and lines[0].kind is LineKind.COMMENT:
+    if lines and lines[0].kind is LineKind.COMMENT and not holds_chords(lines[0].text):
         check_text(lines[0].text, f"{name}, line 1")
         cues.append(lines.pop(0).text)
     label = [Run(section.label, body, bold=True)]
@@ -435,6 +439,8 @@ def _line(
     if line.kind is LineKind.CHORDS_ONLY:
         return [chords_only_line(line, spelling, sheet, where, notes)]
     if line.kind is LineKind.COMMENT:
+        if holds_chords(line.text):
+            return [note_line(line.text, spelling, sheet, labels, where)]
         check_text(line.text, where)
         return [cue_line(line.text, sheet)]
     notes.append(f"{where}: {line.text} is not printed")

@@ -204,6 +204,34 @@ class TestMissingNotes:
     """Tests of :func:`songsheets.compose.header.missing_notes`."""
 
     @pytest.mark.parametrize(
+        "credit", ["Public Domain", "Lorem/Ipsum: Public Domain", "Lorem & Ipsum: public domain"]
+    )
+    def test_a_public_domain_song_needs_no_ccli_number(self, credit: str) -> None:
+        """When the copyright is a public domain credit, missing_notes should not ask for ccli.
+
+        Function under test: :func:`songsheets.compose.header.missing_notes`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{composer: Lorem}", f"{{copyright: {credit}}}")
+
+        # Act
+        notes = missing_notes(song)
+
+        # Assert
+        assert notes == []
+
+    def test_a_copyright_that_is_not_public_domain_still_asks_for_ccli(self) -> None:
+        """When the copyright is a publisher's, missing_notes should still note no ccli.
+
+        Function under test: :func:`songsheets.compose.header.missing_notes`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{composer: Lorem}", "{copyright: 0000 Lorem}")
+
+        # Act & Assert
+        assert missing_notes(song) == ["no {meta: ccli}: the CCLI line has no song number"]
+
+    @pytest.mark.parametrize(
         ("directives", "expected"),
         [
             pytest.param(

@@ -25,7 +25,13 @@ from songsheets.compose.combined import (
 )
 from songsheets.compose.header import ccli_line
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
-from songsheets.compose.model import Built, ComposeError, FolderChart, PacketOptions
+from songsheets.compose.model import (
+    Built,
+    ComposeError,
+    FolderChart,
+    PacketOptions,
+    is_layout_note,
+)
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.sections import has_chords, has_words, section_names
 
@@ -45,6 +51,7 @@ __all__ = [
     "has_chords",
     "has_words",
     "in_one_key",
+    "is_layout_note",
     "keyed_chart",
     "license_footer",
     "long_date",

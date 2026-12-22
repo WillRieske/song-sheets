@@ -719,7 +719,7 @@ def test_the_chorus_follows_every_verse(self) -> None:
   frozenset[int]) -> str | None`; `check.is_public_domain(copyright: str) -> bool` (the credit
   without its sign).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - A section comment with `[Bb]`, first and later in the section, keyed and numbers: a line of its
     own, no brackets, chord runs bold and typeset, label line without it; the label line keeps a
     key-change cue; `[lorem]` raises naming the section and line; a comment with no brackets as
@@ -754,12 +754,14 @@ def test_a_cue_in_a_section_prints_its_chords(self) -> None:
 
   (`Bb` in C is `C` in D.)
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement.** In `_line` and `_section`, a comment
+- [x] **Step 2: Run; expect failures. Step 3: Implement.** In `_line` and `_section`, a comment
   whose text matches `chordline._BRACKET` goes to `note_line`; the first comment then is not taken
   as a label cue. Both "wider" notes use `TOO_WIDE`. `check._PUBLIC_DOMAIN_CREDIT` is built from the
   new pattern, so the two cannot disagree.
-- [ ] **Step 4: Run the six files; expect PASS.**
-- [ ] **Step 5: Commit** `fix: chords in a section's cue print as chords`
+- [x] **Step 4: Run the six files; expect PASS.**
+- [x] **Step 5: Commit** `fix: chords in a section's cue print as chords`
+
+> **As built (`7b0b3c8`):** diverged — the doubled-token note is about the chorus only, says how many times running, and in how many places; one test outside the named files (`test_command_service_build.py`) sets the new note aside and asserts it; reason: per-task review (controller ruling).
 
 ---
 
@@ -1073,3 +1075,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 4 | `1273f7b` | a numbered line under a matching empty `Verse N` label continues that section; blocks are named by a pre-scan; the looks-like-chords note needs one real chord; reason: per-task review and a real chart (controller ruling). |
 | 5 | `fe70ac5` | the title with more punctuation wins, then the one with fewer capital small words; one candidate line only is authors; a text file may head its title with `#` and set its authors above the CCLI line; a CCLI line in the header no longer ends the body; reason: the real folders and charts (controller rulings). |
 | 6 | `b9da29d` | every kind of section takes its nth written copy at its nth turn, and a copy with no turn is kept unless identical to a printed one; reason: a real chart writes each verse out twice, and a written section must not be lost (controller ruling). |
+| 7 | `7b0b3c8` | the doubled-token note is about the chorus only, says how many times running, and in how many places; one test outside the named files (`test_command_service_build.py`) sets the new note aside and asserts it; reason: per-task review (controller ruling). |

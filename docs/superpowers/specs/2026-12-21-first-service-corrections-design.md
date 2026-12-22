@@ -293,7 +293,8 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
 - **A skip that doubles the chorus.** When skipping a section leaves the same token twice running
   where the source's road map did not, the road map is printed as it is and a note says `skipping
   Verse 4 leaves C twice running in the road map (V3-C-C-V5); to change it, give the whole road
-  map (roadmap ... on the service line)`. It is not closed up: after a skipped bridge the user may
+  map (roadmap ... on the service line)`. Only a chorus is
+  noted, with how many times running, and in how many places when more than one. It is not closed up: after a skipped bridge the user may
   want the chorus twice.
 - **`not-in-lyrics`** on an `item` line with a reading, or a `reading` line, keeps that reading out
   of the combined lyrics file. The chords file still prints it. With `lyrics-heading` it is an

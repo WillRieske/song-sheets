@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 import stat
+import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -1548,3 +1552,508 @@ class TestOlderFolders:
 
         # Assert
         assert folder_state(sample_songs) == before
+
+
+AS_NAME = "Lorem - G (dolor).docx"
+LONG_LINE = "Lorem ipsum dolor sit amet " * 14
+WIDE = (
+    "{key: G}",
+    "{start_of_verse: Verse 1}",
+    f"[G]{LONG_LINE}",
+    "{end_of_verse}",
+)
+"""A source with a line far wider than its column, which a chart notes and does not cut."""
+
+
+def change_a_chord(songs: Path) -> None:
+    """Change one chord in the sample source, so the next build differs from the last."""
+    source = songs / SONG / f"{SONG}.cho"
+    text = source.read_text(encoding="utf-8")
+    assert "[Em]Ut la" in text
+    source.write_text(text.replace("[Em]Ut la", "[Am]Ut la", 1), encoding="utf-8")
+
+
+def record_of(folder: Path) -> dict[str, str]:
+    """Return the written record beside the sheets in ``folder``."""
+    loaded: dict[str, str] = json.loads(
+        (folder / "_backups" / files.RECORD_NAME).read_text(encoding="utf-8")
+    )
+    return loaded
+
+
+class TestAsSheetRebuild:
+    """Tests of :func:`songsheets.commands.build.run_build` replacing a sheet it wrote with --as."""
+
+    def test_an_as_sheet_the_tool_wrote_can_be_rebuilt(self, sample_songs: Path) -> None:
+        """When an --as sheet is as the tool wrote it, --overwrite should replace it after a backup.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        name = AS_NAME
+        build(sample_songs, keys=("G",), as_name=name)
+        change_a_chord(sample_songs)
+        folder = sample_songs / SONG
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=name, overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert any(f"{name}: replaced" in line for line in printed)
+        assert len(list((folder / "_backups").glob("*.docx"))) == 1
+        assert files.judge_written(folder / name) is files.Written.UNCHANGED
+
+    def test_a_missing_as_file_is_written_and_recorded(self, sample_songs: Path) -> None:
+        """When the --as name is free, run_build should write and record it, with --overwrite too.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert f"  {AS_NAME}: written" in printed
+        assert list(record_of(sample_songs / SONG)) == [AS_NAME]
+
+    def test_the_same_as_sheet_is_left_alone(self, sample_songs: Path) -> None:
+        """When the --as sheet is this build, run_build should leave it and make no backup.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+        before = folder_state(sample_songs)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert f"  {AS_NAME}: the same as the existing file; left alone" in printed
+        assert folder_state(sample_songs) == before
+
+    def test_an_edited_as_sheet_equal_to_the_build_is_left_alone(self, sample_songs: Path) -> None:
+        """When the record is stale but the file is this build, run_build should not refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+        record = sample_songs / SONG / "_backups" / files.RECORD_NAME
+        record.write_text(json.dumps({AS_NAME: "0" * 64}), encoding="utf-8")
+        before = folder_state(sample_songs)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert f"  {AS_NAME}: the same as the existing file; left alone" in printed
+        assert folder_state(sample_songs) == before
+
+    def test_an_edited_as_sheet_is_refused(self, sample_songs: Path) -> None:
+        """When the --as sheet was edited since the tool wrote it, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+        target = sample_songs / SONG / AS_NAME
+        last_chord_moved(target, target)
+        before = folder_state(sample_songs)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 1
+        assert any(f"{AS_NAME} was changed since sheets build wrote it" in x for x in printed)
+        assert printed[-1] == "nothing was written"
+        assert folder_state(sample_songs) == before
+
+    @pytest.mark.parametrize("record", [None, "not json", "[1]"], ids=["none", "garbled", "list"])
+    def test_an_as_sheet_the_tool_never_wrote_is_refused(
+        self, sample_songs: Path, record: str | None
+    ) -> None:
+        """When the file was not written by --as, or the record is unreadable, run_build refuses.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        folder = sample_songs / SONG
+        shutil.copy(folder / KEYED, folder / AS_NAME)
+        if record is not None:
+            (folder / "_backups").mkdir()
+            (folder / "_backups" / files.RECORD_NAME).write_text(record, encoding="utf-8")
+        change_a_chord(sample_songs)
+        before = folder_state(sample_songs)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 1
+        assert any(f"{AS_NAME} was not written by sheets build --as" in x for x in printed)
+        assert folder_state(sample_songs) == before
+
+    def test_as_alone_on_an_existing_file_is_still_refused(self, sample_songs: Path) -> None:
+        """When --as names an existing file and --overwrite is not given, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="already exists"):
+            build(sample_songs, keys=("G",), as_name=AS_NAME)
+
+    def test_only_as_files_are_recorded(self, sample_songs: Path) -> None:
+        """When a sheet is built under its own name, run_build should record nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Act
+        build(sample_songs, keys=("G",), lyrics=True)
+
+        # Assert
+        assert not (sample_songs / SONG / "_backups").exists()
+
+    def test_a_record_that_cannot_be_saved_does_not_fail_the_run(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the record cannot be saved, run_build should print one line and still succeed.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+
+        # Arrange
+        def refuse(target: Path, data: bytes) -> None:
+            raise files.WriteError(f"{target}: the record of written files could not be saved")
+
+        monkeypatch.setattr(files, "record_written", refuse)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME)
+
+        # Assert
+        assert status == 0
+        assert (sample_songs / SONG / AS_NAME).is_file()
+        assert sum("record of written files could not be saved" in x for x in printed) == 1
+
+
+class TestNothingBeforeEveryJudgment:
+    """Tests that a stopped `build` leaves the folder as it was."""
+
+    def test_a_stopped_run_makes_no_backups_folder_and_no_file(self, sample_songs: Path) -> None:
+        """When one sheet stops the run, run_build should write, record and make nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        target = sample_songs / SONG / KEYED
+        last_chord_moved(target, target)
+        before = folder_state(sample_songs)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), lyrics=True)
+
+        # Assert
+        assert status == 1
+        assert folder_state(sample_songs) == before
+        assert not (sample_songs / SONG / "_backups").exists()
+        assert not (sample_songs / SONG / LYRICS).exists()
+
+    def test_an_edited_as_sheet_stops_a_run_with_nothing_made(self, sample_songs: Path) -> None:
+        """When an --as sheet is refused with --overwrite, run_build should make no backup.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+        target = sample_songs / SONG / AS_NAME
+        last_chord_moved(target, target)
+        before = folder_state(sample_songs)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 1
+        assert folder_state(sample_songs) == before
+        assert not any((sample_songs / SONG / "_backups").glob("*.docx"))
+
+    def test_a_refused_out_folder_makes_nothing(self, sample_songs: Path) -> None:
+        """When --out is refused, run_build should build, write and make nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        before = folder_state(sample_songs)
+
+        # Act
+        with pytest.raises(CommandError, match="--out"):
+            build(sample_songs, keys=("G",), out=sample_songs / "Lorem")
+
+        # Assert
+        assert folder_state(sample_songs) == before
+
+
+def trial_folder(tmp_path: Path) -> Path:
+    """Make and return a folder outside the Songs folder for ``--out``."""
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    return trial
+
+
+class TestOut:
+    """Tests of :func:`songsheets.commands.build.run_build` with ``--out``."""
+
+    def test_the_sheets_are_written_there_and_the_song_folder_is_unchanged(
+        self, tmp_path: Path, sample_songs: Path
+    ) -> None:
+        """When --out names a folder elsewhere, run_build should write the sheets only there.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        trial = trial_folder(tmp_path)
+        before = folder_state(sample_songs)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), lyrics=True, out=trial)
+
+        # Assert
+        assert status == 0
+        assert sorted(path.name for path in trial.iterdir()) == [KEYED, LYRICS]
+        assert folder_state(sample_songs) == before
+        assert any(f"{KEYED}: written" in line for line in printed)
+
+    @pytest.mark.parametrize("where", ["missing", "file"])
+    def test_a_folder_that_is_not_there_is_refused(
+        self, tmp_path: Path, sample_songs: Path, where: str
+    ) -> None:
+        """When --out is missing or is a file, run_build should refuse before building.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        out = tmp_path / "nothing"
+        if where == "file":
+            out.write_bytes(b"x")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"--out .*existing folder"):
+            build(sample_songs, keys=("G",), out=out)
+
+    @pytest.mark.parametrize("inside", ["root", "song folder", "deeper"])
+    def test_a_folder_in_the_songs_folder_is_refused(self, sample_songs: Path, inside: str) -> None:
+        """When --out is the Songs folder or inside it, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        deeper = sample_songs / SONG / "Trial"
+        deeper.mkdir()
+        out = {"root": sample_songs, "song folder": sample_songs / SONG, "deeper": deeper}[inside]
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"--out .*Songs folder"):
+            build(sample_songs, keys=("G",), out=out)
+
+    def test_a_relative_path_into_the_songs_folder_is_refused(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When --out is a relative path that lands in the Songs folder, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        monkeypatch.chdir(sample_songs / SONG)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="Songs folder"):
+            build(sample_songs, keys=("G",), out=Path(".."))
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="letter case is ignored on Windows only")
+    def test_another_letter_case_of_the_songs_folder_is_refused(self, sample_songs: Path) -> None:
+        """When --out spells the Songs folder in another letter case, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        out = Path(str(sample_songs / SONG).swapcase())
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="Songs folder"):
+            build(sample_songs, keys=("G",), out=out)
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="junctions are a Windows feature")
+    def test_a_junction_into_the_songs_folder_is_refused(
+        self, tmp_path: Path, sample_songs: Path
+    ) -> None:
+        """When --out is a junction that leads into the Songs folder, run_build should refuse.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        link = tmp_path / "link"
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(sample_songs / SONG)],
+            check=True,
+            capture_output=True,
+        )
+        before = folder_state(sample_songs)
+
+        # Act & Assert
+        try:
+            with pytest.raises(CommandError, match="Songs folder"):
+                build(sample_songs, keys=("G",), out=link)
+        finally:
+            link.rmdir()  # a junction is removed itself, not what it leads to
+        assert folder_state(sample_songs) == before
+
+    def test_as_names_the_file_in_the_out_folder(self, tmp_path: Path, sample_songs: Path) -> None:
+        """When --as goes with --out, run_build should write that name there and record it there.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        trial = trial_folder(tmp_path)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), as_name=AS_NAME, out=trial)
+
+        # Assert
+        assert status == 0
+        assert (trial / AS_NAME).is_file()
+        assert list(record_of(trial)) == [AS_NAME]
+        assert not (sample_songs / SONG / AS_NAME).exists()
+
+    def test_a_differing_file_there_is_judged_there(
+        self, tmp_path: Path, sample_songs: Path
+    ) -> None:
+        """When the out folder holds a different sheet, run_build should stop, or replace it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        trial = trial_folder(tmp_path)
+        build(sample_songs, keys=("G",), out=trial)
+        change_a_chord(sample_songs)
+        before = folder_state(sample_songs)
+
+        # Act
+        stopped, said = build(sample_songs, keys=("G",), out=trial)
+        replaced, _ = build(sample_songs, keys=("G",), out=trial, overwrite=True)
+
+        # Assert
+        assert (stopped, said[-1]) == (1, "nothing was written")
+        assert replaced == 0
+        assert len(list((trial / "_backups").glob("*.docx"))) == 1
+        assert folder_state(sample_songs) == before
+
+    def test_the_name_start_and_the_older_rule_come_from_the_source_folder(
+        self, tmp_path: Path, sample_songs: Path
+    ) -> None:
+        """When --out is used, the names should start as the source folder's sheets do.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        trial = trial_folder(tmp_path)
+        folder = sample_songs / SONG
+        (folder / "Dolor - G.docx").write_bytes(b"x")
+        (folder / "Dolor - PPT lyrics.docx").write_bytes(b"x")
+
+        # Act
+        status, _ = build(sample_songs, lyrics=True, keys=("A",), out=trial)
+
+        # Assert
+        assert status == 0
+        assert sorted(path.name for path in trial.iterdir()) == [
+            "Dolor - A.docx",
+            "Dolor - PPT lyrics.docx",
+        ]
+
+
+class TestLayoutNotes:
+    """Tests of where `build` prints the notes about a line wider than its column."""
+
+    def test_they_come_last_under_a_heading_when_the_run_writes(self, sample_songs: Path) -> None:
+        """When a sheet has a layout note, run_build should print it after its other notes.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *WIDE)
+
+        # Act
+        status, printed = build(sample_songs, song="Lorem", keys=("G",))
+
+        # Assert
+        assert status == 0
+        heading = printed.index("    check the layout:")
+        assert printed[heading + 1].endswith("wider than the column and is not cut")
+        assert printed[heading + 1].startswith("      ")
+        other_notes = [line for line in printed[2:heading] if line.startswith("    ")]
+        assert other_notes
+        assert len(printed) == heading + 2
+
+    def test_they_come_last_when_the_run_stops(self, sample_songs: Path) -> None:
+        """When the run stops, run_build should print the layout notes before the last line.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *WIDE)
+        build(sample_songs, song="Lorem", keys=("G",))
+        write_song(sample_songs, "Lorem", *WIDE[:2], f"[A]{LONG_LINE}", WIDE[3])
+
+        # Act
+        status, printed = build(sample_songs, song="Lorem", keys=("G",))
+
+        # Assert
+        assert status == 1
+        heading = printed.index("    check the layout:")
+        assert printed[heading + 1].endswith("wider than the column and is not cut")
+        assert printed[-1] == "nothing was written"
+        assert sum("wider than" in line for line in printed) == 1
+
+    def test_no_heading_when_there_is_none(self, sample_songs: Path) -> None:
+        """When no sheet has a layout note, run_build should print no heading.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Act
+        _, printed = build(sample_songs, keys=("G",))
+
+        # Assert
+        assert not any("check the layout" in line for line in printed)
+
+
+class TestOptionsFromTheCommandLine:
+    """``sheets build``'s new options through :func:`songsheets.cli.main`."""
+
+    def test_the_options_are_read(
+        self, tmp_path: Path, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the options are on the command line, build should apply them.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        monkeypatch.setenv(SONGS_ENV, str(sample_songs))
+        monkeypatch.setattr("songsheets.commands.build.Drawings", NoDrawings)
+        trial = trial_folder(tmp_path)
+
+        # Act
+        code = cli.main(["build", SONG, "--key", "G", "--repeat-chorus", "--out", str(trial)])
+
+        # Assert
+        assert code == 0
+        assert [path.name for path in trial.iterdir()] == [f"{SONG} - G (chorus repeated).docx"]

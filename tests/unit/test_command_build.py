@@ -70,9 +70,31 @@ class TestCheckOptions:
             (Request(SONG, keys=()), "--key: give a key"),
             (Request(SONG, keys=("G",), numbers=True, as_name="x.docx"), "--as: names one sheet"),
             (Request(SONG, as_name="x.docx"), "--as: names one sheet"),
-            (Request(SONG, keys=("G",), as_name="x.docx", overwrite=True), "--as never replaces"),
+            (
+                Request(SONG, keys=("A", "A")),
+                r"--key A,A: the same key twice; for one key throughout give --key A "
+                "--no-key-change",
+            ),
+            (
+                Request(SONG, keys=("F#", "Gb")),
+                r"--key F#,Gb: the same key twice; for one key throughout give --key F# "
+                "--no-key-change",
+            ),
+            (
+                Request(SONG, keys=("G", "A"), no_key_change=True),
+                "--no-key-change: give one key",
+            ),
         ],
-        ids=["large print", "three keys", "no key", "as two", "as none", "as overwrite"],
+        ids=[
+            "large print",
+            "three keys",
+            "no key",
+            "as two",
+            "as none",
+            "same key twice",
+            "same pitch twice",
+            "no key change with two keys",
+        ],
     )
     def test_options_refused_before_anything_is_read(self, request_: Request, message: str) -> None:
         """When the options cannot go together, check_options should stop and name them.
@@ -88,8 +110,18 @@ class TestCheckOptions:
             Request(SONG),
             Request(SONG, keys=("G", "A")),
             Request(SONG, numbers=True, as_name="x.docx"),
+            Request(SONG, keys=("G",), as_name="x.docx", overwrite=True),
+            Request(SONG, keys=("Bm", "Bm")),
+            Request(SONG, keys=("A",), no_key_change=True, repeat_chorus=True),
         ],
-        ids=["no sheet", "two keys", "one sheet and --as"],
+        ids=[
+            "no sheet",
+            "two keys",
+            "one sheet and --as",
+            "as with overwrite",
+            "a minor key twice keeps compose's message",
+            "one key throughout",
+        ],
     )
     def test_options_that_go_together_are_accepted(self, request_: Request) -> None:
         """When the options go together, check_options should accept them.
@@ -713,3 +745,228 @@ class TestPlanSheetsOlderFolder:
         # Assert
         assert chart == [(SheetKind.KEYED, f"{SONG} - G.docx")]
         assert renamed == [(SheetKind.SLIDE, "Lorem Other.docx")]
+
+
+KEY_CHANGE = (
+    "{key: G}",
+    "{x_roadmap: V1-C-V2-C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Lorem ipsum",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Dolor sit",
+    "{end_of_chorus}",
+    "{key: A}",
+    "{start_of_verse: Verse 2}",
+    "[A]Amet lorem",
+    "{end_of_verse}",
+)
+"""A source that changes key once, with a road map that names a chorus twice."""
+
+
+def paragraph_count(sheet: Planned) -> int:
+    """Return how many columns the built sheet has."""
+    return len(sheet.document.paragraphs)
+
+
+class TestPlanSheetsOneKey:
+    """Tests of :func:`songsheets.commands.build.plan_sheets` with ``--no-key-change``."""
+
+    def test_the_name_carries_the_note_and_the_chart_has_one_column(
+        self, sample_songs: Path
+    ) -> None:
+        """When --no-key-change is given, plan_sheets should name the note and build one column.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *KEY_CHANGE)
+
+        # Act
+        keyed = plan(sample_songs, song="Lorem", keys=("A",), no_key_change=True)
+        plain = plan(sample_songs, song="Lorem", keys=("A", "B"))
+
+        # Assert
+        assert [sheet.target.name for sheet in keyed] == ["Lorem - A (no key change).docx"]
+        assert (paragraph_count(keyed[0]), paragraph_count(plain[0])) == (1, 2)
+
+    def test_the_numbers_chart_leaves_the_cue_out(self, sample_songs: Path) -> None:
+        """When --no-key-change goes with --numbers, plan_sheets should print no key cue.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *KEY_CHANGE)
+
+        # Act
+        (sheet,) = plan(sample_songs, song="Lorem", numbers=True, no_key_change=True)
+
+        # Assert
+        assert sheet.target.name == "Lorem - # (no key change).docx"
+        assert paragraph_count(sheet) == 1
+
+    def test_a_source_with_no_key_change_is_refused_whatever_the_sheets(
+        self, sample_songs: Path
+    ) -> None:
+        """When the source has no key change, plan_sheets should refuse, for lyrics alone too.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Act & Assert
+        with pytest.raises(CommandError, match="the song source has no key change"):
+            planned(sample_songs, lyrics=True, no_key_change=True)
+
+    def test_lyrics_sheets_are_the_same_with_it_as_without(self, sample_songs: Path) -> None:
+        """When --no-key-change is given with --lyrics, the lyrics sheet should not change.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *KEY_CHANGE)
+
+        # Act
+        asked = plan(sample_songs, song="Lorem", keys=("A",), lyrics=True, no_key_change=True)
+        plain = plan(sample_songs, song="Lorem", lyrics=True)
+
+        # Assert
+        assert asked[1].target.name == "Lorem - lyrics.docx"
+        assert asked[1].data == plain[0].data
+
+
+class TestPlanSheetsRepeatChorus:
+    """Tests of :func:`songsheets.commands.build.plan_sheets` with ``--repeat-chorus``."""
+
+    def test_a_chart_is_arranged_and_named(self, sample_songs: Path) -> None:
+        """When --repeat-chorus is given, plan_sheets should build the arranged chart.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Act
+        arranged = plan(sample_songs, keys=("G",), repeat_chorus=True)
+        plain = plan(sample_songs, keys=("G",))
+
+        # Assert
+        assert arranged[0].target.name == f"{SONG} - G (chorus repeated).docx"
+        assert arranged[0].data != plain[0].data
+
+    def test_lyrics_sheets_are_the_same_with_it_as_without(self, sample_songs: Path) -> None:
+        """When --repeat-chorus is given with --lyrics, the lyrics sheets should not change.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Act
+        asked = plan(sample_songs, lyrics=True, congregation=True, repeat_chorus=True)
+        plain = plan(sample_songs, lyrics=True, congregation=True)
+
+        # Assert
+        assert [sheet.target.name for sheet in asked] == [sheet.target.name for sheet in plain]
+        assert [sheet.data for sheet in asked] == [sheet.data for sheet in plain]
+
+    def test_both_options_on_a_source_that_changes_key(self, sample_songs: Path) -> None:
+        """When both options are given, plan_sheets should build and note both in the name.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *KEY_CHANGE)
+
+        # Act
+        names = planned(
+            sample_songs, song="Lorem", keys=("A",), no_key_change=True, repeat_chorus=True
+        )
+
+        # Assert
+        assert names == [(SheetKind.KEYED, "Lorem - A (no key change, chorus repeated).docx")]
+
+    def test_a_source_that_changes_key_is_refused_without_the_other_option(
+        self, sample_songs: Path
+    ) -> None:
+        """When the source changes key and --no-key-change is missing, plan_sheets should refuse.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *KEY_CHANGE)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="give no-key-change too"):
+            planned(sample_songs, song="Lorem", keys=("A",), repeat_chorus=True)
+
+    def test_a_skip_is_named_as_asked_and_its_notes_are_kept_once(self, sample_songs: Path) -> None:
+        """When a skip comes with --repeat-chorus, plan_sheets should keep the notes once.
+
+        The arranged song is built with no skip, so the note that the skip doubles the chorus
+        in the road map comes from the arrangement step.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *KEY_CHANGE)
+
+        # Act
+        (arranged,) = plan(
+            sample_songs,
+            song="Lorem",
+            keys=("A",),
+            no_key_change=True,
+            repeat_chorus=True,
+            skip=("Verse 2",),
+        )
+        (plain,) = plan(
+            sample_songs, song="Lorem", keys=("A",), no_key_change=True, skip=("Verse 2",)
+        )
+
+        # Assert
+        assert arranged.target.name == (
+            "Lorem - A (no key change, chorus repeated, no verse 2).docx"
+        )
+        for notes in (arranged.notes, plain.notes):
+            assert sum("leaves C twice running" in note for note in notes) == 1
+            assert sum(note.startswith("dropped") for note in notes) == 1
+
+
+class TestPlanSheetsAsName:
+    """Tests of the notes `plan_sheets` gives for an ``--as`` name."""
+
+    def test_a_name_check_cannot_read_gets_one_note(self, sample_songs: Path) -> None:
+        """When the --as name is not one kind_from_name reads, plan_sheets should say so once.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Act
+        (sheet,) = plan(sample_songs, keys=("G",), as_name="Lorem new.docx")
+
+        # Assert
+        assert [note for note in sheet.notes if "sheets check will not know" in note] == [
+            "sheets check will not know what kind of sheet this name is; a name like "
+            '"Lorem - G (one key).docx" can be checked'
+        ]
+
+    def test_a_name_check_can_read_gets_no_note(self, sample_songs: Path) -> None:
+        """When the --as name is one kind_from_name reads, plan_sheets should add no note.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Act
+        (sheet,) = plan(sample_songs, keys=("G",), as_name="Lorem - G (one key).docx")
+
+        # Assert
+        assert not any("sheets check will not know" in note for note in sheet.notes)
+
+    def test_an_existing_name_is_planned_as_an_as_sheet_under_overwrite(
+        self, sample_songs: Path
+    ) -> None:
+        """When --as names an existing file with --overwrite, plan_sheets should target it.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        existing = sample_songs / SONG / "Lorem new.docx"
+        existing.write_bytes(b"x")
+
+        # Act
+        (sheet,) = plan(sample_songs, keys=("G",), as_name="Lorem new.docx", overwrite=True)
+
+        # Assert
+        assert (sheet.target, sheet.as_sheet) == (existing, True)
+        assert existing.read_bytes() == b"x"

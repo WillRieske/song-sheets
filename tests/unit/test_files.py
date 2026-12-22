@@ -2051,6 +2051,30 @@ class TestCheckAsName:
         # Assert
         assert _names(tmp_path) == []
 
+    def test_an_existing_name_is_returned_when_allowed(self, tmp_path: Path) -> None:
+        """When the name exists and allow_existing is set, check_as_name should return its path.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        # Arrange
+        existing = tmp_path / "Lorem Ipsum - G (new).docx"
+        existing.write_bytes(b"lorem ipsum")
+
+        # Act
+        target = check_as_name(existing.name, folder=tmp_path, suffix=".docx", allow_existing=True)
+
+        # Assert
+        assert target == existing
+        assert existing.read_bytes() == b"lorem ipsum"
+
+    def test_a_bad_name_is_refused_even_when_existing_is_allowed(self, tmp_path: Path) -> None:
+        """When allow_existing is set, check_as_name should still refuse a bad name.
+
+        Function under test: :func:`songsheets.files.check_as_name`
+        """
+        with pytest.raises(AsNameError, match="without a folder"):
+            check_as_name("a/b.docx", folder=tmp_path, suffix=".docx", allow_existing=True)
+
     @pytest.mark.parametrize("name", ["Lorem Ipsum - G (new).docx", "lorem ipsum - g (new).docx"])
     def test_an_existing_name_is_refused(self, tmp_path: Path, name: str) -> None:
         """When the name exists, in any letter case, check_as_name should refuse it.

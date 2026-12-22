@@ -18,6 +18,7 @@ from songsheets.commands.sheet_names import (
     skip_note,
     start_of,
 )
+from songsheets.importers.names import passed_over, read_chart_name
 
 
 def touch(folder: Path, name: str, mtime: int) -> Path:
@@ -101,6 +102,74 @@ class TestSheetName:
 
         # Assert
         assert (read.sheet.value, start_of(name)) == (kind.value, "Lorem - Ipsum")
+
+    @pytest.mark.parametrize(
+        ("kind", "keys", "changes", "expected"),
+        [
+            (SheetKind.KEYED, ("A",), ("no key change",), "Lorem - A (no key change).docx"),
+            (SheetKind.NUMBERS, (), ("chorus repeated",), "Lorem - # (chorus repeated).docx"),
+            (
+                SheetKind.KEYED,
+                ("A",),
+                ("no key change", "chorus repeated"),
+                "Lorem - A (blues, no key change, chorus repeated, no verse 2).docx",
+            ),
+            (SheetKind.SLIDE, (), ("no key change",), "Lorem - lyrics (blues, no verse 2).docx"),
+            (
+                SheetKind.CONGREGATION,
+                (),
+                ("no key change", "chorus repeated"),
+                "Lorem - lyrics (congregation sheet, blues, no verse 2).docx",
+            ),
+        ],
+    )
+    def test_a_changed_chart_names_the_changes_after_the_arrangement(
+        self, kind: SheetKind, keys: tuple[str, ...], changes: tuple[str, ...], expected: str
+    ) -> None:
+        """When a chart is changed, sheet_name should note it before the skips; lyrics have none.
+
+        Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
+        """
+        # Arrange
+        arrangement = "blues" if "blues" in expected else None
+        skip = ("Verse 2",) if "no verse 2" in expected else ()
+
+        # Act
+        name = sheet_name(
+            "Lorem", kind, keys=keys, arrangement=arrangement, skip=skip, changes=changes
+        )
+
+        # Assert
+        assert name == expected
+
+    @pytest.mark.parametrize("kind", [SheetKind.KEYED, SheetKind.NUMBERS])
+    def test_a_changed_chart_name_is_read_back(self, kind: SheetKind) -> None:
+        """When a chart's name holds the changes, check and import should read it back.
+
+        Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
+        """
+        # Arrange
+        name = sheet_name(
+            "Lorem",
+            kind,
+            keys=("A",),
+            arrangement="blues",
+            skip=("Verse 2",),
+            changes=("no key change", "chorus repeated"),
+        )
+
+        # Act
+        read = read_chart_name(name)
+
+        # Assert
+        assert kind_from_name(name).sheet.value == kind.value
+        assert read is not None
+        assert read.note == "blues, no key change, chorus repeated, no verse 2"
+        assert (read.numbers, read.keys) == (
+            kind is SheetKind.NUMBERS,
+            ("A",) * (kind is SheetKind.KEYED),
+        )
+        assert passed_over(name, "Lorem") is not None
 
     def test_a_keyed_chart_needs_a_key(self) -> None:
         """When a keyed chart is named with no key, sheet_name should refuse.

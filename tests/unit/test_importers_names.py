@@ -263,6 +263,8 @@ class TestPassedOver:
             "Lorem - G (no bridge).docx",
             "Lorem - C compact.docx",
             "Lorem (Chorus Only) - G.docx",
+            "Lorem - G (no key change).docx",
+            "Lorem - G (blues, no key change, chorus repeated).docx",
         ],
     )
     def test_a_partial_chart_is_passed_over(self, file_name: str) -> None:
@@ -283,6 +285,7 @@ class TestPassedOver:
             "Lorem - Bb (C capo 3).docx",
             "Lorem - lyrics.docx",
             "Lorem - G (shortcut).docx",
+            "Lorem - G (chorus repeated).docx",
         ],
     )
     def test_any_other_chart_is_not_passed_over(self, file_name: str) -> None:

@@ -112,7 +112,7 @@ _RESPELLED = {
     "Fb": "E",
 }
 _LARGE_PRINT = "large print"
-_PARTIAL = ("chorus only", "short", "no bridge", "compact")
+_PARTIAL = ("chorus only", "short", "no bridge", "compact", "no key change")
 _BEFORE_KEY = re.compile(r"\(([^()]*)\)\s*$")
 
 

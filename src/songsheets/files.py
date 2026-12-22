@@ -732,13 +732,14 @@ def _as_name_problem(name: str, suffix: str) -> str | None:
     return name_problem(name)
 
 
-def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
+def check_as_name(name: str, *, folder: Path, suffix: str, allow_existing: bool = False) -> Path:
     """Return the path ``--as <name>`` names in ``folder``, or refuse the name.
 
     The name must be a bare file name (no folder), end in ``suffix`` (``.docx`` for
     ``build``, ``.cho`` for ``import``; letter case ignored), be a name Windows can hold
-    unchanged, and not exist in ``folder``. ``--as`` never replaces a file, with or without
-    ``--overwrite``.
+    unchanged, and not exist in ``folder``. ``--as`` never replaces a file on its own: a caller
+    that judges an existing file itself (``build --overwrite`` for a sheet it wrote) passes
+    ``allow_existing`` and takes over that judging.
 
     Raises:
         AsNameError: the name is refused; the message starts ``--as`` and says why.
@@ -748,7 +749,7 @@ def check_as_name(name: str, *, folder: Path, suffix: str) -> Path:
     if problem is not None:
         raise AsNameError(f"--as {name!r}: {problem}")
     target = folder / name
-    if target.exists():
+    if target.exists() and not allow_existing:
         raise AsNameError(
             f"--as {name!r}: {name} already exists in {folder.name}; --as never replaces a "
             "file, even with --overwrite"

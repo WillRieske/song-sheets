@@ -400,7 +400,7 @@ class TestRunImport:
         Function under test: :func:`songsheets.commands.import_song.run_import`
         """
         # Arrange
-        chart_path = write_built(sourceless(songs), numbers=False)
+        chart_path = write_built(sourceless(songs), numbers=False, corrected=True)
 
         # Act
         _, printed = run(songs, chart_path)
@@ -648,7 +648,7 @@ class TestRunImport:
         assert any(line.startswith("  round trip: built again as") for line in printed)
 
     def test_a_toolkit_built_chart_comes_back_the_same(self, songs: Path) -> None:
-        """When a toolkit-built chart is imported, the round trip should find nothing moved.
+        """When a toolkit-built chart is imported, the round trip should list only the four moved.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
         """
@@ -664,10 +664,14 @@ class TestRunImport:
         assert sorted(path.name for path in folder.iterdir()) == sorted(
             [*before, "Lorem Ipsum.cho"]
         )
-        assert printed[-4:] == [
+        assert printed[-8:] == [
             "  round trip: built again as a keyed chart and compared with Lorem Ipsum - G.docx",
-            "    the same",
-            "    largest move: 0.00 pt",
+            "    4 chords moved",
+            "    largest move: 10.01 pt",
+            "    line 27 (Dolor sit): G moved 2.78 pt right",
+            "    line 29 (Ut enim): G/B moved 10.01 pt right",
+            "    line 35 (Duis aute): G/B moved 2.23 pt right",
+            "    line 65 (Accusantium doloremque): Am moved 2.23 pt right",
             "  Lorem Ipsum.cho: written",
         ]
 
@@ -678,7 +682,7 @@ class TestRunImport:
         """
         # Arrange
         folder = sourceless(songs)
-        chart_path = write_built(folder, numbers=False)
+        chart_path = write_built(folder, numbers=False, corrected=True)
         last_chord_moved(chart_path, chart_path)
 
         # Act

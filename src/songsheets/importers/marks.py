@@ -1,9 +1,11 @@
 """Put a chart's chords and cues on the letters of its lyric (spec section 5, rules 8 and 11).
 
 Each chord goes to the letter nearest its position; a chord exactly between two letters goes
-to the earlier one. A chord that starts left of the first letter, over the line's indent, is a
-lead-in. A chord, bar or cue past the end of the words keeps its distance from the last letter's
-right edge, in whole spaces (spec section 6), so each later mark is measured from the words,
+to the earlier one; a chord on a place where no syllable can start then moves to the nearest
+syllable start (:mod:`songsheets.importers.syllables`, spec section 1). A chord that starts left
+of the first letter, over the line's indent, is a lead-in. A chord, bar or cue past the end
+of the words keeps its distance from the last letter's right edge, in whole spaces (spec
+section 6), so each later mark is measured from the words,
 not from the mark before it; a mark at the build's minimum gap after the mark before it is
 written as close as the source allows, which the build then pushes back out (``lorem  [A] [E]
 | [D]``). An end-of-line cue on the lyric line comes after every mark, counted from the last
@@ -14,6 +16,7 @@ The words are cleaned by :func:`clean_lyric`.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -34,6 +37,7 @@ from songsheets.importers.result import (
     note_parenthesized,
     parenthesized,
 )
+from songsheets.importers.syllables import corrected, word_bounds
 from songsheets.profile import MIN_CHORD_GAP_SPACES, TIGHT_CHORD_GAP_SPACES
 
 _BAR = re.compile(r"\|+")
@@ -276,6 +280,67 @@ class _Tail:
         self.marks.append(ChordMark(index, _end_cue(text), annotation=True))
 
 
+def _nearest(places: Sequence[int], xs: Sequence[int], start: int) -> int:
+    """Return the place whose x is nearest ``start``; a tie goes to the earlier place."""
+    return min(places, key=lambda place: (abs(xs[place] - start), place))
+
+
+def _next_word(raw: str, index: int, last: int) -> int:
+    """Return the index of the first letter of the next word, or ``last`` when there is none."""
+    _, end = word_bounds(raw, index)
+    while end < last and (raw[end].isspace() or raw[end] == "-"):
+        end += 1
+    while end < last and not raw[end].isalnum() and not raw[end].isspace():
+        end += 1
+    return min(end, last)
+
+
+def _settle_places(
+    raw: str, xs: Sequence[int], tokens: Sequence[Token], places: Sequence[int], last: int
+) -> tuple[list[int], int]:
+    """Move chords and bars off places no syllable starts at (spec section 1).
+
+    ``places`` holds each token's letter, or ``last`` for one past the words. Returns the new
+    places and how many chords moved.
+    """
+    settled = list(places)
+    moved = 0
+    for i, token in enumerate(tokens):
+        if token.kind != "chord" or places[i] >= last:
+            continue
+        fix = corrected(raw[:last], places[i])
+        if fix is None:
+            continue
+        # The bars just before a chord go with it, so they never block it.
+        before = i - 1
+        while before >= 0 and tokens[before].kind == "bar":
+            before -= 1
+        floor = settled[before] if before >= 0 else -1
+        ceiling = places[i + 1] if i + 1 < len(tokens) else last + 1
+        options = [fix.last]
+        if fix.next_word:
+            options.append(_next_word(raw, places[i], last))
+            options.sort(key=lambda p: (abs(xs[p] - token.start), p))
+        for place in options:
+            if floor < place < ceiling or (place == last == ceiling):
+                settled[i] = place
+                moved += 1
+                break
+    for i in reversed(range(len(tokens))):
+        if tokens[i].kind != "bar" or places[i] >= last:
+            continue
+        start, _ = word_bounds(raw, places[i])
+        if places[i] == start:
+            continue
+        following = _next_word(raw, places[i], last)
+        ceiling = settled[i + 1] if i + 1 < len(tokens) else last + 1
+        if i + 1 < len(tokens) and tokens[i + 1].kind != "cue" and ceiling <= following:
+            settled[i] = ceiling
+        elif following < ceiling or following == last == ceiling:
+            settled[i] = following
+    return settled, moved
+
+
 def pair_line(
     chords: SourceLine | None, lyric: SourceLine, spelling: Spelling, notes: NoteList, where: str
 ) -> Line:
@@ -306,11 +371,13 @@ def pair_line(
     over: list[ChordMark] = []
     lead_in: ChordMark | None = None
     tail = _Tail(clean.text, lyric.space)
-    bar_noted = False
     chord_seen = False
-    previous_end: int | None = None
     number = chords.number if chords is not None else lyric.number
     letters = [index for index in range(first, last) if not raw[index].isspace()]
+    placed: list[tuple[Token, str]] = []
+    places: list[int] = []
+    gaps: list[int | None] = []
+    previous_end: int | None = None
     for token in items:
         name = _name(token, spelling, number)
         is_lead_in = (
@@ -320,26 +387,30 @@ def pair_line(
             and token.start < xs[first] - lyric.allowance
         )
         chord_seen = chord_seen or token.kind == "chord"
-        if is_lead_in:
+        if not is_lead_in:
+            placed.append((token, name))
+            places.append(_nearest([*letters, last], xs, token.start))
+            gaps.append(None if previous_end is None else token.start - previous_end)
+        else:
             lead_in = ChordMark(0, name)
-            previous_end = token.end
-            continue
-        nearest = min([*letters, last], key=lambda i: (abs(xs[i] - token.start), i))
-        if nearest < last:
+        previous_end = token.end
+    settled, moved = _settle_places(raw, xs, [token for token, _ in placed], places, last)
+    if moved:
+        noun = "chord" if moved == 1 else "chords"
+        notes.changed(f"{where}: {moved} {noun} moved to the nearest syllable")
+    bar_noted = False
+    for (token, name), place, gap in zip(placed, settled, gaps, strict=True):
+        if place < last:
             if token.kind == "bar" and not bar_noted:
                 notes.guessed(f"{where}: a bar line over the words is kept as an annotation")
                 bar_noted = True
-            over.append(ChordMark(clean.index[nearest], name, annotation=token.kind != "chord"))
-        else:
-            gap = None if previous_end is None else token.start - previous_end
-            tail.add(token, name, token.start - xs[last], gap)
-            if token.kind == "bar" and len(token.text) > 1:
-                notes.changed(f"{where}: a double bar is rebuilt as two bars a space apart")
-            if token.kind == "cue":
-                notes.guessed(
-                    f"{where}: a cue after the last chord moves to the end of the lyric line"
-                )
-        previous_end = token.end
+            over.append(ChordMark(clean.index[place], name, annotation=token.kind != "chord"))
+            continue
+        tail.add(token, name, token.start - xs[last], gap)
+        if token.kind == "bar" and len(token.text) > 1:
+            notes.changed(f"{where}: a double bar is rebuilt as two bars a space apart")
+        if token.kind == "cue":
+            notes.guessed(f"{where}: a cue after the last chord moves to the end of the lyric line")
     if cue is not None:
         cue_start = words_end
         while lyric.text[cue_start].isspace():

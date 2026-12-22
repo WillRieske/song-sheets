@@ -84,6 +84,75 @@ def read_text(text: str, file_name: str = "Lorem Ipsum - G.txt") -> Imported:
     )
 
 
+def read_loose(document: Document) -> Imported:
+    """Return what read_chart gives for a Word chart with no house formatting."""
+
+    def regular(line: DocxLine) -> DocxLine:
+        runs = tuple(replace(run, bold=False, italic=False) for run in line.runs)
+        return replace(line, runs=runs)
+
+    return read_chart(
+        word_lines(
+            replace(
+                document,
+                paragraphs=tuple(
+                    replace(paragraph, lines=tuple(regular(line) for line in paragraph.lines))
+                    for paragraph in document.paragraphs
+                ),
+            )
+        ),
+        house=False,
+        kind=SourceKind.LOOSE_CHART,
+        file_name="Lorem Ipsum.docx",
+        options=ImportOptions(),
+    )
+
+
+class TestChordsOnSyllables:
+    """Tests of :func:`songsheets.importers.chart.read_chart` that put chords on syllables."""
+
+    @staticmethod
+    def two_chords() -> Document:
+        """Return a chart whose first chord is a letter inside a word, and second on a syllable."""
+        return chart(
+            title("Lorem Ipsum"),
+            roadmap("Key: G"),
+            spacer(),
+            label("VERSE 1:"),
+            chords("Lorem ipsum dolor", {1: "G", 15: "C"}),
+            lyric("Lorem ipsum dolor"),
+        )
+
+    def test_a_word_chart_chord_a_letter_inside_a_word_goes_to_its_start(self) -> None:
+        """When a measured chord stands on a word's second letter, read_chart should move it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = imported(self.two_chords())
+
+        # Assert
+        assert section(result.song).lines == (lyric_line("Lorem ipsum dolor", (0, "G"), (15, "C")),)
+        assert notes_of(result)[-1] == (
+            NoteKind.CHANGED,
+            "Verse 1, line 6: 1 chord moved to the nearest syllable",
+        )
+
+    def test_a_loose_chart_chord_a_letter_inside_a_word_goes_to_its_start(self) -> None:
+        """When a loose chart's chord stands on a word's second letter, read_chart should move it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange & Act
+        result = read_loose(self.two_chords())
+
+        # Assert
+        assert section(result.song).lines == (lyric_line("Lorem ipsum dolor", (0, "G"), (15, "C")),)
+        assert (NoteKind.CHANGED, "Verse 1, line 6: 1 chord moved to the nearest syllable") in (
+            notes_of(result)
+        )
+
+
 class TestReadChart:
     """Tests of :func:`songsheets.importers.chart.read_chart`."""
 

@@ -20,6 +20,19 @@ from tests.import_helpers import OPTIONS, add_footer, add_line_the_build_lacks, 
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
+SAMPLE_MOVES = (
+    "line 27 (Dolor sit): G moved 2.78 pt right",
+    "line 29 (Ut enim): G/B moved 10.01 pt right",
+    "line 35 (Duis aute): G/B moved 2.23 pt right",
+    "line 65 (Accusantium doloremque): Am moved 2.23 pt right",
+)
+"""The four chords of the Lorem sample the import puts on a syllable start (spec section 1)."""
+NUMBERS_MOVES = (
+    "line 27 (Dolor sit): 1 moved 2.78 pt right",
+    "line 29 (Ut enim): 1/3 moved 10.01 pt right",
+    "line 35 (Duis aute): 1/3 moved 2.23 pt right",
+    "line 65 (Accusantium doloremque): 2m moved 3.34 pt right",
+)
 KEYED_HEADING = "round trip: built again as a keyed chart and compared with Lorem Ipsum - G.docx"
 
 
@@ -27,7 +40,7 @@ class TestRoundTrip:
     """Tests of :func:`songsheets.commands.round_trip.round_trip`."""
 
     def test_a_chart_the_toolkit_built_comes_back_the_same(self, tmp_path: Path) -> None:
-        """When a toolkit-built chart is imported, round_trip should find no chord moved.
+        """When a toolkit-built chart is imported, round_trip should list only the four corrected.
 
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
         """
@@ -40,8 +53,8 @@ class TestRoundTrip:
 
         # Assert
         assert result.heading == KEYED_HEADING
-        assert result.lines == ("the same", "largest move: 0.00 pt")
-        assert result.comparison is not None and result.comparison.same
+        assert result.lines == ("4 chords moved", "largest move: 10.01 pt", *SAMPLE_MOVES)
+        assert result.comparison is not None and not result.comparison.same
 
     def test_a_numbers_chart_comes_back_the_same(self, tmp_path: Path) -> None:
         """When a numbers chart is imported, round_trip should build it as a numbers chart.
@@ -59,7 +72,7 @@ class TestRoundTrip:
         assert result.heading == (
             "round trip: built again as a numbers chart and compared with Lorem Ipsum - #.docx"
         )
-        assert result.lines == ("the same", "largest move: 0.00 pt")
+        assert result.lines == ("4 chords moved", "largest move: 10.01 pt", *NUMBERS_MOVES)
 
     def test_a_chord_that_moved_is_listed_with_the_largest_move(self, tmp_path: Path) -> None:
         """When a chord stands one space further right, round_trip should list it.
@@ -76,9 +89,10 @@ class TestRoundTrip:
 
         # Assert
         assert result.lines == (
-            "1 chord moved",
-            "largest move: 3.34 pt",
+            "5 chords moved",
+            "largest move: 10.01 pt",
             "line 7 (Lorem ipsum): C moved 3.34 pt right",
+            *SAMPLE_MOVES,
         )
         assert result.comparison is not None
         assert result.comparison.moved[0].place == "line 7 (Lorem ipsum)"
@@ -116,7 +130,7 @@ class TestRoundTrip:
         result = round_trip(imported, chart, draw=font_width_draw)
 
         # Assert
-        assert result.lines == ("the same", "largest move: 0.56 pt")
+        assert result.lines == ("4 chords moved", "largest move: 10.01 pt", *SAMPLE_MOVES)
         assert not any(line.endswith("--all lists them") for line in result.lines)
         assert result.comparison is not None
         assert any(line.endswith("--all lists them") for line in result.comparison.notes())

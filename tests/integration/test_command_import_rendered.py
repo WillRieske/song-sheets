@@ -29,6 +29,33 @@ SAMPLE_ALLOWANCE = 2500
 section 9): 2.5 pt."""
 
 
+SAMPLE_MOVES = (
+    "line 27 (Dolor sit)",
+    "line 29 (Ut enim)",
+    "line 35 (Duis aute)",
+    "line 65 (Accusantium doloremque)",
+)
+"""The four lines of the Lorem sample with a chord the import puts on a syllable start."""
+
+LEFT_OUT = {
+    "keyed": {
+        ("line 27 (Dolor sit)", "G"),
+        ("line 29 (Ut enim)", "G/B"),
+        ("line 35 (Duis aute)", "G/B"),
+        ("line 65 (Accusantium doloremque)", "Am"),
+    },
+    "numbers": {
+        ("line 27 (Dolor sit)", "1"),
+        ("line 29 (Ut enim)", "1/3"),
+        ("line 35 (Duis aute)", "1/3"),
+        ("line 65 (Accusantium doloremque)", "2m"),
+        ("line 17 (Aliqua enim)", "6m"),
+    },
+}
+"""The chords of each hand-made sample the import moves to a syllable start (spec section 1),
+by place and chord: the four of the sample source, and in the numbers chart the Em of line 17,
+which that chart holds over the last letter of its word."""
+
 KEY_CHANGE_CHART = f"{SONG} - G,A.docx"
 
 
@@ -86,7 +113,7 @@ class TestToolkitBuiltChartsComeBack:
     def test_a_toolkit_built_chart_comes_back_with_no_chord_moved(
         self, tmp_path: Path, drawings: Drawings, kind: str
     ) -> None:
-        """When a toolkit-built chart is imported, no chord should be drawn moved.
+        """When a toolkit-built chart is imported, only the four corrected chords should move.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
         """
@@ -108,9 +135,14 @@ class TestToolkitBuiltChartsComeBack:
 
         # Assert
         assert code == 0
-        assert any("largest move: 0.00 pt" in line for line in printed)
-        assert any("the same" in line for line in printed)
-        assert not any("moved" in line for line in printed)
+        if kind == "key change":
+            assert any("largest move: 0.00 pt" in line for line in printed)
+            assert any("the same" in line for line in printed)
+            assert not any("moved" in line for line in printed)
+        else:
+            assert any(line.strip() == "4 chords moved" for line in printed)
+            listed = [line for line in printed if "pt right" in line or "pt left" in line]
+            assert [line.split(":")[0].strip() for line in listed] == list(SAMPLE_MOVES)
 
     def test_one_moved_chord_is_the_only_one_listed(
         self, tmp_path: Path, drawings: Drawings
@@ -121,7 +153,7 @@ class TestToolkitBuiltChartsComeBack:
         """
         # Arrange
         songs, folder = song_folder(tmp_path)
-        chart = write_built(folder, numbers=False)
+        chart = write_built(folder, numbers=False, corrected=True)
         drop_source(folder)
         last_chord_moved(chart, chart)
 
@@ -144,7 +176,7 @@ class TestHandMadeSamplesComeBack:
     def test_the_hand_made_samples_come_back_within_the_sample_allowance(
         self, tmp_path: Path, drawings: Drawings, sample: str
     ) -> None:
-        """When a hand-made sample is imported, it should come back within 2.5 pt, no line changed.
+        """When a hand-made sample is imported, it should come back within 2.5 pt bar four chords.
 
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
         """
@@ -170,7 +202,11 @@ class TestHandMadeSamplesComeBack:
         # Assert
         comparison = trip.comparison
         assert comparison is not None
-        assert comparison.largest <= SAMPLE_ALLOWANCE
+        left_out = LEFT_OUT[sample]
+        kept = [move for move in comparison.moved if (move.place, move.name) not in left_out]
+        assert max((abs(move.millipoints) for move in kept), default=0) <= SAMPLE_ALLOWANCE
+        over = {(move.place, move.name) for move in comparison.over(SAMPLE_ALLOWANCE)}
+        assert over <= left_out
         assert comparison.lines_added == ()
         assert comparison.lines_removed == ()
         assert comparison.lines_changed == ()

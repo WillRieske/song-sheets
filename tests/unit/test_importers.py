@@ -155,7 +155,18 @@ class TestImportFile:
         text = write(song)
         assert "[C]Dolor [D]sit amet [G]lorem  [*adde dolor, sit amet]\n" in text
         assert "[G]lorem[Am] | [Em]            [C]    [*^unus ictus]\n" in text
-        assert result.notes == ()
+        # The hand-made numbers chart holds the Em of line 17 over the last letter of a word,
+        # which is no syllable start; with the four the toolkit's sample has, that is five.
+        assert [(note.kind, note.text) for note in result.notes] == [
+            (NoteKind.CHANGED, f"{where}: 1 chord moved to the nearest syllable")
+            for where in (
+                "Verse 1, line 17",
+                "Chorus, line 27",
+                "Chorus, line 29",
+                "Verse 2, line 35",
+                "Verse 3, line 65",
+            )
+        ]
         assert result.left_behind == {}
 
     def test_the_keyed_sample(self, tmp_path: Path) -> None:
@@ -177,7 +188,15 @@ class TestImportFile:
             ChordMark(0, "G"),
             ChordMark(18, "G/B"),
         )
-        assert result.notes == ()
+        assert [(note.kind, note.text) for note in result.notes] == [
+            (NoteKind.CHANGED, f"{where}: 1 chord moved to the nearest syllable")
+            for where in (
+                "Chorus, line 27",
+                "Chorus, line 29",
+                "Verse 2, line 35",
+                "Verse 3, line 65",
+            )
+        ]
 
     def test_the_slide_lyrics_sample(self, tmp_path: Path) -> None:
         """When the slide lyrics sample is imported, it should give words and a road map.

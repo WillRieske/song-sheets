@@ -4,7 +4,13 @@ import pytest
 
 from songsheets.docx_io import Line as DocxLine
 from songsheets.docx_io import Run
-from songsheets.importers.classify import Role, classify, has_chord_lines, is_house_chart
+from songsheets.importers.classify import (
+    Role,
+    classify,
+    has_chord_lines,
+    is_house_chart,
+    verse_number,
+)
 from songsheets.importers.lines import text_lines, word_lines
 from tests.chart_helpers import (
     authors,
@@ -221,3 +227,76 @@ class TestHasChordLines:
 
         # Act & Assert
         assert not has_chord_lines(lines, house=house)
+
+
+class TestChordLinesWithDots:
+    """Tests of :func:`songsheets.importers.classify.classify` on chord lines with dots."""
+
+    @pytest.mark.parametrize("dots", ["...", chr(0x2026)])
+    def test_a_bold_chord_line_ending_in_dots_is_a_chord_line_on_a_house_chart(
+        self, dots: str
+    ) -> None:
+        """When a bold chord line ends in dots, classify should read it as chords.
+
+        Function under test: :func:`songsheets.importers.classify.classify`
+        """
+        # Arrange & Act
+        found = roles(chord_line(f"G    C{dots}"), lyric("Lorem ipsum"))
+
+        # Assert
+        assert found == [Role.CHORDS, Role.LYRIC]
+
+    def test_a_plain_chord_line_ending_in_dots_is_a_chord_line_on_a_loose_chart(self) -> None:
+        """When a plain chord line ends in ..., classify should read it as chords.
+
+        Function under test: :func:`songsheets.importers.classify.classify`
+        """
+        # Arrange
+        lines = text_lines("G    C...\nLorem ipsum")
+
+        # Act
+        found = [classify(line, house=False) for line in lines]
+
+        # Assert
+        assert found == [Role.CHORDS, Role.LYRIC]
+
+
+class TestVerseNumber:
+    """Tests of :func:`songsheets.importers.classify.verse_number`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("3. Lorem ipsum", (3, 3)),
+            ("10. Lorem", (10, 4)),
+            ("2.   Lorem", (2, 5)),
+            ("  3. Lorem", (3, 5)),
+        ],
+    )
+    def test_when_a_line_starts_with_a_number_and_words_should_give_the_number_and_the_length(
+        self, text: str, expected: tuple[int, int]
+    ) -> None:
+        """When a line is a number, a period and words, verse_number should say how much to cut.
+
+        Function under test: :func:`songsheets.importers.classify.verse_number`
+        """
+        # Arrange
+        (line,) = text_lines(text)
+
+        # Act & Assert
+        assert verse_number(line) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        ["1. CCLI Song # 0000000", "Lorem ipsum", "3.", "3 Lorem", "3.Lorem", "1. 2. 3.", ""],
+    )
+    def test_when_a_line_is_not_a_numbered_line_of_words_should_give_none(self, text: str) -> None:
+        """When a line is a CCLI line, words or only a number, verse_number should say none.
+
+        Function under test: :func:`songsheets.importers.classify.verse_number`
+        """
+        # Arrange
+        (line,) = text_lines(text)
+
+        # Act & Assert
+        assert verse_number(line) is None

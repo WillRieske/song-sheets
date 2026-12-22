@@ -35,6 +35,7 @@ from tests.chart_helpers import (
     label,
     lyric,
     roadmap,
+    section,
     spacer,
     title,
 )
@@ -833,3 +834,21 @@ class TestImportText:
         # Arrange & Act & Assert
         with pytest.raises(SongImportError, match="no chord lines"):
             import_text("Lorem\n\nIpsum dolor\n", "Lorem.txt")
+
+    def test_a_numbered_line_starts_its_verse(self) -> None:
+        """When a line of words starts with a verse number, it should start that verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G     C\n3. Lorem ipsum dolor\n"
+
+        # Act
+        result = import_text(text, "Lorem - G.txt")
+
+        # Assert
+        verse = section(result.song)
+        assert verse.label == "Verse 3"
+        assert verse.lines[0].lyric == "Lorem ipsum dolor"
+        assert verse.lines[0].lead_in is None
+        assert [(mark.index, mark.text) for mark in verse.lines[0].chords] == [(0, "G"), (6, "C")]

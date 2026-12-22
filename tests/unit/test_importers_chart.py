@@ -1932,3 +1932,476 @@ class TestStarredLabels:
         # Assert
         assert section(result.song).label == "Chorus*"
         assert section(result.song).lines[0] == Line(LineKind.COMMENT, text="cresc.")
+
+
+NUMBERED = "numbered line"
+LOOKS_LIKE_CHORDS = (
+    "looks like a chord line but was read as words; an item on it is not a chord this tool knows"
+)
+
+
+def numbered_notes(result: Imported) -> list[str]:
+    """Return the text of each note that speaks of a numbered line."""
+    return [found.text for found in result.notes if NUMBERED in found.text]
+
+
+def bold_numbered(text: str, *, italic: bool = False) -> DocxLine:
+    """Return a numbered verse line in bold (and italic when ``italic``), as a user's chart has."""
+    return DocxLine(runs=(Run(text, 12.0, bold=True, italic=italic),), break_size=12.0)
+
+
+class TestNumberedVerseLines:
+    """Tests of :func:`songsheets.importers.chart.read_chart` on numbered verse lines."""
+
+    def test_a_numbered_line_under_a_chord_line_starts_its_verse(self) -> None:
+        """When a numbered line is under a chord line, read_chart should start that verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G     C\n3. Lorem ipsum dolor\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        verse = section(result.song)
+        assert verse.label == "Verse 3"
+        assert verse.kind is SectionKind.VERSE
+        assert verse.lines == (lyric_line("Lorem ipsum dolor", (0, "G"), (6, "C")),)
+
+    def test_a_numbered_line_under_a_blank_line_starts_its_verse(self) -> None:
+        """When a numbered line is under a blank line, read_chart should start that verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\n3. Lorem ipsum\n\n4. Dolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse 3", "Verse 4"]
+        assert section(result.song, 1).lines[0].lyric == "Dolor sit"
+
+    def test_a_number_with_two_digits_is_read(self) -> None:
+        """When a verse is numbered 10, read_chart should label it Verse 10.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n    G\n10. Lorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert section(result.song).label == "Verse 10"
+        assert section(result.song).lines[0].lyric == "Lorem ipsum"
+
+    @pytest.mark.parametrize(
+        ("bold", "italic"),
+        [(False, False), (True, False), (True, True)],
+        ids=["regular", "bold", "bold italic"],
+    )
+    def test_a_numbered_line_in_any_type_is_words_under_a_chord_line(
+        self, *, bold: bool, italic: bool
+    ) -> None:
+        """When a numbered line under a chord line is regular, bold or bold italic, it is words.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        numbered = DocxLine(
+            runs=(Run("3. Lorem ipsum dolor", 12.0, bold=bold, italic=italic),), break_size=12.0
+        )
+        document = chart(*verse(chords("3. Lorem ipsum dolor", {3: "G", 9: "C"}), numbered), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        verse_read = section(result.song)
+        assert verse_read.label == "Verse 3"
+        assert verse_read.lines[0].lyric == "Lorem ipsum dolor"
+        assert [(mark.index, mark.text) for mark in verse_read.lines[0].chords] == [
+            (0, "G"),
+            (6, "C"),
+        ]
+        assert verse_read.lines[0].lead_in is None
+        assert len(numbered_notes(result)) == 1
+
+    @pytest.mark.parametrize("italic", [False, True], ids=["bold", "bold italic"])
+    def test_a_numbered_line_under_a_blank_line_on_a_house_chart_starts_its_verse(
+        self, *, italic: bool
+    ) -> None:
+        """When a bold numbered line follows a blank on a house chart, it starts its verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                chord_line("G"),
+                lyric("Lorem ipsum"),
+                spacer(),
+                bold_numbered("4. Dolor sit", italic=italic),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse", "Verse 4"]
+        assert section(result.song, 1).lines[0].lyric == "Dolor sit"
+
+    def test_a_chord_over_the_number_goes_to_the_first_letter_and_is_not_a_lead_in(self) -> None:
+        """When a chord stands over the number, read_chart should put it on the first letter.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(chords("3. Lorem ipsum", {0: "G", 9: "C"}), bold_numbered("3. Lorem ipsum")),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        line = section(result.song).lines[0]
+        assert line.lead_in is None
+        assert [(mark.index, mark.text) for mark in line.chords] == [(0, "G"), (6, "C")]
+
+    def test_a_note_above_the_numbered_line_becomes_the_first_comment(self) -> None:
+        """When a bold italic cue is above a numbered line, it should be the verse's first comment.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        cue = DocxLine(runs=(Run("softly", 12.0, italic=True),), break_size=12.0)
+        document = chart(
+            *verse(
+                chord_line("G"),
+                lyric("Lorem ipsum"),
+                spacer(),
+                cue,
+                bold_numbered("4. Dolor sit", italic=True),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        opened = section(result.song, 1)
+        assert opened.label == "Verse 4"
+        assert opened.lines[0] == Line(kind=LineKind.COMMENT, text="softly")
+        assert opened.lines[1].lyric == "Dolor sit"
+        assert [item for item in result.song.body if isinstance(item, Line)] == []
+
+    def test_a_chord_note_above_a_numbered_line_on_a_house_chart_is_kept_with_it(self) -> None:
+        """When a note line is above a numbered line, it should be inside that verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                note("intro:", "softly"),
+                bold_numbered("2. Lorem ipsum"),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        opened = section(result.song)
+        assert opened.label == "Verse 2"
+        assert opened.lines[0].kind is LineKind.COMMENT
+
+    def test_one_note_per_file_says_the_numbers_were_left_out(self) -> None:
+        """When several lines are numbered, read_chart should say so in one note.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\n1. Lorem ipsum\n\n   C\n2. Dolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert len(numbered_notes(result)) == 1
+        (note_text,) = numbered_notes(result)
+        assert note_text.startswith("line 4: ")
+
+    def test_a_ccli_line_with_a_number_is_not_a_verse_line(self) -> None:
+        """When a line is numbered but is a CCLI line, read_chart should not start a verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\nChorus\n   G\nLorem ipsum\n\n1. CCLI Song # 0000000\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert numbered_notes(result) == []
+        assert [item.label for item in sections_of(result.song)] == ["Chorus", "Verse"]
+
+    def test_a_numbered_line_under_a_lyric_line_stays_words(self) -> None:
+        """When a numbered line is directly under a lyric line, read_chart should keep it as words.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\n3. Dolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        verse_read = section(result.song)
+        assert verse_read.label == "Verse"
+        assert [line.lyric for line in verse_read.lines] == ["Lorem ipsum", "3. Dolor sit"]
+        assert numbered_notes(result) == []
+
+    def test_a_bold_numbered_line_under_a_lyric_line_on_a_house_chart_stays_as_it_was(self) -> None:
+        """When a bold numbered line follows a lyric line, read_chart should not start a verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(chord_line("G"), lyric("Lorem ipsum"), bold_numbered("3. Dolor sit")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert numbered_notes(result) == []
+        assert "Verse 3" not in [item.label for item in sections_of(result.song)]
+
+    def test_a_key_change_cue_above_a_numbered_line_applies_to_its_verse(self) -> None:
+        """When a key cue is above a numbered line, the verse should open in the new key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        cue = DocxLine(runs=(Run("modulate to A", 12.0, italic=True),), break_size=12.0)
+        document = chart(
+            *verse(
+                chord_line("G"),
+                lyric("Lorem ipsum"),
+                spacer(),
+                cue,
+                bold_numbered("4. Dolor sit"),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song, 1).key == "A"
+
+
+class TestUnlabeledVerses:
+    """Tests of :func:`songsheets.importers.chart.read_chart` on charts with no label."""
+
+    def test_two_blocks_with_no_label_are_numbered_and_noted_as_a_guess(self) -> None:
+        """When no label is written and two blocks have words, read_chart should number them.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\n\n   C\nDolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1", "Verse 2"]
+        guesses = [found for found in result.notes if found.kind is NoteKind.GUESSED]
+        assert [found.text for found in guesses] == [
+            "lines 4 and 7: words with no label were named Verse 1 to Verse 2 in file order; "
+            "this is a guess"
+        ]
+
+    def test_one_block_with_no_label_stays_a_verse(self) -> None:
+        """When no label is written and one block has words, read_chart should call it Verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse"]
+        assert (
+            NoteKind.GUESSED,
+            "line 4: words outside any section put in a Verse",
+        ) in notes_of(result)
+
+    def test_a_block_beside_a_label_stays_a_verse(self) -> None:
+        """When a chart has a label, read_chart should leave an unlabeled block named Verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\nChorus\n   G\nLorem ipsum\n\n   C\nDolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Chorus", "Verse"]
+
+    def test_numbered_verses_beside_an_unlabeled_block_leave_it_a_verse(self) -> None:
+        """When a numbered verse is a label, read_chart should leave an unlabeled block a Verse.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\n\n   C\n2. Dolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse", "Verse 2"]
+
+
+class TestLooksLikeChords:
+    """Tests of the note on a line of words that looks like a chord line."""
+
+    def test_a_line_with_an_item_that_is_no_known_chord_is_noted(self) -> None:
+        """When most of a words line is chords but one item is not, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\n5(sus7) 1 4\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert (NoteKind.GUESSED, f"line 5: {LOOKS_LIKE_CHORDS}") in notes_of(result)
+
+    @pytest.mark.parametrize(
+        "words",
+        ["Lorem", "A lorem ipsum dolor sit", "Lorem ipsum dolor"],
+        ids=["one word", "one chord word in five", "no chord word"],
+    )
+    def test_ordinary_words_are_not_noted(self, words: str) -> None:
+        """When a words line is short or mostly words, read_chart should not note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = f"Lorem\n\n   G\nLorem ipsum\n{words}\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert all(LOOKS_LIKE_CHORDS not in found.text for found in result.notes)
+
+    def test_a_key_line_in_the_header_is_not_noted(self) -> None:
+        """When the header holds Key: G, read_chart should not note it as a chord line.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\nKey: G\n\n   G\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert all(LOOKS_LIKE_CHORDS not in found.text for found in result.notes)
+
+    def test_a_line_on_a_house_chart_is_not_noted(self) -> None:
+        """When a house chart's words line looks like chords, read_chart should not note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(*verse(label("Verse 1"), lyric("5(sus7) 1 4")), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert all(LOOKS_LIKE_CHORDS not in found.text for found in result.notes)
+
+
+class TestChordLinesWithDotsAndCarets:
+    """Tests of :func:`songsheets.importers.chart.read_chart` on dotted and ^ chords."""
+
+    def test_a_loose_chord_line_ending_in_dots_is_read_and_noted_once(self) -> None:
+        """When a plain chord line has dotted chords, read_chart should drop and note the dots.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\nG...  C...\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "G"), (6, "C")),)
+        dots = [found.text for found in result.notes if "trailing dots" in found.text]
+        assert dots == ["Verse, line 4: trailing dots were left out"]
+
+    def test_a_house_chord_line_ending_in_dots_is_read_and_noted_once(self) -> None:
+        """When a bold chord line ends in dots, read_chart should drop and note the dots.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"),
+                chords("Lorem ipsum", {0: "G", 6: "C..."}),
+                lyric("Lorem ipsum"),
+            ),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).lines == (lyric_line("Lorem ipsum", (0, "G"), (6, "C")),)
+        assert sum("trailing dots" in found.text for found in result.notes) == 1
+
+    def test_a_numbers_chart_reads_a_caret_chord(self) -> None:
+        """When a numbers chart writes 5^7, read_chart should read the chord 57.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n1   5^7\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text, "Lorem Ipsum - #.txt")
+
+        # Assert
+        assert [mark.text for mark in section(result.song).lines[0].chords] == ["C", "G7"]

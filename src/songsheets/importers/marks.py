@@ -43,10 +43,13 @@ from songsheets.profile import MIN_CHORD_GAP_SPACES, TIGHT_CHORD_GAP_SPACES
 _BAR = re.compile(r"\|+")
 _REPEAT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
 _CUE_ON_LYRIC = re.compile(r"\s[}^]")
+_CARET = re.compile(r"(?<=.)\^")
+_DOTS = re.compile(rf"(?:\.{{3,}}|{chr(0x2026)})+")
+_TRAILING_DOTS = re.compile(f"{_DOTS.pattern}$")
 
 
-def is_chord(word: str) -> bool:
-    """Return whether ``word`` is a chord name, in letters or in numbers."""
+def _reads(word: str) -> bool:
+    """Return whether ``word`` is a chord name as written, in letters or in numbers."""
     for parse in (parse_letters, parse_numbers):
         try:
             parse(word)
@@ -56,9 +59,35 @@ def is_chord(word: str) -> bool:
     return False
 
 
+def chord_word(word: str) -> str:
+    """Return ``word`` with a ``^`` inside it and trailing dots dropped, when a chord is left.
+
+    The user's text files write a superscript as ``5^7`` and trail a chord with ``...`` (or the
+    one-character form). A ``^`` that starts the word is a cue's, so ``^7`` stays. A word that
+    is no chord once they are dropped comes back as it was.
+    """
+    plain = _CARET.sub("", _TRAILING_DOTS.sub("", word))
+    return plain if plain != word and _reads(plain) else word
+
+
+def is_dots(word: str) -> bool:
+    """Return whether ``word`` is only dots: ``...`` or the one-character form."""
+    return _DOTS.fullmatch(word) is not None
+
+
+def is_chord(word: str) -> bool:
+    """Return whether ``word`` is a chord name, in letters or in numbers."""
+    return _reads(chord_word(word))
+
+
 def is_chord_line_word(word: str) -> bool:
-    """Return whether ``word`` can stand on a chord line: a chord, a bar or a repeat mark."""
-    return is_chord(word) or _BAR.fullmatch(word) is not None or _REPEAT.fullmatch(word) is not None
+    """Return whether ``word`` can stand on a chord line: a chord, a bar, a repeat mark or dots."""
+    return (
+        is_chord(word)
+        or _BAR.fullmatch(word) is not None
+        or _REPEAT.fullmatch(word) is not None
+        or is_dots(word)
+    )
 
 
 def _ordinal(number: int) -> str:
@@ -87,8 +116,8 @@ class Spelling:
         """
         try:
             if self.numbers:
-                return format_chord(to_letters(parse_numbers(word), self.key))
-            return format_chord(parse_letters(word))
+                return format_chord(to_letters(parse_numbers(chord_word(word)), self.key))
+            return format_chord(parse_letters(chord_word(word)))
         except ChordError:
             raise SongImportError(
                 f"line {number}: the {_ordinal(position)} item on the chord line is not a chord"
@@ -97,7 +126,7 @@ class Spelling:
     def reads(self, word: str) -> bool:
         """Return whether ``word`` is a chord in this chart's own spelling (letters or numbers)."""
         try:
-            (parse_numbers if self.numbers else parse_letters)(word)
+            (parse_numbers if self.numbers else parse_letters)(chord_word(word))
         except ChordError:
             return False
         return True
@@ -131,7 +160,8 @@ def chord_tokens(line: SourceLine) -> list[Token]:
     """Return the chords, bars and cues of a chord line in order.
 
     A stretch of italic text, spaces inside it included, is one cue; so is a repeat mark
-    (``x2``).
+    (``x2``). A chord is given without a ``^`` inside it or trailing dots (:func:`chord_word`);
+    a word of dots alone is no token.
     """
     text, styles, xs = line.text, line.styles, line.xs
     tokens: list[Token] = []
@@ -160,7 +190,10 @@ def chord_tokens(line: SourceLine) -> list[Token]:
         else:
             while end < len(text) and not text[end].isspace() and not styles[end].italic:
                 end += 1
-            word = text[position:end]
+            word = chord_word(text[position:end])
+            if is_dots(word):
+                position = end
+                continue
             kind: Literal["chord", "bar", "cue"] = "chord"
             if _BAR.fullmatch(word):
                 kind = "bar"
@@ -178,6 +211,17 @@ def chord_tokens(line: SourceLine) -> list[Token]:
             )
         position = end
     return tokens
+
+
+def _note_dots(line: SourceLine, notes: NoteList, where: str) -> None:
+    """Note once a chord line that had dots dropped from it (:func:`chord_word`)."""
+    for found in re.finditer(r"\S+", line.text):
+        word = found.group()
+        if line.styles[found.start()].italic or _TRAILING_DOTS.search(word) is None:
+            continue
+        if is_dots(word) or chord_word(word) != word:
+            notes.left_out(f"{where}: trailing dots were left out")
+            return
 
 
 def _words_and_cue(line: SourceLine) -> tuple[int, Token | None]:
@@ -363,6 +407,8 @@ def pair_line(
     if clean.end_hyphen:
         notes.guessed(f"{where}: the line ends in a hyphen; nothing was joined across it")
     items = chord_tokens(chords) if chords is not None else []
+    if chords is not None:
+        _note_dots(chords, notes, where)
     items.sort(key=lambda token: token.start)
     cues = [*items, *([cue] if cue is not None else [])]
     if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in cues):
@@ -439,6 +485,7 @@ def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, whe
     """
     tokens: list[str] = []
     found = chord_tokens(chords)
+    _note_dots(chords, notes, where)
     if any(_cue_has_brackets(token) for token in found):
         note_parenthesized(notes, where)
     _note_cue_superscript(found, notes, where)

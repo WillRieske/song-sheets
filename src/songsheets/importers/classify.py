@@ -17,9 +17,12 @@ from itertools import pairwise
 
 from songsheets.importers.labels import looks_like_label
 from songsheets.importers.lines import SourceLine
-from songsheets.importers.marks import is_chord, is_chord_line_word
+from songsheets.importers.marks import is_chord, is_chord_line_word, is_dots
 
 _CCLI = re.compile(rf"\s*(?:CCLI\b|{chr(0xA9)}|\(c\))", re.IGNORECASE)
+_NUMBERED = re.compile(
+    rf"\s*(?P<number>[0-9]+)\.\s+(?=[^\W\d_]|[\"'(]|[{chr(0x2018)}{chr(0x201C)}])"
+)
 
 
 class Role(enum.Enum):
@@ -49,7 +52,24 @@ def _all_chord_words(line: SourceLine) -> bool:
     while end < len(line.text) and not line.styles[end].italic:
         end += 1
     words = line.text[shown[0] : end].split()
-    return bool(words) and all(is_chord_line_word(word) for word in words)
+    return (
+        bool(words)
+        and all(is_chord_line_word(word) for word in words)
+        and not all(is_dots(word) for word in words)
+    )
+
+
+def verse_number(line: SourceLine) -> tuple[int, int] | None:
+    """Return a numbered verse line's number and how many characters to cut, else ``None``.
+
+    A numbered verse line is a number, a period and words (``3. Lorem``); the count covers any
+    indent, the number, the period and the spaces after it. A CCLI line that follows a number is
+    not one.
+    """
+    found = _NUMBERED.match(line.text)
+    if found is None or _CCLI.match(line.text, found.end()):
+        return None
+    return int(found["number"]), found.end()
 
 
 def classify(line: SourceLine, *, house: bool) -> Role:

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, parse_numbers
 from songsheets.importers.ccli import CcliLine, read_ccli_line
-from songsheets.importers.classify import Role, classify
+from songsheets.importers.classify import Role, classify, verse_number
 from songsheets.importers.header import (
     HeaderLine,
     authors_in,
@@ -32,12 +32,21 @@ from songsheets.importers.labels import (
     read_label,
     split_cue,
 )
-from songsheets.importers.lines import SourceLine
-from songsheets.importers.marks import Spelling, chord_only_line, chord_tokens, note_text, pair_line
+from songsheets.importers.lines import SourceLine, line_numbers, without_start
+from songsheets.importers.marks import (
+    Spelling,
+    chord_only_line,
+    chord_tokens,
+    is_chord_line_word,
+    note_text,
+    pair_line,
+)
 from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key, source_key
 from songsheets.importers.result import (
     Imported,
     ImportOptions,
+    Note,
+    NoteKind,
     NoteList,
     SongImportError,
     SourceKind,
@@ -51,6 +60,23 @@ from songsheets.importers.result import (
 )
 
 _BY = re.compile(r"\s+by\s+")
+_LOOKS_LIKE_CHORDS = (
+    "looks like a chord line but was read as words; an item on it is not a chord this tool knows"
+)
+
+
+class _Notes(NoteList):
+    """A note list that can merge notes it made earlier into one."""
+
+    def next_slot(self) -> int:
+        """Return where the next note will stand."""
+        return len(self._notes)
+
+    def merge_guesses(self, slots: Sequence[int], text: str) -> None:
+        """Replace the notes at ``slots`` (in order) with one guess, in the first one's place."""
+        for slot in reversed(slots[1:]):
+            del self._notes[slot]
+        self._notes[slots[0]] = Note(NoteKind.GUESSED, text)
 
 
 @dataclass
@@ -282,7 +308,7 @@ class _Body:
     """Reads the body of a chart, line by line, into sections and song-level lines."""
 
     def __init__(
-        self, spelling: Spelling, notes: NoteList, *, house: bool, name_keys: tuple[str, ...] = ()
+        self, spelling: Spelling, notes: _Notes, *, house: bool, name_keys: tuple[str, ...] = ()
     ) -> None:
         """Start with no sections.
 
@@ -301,6 +327,9 @@ class _Body:
         self.cue_seen = False
         self.old_key_section: _Section | None = None
         self.old_key_noted = False
+        self.floating: Line | None = None
+        self.numbers_noted = False
+        self.blocks: list[tuple[_Section, int, int]] = []
 
     def where(self, line: SourceLine) -> str:
         """Return a note's place: the open section's house label, if any, and the file line."""
@@ -409,18 +438,65 @@ class _Body:
 
     def note(self, line: SourceLine) -> None:
         """Keep a note line as a comment, after acting on any key change in it."""
+        self.floating = None
         text = self.take_key_change(note_text(line, self.spelling), line, inside=True)
         if has_brackets(line.text):
             note_parenthesized(self.notes, self.where(line))
             text = text.replace("{", "(").replace("}", ")")
         if text:
-            self.append(Line(kind=LineKind.COMMENT, text=text))
+            comment = Line(kind=LineKind.COMMENT, text=text)
+            self.append(comment)
+            if self.current is None:
+                self.floating = comment
+
+    def start_verse(self, number: int, line: SourceLine, *, note_above: bool) -> None:
+        """Open ``Verse <number>`` at a numbered verse line; the note above it goes in first.
+
+        The note above is kept only when it stands outside any section. The file is told once
+        that numbers were left out of the words.
+        """
+        moved = None
+        if note_above and self.current is None and self.items and self.items[-1] is self.floating:
+            moved = self.items.pop()
+        opened = self.start_section(f"Verse {number}", SectionKind.VERSE)
+        if isinstance(moved, Line):
+            opened.lines.append(moved)
+        if not self.numbers_noted:
+            self.numbers_noted = True
+            self.notes.changed(
+                f"line {line.number}: a numbered line starts its verse; "
+                "the numbers were left out of the words"
+            )
 
     def open_for_words(self, line: SourceLine) -> None:
         """Open a section named ``Verse`` for words that come before any label, and note it."""
         if self.current is None:
+            slot = self.notes.next_slot()
             self.notes.guessed(f"line {line.number}: words outside any section put in a Verse")
-            self.start_section("Verse", SectionKind.VERSE)
+            opened = self.start_section("Verse", SectionKind.VERSE)
+            self.blocks.append((opened, line.number, slot))
+
+    def name_blocks(self) -> None:
+        """Name the unlabeled blocks ``Verse 1``, ``Verse 2``, ... when the chart has no label."""
+        sections = [item for item in self.items if isinstance(item, _Section)]
+        if len(self.blocks) < 2 or len(sections) != len(self.blocks):
+            return
+        for number, (opened, _, _) in enumerate(self.blocks, start=1):
+            opened.label = f"Verse {number}"
+        where = line_numbers([number for _, number, _ in self.blocks])
+        self.notes.merge_guesses(
+            [slot for _, _, slot in self.blocks],
+            f"{where}: words with no label were named Verse 1 to Verse {len(self.blocks)} "
+            "in file order; this is a guess",
+        )
+
+    def looks_like_chords(self, line: SourceLine) -> None:
+        """Note a line of words on a chart read by content that is half or more chord items."""
+        words = line.text.split()
+        if self.house or len(words) < 2 or read_header_line(line.text) is not None:
+            return
+        if 2 * sum(is_chord_line_word(word) for word in words) >= len(words):
+            self.notes.guessed(f"line {line.number}: {_LOOKS_LIKE_CHORDS}")
 
     def append(self, item: Line) -> None:
         """Add a line to the open section, or to the song when no section is open."""
@@ -440,6 +516,7 @@ class _Body:
             self.check_annotations(read, line)
             return
         self.open_for_words(below)
+        self.looks_like_chords(below)
         self.note_old_key(line)
         read = pair_line(line, below, self.spelling, self.notes, self.where(below))
         self.append(read)
@@ -448,6 +525,7 @@ class _Body:
     def lyric(self, line: SourceLine) -> None:
         """Read a lyric line that has no chord line above it."""
         self.open_for_words(line)
+        self.looks_like_chords(line)
         read = pair_line(None, line, self.spelling, self.notes, self.where(line))
         self.append(read)
         self.check_annotations(read, line)
@@ -488,6 +566,26 @@ class _Body:
         )
 
 
+def _starts_verse(
+    lines: Sequence[SourceLine], roles: Sequence[Role], index: int
+) -> tuple[int, int] | None:
+    """Return the number and cut of the line at ``index`` when it starts a numbered verse.
+
+    It does when it is a numbered verse line directly under a chord line, a blank line or a note
+    that is not itself numbered (under a line of words it is words). A chord line over it is
+    handled by the caller, which looks ahead.
+    """
+    found = verse_number(lines[index])
+    if found is None or index == 0:
+        return found
+    above = roles[index - 1]
+    if above in (Role.BLANK, Role.CHORDS):
+        return found
+    if above is Role.NOTE and verse_number(lines[index - 1]) is None:
+        return found
+    return None
+
+
 def read_chart(
     lines: Sequence[SourceLine],
     *,
@@ -505,7 +603,7 @@ def read_chart(
         SongImportError: the chart cannot be read; the message names the line.
 
     """
-    notes = NoteList()
+    notes = _Notes()
     roles = [classify(line, house=house) for line in lines]
     header, start = _read_header(lines, roles, house=house, notes=notes)
     ccli, stop = _ccli(lines, roles, options, notes)
@@ -526,7 +624,17 @@ def read_chart(
         line, role = body_lines[index], body_roles[index]
         below = body_lines[index + 1] if index + 1 < len(body_lines) else None
         below_role = body_roles[index + 1] if below is not None else None
-        if role is Role.BLANK:
+        verse = verse_number(below) if role is Role.CHORDS and below is not None else None
+        starts = _starts_verse(body_lines, body_roles, index)
+        if verse is not None and below is not None:
+            reader.start_verse(verse[0], below, note_above=False)
+            reader.chords(line, without_start(below, verse[1]))
+            index += 1
+        elif starts is not None:
+            above = body_roles[index - 1] if index else None
+            reader.start_verse(starts[0], line, note_above=above is Role.NOTE)
+            reader.lyric(without_start(line, starts[1]))
+        elif role is Role.BLANK:
             reader.current = None
         elif role is Role.LABEL:
             reader.label(line)
@@ -539,6 +647,7 @@ def read_chart(
         elif role is Role.LYRIC:
             reader.lyric(line)
         index += 1
+    reader.name_blocks()
     two_keys = name is not None and name.capo is None and len(name.keys) > 1
     if two_keys and not reader.cue_seen and not numbers:
         notes.left_out("the file name gives two keys but no key change cue was found")

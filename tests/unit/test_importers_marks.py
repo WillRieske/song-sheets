@@ -15,6 +15,7 @@ from songsheets.importers.marks import (
     Spelling,
     chord_only_line,
     chord_tokens,
+    chord_word,
     is_chord,
     is_chord_line_word,
     note_text,
@@ -33,6 +34,7 @@ ITALIC = Style(italic=True)
 BOLD_SUPER = Style(bold=True, superscript=True)
 SUPERSCRIPT_NOTE = "Verse 1, line 1: a superscript in a cue was put on the line"
 DEGREE_SIGN = chr(0xB0)
+ELLIPSIS = chr(0x2026)
 WORDS = ("lorem", "ipsum", "dolor", "sit", "amet", "strength", "come", "day")
 
 
@@ -1318,3 +1320,141 @@ class TestNoteText:
         # Assert
         assert in_letters == "[A] 2 lorem"
         assert in_numbers == "A [A] lorem"
+
+
+class TestChordWord:
+    """Tests of :func:`songsheets.importers.marks.chord_word`."""
+
+    @pytest.mark.parametrize(
+        ("word", "expected"),
+        [
+            ("5^7", "57"),
+            ("6^7/#1", "67/#1"),
+            ("G...", "G"),
+            ("G" + ELLIPSIS, "G"),
+            ("^7", "^7"),
+            ("lorem", "lorem"),
+            ("^one", "^one"),
+            ("lorem...", "lorem..."),
+        ],
+    )
+    def test_when_given_a_word_should_drop_a_caret_or_dots_only_from_a_chord(
+        self, word: str, expected: str
+    ) -> None:
+        """When given a word, chord_word should drop a ^ and dots only when a chord is left.
+
+        Function under test: :func:`songsheets.importers.marks.chord_word`
+        """
+        assert chord_word(word) == expected
+
+    @pytest.mark.parametrize("word", ["5^7", "6^7/#1", "G...", "G" + ELLIPSIS])
+    def test_when_a_word_reads_as_a_chord_should_be_a_chord_and_a_chord_line_word(
+        self, word: str
+    ) -> None:
+        """When chord_word turns a word into a chord, is_chord and is_chord_line_word accept it.
+
+        Function under test: :func:`songsheets.importers.marks.chord_word`
+        """
+        assert is_chord(word)
+        assert is_chord_line_word(word)
+
+    def test_when_given_a_numbers_chord_with_a_caret_should_name_it_without_the_caret(self) -> None:
+        """When a chord is written 5^7, Spelling.name should give the letter chord of 57.
+
+        Function under test: :func:`songsheets.importers.marks.Spelling.name`
+        """
+        assert NUMBERS_IN_G.name("5^7", 1, 1) == NUMBERS_IN_G.name("57", 1, 1)
+        assert NUMBERS_IN_G.reads("5^7")
+
+    def test_when_given_a_chord_with_dots_should_name_it_without_the_dots(self) -> None:
+        """When a chord is written G..., Spelling.name should give G.
+
+        Function under test: :func:`songsheets.importers.marks.Spelling.name`
+        """
+        assert LETTERS.name("G...", 1, 1) == "G"
+
+    def test_when_an_italic_word_starts_with_a_caret_should_stay_a_cue(self) -> None:
+        """When an italic ^one beat stands on a chord line, chord_tokens should keep it a cue.
+
+        Function under test: :func:`songsheets.importers.marks.chord_tokens`
+        """
+        # Arrange
+        line = styled("G  ^one beat", [BOLD] * 3 + [ITALIC] * 9)
+
+        # Act
+        tokens = chord_tokens(line)
+
+        # Assert
+        assert [(t.text, t.kind) for t in tokens] == [("G", "chord"), ("^one beat", "cue")]
+
+    def test_when_chord_tokens_read_dotted_and_caret_chords_should_give_the_chord_text(
+        self,
+    ) -> None:
+        """When a chord line holds G... and 5^7, chord_tokens should give G and 57.
+
+        Function under test: :func:`songsheets.importers.marks.chord_tokens`
+        """
+        # Arrange
+        (line,) = text_lines("G...   5^7")
+
+        # Act
+        tokens = chord_tokens(line)
+
+        # Assert
+        assert [(t.text, t.start, t.kind) for t in tokens] == [
+            ("G", 0, "chord"),
+            ("57", 7, "chord"),
+        ]
+
+
+class TestTrailingDotsNote:
+    """Tests of the note on dots left out of a chord line (:func:`pair_line`, chord-only)."""
+
+    def test_when_two_chords_have_dots_should_note_the_line_once(self) -> None:
+        """When a chord line has two chords with dots, pair_line should note it once.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line, lyric_line = text_lines("G...   C...\nlorem ipsum")
+        notes = NoteList()
+
+        # Act
+        result = pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 2")
+
+        # Assert
+        assert [mark.text for mark in result.chords] == ["G", "C"]
+        assert [note.text for note in notes.all()] == [
+            "Verse 1, line 2: trailing dots were left out"
+        ]
+
+    def test_when_a_chord_only_line_has_dots_should_note_it(self) -> None:
+        """When a chord-only line has a dotted chord, chord_only_line should note it.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        (line,) = text_lines("G   C...")
+        notes = NoteList()
+
+        # Act
+        result = chord_only_line(line, LETTERS, notes, "line 1")
+
+        # Assert
+        assert result == Line(kind=LineKind.CHORDS_ONLY, tokens=("G", "C"))
+        assert [note.text for note in notes.all()] == ["line 1: trailing dots were left out"]
+
+    def test_when_a_chord_line_has_no_dots_should_note_nothing(self) -> None:
+        """When no chord has dots, chord_only_line should add no note.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        (line,) = text_lines("G   C")
+        notes = NoteList()
+
+        # Act
+        chord_only_line(line, LETTERS, notes, "line 1")
+
+        # Assert
+        assert notes.all() == ()

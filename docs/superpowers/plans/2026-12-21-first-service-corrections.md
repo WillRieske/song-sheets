@@ -368,7 +368,7 @@ a chord as moved only when its place changed.
   `find_key_cue(text: str) -> KeyCue | None`; `key_moved(key: str, half_steps: int) -> str`
   (the first of `chords.KEYS` at that pitch).
 
-- [ ] **Step 1: Write the failing tests.** `find_key_cue`: every wording of section 2's
+- [x] **Step 1: Write the failing tests.** `find_key_cue`: every wording of section 2's
   distance paragraph with its half steps (`modulate up a step` 2, `modulate a step` 2, `mod. up one
   step` 2, `Modulate up a half step` 1, `modulate down a whole step` -2, `modulate up 3 half
   steps` 3, `mod up 2 steps` 4); `modulate to A` and `modulate to B\u266d` give a key; `modulate &
@@ -405,7 +405,7 @@ def test_a_numbers_chart_takes_a_distance_cue_as_a_key_change(self) -> None:
   two-keys note, which stays for a chart with no cue at all; a numbers chart rebuilds with the same numbers
   (`compose.numbers_chart`) and prints `modulate up a whole step`.
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement**
+- [x] **Step 2: Run; expect failures. Step 3: Implement**
 
 ```python
 _KEY = r"(?P<key>(?-i:[A-G][#b\u266d\u266f]?m?))(?![\w#\u266d\u266f])"
@@ -426,8 +426,10 @@ _BARE = re.compile(r"\bmodulate\b|\bkey\s+change\b", re.IGNORECASE)
   key. `label` reads its cue before it starts its section, so a label's own cue applies to it.
   Annotations are checked in `chords` and `lyric` after `pair_line`.
 
-- [ ] **Step 4: Run both files plus `test_command_import_run.py`; expect PASS. Step 5: Commit**
+- [x] **Step 4: Run both files plus `test_command_import_run.py`; expect PASS. Step 5: Commit**
   `feat: import reads a key change written as a distance`
+
+> **As built (`cce1114`):** diverged — a cue that lands on the key already in force is not applied and is noted, and the two-keys note now says `no key change cue was found`; reason: found on a real chart, whose source would not build (controller ruling).
 
 ---
 
@@ -1058,3 +1060,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | Task | SHA | Divergence |
 |---|---|---|
 | 1 | `85b5604` | the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files. |
+| 2 | `cce1114` | a cue that lands on the key already in force is not applied and is noted, and the two-keys note now says `no key change cue was found`; reason: found on a real chart, whose source would not build (controller ruling). |

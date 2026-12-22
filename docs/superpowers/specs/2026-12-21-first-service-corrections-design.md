@@ -152,10 +152,13 @@ step, which is how the user's charts use it. Letter case is ignored.
 - **The note when a cue is not applied** reads `left out: line 30: a key change that names no key
   or distance was not applied; add {key: ...} before the section that changes`. The cue stays in
   the source as a comment. `modulate & repeat ...` on a line of its own is such a cue.
+- **A cue that lands on the key already in force** is not applied: the build refuses such a `{key}`. It
+  stays as a comment, with a note.
 - **A cue inside a line of words or chords** (an annotation) is not a place a key can change
   (parent 4.1). It gets the same kind of note, naming the section, and stays an annotation.
 
-The existing note about a file name with two keys and no cue stays for that case only.
+The existing note about a file name with two keys and no cue stays for that case only, and now says
+`no key change cue was found`.
 
 This replaces parent 4.5's rule that a numbers chart's key change is never carried over: a
 distance cue gives everything the source needs. A numbers chart with no cue is unchanged.

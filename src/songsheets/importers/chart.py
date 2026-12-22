@@ -265,22 +265,30 @@ class _Body:
                 "applied; add {key: ...} before the section that changes"
             )
             return text
+        minor = False
         if cue.key is not None:
             try:
                 written = cue.key.replace(chr(0x266D), "b").replace(chr(0x266F), "#")
                 key, minor = major_key(written)
             except ChordError as error:
                 raise SongImportError(f"line {line.number}: {error}") from error
-            if minor:
-                self.notes.changed(f"line {line.number}: key change to {key}, from {cue.key}")
         else:
             assert cue.half_steps is not None  # a cue with no key and no distance returned above
             key = self.distance_key(cue.half_steps, line)
+        if same_key(key, self.pending_key or self.key):
+            self.notes.left_out(
+                f"line {line.number}: a key change to {key}, the key already in force, "
+                "was not applied"
+            )
+            return text
+        if cue.key is not None and minor:
+            self.notes.changed(f"line {line.number}: key change to {key}, from {cue.key}")
         self.pending_key = key
         self.key_changed = True
         if inside and self.current is not None:
             self.old_key_section, self.old_key_noted = self.current, False
-        return (text[: cue.start] + " " + text[cue.end :]).strip(" ;,")
+        before, after = text[: cue.start].strip(" ;,"), text[cue.end :].strip(" ;,")
+        return f"{before} {after}".strip()
 
     def start_section(self, label: str, kind: SectionKind) -> _Section:
         """Open a section, in the pending key when a cue named one, and read on in that key."""
@@ -349,6 +357,7 @@ class _Body:
         if below is None:
             read = chord_only_line(line, self.spelling, self.notes, self.where(line))
             self.append(read)
+            self.note_old_key(line)
             self.check_annotations(read, line)
             return
         self.open_for_words(below)
@@ -372,8 +381,8 @@ class _Body:
             and not self.old_key_noted
         ):
             self.notes.guessed(
-                f"line {line.number}: chords after a key change in the same section are "
-                "read in the old key; the new key starts at the next section"
+                f"line {line.number}: chords after a key change in the same section were "
+                "read in the old key"
             )
             self.old_key_noted = True
 
@@ -453,7 +462,7 @@ def read_chart(
         index += 1
     two_keys = name is not None and name.capo is None and len(name.keys) > 1
     if two_keys and not reader.cue_seen and not numbers:
-        notes.left_out("the file name gives two keys but no 'modulate to' cue was found")
+        notes.left_out("the file name gives two keys but no key change cue was found")
     composer = header.composer
     if composer is None and ccli is not None:
         composer = ccli.composer

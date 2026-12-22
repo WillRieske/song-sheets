@@ -744,7 +744,7 @@ class TestReadChart:
 
         # Assert
         assert notes_of(result) == [
-            (NoteKind.LEFT_OUT, "the file name gives two keys but no 'modulate to' cue was found")
+            (NoteKind.LEFT_OUT, "the file name gives two keys but no key change cue was found")
         ]
 
     def test_a_numbers_chart_does_not_carry_a_key_change(self) -> None:
@@ -1015,6 +1015,189 @@ class TestReadChart:
 
         # Assert
         assert [item.key for item in sections_of(result.song)] == [None, "A", "B"]
+
+    def test_a_chord_only_line_after_a_cue_in_its_section_is_noted(self) -> None:
+        """When a chord-only line follows a distance cue in its section, read_chart should note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), lyric("Lorem"), note("modulate up a step"),
+                chord_line("G"), spacer(),
+                label("Verse 2"), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.GUESSED]
+
+    def test_the_old_key_note_does_not_promise_a_next_section(self) -> None:
+        """When chords follow a cue and no section follows, the notes should not contradict.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), lyric("Lorem"), note("modulate up a step"),
+                chords("Dolor", {0: "G"}), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result) == [
+            (
+                NoteKind.GUESSED,
+                "line 8: chords after a key change in the same section were read in the old key",
+            ),
+            (NoteKind.LEFT_OUT, "a key change to A with no section after it"),
+        ]
+
+    def test_a_cue_in_the_middle_of_a_comment_leaves_one_space(self) -> None:
+        """When a cue stands inside a comment, read_chart should join the two sides with one space.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), lyric("Lorem"),
+                note("lorem, modulate up a step, ipsum"), spacer(),
+                label("Verse 2"), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song).lines[-1] == Line(LineKind.COMMENT, text="lorem ipsum")
+
+    @pytest.mark.parametrize(
+        "cue", ["modulate to G", "modulate up 12 half steps", "modulate to Em"]
+    )
+    def test_a_cue_landing_on_the_key_in_force_is_not_applied(self, cue: str) -> None:
+        """When a cue lands on the key already in force, read_chart should keep it and note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), lyric("Lorem"), spacer(),
+                label("Chorus", cue), chords("Dolor", {0: "G"}), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song, 1).key is None
+        assert section(result.song, 1).lines[0] == Line(LineKind.COMMENT, text=cue)
+        assert notes_of(result) == [
+            (
+                NoteKind.LEFT_OUT,
+                "line 8: a key change to G, the key already in force, was not applied",
+            )
+        ]
+
+    def test_a_cue_in_a_note_between_sections_changes_the_next_section(self) -> None:
+        """When a distance cue is a note between sections, read_chart should change the next one.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), lyric("Lorem"), spacer(),
+                note("modulate down a whole step"), label("Verse 2"), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert section(result.song, 1).key == "F"
+        assert notes_of(result) == []
+
+    def test_two_cues_on_a_numbers_chart_add_up(self) -> None:
+        """When a numbers chart goes up a step twice, read_chart should read each in its key.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), chords("Lorem", {0: "1"}), lyric("Lorem"), spacer(),
+                label("Verse 2", "modulate up a step"), chords("Dolor", {0: "1"}), lyric("Dolor"),
+                spacer(),
+                label("Verse 3", "modulate up a step"), chords("Amet", {0: "1"}), lyric("Amet"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document, "Lorem - #.docx", numbers_key="C")
+
+        # Assert
+        assert [item.key for item in sections_of(result.song)] == [None, "D", "E"]
+        assert section(result.song, 2).lines[0] == lyric_line("Amet", (0, "E"))
+
+    def test_a_bare_cue_with_no_section_after_it_is_noted_once(self) -> None:
+        """When a bare cue ends the chart, read_chart should give only the not-applied note.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Verse 1"), lyric("Lorem"), spacer(), note("key change")), ccli()
+        )
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
+        assert "names no key or distance" in notes_of(result)[0][1]
+
+    def test_a_named_key_on_a_numbers_chart_is_kept_and_noted(self) -> None:
+        """When a numbers chart says ``modulate to E``, read_chart should keep the cue and note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(label("Chorus", "modulate to E"), chords("Dolor", {0: "1"}), lyric("Dolor")),
+            ccli(),
+        )
+
+        # Act
+        result = imported(document, "Lorem - #.docx", numbers_key="G")
+
+        # Assert
+        assert section(result.song).key is None
+        assert section(result.song).lines[0] == Line(LineKind.COMMENT, text="modulate to E")
+        assert notes_of(result) == [
+            (
+                NoteKind.LEFT_OUT,
+                "line 5: the key change on a numbers chart is not carried into the source",
+            )
+        ]
 
     @pytest.mark.usefixtures("lorem_license")
     def test_a_numbers_chart_with_a_distance_cue_builds_again_with_the_same_numbers(self) -> None:

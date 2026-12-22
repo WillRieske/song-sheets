@@ -48,6 +48,22 @@ class TestCcliLine:
                 f"{COPYRIGHT_SIGN} 0000 Lorem Ipsum Publishing CCLI License # {LICENSE}",
                 id="copyright only",
             ),
+            pytest.param(
+                ["{copyright: Lorem/Ipsum: Public Domain}"],
+                f"{COPYRIGHT_SIGN} Lorem/Ipsum: Public Domain",
+                id="public domain: no license",
+            ),
+            pytest.param(
+                ["{meta: ccli 0000000}", "{copyright: Lorem/Ipsum: Public Domain}"],
+                f"CCLI Song # 0000000 {COPYRIGHT_SIGN} Lorem/Ipsum: Public Domain "
+                f"CCLI License # {LICENSE}",
+                id="public domain with a number keeps the license",
+            ),
+            pytest.param(
+                ["{copyright: Lorem: Public Domain Ipsum: 0000 Dolor}"],
+                f"{COPYRIGHT_SIGN} Lorem: Public Domain Ipsum: 0000 Dolor CCLI License # {LICENSE}",
+                id="half in the public domain keeps the license",
+            ),
             pytest.param([], None, id="neither: no line"),
             pytest.param(["{copyright: }"], None, id="blank copyright: no line"),
             pytest.param(
@@ -198,6 +214,23 @@ class TestCcliLine:
         # Act & Assert
         with pytest.raises(ComposeError, match=CCLI_LICENSE_ENV):
             ccli_line(song)
+
+    def test_a_public_domain_line_needs_no_license_set(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a public domain song has no number, ccli_line should not read the license.
+
+        Function under test: :func:`songsheets.compose.header.ccli_line`
+        """
+        # Arrange
+        monkeypatch.delenv(CCLI_LICENSE_ENV)
+        song = song_of("{copyright: Lorem/Ipsum: Public Domain}")
+
+        # Act
+        line = ccli_line(song)
+
+        # Assert
+        assert line == f"{COPYRIGHT_SIGN} Lorem/Ipsum: Public Domain"
 
 
 class TestMissingNotes:

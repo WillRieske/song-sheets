@@ -214,7 +214,7 @@ How each part of the house format is written:
 |---|---|
 | Title | `{title}` |
 | Authors line | `{composer: A, B}`, one directive, comma-separated, printed as written |
-| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`, exactly as `CCLI Song # <ccli> © <copyright as written> CCLI License # <license>` (rules document 1.5), except that a leading `©` or `(c)` in the copyright is not printed twice, a `{year: YYYY}` the text lacks is put before it, and a whole pasted CCLI line in `{copyright}` is read apart (section 4.4, "The CCLI line of every song"). With only one of the CCLI number and the copyright in the source, the line prints the part that is there and leaves the other out (`CCLI Song # <ccli> CCLI License # <license>`, or `© <copyright> CCLI License # <license>`); with neither, the whole CCLI line is left out. A public-domain song has no CCLI number, so its line is the second form with the credit as its copyright (`© <label>: Public Domain CCLI License # <license>`, rules document 1.5 item 5); `sheets check` accepts it as the last line (rule 6.6). A missing road map or tempo is left out the same way. Nothing is printed in their place. The build's output names each thing left out, and the skill tells the user in chat (decision D10). Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. `{copyright}` holds no `©` sign: import removes it and the build adds it. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of the 652 `.docx` files in the Songs folder, counted in the 2026-12-05 review) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
+| CCLI line | `{meta: ccli N}`, `{copyright}`; the line is assembled from these and the license number in `profile`, exactly as `CCLI Song # <ccli> © <copyright as written> CCLI License # <license>` (rules document 1.5), except that a leading `©` or `(c)` in the copyright is not printed twice, a `{year: YYYY}` the text lacks is put before it, and a whole pasted CCLI line in `{copyright}` is read apart (section 4.4, "The CCLI line of every song"). With only one of the CCLI number and the copyright in the source, the line prints the part that is there and leaves the other out (`CCLI Song # <ccli> CCLI License # <license>`, or `© <copyright> CCLI License # <license>`); with neither, the whole CCLI line is left out. A public-domain song with no CCLI number needs no license, so its line is the credit alone (`© <label>: Public Domain`, rules document 1.5 item 5; decision D29); `sheets check` accepts it as the last line (rule 6.6), with or without the license number older charts have. A missing road map or tempo is left out the same way. Nothing is printed in their place. The build's output names each thing left out, and the skill tells the user in chat (decision D10). Import reads the shapes the catalog really has: `CCLI License # N`, `CCLI License: #N` and `CCLI License No. N` for the license; `CCLI Song # N` followed by the copyright, with authors sometimes in the same line (`w. by ...`, or after a colon), which go to `{composer}`. `{copyright}` holds no `©` sign: import removes it and the build adds it. A line it cannot split is left out of the source whole and reported as "CCLI line not read"; a chart with no CCLI line (107 of the 652 `.docx` files in the Songs folder, counted in the 2026-12-05 review) is reported the same way. In a combined file, chords or lyrics, the line stops before `CCLI License #`, and the number is printed once in the page footer (rules document 1.5). The source never holds a license number: import drops it, and reports one that differs from `profile` (the 2026-11-22 Dolor Sit Amet lyrics sheet shows `#99999`, not the `00000` on every other song) |
 | Mode | `{meta: mode minor}` marks a song in a minor mode; the short form `{mode: minor}` is read the same way, and `write` writes the long form. `{key}` stays the relative major. A service line that gives the song a major key stops the run and names the two minor keys it may mean (2026-12-18 service spec, section 2). |
 | Hymnal number | `{meta: hymnal CODE n}`, one line per hymnal the song is in (`CODE` is the hymnal's short code, compared without regard to capital letters); read only when that hymnal is chosen (section 4.4). `sheets meta --hymnal "TWC 77"` sets it: it changes the line of that hymnal, or adds one after the other header lines, and keeps the lines of other hymnals |
 | Road map | `{x_roadmap}` (no standard directive exists). It also sets the order of the slide lyrics sheet (below) |
@@ -1301,7 +1301,7 @@ Renderers, from this session's experience:
 
 ## 9. Decisions
 
-All 28 are decided (approved by the user on 2026-12-05). Each keeps its table of options and
+All 29 are decided (D1 to D28 approved by the user on 2026-12-05, D29 on 2026-12-16). Each keeps its table of options and
 what each one leads to, as the record of what was chosen and why. A second review on
 2026-12-06 raised further questions; their answers are in the table at the end of this
 section, and where one changes a decision below, that decision says so.
@@ -1665,6 +1665,13 @@ document's item 5 was changed to match on 2026-12-05.
 | **A. One space inside such a run; change the rules document's 2.3 item 5 to say so (chosen)** | Matches what was built and liked. A rules document edit (section 13). |
 | B. Two spaces, as the rules document says now | No rules change. Runs after the last word get wider and more lines need splitting in large print. |
 
+### D29. The last line of a public domain song with no CCLI song number (decided 2026-12-16: B)
+
+| Option | What it leads to |
+|---|---|
+| A. Keep the license number after the credit | Every sheet's last line ends the same way, but a song that needs no license prints one. |
+| **B. The credit alone** | The line says only what is true of the song. Older charts keep the license number until they are built again. Design: `2026-12-16-public-domain-ccli-line-design.md`. |
+
 ### Decisions of 2026-12-06 (second review)
 
 A second review of this spec left questions that needed the user. They were settled in
@@ -1700,7 +1707,7 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 | 24 | Goal 7's wording | By Claude: the catalog report and `check --against` list moved chords, not "the build". |
 | 25 | Word as a second opinion (decision D4) | By Claude: Word is listed as optional in section 10; no command needs it. |
 | 26 | A source with no `{key}` | By Claude: `{key}` is optional in a words-only source; a chart build from one stops and says "no chords". |
-| 27 | A CCLI number with no copyright, or the reverse | By Claude: the CCLI line prints the parts present, and the build reports the missing part. |
+| 27 | A CCLI number with no copyright, or the reverse | By Claude: the CCLI line prints the parts present, and the build reports the missing part. A public domain song with no number is the exception: nothing is missing (D29). |
 | 28 | Where variant notes go in a file name | By Claude: in one pair of parentheses after the key, `#` or `lyrics`, in the order arrangement, skipped sections, large print. |
 | 29 | Two files saved at the same time | By Claude: name order decides. |
 | 30 | Letter case in a song name | By Claude: song lookup ignores it. |
@@ -2022,6 +2029,7 @@ All at 12 pt.
 | A source with no road map, built as a slide lyrics sheet | each section that has words, once, in the order written; reported |
 | A words-only source with no `{key}` (imported from a lyrics sheet): `build --lyrics`; `build --key G`; `build --numbers` | the lyrics sheet is built; each chart build stops and says the source has no chords; nothing is written for it |
 | A source with a CCLI number and no `{copyright}`; with `{copyright}` and no CCLI number; with neither | `CCLI Song # 0000000 CCLI License # <profile number>`; `© 0000 Lorem Ipsum Publishing CCLI License # <profile number>`; no CCLI line. The build's output names the missing part each time |
+| A source with `{copyright: Lorem/Ipsum: Public Domain}` and no CCLI number; the same with a number | `© Lorem/Ipsum: Public Domain`, with no note; `CCLI Song # 0000000 © Lorem/Ipsum: Public Domain CCLI License # <profile number>` |
 | A key-change source with `Chorus` written twice (G, then A) with the same words, and road map `V1-C-V2-C` | the chorus's words once, then `(Chorus)`; the second writing adds no slide; the congregation sheet prints the chorus once |
 | A source with two `Chorus` sections whose words differ in one line | `build --lyrics` and `build --congregation` stop, name the label, and say to label the second `Chorus 2`; no lyrics sheet is written; charts still build |
 | That key-change source, `build --lyrics --skip Chorus`; and `--skip Chorus,Chorus#2` | the first still prints the chorus's words and `(Chorus)`, since one copy is left; the second prints no chorus and no error about the `C` tokens |
@@ -2384,6 +2392,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 3A item 11 (combined lyrics file) | Nothing on layout | 11a: a song printed in full starts at the top of a column; 11b: when no page can be saved, a blank line before each reading heading and hymn title spreads the page; 11c: no slide-only notes | user rule, 2026-12-09 (done) |
 | 2.5 item 3, and 4 | Ordinal endings in a cue are superscript bold italic | On the line in a regular chart (12 pt); superscript bold italic in a large print chart (14 pt), with a section 4 row for it | 2026-12-08; made 2026-12-08 |
 | 2.3 opening paragraph | A section is a label line followed by chord and lyric lines | Every lyric line belongs to a section, so a chart's first lyric line comes after a label; an older chart that starts with words is imported with them in a `Verse` section, flagged | 2026-12-08; made 2026-12-08 |
+| 1.5 (new item 5), and 6 item 6 | Every sheet ends with a line starting `CCLI` | A public domain song with no CCLI song number ends with its credit alone, `© <label>: Public Domain` | D29; made 2026-12-17 and 2026-12-22 |
 
 ## 14. Resume state and next steps
 

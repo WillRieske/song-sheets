@@ -198,7 +198,7 @@ date at 14 pt (rules document 2.6).
 
 | Path | What it is |
 |---|---|
-| `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D28) and the build order |
+| `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D29) and the build order |
 | `docs/superpowers/plans/` | One plan per piece of the build order; finished plans are in `Implemented/` |
 | `src/songsheets/` | The library |
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |

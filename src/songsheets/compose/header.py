@@ -79,7 +79,8 @@ def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
 
     ``CCLI Song # <ccli> © <copyright> CCLI License # <license>``, with only the parts the
     source has (spec section 4.1). ``with_license=False`` stops before ``CCLI License #``, as a
-    combined file prints it (rules 1.5, item 4). A copyright that already holds a whole CCLI
+    combined file prints it (rules 1.5, item 4), and so does a public domain song with no CCLI
+    number, which needs no license (rules 1.5, item 5). A copyright that already holds a whole CCLI
     line, or a sign, or has its year in a ``{year}`` directive, is printed once and in order
     (see :func:`_ccli_parts`).
 
@@ -98,7 +99,8 @@ def ccli_line(song: Song, *, with_license: bool = True) -> str | None:
         parts.append(f"{_COPYRIGHT_SIGN} {copyright_text}")
     if not parts:
         return None
-    if with_license:
+    needs_license = ccli is not None or not is_public_domain(copyright_text or "")
+    if with_license and needs_license:
         try:
             parts.append(f"CCLI License # {ccli_license()}")
         except ValueError as error:

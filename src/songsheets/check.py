@@ -747,20 +747,36 @@ class _Tallies:
         return [tally.finding() for tally in self._by_message.values()]
 
 
-# A public-domain song's credit: the copyright sign, an optional label such as
-# ``Words/Music:``, then ``Public Domain`` (rules 1.5 item 5).
-_PUBLIC_DOMAIN_WORDS = r"(?:[^\W\d]+(?:(?:\s*[/&]\s*|\s+)[^\W\d]+)*:\s*)?public domain\b"
-_PUBLIC_DOMAIN_CREDIT = re.compile(r"\N{COPYRIGHT SIGN}\s*" + _PUBLIC_DOMAIN_WORDS, re.IGNORECASE)
-_PUBLIC_DOMAIN_TEXT = re.compile(_PUBLIC_DOMAIN_WORDS, re.IGNORECASE)
+# A public-domain credit: an optional label such as ``Words/Music:``, then ``Public Domain``
+# (rules 1.5 item 5), with a ``;``, ``,`` or ``.`` after it. A text may hold several.
+_PUBLIC_DOMAIN_CREDIT = (
+    r"(?>(?:[^\W\d]+(?:(?:\s*[/&]\s*|\s+)[^\W\d]+)*:\s*)?public domain\b\s*[;,.]?\s*)"
+)
+_PUBLIC_DOMAIN_TEXT = re.compile(rf"(?:{_PUBLIC_DOMAIN_CREDIT})+", re.IGNORECASE)
+_PUBLIC_DOMAIN_LINE = re.compile(
+    rf"\N{{COPYRIGHT SIGN}}\s*(?:{_PUBLIC_DOMAIN_CREDIT})+"
+    r"(?:(?:[|\-\u2013\u2014]\s*)?CCLI\s+License\b.*)?",
+    re.IGNORECASE,
+)
 
 
 def is_public_domain(copyright: str) -> bool:
-    """Whether a copyright text is a public domain credit, without its copyright sign.
+    """Whether a copyright text, without its copyright sign, is wholly in the public domain.
 
-    An optional label such as ``Words/Music:``, then ``Public Domain``; the same credit
-    :func:`_is_ccli` accepts after the sign (rules 1.5 item 5).
+    It is one or more credits and nothing else: an optional label such as ``Words/Music:``,
+    then ``Public Domain`` (rules 1.5 item 5). A song with only its words or only its music
+    in the public domain is not: it still needs the license.
     """
-    return _PUBLIC_DOMAIN_TEXT.match(copyright.strip()) is not None
+    return _PUBLIC_DOMAIN_TEXT.fullmatch(copyright.strip()) is not None
+
+
+def is_public_domain_line(text: str) -> bool:
+    """Whether a line is the last line of a public-domain song with no CCLI song number.
+
+    It is the copyright sign, then a copyright :func:`is_public_domain` accepts. A chart made
+    before 2026-12-22 also has the license number after it (spec D29).
+    """
+    return _PUBLIC_DOMAIN_LINE.fullmatch(text.strip()) is not None
 
 
 _NOT_THE_CCLI_LINE = "the last line with text is neither a CCLI line nor a public-domain credit"
@@ -769,11 +785,11 @@ _NOT_THE_CCLI_LINE = "the last line with text is neither a CCLI line nor a publi
 def _is_ccli(line: Line) -> bool:
     """Whether a line is the CCLI line, or a public-domain song's credit line in its place.
 
-    A public-domain song has no CCLI song number, so its last line is its credit instead: the
-    copyright sign, an optional label, then ``Public Domain`` (rules 1.5 item 5).
+    A public-domain song with no CCLI song number ends with its credit instead (rules 1.5
+    item 5; :func:`is_public_domain_line`).
     """
     text = _text_of(line).lstrip()
-    return text.startswith("CCLI") or _PUBLIC_DOMAIN_CREDIT.match(text) is not None
+    return text.startswith("CCLI") or is_public_domain_line(text)
 
 
 _ORDINAL_ON_THE_LINE = re.compile(r"[0-9](?:st|nd|rd|th)\b")

@@ -62,7 +62,7 @@ file is the same, it is left alone. When it differs, the run prints how and prop
 ```text
 sheets build <song> [--arrangement <name>] [--key G | --key G,A] [--numbers] [--lyrics]
                     [--congregation] [--large-print] [--skip <names>] [--as <file name>]
-                    [--overwrite]
+                    [--no-key-change] [--repeat-chorus] [--out <folder>] [--overwrite]
 ```
 
 ### Order of checks
@@ -75,8 +75,7 @@ The run stops at the first of these that fails, prints its message to standard e
    `--skip` drops empty parts the same way); `--key`
    with three or more keys (`--key G,A,B: give one key, or two for a song that changes
    key`); `--as` with more than one sheet asked for, or with none (`--as: names one sheet;
-   ask for exactly one`); `--overwrite` together with `--as` (`--as never replaces a file;
-   leave out --overwrite`).
+   ask for exactly one`). `--overwrite` together with `--as` is allowed (see `--as` below).
 2. `profile.songs_root()` (`ValueError`: the variable not set, not a full path, not a
    folder). No second reader is added.
 3. `service.songs.find_song_folder(root, song)` and `song_source(folder, arrangement)`
@@ -124,7 +123,20 @@ The run stops at the first of these that fails, prints its message to standard e
   a name with a folder, a name not ending in `.docx`, and a name that exists are refused.
   Only the `--as` target is judged: a lock file beside it stops the run (`files.find_lock`);
   the usual target is never read, so `--as` works beside a chart that cannot be compared
-  (section 2). Every refusal names the option.
+  (section 2). Every refusal names the option. Since 2026-12-21 a name that exists is not
+  refused when `--overwrite` is given and the file is one `build --as` wrote earlier and nobody
+  has edited since: `build --as` records each file it writes in `_backups/written.json`, and
+  such a file is judged, backed up and replaced like any sheet. A file edited since, or not
+  written by the tool, is refused, and the message says which. Without `--overwrite` a name
+  that exists is refused as before.
+- **`--no-key-change`** builds the charts from the song written in its first key throughout:
+  no later `{key}`, no cue, one column. It is refused with two keys and on a source with no key
+  change, whatever sheets are asked for. Lyrics sheets are the same with it as without.
+- **`--repeat-chorus`** prints a section of the chorus kind each time the road map comes to it
+  and every other section once, in the charts only. It is refused on a source with no road map,
+  or that changes key unless `--no-key-change` is given too.
+- **`--out <folder>`** writes the sheets in that existing folder, outside the Songs folder,
+  instead of beside the source, for a trial.
 - **`--overwrite`** replaces a target that differs from the new build, after a dated backup
   (section 3).
 
@@ -168,7 +180,8 @@ The keys in a keyed chart's name are the keys the chart is built in: `--key G,A`
 `G,A`; `--key G` on a source in D then E gives `G,A` (`compose.chart_keys`, new).
 
 Variant notes go in one pair of parentheses, separated by commas, in the order congregation
-sheet, arrangement, skipped sections: `- G (blues, no bridge).docx`,
+sheet, arrangement, `no key change`, `chorus repeated`, skipped sections (the two notes in the
+middle are a chart's only; a lyrics sheet never carries them): `- G (blues, no bridge).docx`,
 `- lyrics (congregation sheet, blues, no bridge).docx`. A skipped section's note is "no",
 a space and its name in lower case with `#` read as a space: `Bridge` gives `no bridge`,
 `Chorus#2` gives `no chorus 2`. The arrangement's note is its `{x_arrangement}` value as

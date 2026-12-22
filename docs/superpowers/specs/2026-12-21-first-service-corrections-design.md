@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 
-**Status:** plan written (`2026-12-21-first-service-corrections.md`)
+**Status:** implemented 2026-12-21 via `2026-12-21-first-service-corrections.md`
 
 **Parent specs:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.1, 4.3, 4.4, 4.5, 5,
 7.2, 11, 12, 14), `2026-12-20-sheets-build-design.md` and `2026-12-21-sheets-import-design.md`.
@@ -268,9 +268,10 @@ The source writes the rest of the verse as a second section with the same label 
 ```
 
 A section is **the rest of the section before it** when it comes straight after it with nothing but a
-`{key}` between them, is of the same kind and has the same label (not none), changes the key, holds
-words as they both must, and has no line of words in common with it or with an earlier part of the
-same verse. An interlude of chords alone played again in the new key is therefore never joined.
+`{key}` between them, is of the same kind and has the same label (not none), changes the key, both hold
+words, and has no line of words in common with it or with an earlier part of the
+same verse. An interlude of chords alone played again in the new key is therefore never joined. A chord line whose only words are a repeat count (`[C] | [G] x2`) holds no
+words, so it prints nothing on the lyrics sheets.
 (A last chorus written again in a new key with a changed line shares its other lines, so it is not
 one; it stops the lyrics sheets as today.)
 
@@ -366,6 +367,7 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
 | Parent 4.1, "A first line holding road map" row | Authors with the tempo; starred tokens |
 | Parent 4.1, token table and label rows | Mixed starred tokens; a starred token with no starred section; an italic `*` in a label |
 | Parent 4.1, hymnal row | `sheets meta --hymnal` sets it |
+| Parent 4.1, "Key change" row, and the lyrics rules | A verse that changes key half way (S8); a chord line of a repeat count alone prints nothing on lyrics sheets |
 | Parent 4.1, `--skip Bridge` bullet | The doubled-token note |
 | Parent 4.3, `import`, `build`, `meta` rows | The new options; `--as` with `--overwrite` |
 | Parent 4.4, song and item tables | `no-key-change`, `repeat-chorus`, `not-in-lyrics` |

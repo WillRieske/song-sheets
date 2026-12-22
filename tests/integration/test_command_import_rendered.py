@@ -174,14 +174,25 @@ class TestToolkitBuiltChartsComeBack:
         # Assert
         comparison = trip.comparison
         assert comparison is not None
-        corrected = {
-            (place, name) for place, name in LEFT_OUT["numbers" if numbers else "keyed"]
-        } - {("line 17 (Aliqua enim)", "6m")}
-        moved = {(move.place, move.name) for move in comparison.moved}
-        assert corrected <= moved
+        # The 6m of line 17 is taken out: only the hand-made numbers sample moves it, where its
+        # chord stands over a word's last letter; a toolkit-built chart has it on a syllable.
+        corrected = set(LEFT_OUT["numbers" if numbers else "keyed"]) - {
+            ("line 17 (Aliqua enim)", "6m")
+        }
+        moved = [(move.place, move.name) for move in comparison.moved]
+        assert corrected <= set(moved)
         assert {place for place, _ in moved} == set(SAMPLE_MOVES)
-        others = [move for move in comparison.moved if (move.place, move.name) not in corrected]
-        assert all(abs(move.millipoints) <= ALLOWANCE for move in others)
+        # The builder spaces a chord from the one before it, so a mark after a corrected chord
+        # on its line may follow it by under 0.8 pt. A mark before one has nothing moved ahead
+        # of it: it is exact, so it is not listed at all.
+        first: dict[str, int] = {}
+        for number, mark in enumerate(moved):
+            if mark in corrected:
+                first.setdefault(mark[0], number)
+        for number, move in enumerate(comparison.moved):
+            assert number >= first[move.place]
+            if (move.place, move.name) not in corrected:
+                assert abs(move.millipoints) <= ALLOWANCE
         assert comparison.lines_added == ()
         assert comparison.lines_removed == ()
         assert comparison.lines_changed == ()

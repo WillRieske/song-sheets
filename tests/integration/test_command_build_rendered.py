@@ -14,10 +14,10 @@ from songsheets.chordpro import LineKind, Section, Song
 from songsheets.commands.build import Request, run_build
 from songsheets.commands.drawings import Drawings
 from songsheets.compare import RowKind, chart_rows
-from songsheets.docx_io import Document, from_bytes, to_bytes
+from songsheets.docx_io import Document, from_bytes, read_docx, to_bytes
 from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV
 from songsheets.render import LibreOfficeProfile, Page, characters, convert, libreoffice_profile
-from tests.build_tree import SONG
+from tests.build_tree import SONG, songs_with_sample
 from tests.compare_helpers import last_chord_moved
 from tests.compose_helpers import LICENSE
 from tests.docx_helpers import FIXTURES
@@ -145,7 +145,10 @@ def letters_of(text: str) -> str:
 
 
 def own_syllable_misses(
-    song: Song, document: Document, pages: tuple[Page, ...]
+    song: Song,
+    document: Document,
+    pages: tuple[Page, ...],
+    names: list[str] | None = None,
 ) -> tuple[list[tuple[str, str, int, int]], int]:
     """Return each chord drawn more than ``ALLOWANCE`` from its own syllable, and the count.
 
@@ -158,7 +161,8 @@ def own_syllable_misses(
 
     Source side: the line's trailing ``|`` and spaces are dropped first, as ``compose`` does,
     so a chord after the last word is not counted, and annotation marks are left out. Drawn
-    side: ``|``, repeat counts and ``word n`` marks are left out. A cue over the words
+    side: ``|``, repeat counts and ``word n`` marks are left out. When ``names`` is a list, the
+    drawn name of every chord compared is appended to it, in order. A cue over the words
     (``[*cresc.]`` inside a lyric) would be counted on the drawn side only and fail the count
     of a row, not pass silently; none of the tested sources has one.
     """
@@ -197,6 +201,8 @@ def own_syllable_misses(
         found = f"{row.place}: {len(marks)} chords drawn, {len(wanted)} in the source"
         assert len(marks) == len(wanted), found
         compared += len(wanted)
+        if names is not None:
+            names.extend(mark.name for mark in marks)
         for number, ((name, letter), mark) in enumerate(zip(wanted, marks, strict=True)):
             off = mark.left - row.letters[letter]
             if abs(off) > ALLOWANCE:
@@ -274,58 +280,131 @@ class TestOwnSyllable:
         assert compared == EXPECTED_COMPARED
 
 
+ONE_KEY = KEY_CHANGE.replace("[G]Lorem ipsum dolor [C]sit amet", "[G]Lorem [C]ipsum dolor sit")
+"""``KEY_CHANGE`` with its first chord line shortened. A chord after two spaces is drawn 0.84 to
+0.92 pt from its syllable in a chart in A, as in any other (see ``TestArrangedCharts``)."""
+
+ONE_KEY_NAMES = [
+    *("A", "D", "E", "A"),
+    *("D", "E", "F#m", "D", "E", "A"),
+    *("D", "E", "F#m", "D", "E", "A"),
+]
+"""The chords of ``ONE_KEY`` drawn in A, whole song: the choruses that are written in G and
+in A are all in A."""
+
+REPEAT_NAMES = [
+    *("G", "C", "D", "G"),
+    *("C", "D", "Em", "C", "D", "G"),
+    *("G", "C", "D", "G"),
+    *("G", "C", "D", "G"),
+    *("C", "D", "Em", "C", "D", "G"),
+]
+"""The chords of ``REPEAT_CHORUS`` as the road map ``V1-C-V2-V3-C`` prints it: the chorus
+twice."""
+
+
+def build_chart(
+    tmp_path: Path,
+    source: str,
+    *,
+    keys: tuple[str, ...],
+    no_key_change: bool = False,
+    repeat_chorus: bool = False,
+) -> tuple[Path, list[str]]:
+    """Build one keyed chart of ``source`` with ``run_build`` and its real options.
+
+    Returns the chart written and the lines printed. The song is a Lorem folder under
+    ``tmp_path``; the chart is the one new Word file in it.
+    """
+    songs = songs_with_sample(tmp_path)
+    folder = songs / SONG
+    (folder / f"{SONG}.cho").write_text(source, encoding="utf-8")
+    before = set(folder.glob("*.docx"))
+    said: list[str] = []
+    drawings = Drawings()
+    try:
+        code = run_build(
+            Request(song=SONG, keys=keys, no_key_change=no_key_change, repeat_chorus=repeat_chorus),
+            songs,
+            echo=said.append,
+            draw=lambda path: drawings.draw(path).pages,
+        )
+    finally:
+        drawings.close()
+    assert code == 0, said
+    (chart,) = set(folder.glob("*.docx")) - before
+    return chart, said
+
+
 class TestArrangedCharts:
-    """Charts of an arranged song (``--no-key-change``, ``--repeat-chorus``), as drawn."""
+    """Charts built with ``--no-key-change`` and ``--repeat-chorus``, as LibreOffice draws them.
+
+    ``run_build`` gets the real options, so the wiring from the option to the chart is drawn.
+    A chord after two spaces in a chart in A (a plain chart too, on ``main``) is drawn about
+    0.9 pt from its syllable: LibreOffice draws a space narrower than the metrics, the cause
+    recorded for ``DRAWN_MISSES``. Checked 2026-12-21: the code of ``main`` draws the same 0.92 pt
+    miss for a plain one-key chart of ``[G]Lorem ipsum dolor [C]sit amet`` built in A, so it is
+    not new. The sources here keep a chord within one space of the line's
+    start or of the one before it, so that known miss does not hide a new one.
+    """
 
     def test_a_chart_in_one_key(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
-        """When a key change is built in one key, the chart should pass check, one column.
+        """When a key change is built in one key, every chord should be in A, on its syllable.
 
-        Function under test: :func:`songsheets.compose.one_key_for_chart`
+        Asserted: the build prints no note, the chart passes ``check``, it is one page, and
+        its chords are, in order, the names of the whole song in A (the part written in A
+        and the part written in G alike), each within 0.8 pt of its syllable.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
 
         Rule under test: design of 2026-12-21, section 5, "One key throughout".
         """
         # Arrange
-        song = chordpro.read(
-            KEY_CHANGE.replace("[G]Lorem ipsum dolor [C]sit amet", "[G]Lorem [C]ipsum dolor sit")
-        )
-        one = compose.one_key_for_chart(song, ())
-        built = compose.keyed_chart(one.song, ("A",))
-        path = tmp_path / "Lorem Mutatio - A (no key change).docx"
-        path.write_bytes(to_bytes(built.document))
+        chart, said = build_chart(tmp_path, ONE_KEY, keys=("A",), no_key_change=True)
+        song = compose.one_key_for_chart(chordpro.read(ONE_KEY), ()).song
+        names: list[str] = []
 
         # Act
-        document, pages = draw_document(built.document, tmp_path, shared)
-        misses, compared = own_syllable_misses(one.song, document, pages)
+        document, pages = draw_document(read_docx(chart), tmp_path, shared)
+        misses, compared = own_syllable_misses(song, document, pages, names)
 
         # Assert
-        assert built.notes == ()
-        assert check_file(path).findings == ()
+        assert chart.name.endswith("(no key change).docx")
+        assert said == [f"{SONG}/", f"  {chart.name}: written"]
+        assert check_file(chart).findings == ()
         assert len(pages) == 1
+        assert names == ONE_KEY_NAMES
         assert misses == []
         assert compared == EXPECTED_COMPARED
 
     def test_a_chart_with_the_chorus_repeated(
         self, tmp_path: Path, shared: LibreOfficeProfile
     ) -> None:
-        """When the chorus is repeated, the chart should pass check and sit on its syllables.
+        """When the chorus is repeated, the chart should print it twice, on its syllables.
 
-        Function under test: :func:`songsheets.compose.repeated_for_chart`
+        Asserted: the chart passes ``check``, and its chords are, in order, those of the road
+        map ``V1-C-V2-V3-C`` (the chorus printed at both its turns), each within 0.8 pt of
+        its syllable.
 
-        Rule under test: design of 2026-12-21, section 5, "The chorus after every verse".
+        Function under test: :func:`songsheets.commands.build.run_build`
+
+        Rule under test: design of 2026-12-21, section 5, "The chorus each time the road map
+        comes to it".
         """
         # Arrange
-        arranged = compose.repeated_for_chart(chordpro.read(REPEAT_CHORUS))
-        built = compose.keyed_chart(arranged.song, ("G",))
-        path = tmp_path / "Lorem Repetitio - G (chorus repeated).docx"
-        path.write_bytes(to_bytes(built.document))
+        chart, said = build_chart(tmp_path, REPEAT_CHORUS, keys=("G",), repeat_chorus=True)
+        song = compose.repeated_for_chart(chordpro.read(REPEAT_CHORUS)).song
+        names: list[str] = []
 
         # Act
-        document, pages = draw_document(built.document, tmp_path, shared)
-        misses, compared = own_syllable_misses(arranged.song, document, pages)
+        document, pages = draw_document(read_docx(chart), tmp_path, shared)
+        misses, compared = own_syllable_misses(song, document, pages, names)
 
         # Assert
-        assert built.notes == ()
-        assert check_file(path).findings == ()
+        assert chart.name.endswith("(chorus repeated).docx")
+        assert said == [f"{SONG}/", f"  {chart.name}: written"]
+        assert check_file(chart).findings == ()
+        assert names == REPEAT_NAMES
         assert misses == []
         assert compared == EXPECTED_REPEAT_COMPARED
 

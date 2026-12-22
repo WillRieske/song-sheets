@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, format_chord, parse_letters, transpose
 from songsheets.compose.chart import source_keys, words_after, words_between
+from songsheets.compose.header import missing_notes
 from songsheets.compose.model import ComposeError
 from songsheets.compose.roadmap import Resolver, doubled_note, kept_roadmap, parse_roadmap
 from songsheets.compose.sections import (
@@ -129,12 +130,16 @@ def joined_for_lyrics(song: Song, skipped: frozenset[int]) -> tuple[Song, frozen
     return _join(song, rest_of(song), skipped)
 
 
-def join_notes(song: Song, skipped: frozenset[int] = frozenset()) -> tuple[str, ...]:
+def join_notes(
+    song: Song, skipped: frozenset[int] = frozenset(), sheet: str = ""
+) -> tuple[str, ...]:
     """Return one note for each verse of ``song`` that a join prints as one section.
 
     ``skipped`` holds positions of the song as written. A verse that is skipped, or whose rest
     is skipped in every part, is not joined, so it is not noted. Two sections given one label
     by mistake look the same as a verse that changes key, which is why each join is noted.
+    ``sheet`` says where the join is when it is not the sheet the note is on (``" on the lyrics
+    sheet"``, for a lyrics sheet beside a chart that keeps both keys).
     """
     found = sections(song)
     parents = rest_of(song)
@@ -144,7 +149,8 @@ def join_notes(song: Song, skipped: frozenset[int] = frozenset()) -> tuple[str, 
         if parent is not None and index not in skipped and parent not in skipped
     )
     return tuple(
-        f"{found[parent].label} is printed as one: it changes key half way" for parent in joined
+        f"{found[parent].label} is printed as one{sheet}: it changes key half way"
+        for parent in joined
     )
 
 
@@ -281,15 +287,19 @@ def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
     return printed, resolver.notes
 
 
-def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
+def with_repeated_chorus(
+    song: Song, skip: tuple[str, ...] = (), option: str = "--repeat-chorus"
+) -> Arranged:
     """Return ``song`` with its sections in road map order, a chorus at each turn it is sung.
 
     ``skip`` names sections of the source as written; they and their road map tokens are gone
     from the result, whose ``roadmap`` is the kept one. The nth turn of a group takes its nth
-    written copy. These stay after the first printing of the section written before them (the
-    nearest earlier one that is printed, else first): a written copy that gets no turn, unless it
-    repeats a printed one; a section the road map never names; and a line between sections.
-    The notes are the dropped sections and the resolver's.
+    written copy. Three kinds of item get no turn of their own: a written copy that gets no
+    turn (unless it repeats a printed one), a section the road map never names, and a line
+    between sections. Each stays after the first printing of the section written before it:
+    the nearest earlier one that is printed, else the first. The notes are the dropped
+    sections and the resolver's. ``option`` is how the caller writes the option
+    (``--repeat-chorus``, or ``repeat-chorus`` on a service line); a refusal starts with it.
 
     Raises:
         ComposeError: the source has no road map or changes key, a ``skip`` name matches nothing
@@ -297,10 +307,10 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
 
     """
     if not parse_roadmap(song.roadmap or ""):
-        raise ComposeError("--repeat-chorus: the song source has no road map")
+        raise ComposeError(f"{option}: the song source has no road map")
     if any(section.key is not None for section in sections(song)):
         raise ComposeError(
-            "--repeat-chorus: the song source changes key; give no-key-change too, "
+            f"{option}: the song source changes key; give no-key-change too, "
             "since the key a repeated chorus belongs in would be a guess"
         )
     skipped = skipped_sections(song, skip)
@@ -347,7 +357,9 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
     )
 
 
-def repeated_for_chart(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
+def repeated_for_chart(
+    song: Song, skip: tuple[str, ...] = (), option: str = "--repeat-chorus"
+) -> Arranged:
     """Return :func:`with_repeated_chorus`, plus the note that ``skip`` doubles a chorus.
 
     The arranged song is built with no skip, so a chart of it cannot make the note that a skip
@@ -355,10 +367,10 @@ def repeated_for_chart(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
     and put after the other notes unless they hold it already.
 
     Raises:
-        ComposeError: as :func:`with_repeated_chorus`.
+        ComposeError: as :func:`with_repeated_chorus`, which ``option`` is passed to.
 
     """
-    arranged = with_repeated_chorus(song, skip)
+    arranged = with_repeated_chorus(song, skip, option)
     doubled = doubled_note(song, skipped_sections(song, skip))
     if doubled is None or doubled in arranged.notes:
         return arranged
@@ -399,3 +411,16 @@ def in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ..
         if note not in turned:
             turned.append(note)
     return tuple(turned)
+
+
+def chart_notes(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the notes of a chart of ``arranged.song``, in the order a chart without it has.
+
+    ``notes`` are the chart's own, which :func:`in_source_names` turns to the source's names.
+    A chart built from the source with a skip gives the missing-header notes (``no {composer}``)
+    first, then the dropped sections and the road map's; the arrangement's notes
+    (``arranged.notes``) go where those stand, after the missing-header notes.
+    """
+    turned = in_source_names(arranged, notes)
+    lead = len(missing_notes(arranged.song))
+    return (*turned[:lead], *arranged.notes, *turned[lead:])

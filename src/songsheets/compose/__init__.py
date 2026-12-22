@@ -15,6 +15,7 @@ Not here yet: large print and cutting lines wider than the column.
 from songsheets.compose.arrange import (
     Arranged,
     OneKey,
+    chart_notes,
     in_one_key,
     in_source_names,
     join_notes,
@@ -56,6 +57,7 @@ __all__ = [
     "SongPart",
     "ccli_line",
     "chart_keys",
+    "chart_notes",
     "combined_chords",
     "combined_lyrics",
     "congregation_lyrics",

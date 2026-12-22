@@ -37,19 +37,21 @@ def section_names(song: Song) -> tuple[str, ...]:
         name = section.label if count == 1 else f"{section.label}#{count}"
         if name in names:
             raise ComposeError(
-                f"two sections would both be named {name}: change the label that is written "
-                f"{name}, so that --skip can tell them apart"
+                f"two sections would both be named {name}: the label written {name} is the "
+                f"name a second {name.rsplit('#', 1)[0]} gets; change the label that is "
+                f"written {name}"
             )
         names.append(name)
     return tuple(names)
 
 
-def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
+def skipped_sections(song: Song, skip: tuple[str, ...], option: str = "--skip") -> frozenset[int]:
     """Return the positions, in :func:`sections`, of the sections ``skip`` names.
 
     Names match in full, capital letters included (``bridge`` is not ``Bridge``). A section
     that is the rest of another (:func:`rest_of`) is skipped with it; its own name, such as
-    ``Verse 3#2``, names it alone.
+    ``Verse 3#2``, names it alone. ``option`` is how the caller writes the option (``--skip``,
+    or ``skip`` on a service line); each refusal starts with it.
 
     Raises:
         ComposeError: a name matches no section (the message lists the song's section
@@ -62,14 +64,14 @@ def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
     for name in skip:
         if name not in positions:
             known = f"its sections are {', '.join(names)}" if names else "the song has no sections"
-            raise ComposeError(f"--skip {name}: the song has no section of that name; {known}")
+            raise ComposeError(f"{option} {name}: the song has no section of that name; {known}")
         if positions[name] in chosen:
-            raise ComposeError(f"--skip {name} is given twice")
+            raise ComposeError(f"{option} {name} is given twice")
         chosen.add(positions[name])
     parents = rest_of(song)
     chosen |= {index for index, parent in enumerate(parents) if parent in chosen}
     if names and len(chosen) == len(names):
-        raise ComposeError("--skip names every section: nothing left to build")
+        raise ComposeError(f"{option} names every section: nothing left to build")
     return frozenset(chosen)
 
 

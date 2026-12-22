@@ -351,13 +351,17 @@ class RoadmapDrop:
     """The resolver's notes: tokens matched by a guess, ``I``/``E``/``O`` with no section."""
 
 
-def unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> RoadmapDrop:
+def unnamed_sections(
+    song: Song, roadmap: str, skip: tuple[str, ...] = (), option: str = "--skip"
+) -> RoadmapDrop:
     """Return the sections a service line's ``roadmap`` never names, and the notes it makes.
 
     A section counts as named when a token names any section of its group, so a chorus
     written out again after a key change stays when the road map names ``C``. ``skip`` (the
     service line's own) is applied first, so a token picks a section it leaves in. Unlike a
-    source's own road map, a token that names no section is an error here.
+    source's own road map, a token that names no section is an error here. ``option`` is how
+    the caller writes the skip option (``skip`` on a service line); a refusal about it
+    starts with it.
 
     Raises:
         ComposeError: a token names no section or two (from :meth:`Resolver.resolve`), a
@@ -371,7 +375,7 @@ def unnamed_sections(song: Song, roadmap: str, skip: tuple[str, ...] = ()) -> Ro
     # a skip name given twice).
     if names and set(skip) >= set(names):
         raise ComposeError(NOTHING_LEFT)
-    resolver = Resolver(song, skipped=skipped_sections(song, skip))
+    resolver = Resolver(song, skipped=skipped_sections(song, skip, option))
     named: set[int] = set()
     for token in parse_roadmap(roadmap):
         found = resolver.resolve(token)

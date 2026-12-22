@@ -352,9 +352,15 @@ def _authors_above(
     """Return the one line of words standing alone between a blank line and the CCLI at ``stop``.
 
     It is a one-line block: the blank line above it, the CCLI line straight under it, no chords.
+    A line that follows a section label, blank lines between allowed, is that section's lyric.
     """
     above = stop - 1
     if above - 1 < start or roles[above] is not Role.LYRIC or roles[above - 1] is not Role.BLANK:
+        return None
+    before = above - 1
+    while before >= start and roles[before] is Role.BLANK:
+        before -= 1
+    if before >= start and roles[before] is Role.LABEL:
         return None
     return lines[above] if credits_authors(lines[above].text) is not None else None
 
@@ -488,19 +494,21 @@ class _Body:
         """Return a note's place: the open section's house label, if any, and the file line."""
         return place_of(self.current.label if self.current is not None else None, line.number)
 
-    def distance_key(self, half_steps: int, line: SourceLine) -> str:
-        """Return the key a distance cue moves to, from the key in force (spec section 2)."""
+    def distance_key(self, half_steps: int) -> tuple[str, str | None]:
+        """Return the key a distance cue moves to, from the key in force (spec section 2).
+
+        The second result is what the cue and the file name disagree on, when the file name's
+        key was taken over the cue's (``the cue gives D and the file name Eb``); the caller
+        notes it, once it knows whether the key is a change at all.
+        """
         base = self.pending_key or self.key
         moved = key_moved(base, half_steps)
         if self.key_changed or self.spelling.numbers or len(self.name_keys) < 2:
-            return moved
+            return moved, None
         named, _ = source_key(self.name_keys[1])
         if not same_key(named, moved):
-            self.notes.guessed(
-                f"line {line.number}: the cue gives {moved} and the file name {named}; "
-                "the file name's key was used"
-            )
-        return named
+            return named, f"the cue gives {moved} and the file name {named}"
+        return named, None
 
     def take_key_change(self, text: str, line: SourceLine, *, inside: bool = False) -> str:
         """Act on a key-change cue in ``text``; return the text with an applied cue taken out.
@@ -525,6 +533,7 @@ class _Body:
             )
             return text
         minor = False
+        disagreement: str | None = None
         if cue.key is not None:
             try:
                 written = cue.key.replace(chr(0x266D), "b").replace(chr(0x266F), "#")
@@ -533,13 +542,21 @@ class _Body:
                 raise SongImportError(f"line {line.number}: {error}") from error
         else:
             assert cue.half_steps is not None  # a cue with no key and no distance returned above
-            key = self.distance_key(cue.half_steps, line)
+            key, disagreement = self.distance_key(cue.half_steps)
         if same_key(key, self.pending_key or self.key):
-            self.notes.left_out(
-                f"line {line.number}: a key change to {key}, the key already in force, "
-                "was not applied"
-            )
+            if disagreement is None:
+                self.notes.left_out(
+                    f"line {line.number}: a key change to {key}, the key already in force, "
+                    "was not applied"
+                )
+            else:
+                self.notes.left_out(
+                    f"line {line.number}: {disagreement}, the key already in force; "
+                    "no key change was applied"
+                )
             return text
+        if disagreement is not None:
+            self.notes.guessed(f"line {line.number}: {disagreement}; the file name's key was used")
         if cue.key is not None and minor:
             self.notes.changed(f"line {line.number}: key change to {key}, from {cue.key}")
         self.pending_key = key

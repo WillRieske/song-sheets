@@ -16,8 +16,9 @@ from songsheets.compare import document_difference
 from songsheets.compose import (
     Arranged,
     ComposeError,
-    in_source_names,
+    chart_notes,
     is_layout_note,
+    join_notes,
     one_key_for_chart,
     repeated_for_chart,
     slide_lyrics,
@@ -26,7 +27,7 @@ from songsheets.compose.arrange import joined_sections
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.roadmap import unnamed_sections
-from songsheets.compose.sections import dropped_notes, rest_of, section_names
+from songsheets.compose.sections import dropped_notes, rest_of, section_names, skipped_sections
 from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service.description import read_description
@@ -211,7 +212,7 @@ def _with_roadmap(
 
     """
     assert entry.roadmap is not None  # only called for a line with a road map
-    drop = unnamed_sections(source, entry.roadmap, entry.skip)
+    drop = unnamed_sections(source, entry.roadmap, entry.skip, "skip")
     skip = entry.skip + tuple(name for name in drop.names if name not in entry.skip)
     label = f"song {entry.number}, {entry.name}"
     notes.extend(f"{label}: {note}" for note in drop.notes)
@@ -235,11 +236,6 @@ def _with_roadmap(
     return changed, skip, replaced
 
 
-def _in_service_words(error: ComposeError) -> str:
-    """Return ``error``'s message with the options as a service line writes them."""
-    return str(error).replace("--repeat-chorus", "repeat-chorus").replace("--skip", "skip")
-
-
 def _for_the_chart(
     source: chordpro.Song, skip: tuple[str, ...], entry: SongEntry
 ) -> tuple[chordpro.Song, tuple[str, ...], Arranged | None, tuple[str, ...]]:
@@ -257,17 +253,11 @@ def _for_the_chart(
     song = source
     notes: tuple[str, ...] = ()
     if entry.no_key_change:
-        try:
-            one = one_key_for_chart(song, skip, "no-key-change")
-        except ComposeError as error:
-            raise ComposeError(_in_service_words(error)) from error
+        one = one_key_for_chart(song, skip, "no-key-change")
         song, skip, notes = one.song, one.skip, one.notes
     if not entry.repeat_chorus:
         return song, skip, None, notes
-    try:
-        arranged = repeated_for_chart(song, skip)
-    except ComposeError as error:
-        raise ComposeError(_in_service_words(error)) from error
+    arranged = repeated_for_chart(song, skip, "repeat-chorus")
     return arranged.song, (), arranged, notes
 
 
@@ -313,6 +303,8 @@ def _song_part(
                 raise CommandError(f"{label}: {problem}")
         number = _number_for(entry, source, choice, hymns, notes)
         print_words = in_lyrics_file and number is None
+        if source is not None and entry.roadmap is None and (song.chart is None or print_words):
+            skipped_sections(source, skip, "skip")  # refuses a skip name in a service line's words
         if entry.roadmap is not None:
             if song.chart is not None:
                 notes.append(f"{label}: the pasted chart keeps its own road map")
@@ -343,17 +335,20 @@ def _song_part(
                 minor=entry.minor,
             )
             if arranged is not None:
-                built = replace(
-                    built, notes=(*arranged.notes, *in_source_names(arranged, built.notes))
-                )
+                built = replace(built, notes=chart_notes(arranged, built.notes))
             built = replace(built, notes=(*joined, *built.notes))
         lyrics = None
+        lyrics_joins: tuple[str, ...] = ()
         if print_words:
             assert source is not None  # checked above
             lyrics = slide_lyrics(source, skip=skip, with_license=False).document
+            if song.chart is not None or not entry.no_key_change:
+                # a chart that is pasted or keeps both keys has no note of the lyrics sheet's join
+                skipped = skipped_sections(source, skip, "skip")
+                lyrics_joins = join_notes(source, skipped, " on the lyrics sheet")
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
         raise CommandError(f"{label}: {error}") from error
-    notes.extend(f"{label}: {replaced.get(note, note)}" for note in built.notes)
+    notes.extend(f"{label}: {replaced.get(note, note)}" for note in (*built.notes, *lyrics_joins))
     title = (source.title or "").strip() if source is not None else ""
     title = title or (entry.name if source is not None else song.folder.name)
     return SongPart(replace(entry, name=title, hymnal=number), built.document, lyrics)
@@ -403,11 +398,16 @@ def plan_service(
     plans absolute targets.
 
     Raises:
-        CommandError: The description, a song, the notes file, a reading or a shortcut cannot
-            be used; the message names it.
+        CommandError: The description (a folder is not one), a song, the notes file, a reading
+            or a shortcut cannot be used; the message names it.
 
     """
     description = description.absolute()
+    if description.is_dir():
+        raise CommandError(
+            f"{description}: is a folder; sheets service takes the service description file "
+            "(a .txt file) in it, not the folder"
+        )
     try:
         service = read_description(description)
         resolved = resolve(service, songs_root, description.parent)

@@ -42,10 +42,10 @@ from songsheets.compose import (
     ComposeError,
     FolderChart,
     chart_keys,
+    chart_notes,
     congregation_lyrics,
     has_chords,
     has_words,
-    in_source_names,
     is_layout_note,
     keyed_chart,
     numbers_chart,
@@ -339,7 +339,6 @@ def arrange(found: Found, request: Request) -> Arrangement:
                 arranged = repeated_for_chart(song, skip)
             except ComposeError as error:
                 raise CommandError(str(error)) from error
-            notes.extend(arranged.notes)
             song, skip, repeated = arranged.song, (), arranged
     return Arrangement(song, skip, tuple(notes), tuple(changes), repeated)
 
@@ -384,7 +383,7 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
             raise CommandError(f"{kind.value}: {error}") from error
         built_notes = built.notes
         if kind.is_chart and arranged.arranged is not None:
-            built_notes = in_source_names(arranged.arranged, built_notes)
+            built_notes = chart_notes(arranged.arranged, built_notes)
         notes = (*(arranged.notes if kind.is_chart else ()), *built_notes)
         if request.as_name is not None:
             try:
@@ -439,6 +438,19 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
     return planned
 
 
+def _windows_fold(name: str) -> str:
+    """Return ``name`` upcased one character at a time, as Windows compares file names.
+
+    A character whose upper case is several characters (a sharp s is ``SS``) is kept as it is.
+    """
+    return "".join(upper if len(upper := char.upper()) == 1 else char for char in name)
+
+
+def _same_name_on_windows(first: str, second: str) -> bool:
+    """Whether Windows takes ``first`` and ``second`` for one file name."""
+    return _windows_fold(first) == _windows_fold(second)
+
+
 def _name_on_disk(target: Path) -> Path:
     """Return ``target`` spelled as the file is on disk (Windows ignores letter case).
 
@@ -449,8 +461,8 @@ def _name_on_disk(target: Path) -> Path:
     try:
         if target.exists():
             for entry in target.parent.iterdir():
-                same_fold = entry.name.casefold() == target.name.casefold()
-                if same_fold and entry.is_file() and target.samefile(entry):
+                same_name = _same_name_on_windows(entry.name, target.name)
+                if same_name and entry.is_file() and target.samefile(entry):
                     return entry
     except OSError:
         pass  # the folder is read again, and any failure reported, when the target is judged
@@ -757,7 +769,8 @@ def _keeps_a_record(judged: Judged) -> bool:
     """Whether the sheet just dealt with is to be recorded as the tool's.
 
     An ``--as`` sheet always is (unless it was left alone). A sheet under its own name is only
-    when it was replaced and the record already names it, so that record stays true.
+    when it was replaced and the record already names it, so that record stays true. The record
+    names the file as it is spelled on disk, which may differ in letter case from the build's.
     """
     if judged.state is State.SAME:
         return False
@@ -766,7 +779,8 @@ def _keeps_a_record(judged: Judged) -> bool:
     if judged.state is not State.DIFFERENT:
         return False
     try:
-        return files.judge_written(judged.planned.target) is not files.Written.NEVER
+        on_disk = _name_on_disk(judged.planned.target)
+        return files.judge_written(on_disk) is not files.Written.NEVER
     except OSError:
         return False
 
@@ -775,7 +789,7 @@ def _record(judged: Judged, echo: Callable[[str], None]) -> None:
     """Record an ``--as`` sheet as written by the tool; a record that fails is only reported."""
     planned = judged.planned
     try:
-        files.record_written(planned.target, planned.data)
+        files.record_written(_name_on_disk(planned.target), planned.data)
     except files.FileSafetyError as error:
         echo(f"  {planned.target.name}: {error}")
 

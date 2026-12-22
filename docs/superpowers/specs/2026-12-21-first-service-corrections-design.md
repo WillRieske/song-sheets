@@ -190,10 +190,12 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   so the line is not taken for a cue.
 - **Trailing dots.** `...` or the one-character form, alone or straight after a chord on a chord
   line, no longer stops the line from being a chord line. The dots are left out and noted.
-- **The title** (decision S4). When the title and the song folder's name have the same letters
-  and digits, ignoring case, spaces and punctuation, the source takes the folder's spelling, and
-  a note says so if they differ. The title is kept when it holds a character a folder name cannot
-  (`? : " / \ | < > *`), since the folder then has less. When a **text file**'s first line
+- **The title** (decision S4). When the title and the song folder's name have the same letters and
+  digits, ignoring case, spaces and punctuation, one of the two spellings is chosen: the one with
+  more punctuation marks (apostrophes not counted), else the one with fewer capital small words,
+  else the title as it is. A note says when the folder's was taken. The title is kept when it holds
+  a character a folder name cannot (`? : " / \ | < > *`). A text file's title may be a Markdown
+  heading (`# Lorem`). When a **text file**'s first line
   opens a parenthesis, the lines up to the one that closes it are a remark, not a title, and never
   run past a blank, chord, label or CCLI line. They are noted as left out, the folder's name is the
   title, and the header is read from the next line as usual. `sheets import` passes the name in a
@@ -203,10 +205,11 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   `Verse`, as today: beside labels it is more often the rest of a chorus.
 - **Credits.** Today the body ends at the last CCLI line. It now ends at the first CCLI line that
   has no chord line or label after it. The credits' CCLI lines are read together: the first song
-  number and the first copyright found are used. Other lines there: when no authors were read, the
-  first becomes `{composer}` with a note, unless it speaks of use or permission or holds what
-  `ccli.py` refuses (`_LEFTOVER`); the rest are noted as not placed. So `CCLI Song # N`,
-  then the authors, then `© ...` is read whole.
+  number and the first copyright found are used. When no authors were read and exactly one other
+  line stands there that does not speak of use or permission, hold license text or hold six digits
+  running, it becomes `{composer}` with a note; otherwise each is noted as not placed. In a text
+  file, a block of one line straight above the credits is the authors in the same way. When the
+  only CCLI line has chords or labels after it, it is read and the body goes on to the end.
 
 ## 4. Import: text files and the command
 
@@ -363,8 +366,9 @@ The README's command table and the service options change with them.
   (`wande[D]red`) for a person.
 - **S2. A bar goes with its chord.** A measure can start on a syllable inside a word.
 - **S3. A numbered line is a verse.** The number is the label the chart has.
-- **S4. The folder's spelling of a title wins** when the letters are the same. The user names
-  folders with care, and old charts often lack the commas.
+- **S4. The fuller spelling of a title wins** when the letters are the same. The first rule, "the
+  folder's spelling wins", took commas and parentheses away from half of the titles it changed on
+  the real folders (2026-12-21).
 - **S5. An option, not `key A,A`.** A key given twice is more often a slip, and is refused today
   for that reason.
 - **S6. Road map order, not a rule about verses.** The road map already says when the chorus is

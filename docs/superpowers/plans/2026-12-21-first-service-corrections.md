@@ -580,7 +580,7 @@ def test_a_numbered_line_starts_its_verse(self) -> None:
   song_name: str) -> str` (the folder's spelling, or `title`); `names.capital_small_word(title:
   str) -> str | None`; `import_song.located(path: Path, songs_root: Path) -> Path`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `house_title`: same letters with other commas, case or small words gives the folder's; a
     different letter keeps the title; a title with `?` or `:` keeps the title; the folder's
     straight apostrophe is written curly.
@@ -619,11 +619,13 @@ def test_credits_on_three_lines_are_read_together(self) -> None:
     assert (song.ccli, song.composer, song.copyright) == ("0000000", "Dolor Sit", "0000 Amet")
 ```
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement** as sections 3 and 4 say. `_ccli` finds
+- [x] **Step 2: Run; expect failures. Step 3: Implement** as sections 3 and 4 say. `_ccli` finds
   the first CCLI line with no `Role.CHORDS` or `Role.LABEL` after it; with none, the last CCLI
   line, as today.
-- [ ] **Step 4: Run the five files; expect PASS.**
-- [ ] **Step 5: Commit** `fix: import reads split credits and takes the folder's title spelling`
+- [x] **Step 4: Run the five files; expect PASS.**
+- [x] **Step 5: Commit** `fix: import reads split credits and takes the folder's title spelling`
+
+> **As built (`fe70ac5`):** diverged — the title with more punctuation wins, then the one with fewer capital small words; one candidate line only is authors; a text file may head its title with `#` and set its authors above the CCLI line; a CCLI line in the header no longer ends the body; reason: the real folders and charts (controller rulings).
 
 ---
 
@@ -1067,3 +1069,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 2 | `cce1114` | a cue that lands on the key already in force is not applied and is noted, and the two-keys note now says `no key change cue was found`; reason: found on a real chart, whose source would not build (controller ruling). |
 | 3 | `656207d` | on a house chart the authors stop at the first bold character; `authors_in` returns `str \| None`; a repeated road map, tempo or key is noted; reason: two real charts took a bold cue or key as authors (controller ruling). |
 | 4 | `1273f7b` | a numbered line under a matching empty `Verse N` label continues that section; blocks are named by a pre-scan; the looks-like-chords note needs one real chord; reason: per-task review and a real chart (controller ruling). |
+| 5 | `fe70ac5` | the title with more punctuation wins, then the one with fewer capital small words; one candidate line only is authors; a text file may head its title with `#` and set its authors above the CCLI line; a CCLI line in the header no longer ends the body; reason: the real folders and charts (controller rulings). |

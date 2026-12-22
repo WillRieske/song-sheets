@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, parse_numbers
 from songsheets.importers.ccli import CcliLine, read_ccli_line
 from songsheets.importers.classify import Role, classify
 from songsheets.importers.header import HeaderLine, read_header_line
+from songsheets.importers.key_cues import find_key_cue, key_moved
 from songsheets.importers.labels import (
     is_house_label,
     looks_like_label,
@@ -43,10 +44,6 @@ from songsheets.importers.result import (
     withhold_license,
 )
 
-_MODULATE = re.compile(
-    r"[;,]?\s*modulate\s+to\s+(?P<key>(?-i:[A-G][#b\u266d\u266f]?m?))(?![\w#\u266d\u266f])\s*[;,]?",
-    re.IGNORECASE,
-)
 _BY = re.compile(r"\s+by\s+")
 
 
@@ -207,41 +204,95 @@ def _ccli(
 class _Body:
     """Reads the body of a chart, line by line, into sections and song-level lines."""
 
-    def __init__(self, spelling: Spelling, notes: NoteList, *, house: bool) -> None:
-        """Start with no sections."""
+    def __init__(
+        self, spelling: Spelling, notes: NoteList, *, house: bool, name_keys: tuple[str, ...] = ()
+    ) -> None:
+        """Start with no sections.
+
+        ``name_keys`` holds the keys of the file name, none for a capo name (its second key is
+        the capo's shape).
+        """
         self.spelling = spelling
+        self.key = spelling.key
+        self.name_keys = name_keys
         self.notes = notes
         self.house = house
         self.items: list[_Section | Line] = []
         self.current: _Section | None = None
         self.pending_key: str | None = None
         self.key_changed = False
+        self.cue_seen = False
+        self.old_key_section: _Section | None = None
+        self.old_key_noted = False
 
     def where(self, line: SourceLine) -> str:
         """Return a note's place: the open section's house label, if any, and the file line."""
         return place_of(self.current.label if self.current is not None else None, line.number)
 
-    def take_key_change(self, text: str, line: SourceLine) -> str:
-        """Act on a ``modulate to`` cue in ``text``; return the text with it taken out."""
-        match = _MODULATE.search(text)
-        if match is None:
+    def distance_key(self, half_steps: int, line: SourceLine) -> str:
+        """Return the key a distance cue moves to, from the key in force (spec section 2)."""
+        base = self.pending_key or self.key
+        moved = key_moved(base, half_steps)
+        if self.key_changed or self.spelling.numbers or len(self.name_keys) < 2:
+            return moved
+        named, _ = source_key(self.name_keys[1])
+        if not same_key(named, moved):
+            self.notes.guessed(
+                f"line {line.number}: the cue gives {moved} and the file name {named}; "
+                "the file name's key was used"
+            )
+        return named
+
+    def take_key_change(self, text: str, line: SourceLine, *, inside: bool = False) -> str:
+        """Act on a key-change cue in ``text``; return the text with an applied cue taken out.
+
+        ``inside`` says the text is a note inside the open section, whose chords after it are
+        still read in the old key.
+        """
+        cue = find_key_cue(text)
+        if cue is None:
             return text
-        if self.spelling.numbers:
+        self.cue_seen = True
+        if cue.key is not None and self.spelling.numbers:
             self.notes.left_out(
                 f"line {line.number}: the key change on a numbers chart is not carried into "
                 "the source"
             )
             return text
-        try:
-            written = match["key"].replace(chr(0x266D), "b").replace(chr(0x266F), "#")
-            key, minor = major_key(written)
-        except ChordError as error:
-            raise SongImportError(f"line {line.number}: {error}") from error
-        if minor:
-            self.notes.changed(f"line {line.number}: key change to {key}, from {match['key']}")
+        if cue.key is None and cue.half_steps is None:
+            self.notes.left_out(
+                f"line {line.number}: a key change that names no key or distance was not "
+                "applied; add {key: ...} before the section that changes"
+            )
+            return text
+        if cue.key is not None:
+            try:
+                written = cue.key.replace(chr(0x266D), "b").replace(chr(0x266F), "#")
+                key, minor = major_key(written)
+            except ChordError as error:
+                raise SongImportError(f"line {line.number}: {error}") from error
+            if minor:
+                self.notes.changed(f"line {line.number}: key change to {key}, from {cue.key}")
+        else:
+            assert cue.half_steps is not None  # a cue with no key and no distance returned above
+            key = self.distance_key(cue.half_steps, line)
         self.pending_key = key
         self.key_changed = True
-        return (text[: match.start()] + " " + text[match.end() :]).strip(" ;,")
+        if inside and self.current is not None:
+            self.old_key_section, self.old_key_noted = self.current, False
+        return (text[: cue.start] + " " + text[cue.end :]).strip(" ;,")
+
+    def start_section(self, label: str, kind: SectionKind) -> _Section:
+        """Open a section, in the pending key when a cue named one, and read on in that key."""
+        key = self.pending_key
+        if key is not None:
+            self.key = key
+            if self.spelling.numbers:
+                self.spelling = replace(self.spelling, key=key)
+        self.pending_key = None
+        self.current = _Section(label, kind, key)
+        self.items.append(self.current)
+        return self.current
 
     def label(self, line: SourceLine) -> None:
         """Start a section at a label line, with its cue as the section's first comment."""
@@ -256,9 +307,7 @@ class _Body:
             written, cue = parenthesized(written), parenthesized(cue)
         label = read_label(written)
         cue = self.take_key_change(cue, line)
-        self.current = _Section(label.text, label.kind, self.pending_key)
-        self.pending_key = None
-        self.items.append(self.current)
+        opened = self.start_section(label.text, label.kind)
         if label.changed and label.known:
             what = (
                 f"label written as {label.text}"
@@ -269,11 +318,11 @@ class _Body:
         if not label.known:
             self.notes.guessed(f"the label on line {line.number} is unknown; kept as written")
         if cue:
-            self.current.lines.append(Line(kind=LineKind.COMMENT, text=cue))
+            opened.lines.append(Line(kind=LineKind.COMMENT, text=cue))
 
     def note(self, line: SourceLine) -> None:
         """Keep a note line as a comment, after acting on any key change in it."""
-        text = self.take_key_change(note_text(line, self.spelling), line)
+        text = self.take_key_change(note_text(line, self.spelling), line, inside=True)
         if has_brackets(line.text):
             note_parenthesized(self.notes, self.where(line))
             text = text.replace("{", "(").replace("}", ")")
@@ -284,9 +333,7 @@ class _Body:
         """Open a section named ``Verse`` for words that come before any label, and note it."""
         if self.current is None:
             self.notes.guessed(f"line {line.number}: words outside any section put in a Verse")
-            self.current = _Section("Verse", SectionKind.VERSE, self.pending_key)
-            self.pending_key = None
-            self.items.append(self.current)
+            self.start_section("Verse", SectionKind.VERSE)
 
     def append(self, item: Line) -> None:
         """Add a line to the open section, or to the song when no section is open."""
@@ -300,15 +347,46 @@ class _Body:
         if self.current is not None and self.current.kind is SectionKind.READING:
             raise SongImportError(f"line {line.number}: a Reading section carries no chords")
         if below is None:
-            self.append(chord_only_line(line, self.spelling, self.notes, self.where(line)))
+            read = chord_only_line(line, self.spelling, self.notes, self.where(line))
+            self.append(read)
+            self.check_annotations(read, line)
             return
         self.open_for_words(below)
-        self.append(pair_line(line, below, self.spelling, self.notes, self.where(below)))
+        self.note_old_key(line)
+        read = pair_line(line, below, self.spelling, self.notes, self.where(below))
+        self.append(read)
+        self.check_annotations(read, below)
 
     def lyric(self, line: SourceLine) -> None:
         """Read a lyric line that has no chord line above it."""
         self.open_for_words(line)
-        self.append(pair_line(None, line, self.spelling, self.notes, self.where(line)))
+        read = pair_line(None, line, self.spelling, self.notes, self.where(line))
+        self.append(read)
+        self.check_annotations(read, line)
+
+    def note_old_key(self, line: SourceLine) -> None:
+        """Note, once, that chords after a cue in their own section are read in the old key."""
+        if (
+            self.current is not None
+            and self.old_key_section is self.current
+            and not self.old_key_noted
+        ):
+            self.notes.guessed(
+                f"line {line.number}: chords after a key change in the same section are "
+                "read in the old key; the new key starts at the next section"
+            )
+            self.old_key_noted = True
+
+    def check_annotations(self, read: Line, line: SourceLine) -> None:
+        """Note a key-change cue inside a line of words or chords; it stays an annotation."""
+        words = [mark.text for mark in read.chords if mark.annotation]
+        words += [token for token in read.tokens if token.startswith("*")]
+        if any(find_key_cue(word) is not None for word in words):
+            self.cue_seen = True
+            self.notes.left_out(
+                f"{self.where(line)}: a key change inside a line of words or chords is not a "
+                "place a key can change; it stays an annotation"
+            )
 
     def body(self) -> tuple[Section | Line, ...]:
         """Return the sections and song-level lines read so far."""
@@ -349,7 +427,12 @@ def read_chart(
     key, origin = _reference_key(
         numbers=numbers, header=header.line, name=name, options=options, notes=notes
     )
-    reader = _Body(Spelling(numbers=numbers, key=key), notes, house=house)
+    reader = _Body(
+        Spelling(numbers=numbers, key=key),
+        notes,
+        house=house,
+        name_keys=name.keys if name is not None and name.capo is None else (),
+    )
     index = 0
     while index < len(body_lines):
         line, role = body_lines[index], body_roles[index]
@@ -369,7 +452,7 @@ def read_chart(
             reader.lyric(line)
         index += 1
     two_keys = name is not None and name.capo is None and len(name.keys) > 1
-    if two_keys and not reader.key_changed and not numbers:
+    if two_keys and not reader.cue_seen and not numbers:
         notes.left_out("the file name gives two keys but no 'modulate to' cue was found")
     composer = header.composer
     if composer is None and ccli is not None:

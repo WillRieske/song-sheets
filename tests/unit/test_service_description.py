@@ -336,8 +336,16 @@ class TestParseDescription:
             pytest.param(
                 ["song Ipsum | key Em,G"],
                 "line 3: key 'Em,G' names one key twice (Em and G share a chart key); "
-                "a key change needs two different keys",
+                "a key change needs two different keys; "
+                "for one key throughout write key Em | no-key-change",
                 id="a key change to the same chart key",
+            ),
+            pytest.param(
+                ["song Ipsum | key F#,Gb"],
+                "line 3: key 'F#,Gb' names one key twice (F# and Gb share a chart key); "
+                "a key change needs two different keys; "
+                "for one key throughout write key F# | no-key-change",
+                id="two spellings of one chart key",
             ),
             pytest.param(
                 ["song Ipsum | key D,D"],
@@ -1248,17 +1256,22 @@ class TestServiceLineFlags:
             ),
             pytest.param(
                 "song Ipsum | key D,E | no-key-change",
-                "line 3: no-key-change takes one key, not 'D,E'",
+                "line 3: no-key-change takes one key, not 'D,E'; write one key, or leave "
+                "no-key-change out",
                 id="no-key-change with two keys",
             ),
             pytest.param(
                 "song Ipsum | key D | chart: alt | no-key-change",
-                "line 3: no-key-change cannot go with chart:, which is pasted as it is",
+                "line 3: no-key-change cannot go with chart:, which is pasted as it is; "
+                "leave no-key-change out, or leave chart: out to build the chart from the "
+                "song source",
                 id="no-key-change with chart:",
             ),
             pytest.param(
                 "song Ipsum | key D | chart: alt | repeat-chorus",
-                "line 3: repeat-chorus cannot go with chart:, which is pasted as it is",
+                "line 3: repeat-chorus cannot go with chart:, which is pasted as it is; "
+                "leave repeat-chorus out, or leave chart: out to build the chart from the "
+                "song source",
                 id="repeat-chorus with chart:",
             ),
             pytest.param(

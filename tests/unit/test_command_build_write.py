@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Sequence
+import zipfile
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
@@ -1648,13 +1650,19 @@ class TestAsSheetRebuild:
     def test_an_edited_as_sheet_equal_to_the_build_is_left_alone(self, sample_songs: Path) -> None:
         """When the record is stale but the file is this build, run_build should not refuse.
 
+        The sheet is left alone, and the record now holds its bytes.
+
         Function under test: :func:`songsheets.commands.build.run_build`
         """
         # Arrange
         build(sample_songs, keys=("G",), as_name=AS_NAME)
         record = sample_songs / SONG / "_backups" / files.RECORD_NAME
         record.write_text(json.dumps({AS_NAME: "0" * 64}), encoding="utf-8")
-        before = folder_state(sample_songs)
+        before = {
+            name: data
+            for name, data in folder_state(sample_songs).items()
+            if "_backups" not in name
+        }
 
         # Act
         status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
@@ -1662,7 +1670,9 @@ class TestAsSheetRebuild:
         # Assert
         assert status == 0
         assert f"  {AS_NAME}: the same as the existing file; left alone" in printed
-        assert folder_state(sample_songs) == before
+        after = folder_state(sample_songs)
+        assert {n: d for n, d in after.items() if "_backups" not in n} == before
+        assert files.judge_written(sample_songs / SONG / AS_NAME) is files.Written.UNCHANGED
 
     def test_an_edited_as_sheet_is_refused(self, sample_songs: Path) -> None:
         """When the --as sheet was edited since the tool wrote it, run_build should refuse.
@@ -1680,7 +1690,11 @@ class TestAsSheetRebuild:
 
         # Assert
         assert status == 1
-        assert any(f"{AS_NAME} was changed since sheets build wrote it" in x for x in printed)
+        assert any(
+            f"{AS_NAME} was changed since sheets build wrote it; give another --as name, or "
+            "delete it" in x
+            for x in printed
+        )
         assert printed[-1] == "nothing was written"
         assert folder_state(sample_songs) == before
 
@@ -1707,7 +1721,11 @@ class TestAsSheetRebuild:
 
         # Assert
         assert status == 1
-        assert any(f"{AS_NAME} was not written by sheets build --as" in x for x in printed)
+        assert any(
+            f"{AS_NAME} was not written by sheets build --as; give another --as name, or "
+            "delete it" in x
+            for x in printed
+        )
         assert folder_state(sample_songs) == before
 
     def test_as_alone_on_an_existing_file_is_still_refused(self, sample_songs: Path) -> None:
@@ -1753,7 +1771,138 @@ class TestAsSheetRebuild:
         # Assert
         assert status == 0
         assert (sample_songs / SONG / AS_NAME).is_file()
-        assert sum("record of written files could not be saved" in x for x in printed) == 1
+        (said,) = [x for x in printed if "record of written files could not be saved" in x]
+        assert said.endswith("; so --overwrite will not replace this file later")
+
+    def test_a_failed_record_of_a_sheet_under_its_own_name_does_not_blame_overwrite(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a replaced own-name sheet's record fails, the line should not mention --overwrite.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        files.record_written(
+            sample_songs / SONG / KEYED, (sample_songs / SONG / KEYED).read_bytes()
+        )
+        change_a_chord(sample_songs)
+
+        def refuse(target: Path, data: bytes) -> None:
+            raise files.WriteError(f"{target}: the record of written files could not be saved")
+
+        monkeypatch.setattr(files, "record_written", refuse)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), overwrite=True)
+
+        # Assert
+        assert status == 0
+        (said,) = [x for x in printed if "record of written files could not be saved" in x]
+        assert "--overwrite" not in said
+
+    def test_an_as_sheet_whose_record_failed_is_recorded_on_the_next_run(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When an --as file is the build byte for byte but unrecorded, run_build should record it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+
+        # Arrange
+        def refuse(target: Path, data: bytes) -> None:
+            raise files.WriteError("could not be saved")
+
+        with monkeypatch.context() as broken:
+            broken.setattr(files, "record_written", refuse)
+            build(sample_songs, keys=("G",), as_name=AS_NAME)
+        folder = sample_songs / SONG
+        assert not (folder / "_backups" / files.RECORD_NAME).exists()
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert any("the same as the existing file" in x for x in printed)
+        assert files.judge_written(folder / AS_NAME) is files.Written.UNCHANGED
+
+    def test_an_as_file_that_differs_from_the_build_is_never_recorded(
+        self, sample_songs: Path
+    ) -> None:
+        """When an --as file differs from the build, run_build should refuse it and record nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        folder = sample_songs / SONG
+        shutil.copy(folder / KEYED, folder / AS_NAME)
+        change_a_chord(sample_songs)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 1
+        assert files.judge_written(folder / AS_NAME) is files.Written.NEVER
+
+    def test_an_as_file_that_is_the_build_only_by_content_is_not_recorded(
+        self, sample_songs: Path
+    ) -> None:
+        """When an --as file is the same only by content, run_build should not record it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        folder = sample_songs / SONG
+        with (
+            zipfile.ZipFile(folder / KEYED) as source,
+            zipfile.ZipFile(folder / AS_NAME, "w", zipfile.ZIP_STORED) as stored,
+        ):
+            for item in source.infolist():
+                stored.writestr(item.filename, source.read(item.filename))
+        assert (folder / AS_NAME).read_bytes() != (folder / KEYED).read_bytes()
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert f"  {AS_NAME}: the same as the existing file; left alone" in printed
+        assert files.judge_written(folder / AS_NAME) is files.Written.NEVER
+
+    def test_a_deleted_recorded_sheet_is_recorded_again_when_it_is_built(
+        self, sample_songs: Path
+    ) -> None:
+        """When a recorded own-name sheet was deleted and is built again, its record should follow.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        target = sample_songs / SONG / KEYED
+        files.record_written(target, b"an older build")
+        target.unlink()
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",))
+
+        # Assert
+        assert status == 0
+        assert files.judge_written(target) is files.Written.UNCHANGED
+
+    def test_a_deleted_sheet_with_no_record_is_not_recorded(self, sample_songs: Path) -> None:
+        """When an own-name sheet has no record entry, building it should make no record.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Act
+        build(sample_songs, keys=("G",))
+
+        # Assert
+        assert not (sample_songs / SONG / "_backups").exists()
 
 
 class TestNothingBeforeEveryJudgment:
@@ -2215,6 +2364,31 @@ class TestAsSheetRecordKeptTrue:
         assert status == 0
         assert not (sample_songs / SONG / "_backups" / files.RECORD_NAME).exists()
 
+    @pytest.mark.skipif(sys.platform != "win32", reason="letter case is ignored on Windows only")
+    def test_a_replace_that_changes_the_letter_case_leaves_the_record_under_the_new_name(
+        self, sample_songs: Path
+    ) -> None:
+        """When a replace gives the file another spelling, the record should be under that one.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        folder = sample_songs / SONG
+        old_spelling = folder / KEYED.swapcase()
+        (folder / KEYED).rename(old_spelling)
+        files.record_written(old_spelling, old_spelling.read_bytes())
+        change_a_chord(sample_songs)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert [path.name for path in folder.glob("*.docx")] == [KEYED]
+        assert list(record_of(folder)) == [KEYED]
+        assert files.judge_written(folder / KEYED) is files.Written.UNCHANGED
+
 
 class TestRepeatedChorusNotes:
     """Tests of the notes a repeated chorus gives, named as the source names its sections."""
@@ -2252,20 +2426,32 @@ class TestRepeatedChorusNotes:
 class TestNameOnDisk:
     """Tests of :func:`songsheets.commands.build._name_on_disk`."""
 
-    def test_a_name_that_only_folds_to_an_existing_one_is_not_mapped(self, tmp_path: Path) -> None:
-        """When another name casefolds the same but is not the file, it should stay as asked.
+    def test_another_name_for_the_same_file_is_passed_over(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a hard link of another name comes first, the name that matches should be found.
+
+        The link is the same file, so only the comparison of names passes over it.
 
         Function under test: :func:`songsheets.commands.build._name_on_disk`
         """
         # Arrange
-        (tmp_path / "Lorem - Stra\u00dfe.docx").write_bytes(b"x")
         target = tmp_path / "Lorem - Strasse.docx"
+        target.write_bytes(b"x")
+        link = tmp_path / "Lorem - Stra\u00dfe.docx"
+        os.link(target, link)
+        real_iterdir = Path.iterdir
+
+        def link_first(folder: Path) -> Iterator[Path]:
+            return iter(sorted(real_iterdir(folder), key=lambda entry: entry != link))
+
+        monkeypatch.setattr(Path, "iterdir", link_first)
 
         # Act
         found = build_module._name_on_disk(target)
 
         # Assert
-        assert found == target
+        assert found.name == "Lorem - Strasse.docx"
 
     @pytest.mark.skipif(sys.platform != "win32", reason="letter case is ignored on Windows only")
     def test_a_name_in_another_letter_case_is_mapped_to_the_one_on_disk(
@@ -2283,26 +2469,6 @@ class TestNameOnDisk:
 
         # Assert
         assert found.name == "Lorem - G.docx"
-
-
-class TestSameNameOnWindows:
-    """Tests of :func:`songsheets.commands.build._same_name_on_windows`."""
-
-    def test_a_name_in_another_letter_case_is_the_same(self) -> None:
-        """When two names differ in letter case only, they should be the same name.
-
-        Function under test: :func:`songsheets.commands.build._same_name_on_windows`
-        """
-        assert build_module._same_name_on_windows("Lorem - G.docx", "LOREM - g.DOCX")
-
-    def test_a_sharp_s_is_not_ss(self) -> None:
-        """When one name has a sharp s where the other has ss, they should be different names.
-
-        Windows upcases one character at a time, and a sharp s stays one character.
-
-        Function under test: :func:`songsheets.commands.build._same_name_on_windows`
-        """
-        assert not build_module._same_name_on_windows("Lorem - Stra\u00dfe", "Lorem - Strasse")
 
 
 class TestKeepsARecord:

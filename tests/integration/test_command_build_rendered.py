@@ -283,6 +283,7 @@ class TestOwnSyllable:
 ONE_KEY = KEY_CHANGE.replace("[G]Lorem ipsum dolor [C]sit amet", "[G]Lorem [C]ipsum dolor sit")
 """``KEY_CHANGE`` with its first chord line shortened. A chord after two spaces is drawn 0.84 to
 0.92 pt from its syllable in a chart in A, as in any other (see ``TestArrangedCharts``)."""
+assert ONE_KEY != KEY_CHANGE, "the line to shorten is no longer in KEY_CHANGE"
 
 ONE_KEY_NAMES = [
     *("A", "D", "E", "A"),

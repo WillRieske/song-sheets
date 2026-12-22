@@ -301,10 +301,18 @@ def _chart_flags(
     """Record a fault for ``no-key-change`` or ``repeat-chorus`` given with what it cannot join."""
     if "no-key-change" in options and len(keys) == 2:
         written = ",".join(key.name for key in keys)
-        reader.fail(number, f"no-key-change takes one key, not {written!r}")
+        reader.fail(
+            number,
+            f"no-key-change takes one key, not {written!r}; write one key, or leave "
+            "no-key-change out",
+        )
     for flag in ("no-key-change", "repeat-chorus"):
         if flag in options and "chart:" in options:
-            reader.fail(number, f"{flag} cannot go with chart:, which is pasted as it is")
+            reader.fail(
+                number,
+                f"{flag} cannot go with chart:, which is pasted as it is; leave {flag} out, "
+                "or leave chart: out to build the chart from the song source",
+            )
 
 
 def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
@@ -330,12 +338,8 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
         reader.fail(
             number,
             f"key {_shown(value)!r} names one key twice ({keys[0].name} and {keys[1].name} "
-            "share a chart key); a key change needs two different keys"
-            + (
-                f"; for one key throughout write key {keys[0].name} | no-key-change"
-                if keys[0].name == keys[1].name
-                else ""
-            ),
+            "share a chart key); a key change needs two different keys; for one key "
+            f"throughout write key {keys[0].name} | no-key-change",
         )
         return ()
     return tuple(keys)

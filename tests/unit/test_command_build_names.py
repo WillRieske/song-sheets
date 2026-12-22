@@ -104,36 +104,70 @@ class TestSheetName:
         assert (read.sheet.value, start_of(name)) == (kind.value, "Lorem - Ipsum")
 
     @pytest.mark.parametrize(
-        ("kind", "keys", "changes", "expected"),
+        ("kind", "keys", "changes", "arrangement", "skip", "expected"),
         [
-            (SheetKind.KEYED, ("A",), ("no key change",), "Lorem - A (no key change).docx"),
-            (SheetKind.NUMBERS, (), ("chorus repeated",), "Lorem - # (chorus repeated).docx"),
+            (
+                SheetKind.KEYED,
+                ("A",),
+                ("no key change",),
+                None,
+                (),
+                "Lorem - A (no key change).docx",
+            ),
+            (
+                SheetKind.NUMBERS,
+                (),
+                ("chorus repeated",),
+                None,
+                (),
+                "Lorem - # (chorus repeated).docx",
+            ),
             (
                 SheetKind.KEYED,
                 ("A",),
                 ("no key change", "chorus repeated"),
+                "blues",
+                ("Verse 2",),
                 "Lorem - A (blues, no key change, chorus repeated, no verse 2).docx",
             ),
-            (SheetKind.SLIDE, (), ("no key change",), "Lorem - lyrics (blues, no verse 2).docx"),
+            (
+                SheetKind.SLIDE,
+                (),
+                ("no key change",),
+                "blues",
+                ("Verse 2",),
+                "Lorem - lyrics (blues, no verse 2).docx",
+            ),
             (
                 SheetKind.CONGREGATION,
                 (),
                 ("no key change", "chorus repeated"),
+                "blues",
+                ("Verse 2",),
                 "Lorem - lyrics (congregation sheet, blues, no verse 2).docx",
             ),
         ],
+        ids=[
+            "keyed, no key change",
+            "numbers, chorus repeated",
+            "keyed, both changes, arrangement and skip",
+            "slide lyrics have no changes",
+            "congregation lyrics have no changes",
+        ],
     )
     def test_a_changed_chart_names_the_changes_after_the_arrangement(
-        self, kind: SheetKind, keys: tuple[str, ...], changes: tuple[str, ...], expected: str
+        self,
+        kind: SheetKind,
+        keys: tuple[str, ...],
+        changes: tuple[str, ...],
+        arrangement: str | None,
+        skip: tuple[str, ...],
+        expected: str,
     ) -> None:
         """When a chart is changed, sheet_name should note it before the skips; lyrics have none.
 
         Function under test: :func:`songsheets.commands.sheet_names.sheet_name`
         """
-        # Arrange
-        arrangement = "blues" if "blues" in expected else None
-        skip = ("Verse 2",) if "no verse 2" in expected else ()
-
         # Act
         name = sheet_name(
             "Lorem", kind, keys=keys, arrangement=arrangement, skip=skip, changes=changes

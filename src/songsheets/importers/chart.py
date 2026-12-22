@@ -338,7 +338,7 @@ def _reference_key(
 
 
 _CREDIT_START = re.compile(
-    r"\s*(?:(?:words\s+and\s+music|words|music|written)\s+by\b|by\b|(?:text|tune)\s*:)",
+    r"\s*(?:(?:words\s+and\s+music|words|music|written)\s+by\b|(?:text|tune)\s*:)",
     re.IGNORECASE,
 )
 """How a line starts that names its authors, as in a hymnal's credit line."""

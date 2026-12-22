@@ -84,6 +84,26 @@ class TestCheckOptions:
                 Request(SONG, keys=("G", "A"), no_key_change=True),
                 "--no-key-change: give one key",
             ),
+            (
+                Request(SONG, out=Path("trial")),
+                "--out: no sheet was asked for; give --key, --numbers, --lyrics or --congregation, "
+                "or leave --out out",
+            ),
+            (
+                Request(SONG, no_key_change=True),
+                "--no-key-change: no sheet was asked for; give --key, --numbers, --lyrics or "
+                "--congregation, or leave --no-key-change out",
+            ),
+            (
+                Request(SONG, repeat_chorus=True),
+                "--repeat-chorus: no sheet was asked for; give --key, --numbers, --lyrics or "
+                "--congregation, or leave --repeat-chorus out",
+            ),
+            (
+                Request(SONG, lyrics=True, congregation=True, repeat_chorus=True),
+                "--repeat-chorus: it changes charts only; give --key or --numbers too, or leave "
+                "--repeat-chorus out",
+            ),
         ],
         ids=[
             "large print",
@@ -94,6 +114,10 @@ class TestCheckOptions:
             "same key twice",
             "same pitch twice",
             "no key change with two keys",
+            "out with no sheet",
+            "no key change with no sheet",
+            "repeat chorus with no sheet",
+            "repeat chorus with lyrics sheets only",
         ],
     )
     def test_options_refused_before_anything_is_read(self, request_: Request, message: str) -> None:
@@ -113,6 +137,8 @@ class TestCheckOptions:
             Request(SONG, keys=("G",), as_name="x.docx", overwrite=True),
             Request(SONG, keys=("Bm", "Bm")),
             Request(SONG, keys=("A",), no_key_change=True, repeat_chorus=True),
+            Request(SONG, numbers=True, lyrics=True, repeat_chorus=True),
+            Request(SONG, lyrics=True, no_key_change=True),
         ],
         ids=[
             "no sheet",
@@ -121,6 +147,8 @@ class TestCheckOptions:
             "as with overwrite",
             "a minor key twice keeps compose's message",
             "one key throughout",
+            "repeat chorus beside a chart",
+            "no key change with lyrics sheets alone is left to the arranging",
         ],
     )
     def test_options_that_go_together_are_accepted(self, request_: Request) -> None:
@@ -903,6 +931,11 @@ class TestPlanSheetsOneKey:
         assert asked[1].data == plain[0].data
 
 
+def note_order(notes: tuple[str, ...]) -> list[str]:
+    """Return the missing-header and dropped-section notes, cut at the colon, in their order."""
+    return [n.split(":")[0] for n in notes if n.startswith(("no {composer}", "dropped"))]
+
+
 class TestPlanSheetsRepeatChorus:
     """Tests of :func:`songsheets.commands.build.plan_sheets` with ``--repeat-chorus``."""
 
@@ -1049,11 +1082,8 @@ class TestPlanSheetsRepeatChorus:
         (plain,) = plan(sample_songs, song="Lorem", keys=("G",), skip=("Verse 2",))
 
         # Assert
-        def order(notes: tuple[str, ...]) -> list[str]:
-            return [n.split(":")[0] for n in notes if n.startswith(("no {composer}", "dropped"))]
-
-        assert order(plain.notes)[:2] == ["no {composer}", "dropped Verse 2"]
-        assert order(repeated.notes) == order(plain.notes)
+        assert note_order(plain.notes)[:2] == ["no {composer}", "dropped Verse 2"]
+        assert note_order(repeated.notes) == note_order(plain.notes)
 
     def test_a_skip_is_named_as_asked_and_its_notes_are_kept_once(self, sample_songs: Path) -> None:
         """When a skip comes with --repeat-chorus, plan_sheets should keep the notes once.

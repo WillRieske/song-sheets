@@ -878,6 +878,9 @@ def record_written(target: Path, data: bytes) -> None:
     The record is the tool's own file and is rewritten freely (spec section 7.2 covers the
     user's files, not this one). It is written under a temporary name and renamed.
 
+    An entry for the same name in another letter case (the same file on Windows, where a
+    replace gives the file its new spelling) is dropped, so the record has one entry per file.
+
     A record that exists but cannot be read is not overwritten, so one unreadable moment does
     not lose the entries of the other files; a record that holds no valid JSON object is
     replaced.
@@ -892,6 +895,9 @@ def record_written(target: Path, data: bytes) -> None:
         record = _load_record(target)
     except OSError as error:
         raise WriteError(_record_not_saved(path, error)) from error
+    # An entry for the same name in another letter case is the same file on Windows: keep one.
+    wanted = os.path.normcase(target.name)
+    record = {name: digest for name, digest in record.items() if os.path.normcase(name) != wanted}
     record[target.name] = hashlib.sha256(data).hexdigest()
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
     try:
@@ -907,6 +913,16 @@ def record_written(target: Path, data: bytes) -> None:
     except BaseException:
         _remove_quietly(temporary)
         raise
+
+
+def is_recorded(target: Path) -> bool:
+    """Whether the record beside ``target`` has an entry for its name, as the OS compares names.
+
+    The file itself is not read, so a file that was deleted still counts. A record that cannot
+    be read has no entries.
+    """
+    wanted = os.path.normcase(target.name)
+    return any(os.path.normcase(name) == wanted for name in _read_record(target))
 
 
 def judge_written(target: Path) -> Written:

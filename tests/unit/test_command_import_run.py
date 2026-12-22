@@ -138,6 +138,21 @@ def lyrics_sheet(path: Path, *blocks: Sequence[str]) -> Path:
     return path
 
 
+def emmanuel(folder: Path, header: str = "V1 64 bpm Key: G") -> tuple[Path, Path]:
+    """Write a chords text file of short fragments and a lyrics sheet of longer lines.
+
+    Returns the chords file and the lyrics sheet. The chords file has the road map line
+    ``header``, which the congregation sheet lacks.
+    """
+    chords = folder / "Lorem Ipsum - G.txt"
+    chords.write_text(
+        f"Lorem Ipsum\nDolor Sit\n{header}\n\nVerse 1\nG    C\nLorem ipsum\nD\ndolor sit amet\n",
+        encoding="utf-8",
+    )
+    sheet = lyrics_sheet(folder / CONGREGATION_SHEET, ["Lorem ipsum dolor sit amet"])
+    return chords, sheet
+
+
 class TestRunImport:
     """Tests of :func:`songsheets.commands.import_song.run_import`."""
 
@@ -1047,21 +1062,6 @@ class TestRunImport:
             )
         assert printed == []
         assert not (folder / "Lorem Ipsum.cho").exists()
-
-
-def emmanuel(folder: Path, header: str = "V1 64 bpm Key: G") -> tuple[Path, Path]:
-    """Write a chords text file of short fragments and a lyrics sheet of longer lines.
-
-    Returns the chords file and the lyrics sheet. The chords file has the road map line
-    ``header``, which the congregation sheet lacks.
-    """
-    chords = folder / "Lorem Ipsum - G.txt"
-    chords.write_text(
-        f"Lorem Ipsum\nDolor Sit\n{header}\n\nVerse 1\nG    C\nLorem ipsum\nD\ndolor sit amet\n",
-        encoding="utf-8",
-    )
-    sheet = lyrics_sheet(folder / CONGREGATION_SHEET, ["Lorem ipsum dolor sit amet"])
-    return chords, sheet
 
     def test_a_title_with_more_marks_than_the_folders_name_is_kept(self, songs: Path) -> None:
         """When a text file's title has commas the folder lacks, the source should keep them.

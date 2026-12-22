@@ -295,6 +295,7 @@ def _song_part(
     label = f"song {entry.number}, {entry.name}"
     skip = entry.skip
     replaced: dict[str, str] = {}
+    skipped: frozenset[int] | None = None  # the skip list checked against the source as written
     try:
         source = None if song.source is None else chordpro.read_file(song.source)
         if source is not None and source.is_minor:
@@ -304,7 +305,8 @@ def _song_part(
         number = _number_for(entry, source, choice, hymns, notes)
         print_words = in_lyrics_file and number is None
         if source is not None and entry.roadmap is None and (song.chart is None or print_words):
-            skipped_sections(source, skip, "skip")  # refuses a skip name in a service line's words
+            # refuses a skip name in a service line's words
+            skipped = skipped_sections(source, skip, "skip")
         if entry.roadmap is not None:
             if song.chart is not None:
                 notes.append(f"{label}: the pasted chart keeps its own road map")
@@ -344,7 +346,8 @@ def _song_part(
             lyrics = slide_lyrics(source, skip=skip, with_license=False).document
             if song.chart is not None or not entry.no_key_change:
                 # a chart that is pasted or keeps both keys has no note of the lyrics sheet's join
-                skipped = skipped_sections(source, skip, "skip")
+                if skipped is None:  # a road map changed the source and the skip list
+                    skipped = skipped_sections(source, skip, "skip")
                 lyrics_joins = join_notes(source, skipped, " on the lyrics sheet")
     except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
         raise CommandError(f"{label}: {error}") from error
@@ -398,11 +401,16 @@ def plan_service(
     plans absolute targets.
 
     Raises:
-        CommandError: The description (a folder is not one), a song, the notes file, a reading
-            or a shortcut cannot be used; the message names it.
+        CommandError: The description (a path that does not exist, or a folder, is not one), a
+            song, the notes file, a reading or a shortcut cannot be used; the message names it.
 
     """
     description = description.absolute()
+    if not description.exists():
+        raise CommandError(
+            f"{description}: there is no such file; sheets service takes the service description "
+            "file (a .txt file)"
+        )
     if description.is_dir():
         raise CommandError(
             f"{description}: is a folder; sheets service takes the service description file "

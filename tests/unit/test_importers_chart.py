@@ -3116,7 +3116,7 @@ class TestAuthorsAboveTheCredits:
 
     @pytest.mark.parametrize(
         "start",
-        ["Words and music by", "Words by", "Music by", "Written by", "By", "Text:", "Tune:"],
+        ["Words and music by", "Words by", "Music by", "Written by", "Text:", "Tune:"],
     )
     def test_a_credit_after_a_last_section_with_no_words_is_the_authors(self, start: str) -> None:
         """When a label has no words and a credit line follows a blank line, it should be authors.
@@ -3138,6 +3138,30 @@ class TestAuthorsAboveTheCredits:
         assert kinds(result, NoteKind.GUESSED) == [
             "line 9: read as the authors line; the line was taken out of the words"
         ]
+
+    def test_a_line_starting_with_by_after_a_last_section_with_no_words_stays_a_lyric(self) -> None:
+        """When a lyric line after an empty label starts with ``By``, read_chart should keep it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = (
+            "Lorem\n\nVerse 1\n  G\nLorem ipsum\n\nChorus\n\n"
+            "By lorem ipsum dolor\nCCLI Song # 0000000\n"
+        )
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer is None
+        words = [
+            line.lyric
+            for item in sections_of(result.song)
+            for line in item.lines
+            if line.kind is LineKind.LYRIC
+        ]
+        assert words == ["Lorem ipsum", "By lorem ipsum dolor"]
 
     def test_authors_already_read_stay(self) -> None:
         """When the header gave authors, a line above the CCLI line should stay words.

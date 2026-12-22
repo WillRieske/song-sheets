@@ -14,9 +14,12 @@ from pathlib import Path
 
 import pytest
 
+from songsheets.chordpro import Song
 from songsheets.commands import CommandError
+from songsheets.commands import service as service_module
 from songsheets.commands.service import Plan, plan_service
 from songsheets.compose import keyed_chart
+from songsheets.compose.sections import skipped_sections
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
 from songsheets.service import hymnal as hymnal_module
 from songsheets.service.hymnal_index import index_path
@@ -1434,16 +1437,17 @@ class TestPlanServiceAVerseThatChangesKeyHalfWay:
         assert not any("dropped Verse 1" in note for note in notes)
         assert not any("printed as one" in note for note in notes)
 
-    @pytest.mark.parametrize("option", ["key G | no-key-change | skip Verse 1#2"])
     def test_the_second_part_alone_is_refused_in_the_words_of_a_service_line(
-        self, tmp_path: Path, option: str
+        self, tmp_path: Path
     ) -> None:
         """When a service line skips a part alone with no-key-change, the message should say skip.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
         # Arrange
-        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+        description = with_first_song(
+            tmp_path, "key G | no-key-change | skip Verse 1#2", *SPLIT_VERSE_BODY
+        )
 
         # Act & Assert
         with pytest.raises(CommandError, match=f"^{FIRST}no-key-change: .*write skip Verse 1$"):
@@ -1662,6 +1666,12 @@ class TestPlanServiceChartOptions:
             plan_of(description)
 
 
+def note_order(description: Path) -> list[str]:
+    """Return the first song's missing-header and dropped-section notes, in the order printed."""
+    notes = [n for n in plan_of(description).notes if n.startswith(FIRST)]
+    return [n.split(": ")[1].split(":")[0] for n in notes if "{composer}" in n or "dropped" in n]
+
+
 class TestPlanServiceSkipErrors:
     """Tests of :func:`songsheets.commands.service.plan_service`: a skip that cannot be used."""
 
@@ -1707,15 +1717,11 @@ class TestPlanServiceSkipErrors:
         )
 
         # Act
-        def order(description: Path) -> list[str]:
-            notes = [n for n in plan_of(description).notes if n.startswith(FIRST)]
-            return [
-                n.split(": ")[1].split(":")[0] for n in notes if "{composer}" in n or "dropped" in n
-            ]
+        plain_order, repeated_order = note_order(plain), note_order(repeated)
 
         # Assert
-        assert order(plain)[:2] == ["no {composer}", "dropped Verse 2"]
-        assert order(repeated) == order(plain)
+        assert plain_order[:2] == ["no {composer}", "dropped Verse 2"]
+        assert repeated_order == plain_order
 
 
 class TestPlanServiceAFolder:
@@ -1734,6 +1740,53 @@ class TestPlanServiceAFolder:
             plan_of(description.parent)
         assert "service description file" in str(caught.value)
         assert "Errno" not in str(caught.value)
+
+    def test_a_path_that_does_not_exist_is_said_to_be_no_such_file(self, tmp_path: Path) -> None:
+        """When the description does not exist, plan_service should say so in plain words.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Act & Assert
+        with pytest.raises(CommandError, match="there is no such file") as caught:
+            plan_of(tmp_path / "Lorem.txt")
+        assert "service description file" in str(caught.value)
+        assert "Errno" not in str(caught.value)
+        assert "WinError" not in str(caught.value)
+
+
+class TestPlanServiceChecksTheSkipOnce:
+    """Tests of :func:`songsheets.commands.service.plan_service` checking a skip list."""
+
+    @pytest.mark.parametrize(
+        "option",
+        [
+            pytest.param("key G | skip Verse 2", id="no road map"),
+            pytest.param("key G | roadmap V1-C | skip Verse 2", id="a road map"),
+        ],
+    )
+    def test_a_songs_skip_is_checked_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, option: str
+    ) -> None:
+        """When the lyrics file prints a song's words, its skip should be checked once.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *ROADMAP_BODY)
+        seen: list[str | None] = []
+        original = skipped_sections
+
+        def counting(song: Song, skip: tuple[str, ...], option: str) -> frozenset[int]:
+            seen.append(song.title)
+            return original(song, skip, option)
+
+        monkeypatch.setattr(service_module, "skipped_sections", counting)
+
+        # Act
+        plan_of(description)
+
+        # Assert
+        assert seen.count(TITLES[0]) == 1
 
 
 class TestPlanServiceTheLyricsSheetJoinsAVerse:

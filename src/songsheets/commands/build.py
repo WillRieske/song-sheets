@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import enum
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -101,11 +102,13 @@ def check_options(request: Request) -> None:
         CommandError: ``--large-print`` (not built yet), an empty ``--key``, three or more
             keys, the same key twice (by pitch; a key that is not a major key is left for
             ``compose`` to refuse), ``--no-key-change`` with two keys, or ``--as`` with other
-            than one sheet.
+            than one sheet, ``--out``, ``--no-key-change`` or ``--repeat-chorus`` with no sheet
+            asked for, or ``--repeat-chorus`` with lyrics sheets only (it changes charts only).
 
     """
     if request.large_print:
         raise CommandError("--large-print: large print is not built yet")
+    _check_sheets_asked_for(request)
     if request.keys is not None and not request.keys:
         raise CommandError("--key: give a key")
     if request.keys is not None and len(request.keys) not in (1, 2):
@@ -123,6 +126,33 @@ def check_options(request: Request) -> None:
             )
     if request.as_name is not None and len(request.kinds) != 1:
         raise CommandError("--as: names one sheet; ask for exactly one")
+
+
+def _check_sheets_asked_for(request: Request) -> None:
+    """Refuse an option that changes what is built when there is nothing for it to change.
+
+    Raises:
+        CommandError: ``--out``, ``--no-key-change`` or ``--repeat-chorus`` with no sheet asked
+            for, or ``--repeat-chorus`` with lyrics sheets only.
+
+    """
+    if not request.kinds:
+        given = (
+            ("--out", request.out is not None),
+            ("--no-key-change", request.no_key_change),
+            ("--repeat-chorus", request.repeat_chorus),
+        )
+        for option, asked in given:
+            if asked:
+                raise CommandError(
+                    f"{option}: no sheet was asked for; give --key, --numbers, --lyrics or "
+                    f"--congregation, or leave {option} out"
+                )
+    elif request.repeat_chorus and not any(kind.is_chart for kind in request.kinds):
+        raise CommandError(
+            "--repeat-chorus: it changes charts only; give --key or --numbers too, or leave "
+            "--repeat-chorus out"
+        )
 
 
 def _same_pitch(first: str, second: str) -> bool:
@@ -306,7 +336,7 @@ class Arrangement:
     skip: tuple[str, ...]
     notes: tuple[str, ...]
     changes: tuple[str, ...]
-    arranged: Arranged | None = None
+    repeated: Arranged | None = None
 
 
 def arrange(found: Found, request: Request) -> Arrangement:
@@ -382,8 +412,8 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
         except ComposeError as error:
             raise CommandError(f"{kind.value}: {error}") from error
         built_notes = built.notes
-        if kind.is_chart and arranged.arranged is not None:
-            built_notes = chart_notes(arranged.arranged, built_notes)
+        if kind.is_chart and arranged.repeated is not None:
+            built_notes = chart_notes(arranged.repeated, built_notes)
         notes = (*(arranged.notes if kind.is_chart else ()), *built_notes)
         if request.as_name is not None:
             try:
@@ -438,31 +468,24 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
     return planned
 
 
-def _windows_fold(name: str) -> str:
-    """Return ``name`` upcased one character at a time, as Windows compares file names.
-
-    A character whose upper case is several characters (a sharp s is ``SS``) is kept as it is.
-    """
-    return "".join(upper if len(upper := char.upper()) == 1 else char for char in name)
-
-
-def _same_name_on_windows(first: str, second: str) -> bool:
-    """Whether Windows takes ``first`` and ``second`` for one file name."""
-    return _windows_fold(first) == _windows_fold(second)
-
-
 def _name_on_disk(target: Path) -> Path:
     """Return ``target`` spelled as the file is on disk (Windows ignores letter case).
 
     The record is kept by that spelling, so a sheet asked for in another letter case is
     judged by its record. A name that only folds to the same text (an ``ss`` and a sharp s)
     is another file on Windows, so it is mapped only when ``target`` exists and is that entry.
+    ``os.path.normcase`` is the platform's own comparison: on Linux it changes nothing, and a
+    name in another letter case is another file there.
     """
     try:
         if target.exists():
+            wanted = os.path.normcase(target.name)
             for entry in target.parent.iterdir():
-                same_name = _same_name_on_windows(entry.name, target.name)
-                if same_name and entry.is_file() and target.samefile(entry):
+                if (
+                    os.path.normcase(entry.name) == wanted
+                    and entry.is_file()
+                    and target.samefile(entry)
+                ):
                     return entry
     except OSError:
         pass  # the folder is read again, and any failure reported, when the target is judged
@@ -669,8 +692,10 @@ def _not_ours(planned: Planned) -> str | None:
     if written is files.Written.UNCHANGED:
         return None
     if written is files.Written.EDITED:
-        return f"{name} was changed since sheets build wrote it; give another --as name"
-    return f"{name} was not written by sheets build --as; give another --as name"
+        return (
+            f"{name} was changed since sheets build wrote it; give another --as name, or delete it"
+        )
+    return f"{name} was not written by sheets build --as; give another --as name, or delete it"
 
 
 def judge(planned: Planned, *, overwrite: bool, draw: Callable[[Path], Sequence[Page]]) -> Judged:
@@ -766,32 +791,49 @@ def _layout(planned: Planned) -> list[str]:
 
 
 def _keeps_a_record(judged: Judged) -> bool:
-    """Whether the sheet just dealt with is to be recorded as the tool's.
+    """Whether the sheet about to be dealt with is to be recorded as the tool's.
 
-    An ``--as`` sheet always is (unless it was left alone). A sheet under its own name is only
-    when it was replaced and the record already names it, so that record stays true. The record
-    names the file as it is spelled on disk, which may differ in letter case from the build's.
+    An ``--as`` sheet is, whenever it is written or replaced. One that is left alone is when the
+    file is the build byte for byte and the record does not say so yet (a record that failed to
+    save heals here); a file that differs in any byte is never recorded by this. A sheet under
+    its own name is only when it is written or replaced and the record already names it, so
+    that record stays true; a deleted sheet built again counts. Ask before the write: a replace
+    gives the file the build's spelling, and the record then holds the old one, so the name is
+    compared as the platform does (``files.is_recorded``).
     """
+    planned = judged.planned
     if judged.state is State.SAME:
-        return False
-    if judged.planned.as_sheet:
+        return planned.as_sheet and _unrecorded_copy(planned)
+    if planned.as_sheet:
         return True
-    if judged.state is not State.DIFFERENT:
+    if judged.state not in (State.MISSING, State.DIFFERENT):
         return False
+    return files.is_recorded(planned.target)
+
+
+def _unrecorded_copy(planned: Planned) -> bool:
+    """Whether the file at the target is the build byte for byte and the record lacks its digest."""
     try:
-        on_disk = _name_on_disk(judged.planned.target)
-        return files.judge_written(on_disk) is not files.Written.NEVER
+        exact = planned.target.read_bytes() == planned.data
+        return exact and files.judge_written(planned.target) is not files.Written.UNCHANGED
     except OSError:
         return False
 
 
 def _record(judged: Judged, echo: Callable[[str], None]) -> None:
-    """Record an ``--as`` sheet as written by the tool; a record that fails is only reported."""
+    """Record a sheet as written by the tool; a record that fails is only reported.
+
+    The record is made under the name the file has after the write, and drops an entry for the
+    same name in another letter case (``files.record_written``). Only an ``--as`` sheet is told
+    that ``--overwrite`` will not replace it later: a sheet under its own name is judged by
+    its bytes.
+    """
     planned = judged.planned
+    later = "; so --overwrite will not replace this file later" if planned.as_sheet else ""
     try:
-        files.record_written(_name_on_disk(planned.target), planned.data)
+        files.record_written(planned.target, planned.data)
     except files.FileSafetyError as error:
-        echo(f"  {planned.target.name}: {error}")
+        echo(f"  {planned.target.name}: {error}{later}")
 
 
 def _write(judged: Judged) -> tuple[str, bool]:
@@ -879,6 +921,7 @@ def run_build(
             echo(_status(item))
             for line in _detail(item, request.overwrite):
                 echo(line)
+        records = _keeps_a_record(item)  # judged before the write, which may change the spelling
         try:
             line, wrote = _write(item)
         except (files.FileSafetyError, OSError) as error:
@@ -894,7 +937,7 @@ def run_build(
         if wrote:
             written.append(item.planned.target.name)
         echo(line)
-        if _keeps_a_record(item):
+        if records:
             _record(item, echo)  # written, replaced, or found to have become this build
         for note in (*_notes(item.planned), *_layout(item.planned)):
             echo(note)
@@ -937,7 +980,8 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         "--as",
         dest="as_name",
         metavar="<file name>",
-        help="write the one sheet asked for under this new name",
+        help="write the one sheet asked for under this name (with --overwrite, a name "
+        "`build --as` wrote and nobody has edited)",
     )
     parser.add_argument(
         "--no-key-change",

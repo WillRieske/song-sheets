@@ -42,6 +42,17 @@ def _hyphenated(roadmap: str) -> str:
     return re.sub(rf"\s*[{_DASHES}]\s*", "-", roadmap)
 
 
+def leftover(text: str) -> str:
+    """Return ``text`` with its road map, tempo and ``Key:`` taken out, trimmed."""
+    roadmap = _ROADMAP_FIRST.match(text) or _ROADMAP_ELSEWHERE.search(text)
+    spans = sorted(
+        found.span() for found in (roadmap, _TEMPO.search(text), _KEY.search(text)) if found
+    )
+    for start, end in reversed(spans):
+        text = text[:start] + " " + text[end:]
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def read_header_line(text: str) -> HeaderLine | None:
     """Return the parts of a road map line, or ``None`` when it holds none of them."""
     roadmap = _ROADMAP_FIRST.match(text) or _ROADMAP_ELSEWHERE.search(text)
@@ -86,19 +97,16 @@ def dropped_from_authors(rest: str) -> tuple[str, ...]:
     return tuple(name for name, pattern in found if pattern.search(rest))
 
 
-def authors_in(rest: str) -> tuple[str | None, bool]:
-    """Return the authors in the text beside a tempo or ``Key:``, and whether anything was dropped.
+def authors_in(rest: str) -> str | None:
+    """Return the authors in the text beside a tempo or ``Key:``, or ``None`` when there are none.
 
     A ``capo N``, a time signature and text in parentheses are taken out first. Text that starts
     with ``tune:`` or ``vv.`` is not authors, and neither is text left with no word in it.
     """
     text = rest.strip()
     if _NOT_AUTHORS.match(text):
-        return None, True
-    taken = dropped_from_authors(text)
+        return None
     for pattern in (_CAPO, _TIME_SIGNATURE, _PARENTHESES):
         text = pattern.sub(" ", text)
     text = re.sub(r"\s+", " ", text).strip(_EDGE + " ")
-    if not re.search(r"[^\W\d_]", text):
-        return None, bool(taken)
-    return text, bool(taken)
+    return text if re.search(r"[^\W\d_]", text) else None

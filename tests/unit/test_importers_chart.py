@@ -1788,6 +1788,78 @@ class TestAuthorsWithTheTempo:
             "line 2: the parentheses in the authors line were not kept",
         ]
 
+    def test_authors_stop_at_the_first_bold_character_of_a_house_chart(self) -> None:
+        """When a bold cue and ``Key:`` follow the authors, read_chart should keep the authors only.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = DocxLine(
+            runs=(
+                Run("Dolor Sit", 10, italic=True),
+                Run("    72 bpm", 12),
+                Run("  lorem throughout", 11, bold=True, italic=True),
+                Run("  Key: G", 12, bold=True),
+            ),
+            break_size=12,
+        )
+
+        # Act
+        result = self.read(line, roadmap("V1-C"))
+
+        # Assert
+        song = result.song
+        assert (song.composer, song.tempo, song.key) == ("Dolor Sit", "72", "G")
+        assert [text for _, text in notes_of(result)][:1] == [
+            "line 2: bold text after the authors was not kept"
+        ]
+        assert not any("lorem" in text for _, text in notes_of(result))
+
+    def test_bold_keys_after_a_key_field_are_not_authors(self) -> None:
+        """When bold keys follow ``Key:``, read_chart should note them as left out, not as authors.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = DocxLine(
+            runs=(
+                Run("Dolor Sit", 10, italic=True),
+                Run("    Key: ", 12),
+                Run("Bb, C", 12, bold=True),
+            ),
+            break_size=12,
+        )
+
+        # Act
+        result = self.read(line, roadmap("V1-C"))
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+        assert (NoteKind.LEFT_OUT, "line 2: bold text after the authors was not kept") in (
+            notes_of(result)
+        )
+
+    def test_a_loose_chart_has_no_bold_rule(self) -> None:
+        """When a loose chart's authors line has bold text, read_chart should keep all of it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = DocxLine(
+            runs=(
+                Run("Dolor Sit ", 10, italic=True),
+                Run("Amet", 10, bold=True),
+                Run("  72 bpm", 12),
+            ),
+            break_size=12,
+        )
+
+        # Act
+        result = self.read(line, roadmap("V1-C", key="G"), loose=True)
+
+        # Assert
+        assert result.song.composer == "Dolor Sit Amet"
+
     def test_each_part_comes_from_the_first_line_that_has_it(self) -> None:
         """When two header lines hold a tempo, read_chart should keep the first and note the second.
 
@@ -1795,14 +1867,16 @@ class TestAuthorsWithTheTempo:
         """
         # Arrange & Act
         result = self.read(
-            authors_with("Dolor Sit"), roadmap("V1-C", tempo="90", key="G"), roadmap("V1")
+            authors_with("Dolor Sit"),
+            roadmap("V1-C", tempo="90", key="G"),
+            roadmap("V1-V2"),
         )
 
         # Assert
         assert (result.song.tempo, result.song.roadmap, result.song.key) == ("72", "V1-C", "G")
         assert [text for _, text in notes_of(result)][:2] == [
             "line 3: the tempo was already read from an earlier line",
-            "line 4: a header line that was not placed",
+            "line 4: the road map was already read from an earlier line",
         ]
 
 
@@ -1828,6 +1902,21 @@ class TestStarredLabels:
         # Assert
         assert section(result.song).label == "Chorus*"
         assert section(result.song).lines == (lyric_line("Lorem"),)
+
+    def test_a_cue_straight_after_the_star_is_kept(self) -> None:
+        """When an italic ``*2x`` follows a label, read_chart should split the star from the cue.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        line = chorus_label(Run("Chorus", 12, bold=True), Run("*2x", 12, italic=True))
+
+        # Act
+        result = self.read(line)
+
+        # Assert
+        assert section(result.song).label == "Chorus*"
+        assert section(result.song).lines[0] == Line(LineKind.COMMENT, text="2x")
 
     def test_a_cue_after_the_star_is_kept(self) -> None:
         """When an italic cue follows the star, read_chart should keep the cue as a comment.

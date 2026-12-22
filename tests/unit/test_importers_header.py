@@ -2,7 +2,7 @@
 
 import pytest
 
-from songsheets.importers.header import HeaderLine, authors_in, read_header_line
+from songsheets.importers.header import HeaderLine, authors_in, leftover, read_header_line
 
 EN = chr(0x2013)
 
@@ -151,20 +151,20 @@ class TestAuthorsIn:
     @pytest.mark.parametrize(
         ("rest", "expected"),
         [
-            pytest.param("A. Lorem, B. Ipsum", ("A. Lorem, B. Ipsum", False), id="whole"),
-            pytest.param("A. Lorem  Capo 3", ("A. Lorem", True), id="a capo is taken out"),
-            pytest.param("A. Lorem  3/4", ("A. Lorem", True), id="a time signature is taken out"),
-            pytest.param("A. Lorem (dolor)", ("A. Lorem", True), id="parentheses are taken out"),
-            pytest.param("; A. Lorem ~", ("A. Lorem", False), id="edge punctuation is trimmed"),
-            pytest.param("Tune: Lorem", (None, True), id="a tune line is not authors"),
-            pytest.param("vv. 1-3 Lorem", (None, True), id="a verse range is not authors"),
-            pytest.param("~", (None, False), id="a tilde alone holds no word"),
-            pytest.param("", (None, False), id="nothing"),
-            pytest.param("Capo 3", (None, True), id="only a capo"),
+            pytest.param("A. Lorem, B. Ipsum", "A. Lorem, B. Ipsum", id="whole"),
+            pytest.param("A. Lorem  Capo 3", "A. Lorem", id="a capo is taken out"),
+            pytest.param("A. Lorem  3/4", "A. Lorem", id="a time signature is taken out"),
+            pytest.param("A. Lorem (dolor)", "A. Lorem", id="parentheses are taken out"),
+            pytest.param("; A. Lorem ~", "A. Lorem", id="edge punctuation is trimmed"),
+            pytest.param("Tune: Lorem", None, id="a tune line is not authors"),
+            pytest.param("vv. 1-3 Lorem", None, id="a verse range is not authors"),
+            pytest.param("~", None, id="a tilde alone holds no word"),
+            pytest.param("", None, id="nothing"),
+            pytest.param("Capo 3", None, id="only a capo"),
         ],
     )
-    def test_reads_the_authors(self, rest: str, expected: tuple[str | None, bool]) -> None:
-        """When the text beside a tempo is read, authors_in should give the authors and a drop.
+    def test_reads_the_authors(self, rest: str, expected: str | None) -> None:
+        """When the text beside a tempo is read, authors_in should give the authors.
 
         Function under test: :func:`songsheets.importers.header.authors_in`
         """
@@ -173,3 +173,29 @@ class TestAuthorsIn:
 
         # Assert
         assert found == expected
+
+
+class TestLeftover:
+    """Tests of :func:`songsheets.importers.header.leftover`."""
+
+    def test_gives_the_text_with_the_road_map_tempo_and_key_taken_out(self) -> None:
+        """When text holds parts and words, leftover should give the words alone.
+
+        Function under test: :func:`songsheets.importers.header.leftover`
+        """
+        # Arrange & Act
+        left = leftover("lorem  V1-C  72 bpm   Key: G  ipsum")
+
+        # Assert
+        assert left == "lorem ipsum"
+
+    def test_a_text_with_no_part_comes_back_trimmed(self) -> None:
+        """When text holds none of the parts, leftover should give it trimmed.
+
+        Function under test: :func:`songsheets.importers.header.leftover`
+        """
+        # Arrange & Act
+        left = leftover("  Bb, C ")
+
+        # Assert
+        assert left == "Bb, C"

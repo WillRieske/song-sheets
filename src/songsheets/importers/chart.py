@@ -22,6 +22,7 @@ from songsheets.importers.header import (
     HeaderLine,
     authors_in,
     dropped_from_authors,
+    leftover,
     read_header_line,
 )
 from songsheets.importers.key_cues import find_key_cue, key_moved
@@ -84,17 +85,35 @@ class _Header:
     line: HeaderLine | None = None
 
 
+def _before_bold(line: SourceLine) -> tuple[str, str]:
+    """Split a house line at its first bold character: (text before it, text left in the rest).
+
+    Both have the road map, tempo and ``Key:`` taken out.
+    """
+    cut = next(
+        (i for i, style in enumerate(line.styles) if style.bold and not line.text[i].isspace()),
+        len(line.text),
+    )
+    return leftover(line.text[:cut]), leftover(line.text[cut:])
+
+
 def _take_authors(
     found: HeaderLine, line: SourceLine, header: _Header, notes: NoteList, *, house: bool
 ) -> HeaderLine:
     """Read the text beside a tempo or ``Key:`` as the authors; return the line without it."""
-    written, _ = authors_in(found.rest)
+    text = found.rest
+    tail = ""
+    if house:
+        text, tail = _before_bold(line)
+    written = authors_in(text)
     if written is None:
         return found
     header.composer = written
     if not house:
         notes.guessed(f"line {line.number}: read as the authors line")
-    for thing in dropped_from_authors(found.rest):
+    if tail.strip(" ,;~"):
+        notes.left_out(f"line {line.number}: bold text after the authors was not kept")
+    for thing in dropped_from_authors(text):
         plural = "were" if thing == "parentheses" else "was"
         notes.left_out(f"line {line.number}: the {thing} in the authors line {plural} not kept")
     return replace(found, unread=tuple(part for part in found.unread if part != "text"))

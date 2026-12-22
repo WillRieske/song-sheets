@@ -1265,6 +1265,29 @@ class TestUnnamedSections:
         assert drop == RoadmapDrop(names, ())
 
     @pytest.mark.parametrize(
+        ("skip", "names"),
+        [
+            pytest.param((), (), id="both choruses named"),
+            pytest.param(("Chorus*",), (), id="the starred chorus skipped, still named"),
+        ],
+    )
+    def test_a_mixed_starred_token_names_both_sections(
+        self, skip: tuple[str, ...], names: tuple[str, ...]
+    ) -> None:
+        """When a road map has ``CC*``, unnamed_sections should count both choruses as named.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange
+        source = song(None, VERSE_1, CHORUS, section("chorus", "Chorus*", "Amet dolor"))
+
+        # Act
+        drop = unnamed_sections(source, "V1-CC*", skip)
+
+        # Assert
+        assert drop == RoadmapDrop(names, ())
+
+    @pytest.mark.parametrize(
         ("roadmap", "note"),
         [
             ("V1-V2-Chor", "road map token Chor is taken to mean Chorus"),

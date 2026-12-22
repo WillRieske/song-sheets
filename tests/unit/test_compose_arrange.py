@@ -4,8 +4,9 @@ import pytest
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.compose.arrange import in_one_key, with_repeated_chorus
-from songsheets.compose.chart import keyed_chart
+from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError
+from songsheets.compose.packet import packet_chart
 from songsheets.compose.sections import sections
 from tests.compose_helpers import song_of, texts
 
@@ -485,3 +486,113 @@ class TestWithRepeatedChorus:
         # Act / Assert
         with pytest.raises(ComposeError, match="no-key-change"):
             with_repeated_chorus(song)
+
+    def test_every_written_copy_is_printed_at_its_turn(self) -> None:
+        """When each section is written twice and the road map names each twice, none is lost.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road(
+            "V1-V1-C-V2-V2-CC",
+            verse("Verse 1", "[G]Lorem"), verse("Verse 1", "[G]Lorem"),
+            chorus("[C]Ipsum"), chorus("[C]Ipsum"),
+            verse("Verse 2", "[G]Dolor"), verse("Verse 2", "[G]Dolor"),
+        )  # fmt: skip
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == [
+            "Verse 1", "Verse 1", "Chorus", "Verse 2", "Verse 2", "Chorus",
+        ]  # fmt: skip
+
+    def test_a_written_copy_with_no_turn_is_kept_after_the_section_before_it(self) -> None:
+        """When two choruses differ and the road map sings one, the other should be kept.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2", self.V1, self.C, chorus("[D]Ipsum"), self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Chorus", "Verse 2"]
+
+    def test_a_copy_that_repeats_a_printed_one_is_left_out(self) -> None:
+        """When a written copy is the same as a printed one, it should not be printed again.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2", self.V1, self.C, self.C, self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Verse 2"]
+
+    def test_two_turns_in_a_row_with_different_chords_both_print(self) -> None:
+        """When consecutive turns take copies with different chords, both should print.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-CC", self.V1, self.C, chorus("[D]Ipsum"))
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        found = sections(arranged.song)
+        assert [chords_of(item) for item in found[1:]] == [["C"], ["D"]]
+
+    def test_a_reading_in_the_road_map_is_printed_at_its_place(self) -> None:
+        """When the road map names a reading, it should be printed once at its place.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        reading = verse("Reading", "Lorem ipsum dolor")
+        song = road("V1-R-C-V2-C", self.V1, reading, self.C, self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Reading", "Chorus", "Verse 2", "Chorus"]
+
+    def test_a_token_naming_a_skipped_section_prints_nothing(self) -> None:
+        """When a token names a skipped section, nothing should be printed for it.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-B-C", self.V1, self.B, self.C)
+
+        # Act
+        arranged = with_repeated_chorus(song, skip=("Bridge",))
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus"]
+
+    def test_the_numbers_chart_and_packet_chart_build_the_result(self) -> None:
+        """When the arranged song is built as numbers or packet chart, each should print it.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C", self.V1, self.C, self.V2)
+        arranged = with_repeated_chorus(song).song
+
+        # Act
+        numbers = numbers_chart(arranged)
+        packet = packet_chart(arranged, ("G",))
+
+        # Assert
+        assert texts(numbers.document).count("Chorus") == 2
+        assert texts(packet.document).count("Chorus") == 2

@@ -111,37 +111,35 @@ def in_one_key(song: Song) -> Song:
 def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
     """Return the sections the road map prints, in order, and the resolver's notes.
 
-    A section of the chorus kind is printed each time the road map comes to it, unless the
-    section printed just before is the same chorus; each turn takes the next kept copy, the last
-    one when they run out. Any other section is printed the first time only.
+    The nth turn of a group takes its nth kept written copy. When the copies run out a chorus
+    repeats its last copy and any other section is not printed again. A chorus is not printed
+    when the section printed just before it is the same copy.
     """
-    tokens = parse_roadmap(song.roadmap or "")
     found_sections = sections(song)
     group_of = groups(song)
     removed = removed_groups(song, skipped)
     resolver = Resolver(song, skipped=skipped)
     printed: list[int] = []
-    seen: set[int] = set()
     turns: dict[int, int] = {}
-    for token in tokens:
+    for token in parse_roadmap(song.roadmap or ""):
         found = resolver.resolve(token)
         if found is None or found.group in removed:
-            continue
-        if found_sections[found.section].kind is not SectionKind.CHORUS:
-            if found.group not in seen:
-                seen.add(found.group)
-                printed.append(found.section)
-            continue
-        if printed and group_of[printed[-1]] == found.group:
             continue
         copies = [
             index
             for index, group in enumerate(group_of)
             if group == found.group and index not in skipped
         ]
-        turn = turns.get(found.group, 0)
-        turns[found.group] = turn + 1
-        printed.append(copies[min(turn, len(copies) - 1)])
+        chorus = found_sections[found.section].kind is SectionKind.CHORUS
+        for _ in range(token.count):
+            turn = turns.get(found.group, 0)
+            turns[found.group] = turn + 1
+            if turn >= len(copies) and not chorus:
+                continue
+            index = copies[min(turn, len(copies) - 1)]
+            if chorus and printed and found_sections[printed[-1]] == found_sections[index]:
+                continue
+            printed.append(index)
     return printed, resolver.notes
 
 
@@ -149,9 +147,11 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
     """Return ``song`` with its sections in road map order, a chorus at each turn it is sung.
 
     ``skip`` names sections of the source as written; they and their road map tokens are gone
-    from the result, whose ``roadmap`` is the kept one. A section the road map never names, and
-    a line between sections, stays after the first printing of the section written before it
-    (the nearest earlier one that is printed, else first). The notes are the dropped sections
+    from the result, whose ``roadmap`` is the kept one. The nth turn of a group takes its nth
+    written copy. A written copy that gets no turn, unless it repeats a printed one, a section
+    the road map never names, and a line between sections, stay after the first printing of the
+    section written before it (the nearest earlier one that is printed, else first).
+    The notes are the dropped sections
     and the resolver's.
 
     Raises:
@@ -170,7 +170,6 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
     printed, resolver_notes = _walk(song, skipped)
     found_sections = sections(song)
     group_of = groups(song)
-    named = {group_of[index] for index in printed}
     attached: dict[int | None, list[Section | Line]] = {}
     home: dict[int, int | None] = {index: index for index in printed}
     last: int | None = None
@@ -183,7 +182,10 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
         position += 1
         if index in printed:
             last = index
-        elif index not in skipped and group_of[index] not in named:
+        elif index not in skipped and not any(
+            group_of[other] == group_of[index] and found_sections[other] == item
+            for other in printed
+        ):
             key = None if last is None else home[last]
             attached.setdefault(key, []).append(item)
             home[index] = key

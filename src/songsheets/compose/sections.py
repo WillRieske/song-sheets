@@ -8,6 +8,9 @@ from songsheets.compose.model import ComposeError
 from songsheets.compose.text import first_words
 
 _PUNCTUATION = re.compile(r"[^\w\s]")
+_REPEAT_COUNT = re.compile(r"\(?(?:x\d+|\d+x)\)?", re.IGNORECASE)
+_BARE_LABELS = frozenset({"Verse", "Chorus", "Bridge"})
+"""The labels a section gets when none is written (``{start_of_verse}`` is ``Verse``)."""
 
 
 def sections(song: Song) -> tuple[Section, ...]:
@@ -82,8 +85,16 @@ def dropped_notes(song: Song, skipped: frozenset[int]) -> list[str]:
 
 
 def lyric_words(line: Line) -> str:
-    """Return a lyric line's words with single spaces, without bar lines."""
-    return " ".join(word for word in line.lyric.split() if word != "|")
+    """Return a lyric line's words with single spaces, without bar lines.
+
+    A line with chords whose only words are a repeat count (``[C] | [G] x2``, ``(x2)``) holds
+    no words: it is the chords' instruction, not a lyric.
+    """
+    words = [word for word in line.lyric.split() if word != "|"]
+    has_chords = line.lead_in is not None or any(not mark.annotation for mark in line.chords)
+    if has_chords and all(_REPEAT_COUNT.fullmatch(word) for word in words):
+        return ""
+    return " ".join(words)
 
 
 def word_lines(section: Section) -> tuple[str, ...]:
@@ -101,6 +112,10 @@ def words_key(section: Section) -> str:
 def _rest_of_before(found: Section, earlier: tuple[Section, ...], key: str | None) -> bool:
     """Whether ``found`` is the rest of the verse ``earlier`` holds, which ends in ``key``."""
     if found.key is None or key is None or found.label != earlier[0].label:
+        return False
+    if found.kind is not earlier[0].kind or found.label in _BARE_LABELS:
+        return False
+    if not all(word_lines(part) for part in (*earlier, found)):
         return False
     try:
         if key_pitch(found.key) == key_pitch(key):
@@ -123,10 +138,11 @@ def rest_of(song: Song) -> tuple[int | None, ...]:
     """Return, for each section, the position of the section it is the rest of, else None.
 
     A section is the rest of the section before it (spec decision S8) when it follows it
-    directly, with only a ``{key}`` between them, has the same label, that ``{key}`` changes
-    the key in force, and no line of its words is a line of the earlier parts' (a chorus
-    written again in a new key shares lines, so it is not one). A third part gives the first
-    part's position.
+    directly, with only a ``{key}`` between them, is of the same kind and has the same label
+    (one written, not the label a bare ``{start_of_verse}`` gets), both hold words, that
+    ``{key}`` changes the key in force, and no line of its words is a line of the earlier
+    parts' (a chorus written again in a new key shares lines, so it is not one). A third part
+    gives the first part's position.
     """
     found = sections(song)
     keys = section_keys(song)

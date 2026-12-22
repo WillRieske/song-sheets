@@ -1206,3 +1206,14 @@ class TestAVerseThatChangesKeyHalfWay:
             "dropped Verse 3: Lorem ipsum",
             "dropped Verse 3#2: Dolor sit",
         ]
+
+    def test_a_two_key_chart_makes_no_note_about_a_join(self) -> None:
+        """When a verse goes on in a new key, a two-key chart should not note a join.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(self.SONG, ("C", "D"))
+
+        # Assert
+        assert not any("printed as one" in note for note in built.notes)

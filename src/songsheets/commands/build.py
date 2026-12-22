@@ -45,12 +45,11 @@ from songsheets.compose import (
     congregation_lyrics,
     has_chords,
     has_words,
-    in_one_key,
     in_source_names,
     is_layout_note,
     keyed_chart,
-    names_in_one_key,
     numbers_chart,
+    one_key_for_chart,
     repeated_for_chart,
     slide_lyrics,
     source_keys,
@@ -327,14 +326,11 @@ def arrange(found: Found, request: Request) -> Arrangement:
     repeated: Arranged | None = None
     if request.no_key_change:
         try:
-            joined = in_one_key(song)
-        except ComposeError as error:
-            raise CommandError(f"--no-key-change: {error}") from error
-        try:
-            skip = names_in_one_key(song, skip)
+            one = one_key_for_chart(song, skip)
         except ComposeError as error:
             raise CommandError(str(error)) from error
-        song = joined
+        song, skip = one.song, one.skip
+        notes.extend(one.notes)
         changes.append("no key change")
     if request.repeat_chorus:
         changes.append("chorus repeated")

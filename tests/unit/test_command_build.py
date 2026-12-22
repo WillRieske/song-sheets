@@ -773,6 +773,72 @@ def paragraph_count(sheet: Planned) -> int:
     return len(sheet.document.paragraphs)
 
 
+SPLIT_VERSE = (
+    "{key: G}",
+    "{x_roadmap: V3-C}",
+    "{start_of_verse: Verse 3}",
+    "[G]Lorem ipsum",
+    "{end_of_verse}",
+    "{key: A}",
+    "{start_of_verse: Verse 3}",
+    "[A]Dolor sit",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[A]Amet minim",
+    "{end_of_chorus}",
+)
+"""A verse that changes key half way, and a chorus."""
+
+JOIN_NOTE = "Verse 3 is printed as one: it changes key half way"
+
+
+class TestPlanSheetsAVerseThatChangesKeyHalfWay:
+    """Tests of :func:`songsheets.commands.build.plan_sheets` for decision S8."""
+
+    def test_no_key_change_notes_the_join_once(self, sample_songs: Path) -> None:
+        """When --no-key-change joins a verse, plan_sheets should note it on the chart.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *SPLIT_VERSE)
+
+        # Act
+        (sheet,) = plan(sample_songs, song="Lorem", keys=("G",), no_key_change=True)
+
+        # Assert
+        assert sheet.notes.count(JOIN_NOTE) == 1
+
+    def test_a_two_key_chart_makes_no_note_but_the_lyrics_do(self, sample_songs: Path) -> None:
+        """When the chart keeps both keys, only the lyrics sheet should note the join.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *SPLIT_VERSE)
+
+        # Act
+        chart, lyrics = plan(sample_songs, song="Lorem", keys=("G", "A"), lyrics=True)
+
+        # Assert
+        assert JOIN_NOTE not in chart.notes
+        assert lyrics.notes.count(JOIN_NOTE) == 1
+
+    def test_skipping_the_second_part_alone_says_how_to_skip_the_verse(
+        self, sample_songs: Path
+    ) -> None:
+        """When --no-key-change meets --skip of a part, plan_sheets should say what to write.
+
+        Function under test: :func:`songsheets.commands.build.plan_sheets`
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem", *SPLIT_VERSE)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r'^--no-key-change: .*write --skip "Verse 3"$'):
+            plan(sample_songs, song="Lorem", keys=("G",), no_key_change=True, skip=("Verse 3#2",))
+
+
 class TestPlanSheetsOneKey:
     """Tests of :func:`songsheets.commands.build.plan_sheets` with ``--no-key-change``."""
 

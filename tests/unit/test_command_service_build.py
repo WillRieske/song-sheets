@@ -1402,6 +1402,53 @@ class TestPlanServiceAVerseThatChangesKeyHalfWay:
         assert "Velit esse" not in everything and "Cillum dolore" not in everything
         assert "Fugiat nulla" in printed_of(plan, 0)
 
+    def test_the_join_is_noted_once_on_the_chart(self, tmp_path: Path) -> None:
+        """When no-key-change joins a verse, plan_service should note it once, with the song.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        note = f"{FIRST}Verse 1 is printed as one: it changes key half way"
+        assert notes.count(note) == 1
+
+    def test_a_road_map_that_leaves_the_verse_out_says_so_once(self, tmp_path: Path) -> None:
+        """When the road map leaves a joined verse out, the note should be the road map's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | no-key-change | roadmap C"
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        notes = plan_of(description).notes
+
+        # Assert
+        assert any(note.endswith("the road map leaves out Verse 1") for note in notes)
+        assert not any("dropped Verse 1" in note for note in notes)
+        assert not any("printed as one" in note for note in notes)
+
+    @pytest.mark.parametrize("option", ["key G | no-key-change | skip Verse 1#2"])
+    def test_the_second_part_alone_is_refused_in_the_words_of_a_service_line(
+        self, tmp_path: Path, option: str
+    ) -> None:
+        """When a service line skips a part alone with no-key-change, the message should say skip.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=f"^{FIRST}no-key-change: .*write skip Verse 1$"):
+            plan_of(description)
+
     def test_the_lyrics_join_the_verse_when_the_chart_keeps_both_keys(self, tmp_path: Path) -> None:
         """When a song line has no option, the chart should keep two parts, the lyrics one.
 
@@ -1608,5 +1655,5 @@ class TestPlanServiceChartOptions:
         description = with_first_song(tmp_path, "key G,A | repeat-chorus", *body)
 
         # Act & Assert
-        with pytest.raises(CommandError, match=f"^{FIRST}--repeat-chorus: the song source changes"):
+        with pytest.raises(CommandError, match=f"^{FIRST}repeat-chorus: the song source changes"):
             plan_of(description)

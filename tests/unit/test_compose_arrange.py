@@ -6,8 +6,11 @@ from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.compose.arrange import (
     in_one_key,
     in_source_names,
+    join_notes,
+    joined_for_lyrics,
     joined_sections,
     names_in_one_key,
+    one_key_for_chart,
     with_repeated_chorus,
 )
 from songsheets.compose.chart import keyed_chart, numbers_chart
@@ -815,7 +818,7 @@ class TestNamesInOneKey:
         song = split_verse()
 
         # Act & Assert
-        with pytest.raises(ComposeError, match=r"Verse 3#2: it is the rest of Verse 3"):
+        with pytest.raises(ComposeError, match=r"Verse 3#2 is the rest of Verse 3"):
             names_in_one_key(song, ("Verse 3#2",))
 
     def test_a_name_that_matches_nothing_is_refused_as_skip_refuses_it(self) -> None:
@@ -864,3 +867,138 @@ class TestRepeatedChorusAfterJoining:
         # Assert
         assert labels(arranged.song) == ["Chorus"]
         assert arranged.notes == ("dropped Verse 3: Lorem ipsum ...",)
+
+
+JOIN_NOTE = "Verse 3 is printed as one: it changes key half way"
+"""The note a joined verse gets."""
+
+THIRD_PART = ("{key: E}", "{start_of_verse: Verse 3}", "[E]Amet minim", "{end_of_verse}")
+"""A third part of Verse 3, in a third key, with words of its own."""
+
+
+class TestJoinedForLyrics:
+    """Tests for :func:`songsheets.compose.arrange.joined_for_lyrics`."""
+
+    def test_a_skipped_section_after_a_joined_part_keeps_its_place(self) -> None:
+        """When a section after a joined part is skipped, its position should shift one down.
+
+        Function under test: :func:`songsheets.compose.arrange.joined_for_lyrics`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        joined, skipped = joined_for_lyrics(song, frozenset({2}))
+
+        # Assert
+        assert labels(joined) == ["Verse 3", "Chorus"]
+        assert skipped == {1}
+
+    def test_a_part_skipped_alone_leaves_the_first_part_and_no_position(self) -> None:
+        """When only the second part is skipped, its lines should not be joined.
+
+        Function under test: :func:`songsheets.compose.arrange.joined_for_lyrics`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        joined, skipped = joined_for_lyrics(song, frozenset({1}))
+
+        # Assert
+        assert [line.lyric for line in sections(joined)[0].lines] == ["Lorem ipsum"]
+        assert skipped == frozenset()
+
+
+class TestJoinNotes:
+    """Tests for :func:`songsheets.compose.arrange.join_notes`."""
+
+    @pytest.mark.parametrize(
+        ("song", "skipped", "expected"),
+        [
+            pytest.param(split_verse(), set(), [JOIN_NOTE], id="two parts"),
+            pytest.param(split_verse(after=THIRD_PART), set(), [JOIN_NOTE], id="three parts"),
+            pytest.param(split_verse(after=THIRD_PART), {2}, [JOIN_NOTE], id="one part skipped"),
+            pytest.param(split_verse(after=THIRD_PART), {1, 2}, [], id="both rests skipped"),
+            pytest.param(split_verse(), {0, 1}, [], id="the verse skipped"),
+            pytest.param(split_verse(key=None), set(), [], id="no join"),
+        ],
+    )
+    def test_each_joined_verse_is_noted_once(
+        self, song: Song, skipped: set[int], expected: list[str]
+    ) -> None:
+        """When parts are joined, join_notes should note each verse once, and none skipped.
+
+        Function under test: :func:`songsheets.compose.arrange.join_notes`
+        """
+        # Arrange & Act
+        notes = join_notes(song, frozenset(skipped))
+
+        # Assert
+        assert notes == tuple(expected)
+
+
+class TestOneKeyForChart:
+    """Tests for :func:`songsheets.compose.arrange.one_key_for_chart`."""
+
+    def test_the_song_is_joined_the_skip_follows_and_the_join_is_noted(self) -> None:
+        """When a verse has two parts, one_key_for_chart should give the joined song and a note.
+
+        Function under test: :func:`songsheets.compose.arrange.one_key_for_chart`
+        """
+        # Arrange
+        song = split_verse(after=(*THIRD_PART, *CHORUS_AFTER))
+
+        # Act
+        found = one_key_for_chart(song, ("Chorus",))
+
+        # Assert
+        assert labels(found.song) == ["Verse 3", "Chorus"]
+        assert found.skip == ("Chorus",)
+        assert found.notes == (JOIN_NOTE,)
+
+    def test_a_skipped_verse_is_not_noted(self) -> None:
+        """When the joined verse is skipped, one_key_for_chart should make no note.
+
+        Function under test: :func:`songsheets.compose.arrange.one_key_for_chart`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        found = one_key_for_chart(song, ("Verse 3",))
+
+        # Assert
+        assert found.notes == ()
+
+    def test_a_source_with_no_key_change_is_refused_with_the_option_first(self) -> None:
+        """When the source has one key, one_key_for_chart should name the option it was given.
+
+        Function under test: :func:`songsheets.compose.arrange.one_key_for_chart`
+        """
+        # Arrange
+        song = song_of("{title: Lorem}", "{key: C}", *verse("Verse 1", "[C]Lorem"))
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"^no-key-change: the song source has no key"):
+            one_key_for_chart(song, (), "no-key-change")
+
+    @pytest.mark.parametrize(
+        ("option", "write"),
+        [("--no-key-change", '--skip "Verse 3"'), ("no-key-change", "skip Verse 3")],
+    )
+    def test_the_second_part_alone_is_refused_and_the_message_says_what_to_write(
+        self, option: str, write: str
+    ) -> None:
+        """When only the second part is skipped, the refusal should say how to skip the verse.
+
+        Function under test: :func:`songsheets.compose.arrange.one_key_for_chart`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act & Assert
+        with pytest.raises(ComposeError) as caught:
+            one_key_for_chart(song, ("Verse 3#2",), option)
+        assert str(caught.value).startswith(f"{option}: ")
+        assert str(caught.value).endswith(f"write {write}")

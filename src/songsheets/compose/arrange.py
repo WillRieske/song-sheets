@@ -129,11 +129,34 @@ def joined_for_lyrics(song: Song, skipped: frozenset[int]) -> tuple[Song, frozen
     return _join(song, rest_of(song), skipped)
 
 
-def names_in_one_key(song: Song, skip: tuple[str, ...]) -> tuple[str, ...]:
+def join_notes(song: Song, skipped: frozenset[int] = frozenset()) -> tuple[str, ...]:
+    """Return one note for each verse of ``song`` that a join prints as one section.
+
+    ``skipped`` holds positions of the song as written. A verse that is skipped, or whose rest
+    is skipped in every part, is not joined, so it is not noted. Two sections given one label
+    by mistake look the same as a verse that changes key, which is why each join is noted.
+    """
+    found = sections(song)
+    parents = rest_of(song)
+    joined = dict.fromkeys(
+        parent
+        for index, parent in enumerate(parents)
+        if parent is not None and index not in skipped and parent not in skipped
+    )
+    return tuple(
+        f"{found[parent].label} is printed as one: it changes key half way" for parent in joined
+    )
+
+
+def names_in_one_key(
+    song: Song, skip: tuple[str, ...], option: str = "--no-key-change"
+) -> tuple[str, ...]:
     """Return ``skip``, names as ``song`` is written, as the names of ``in_one_key(song)``.
 
     Joining two parts of a verse leaves one section, so ``Verse 3#2`` would name nothing, and
-    a later ``Verse 3`` written again would be counted one place sooner.
+    a later ``Verse 3`` written again would be counted one place sooner. ``option`` is how the
+    caller writes the option (``--no-key-change``, or ``no-key-change`` on a service line); a
+    refusal starts with it and says what to write, in the caller's form.
 
     Raises:
         ComposeError: a name is not one of the song's sections, or names the second part of a
@@ -146,13 +169,45 @@ def names_in_one_key(song: Song, skip: tuple[str, ...]) -> tuple[str, ...]:
     for index in sorted(skipped):
         parent = parents[index]
         if parent is not None and parent not in skipped:
+            write = (
+                f'--skip "{names[parent]}"' if option.startswith("--") else f"skip {names[parent]}"
+            )
             raise ComposeError(
-                f"--skip {names[index]}: it is the rest of {names[parent]}, which no-key-change "
-                "prints as one section; skip the whole verse, or do not use no-key-change"
+                f"{option}: {names[index]} is the rest of {names[parent]}, which {option} "
+                f"prints as one section; to skip it, write {write}"
             )
     joined = section_names(joined_sections(song))
     kept = [index for index in range(len(names)) if parents[index] is None]
     return tuple(joined[number] for number, index in enumerate(kept) if index in skipped)
+
+
+@dataclass(frozen=True)
+class OneKey:
+    """A song written in one key for a chart, the skip names that fit it, and the join notes."""
+
+    song: Song
+    skip: tuple[str, ...]
+    notes: tuple[str, ...]
+
+
+def one_key_for_chart(song: Song, skip: tuple[str, ...], option: str = "--no-key-change") -> OneKey:
+    """Return ``song`` in one key (:func:`in_one_key`) with ``skip`` as names of that song.
+
+    ``notes`` says which verses were joined. ``option`` is how the caller writes the option; it
+    starts the message of an error that :func:`in_one_key` or :func:`names_in_one_key` raises
+    for it.
+
+    Raises:
+        ComposeError: as :func:`in_one_key` (its message starts with ``option``) and
+            :func:`names_in_one_key`.
+
+    """
+    try:
+        joined = in_one_key(song)
+    except ComposeError as error:
+        raise ComposeError(f"{option}: {error}") from error
+    names = names_in_one_key(song, skip, option)
+    return OneKey(joined, names, join_notes(song, skipped_sections(song, skip)))
 
 
 def in_one_key(song: Song) -> Song:

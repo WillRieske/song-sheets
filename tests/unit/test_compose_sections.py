@@ -238,6 +238,30 @@ class TestLyricWords:
         # Assert
         assert words == "Lorem ipsum"
 
+    @pytest.mark.parametrize(
+        ("chords", "expected"),
+        [
+            pytest.param("[C] | [G] x2", "", id="chords, a bar and a count"),
+            pytest.param("[C] [G] (x2)", "", id="chords and a count in brackets"),
+            pytest.param("[C] [G] X2", "", id="a capital X"),
+            pytest.param("x2", "x2", id="a count with no chords"),
+            pytest.param("[C]lorem x2", "lorem x2", id="a count after a word"),
+        ],
+    )
+    def test_a_repeat_count_on_a_chord_line_is_no_word(self, chords: str, expected: str) -> None:
+        """When a chord line's only words are a repeat count, lyric_words should find none.
+
+        Function under test: :func:`songsheets.compose.sections.lyric_words`
+        """
+        # Arrange
+        line = sections_of(song_of("{start_of_verse: V}", chords, "{end_of_verse}"))[0].lines[0]
+
+        # Act
+        words = lyric_words(line)
+
+        # Assert
+        assert words == expected
+
 
 class TestWordLines:
     """Tests of :func:`songsheets.compose.sections.word_lines`."""
@@ -294,6 +318,20 @@ CHORUS_BETWEEN = ("{start_of_chorus}", "[C]Amet minim", "{end_of_chorus}")
 """A chorus that can be written between the two parts of a verse."""
 
 
+def two_sections(first: tuple[str, ...], second: tuple[str, ...], *, key: str = "D") -> Song:
+    """Read a Lorem song in C of two sections written one after the other, with a ``{key}``.
+
+    ``first`` and ``second`` are the section lines, the directives included.
+    """
+    return song_of("{title: Lorem}", "{key: C}", *first, f"{{key: {key}}}", *second)
+
+
+def verse_of(label: str, *lines: str) -> tuple[str, ...]:
+    """Return the ChordPro lines of a verse called ``label`` (none when it is empty)."""
+    head = f"{{start_of_verse: {label}}}" if label else "{start_of_verse}"
+    return (head, *lines, "{end_of_verse}")
+
+
 class TestRestOf:
     """Tests of :func:`songsheets.compose.sections.rest_of`."""
 
@@ -339,6 +377,65 @@ class TestRestOf:
                                    "{end_of_verse}")),
                 (None, 0, None),
                 id="a third part that repeats a second part's line is not the rest",
+            ),
+            pytest.param(
+                split_verse(
+                    after=("{key: E}", "{start_of_verse: Verse 3}", "[E]Lorem ipsum",
+                           "[E]Amet minim", "{end_of_verse}")
+                ),
+                (None, 0, None),
+                id="a third part that repeats a line of the first part is not the rest",
+            ),
+            pytest.param(
+                two_sections(verse_of("Interlude", "[C] [G]"), verse_of("Interlude", "[D] [A]")),
+                (None, None),
+                id="two sections of chords alone",
+            ),
+            pytest.param(
+                two_sections(verse_of("Verse 3", "[C]Lorem ipsum"), verse_of("Verse 3", "[D] [A]")),
+                (None, None),
+                id="a second part of chords alone",
+            ),
+            pytest.param(
+                two_sections(verse_of("Verse 3", "[C] [G]"), verse_of("Verse 3", "[D]Dolor sit")),
+                (None, None),
+                id="a first part of chords alone",
+            ),
+            pytest.param(
+                two_sections(
+                    verse_of("Verse 3", "[C] | [G] x2"), verse_of("Verse 3", "[D]Dolor sit")
+                ),
+                (None, None),
+                id="a first part whose only words are a repeat count",
+            ),
+            pytest.param(
+                two_sections(
+                    verse_of("Verse 3", "[C]Lorem ipsum"),
+                    ("{start_of_chorus: Verse 3}", "[D]Dolor sit", "{end_of_chorus}"),
+                ),
+                (None, None),
+                id="a verse and a chorus given one label",
+            ),
+            pytest.param(
+                two_sections(verse_of("", "[C]Lorem ipsum"), verse_of("", "[D]Dolor sit")),
+                (None, None),
+                id="two verses with no label",
+            ),
+            pytest.param(
+                two_sections(
+                    ("{start_of_chorus}", "[C]Lorem ipsum", "{end_of_chorus}"),
+                    ("{start_of_chorus}", "[D]Dolor sit", "{end_of_chorus}"),
+                ),
+                (None, None),
+                id="two choruses with no label",
+            ),
+            pytest.param(
+                two_sections(
+                    ("{start_of_chorus: Chorus 2}", "[C]Lorem ipsum", "{end_of_chorus}"),
+                    ("{start_of_chorus: Chorus 2}", "[D]Dolor sit", "{end_of_chorus}"),
+                ),
+                (None, 0),
+                id="two choruses with one label",
             ),
         ],
     )  # fmt: skip

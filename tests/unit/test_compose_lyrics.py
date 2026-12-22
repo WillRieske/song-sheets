@@ -402,6 +402,58 @@ class TestAVerseThatChangesKeyHalfWay:
         assert dropped(built) == ["dropped Verse 3: Lorem ipsum", "dropped Verse 3#2: Dolor sit"]
 
     @pytest.mark.parametrize("build", [slide_lyrics, congregation_lyrics])
+    def test_the_join_is_noted_once_per_verse(self, build: Callable[..., Built]) -> None:
+        """When a verse of three parts is joined, each lyrics sheet should note it once.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        third = ("{key: E}", "{start_of_verse: Verse 3}", "[E]Amet minim", "{end_of_verse}")
+        song = split_verse(roadmap="V3-C", after=(*third, *CHORUS_AFTER))
+
+        # Act
+        built = build(song)
+
+        # Assert
+        assert built.notes.count("Verse 3 is printed as one: it changes key half way") == 1
+
+    @pytest.mark.parametrize("build", [slide_lyrics, congregation_lyrics])
+    def test_a_skipped_verse_is_not_noted_as_joined(self, build: Callable[..., Built]) -> None:
+        """When the joined verse is skipped, the lyrics sheets should not note a join.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        built = build(song, skip=("Verse 3",))
+
+        # Assert
+        assert not any("printed as one" in note for note in built.notes)
+
+    @pytest.mark.parametrize("build", [slide_lyrics, congregation_lyrics])
+    def test_a_chord_line_with_only_a_repeat_count_prints_nothing(
+        self, build: Callable[..., Built]
+    ) -> None:
+        """When a chord line's only words are a count, the lyrics sheets should print no x2.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: C}",
+            "{start_of_verse: Verse 1}", "[C]Lorem ipsum", "[C] | [G] x2", "[C] [G] (x2)", "x2",
+            "lorem x2", "{end_of_verse}",
+        )  # fmt: skip
+
+        # Act
+        printed = texts(build(song).document)
+
+        # Assert
+        assert [text for text in printed if "x2" in text] == ["x2", "lorem x2"]
+
+    @pytest.mark.parametrize("build", [slide_lyrics, congregation_lyrics])
     def test_skipping_the_second_part_alone_keeps_the_first(
         self, build: Callable[..., Built]
     ) -> None:

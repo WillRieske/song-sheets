@@ -16,17 +16,17 @@ from songsheets.compare import document_difference
 from songsheets.compose import (
     Arranged,
     ComposeError,
-    in_one_key,
     in_source_names,
     is_layout_note,
-    names_in_one_key,
+    one_key_for_chart,
     repeated_for_chart,
     slide_lyrics,
 )
+from songsheets.compose.arrange import joined_sections
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.roadmap import unnamed_sections
-from songsheets.compose.sections import dropped_notes, section_names
+from songsheets.compose.sections import dropped_notes, rest_of, section_names
 from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service.description import read_description
@@ -219,40 +219,56 @@ def _with_roadmap(
     if pasted:
         return changed, skip, {}
     positions = frozenset(section_names(source).index(name) for name in drop.names)
-    # ``drop.names`` is in written order and ``dropped_notes`` sorts positions, so the
-    # zip pairs each name with its own note.
+    shown = source
+    if entry.no_key_change:
+        # The chart is of the joined song: its one section for a verse in two parts has the
+        # words of both and one note.
+        shown = joined_sections(source)
+        firsts = [index for index, rest in enumerate(rest_of(source)) if rest is None]
+        positions = frozenset(number for number, index in enumerate(firsts) if index in positions)
+    names = section_names(shown)
+    # ``dropped_notes`` sorts positions, so the zip pairs each position's name with its note.
     replaced = {
-        note: f"the road map leaves out {name}"
-        for name, note in zip(drop.names, dropped_notes(source, positions), strict=True)
+        note: f"the road map leaves out {names[position]}"
+        for position, note in zip(sorted(positions), dropped_notes(shown, positions), strict=True)
     }
     return changed, skip, replaced
 
 
+def _in_service_words(error: ComposeError) -> str:
+    """Return ``error``'s message with the options as a service line writes them."""
+    return str(error).replace("--repeat-chorus", "repeat-chorus").replace("--skip", "skip")
+
+
 def _for_the_chart(
     source: chordpro.Song, skip: tuple[str, ...], entry: SongEntry
-) -> tuple[chordpro.Song, tuple[str, ...], Arranged | None]:
-    """Return the song to chart, its skip list and its arrangement, as the line's options ask.
+) -> tuple[chordpro.Song, tuple[str, ...], Arranged | None, tuple[str, ...]]:
+    """Return the song to chart, its skip list, its arrangement and its notes, per the options.
 
     ``no-key-change`` writes the song in its first key; ``repeat-chorus`` then orders it by
     its road map and builds it with no skip, as ``sheets build`` does. The lyrics sheets are
-    built from the song as written, not from this one.
+    built from the song as written, not from this one. The notes say which verses were joined.
 
     Raises:
-        ComposeError: an option cannot be applied; the message starts with the option.
+        ComposeError: an option cannot be applied; the message starts with the option, and
+            speaks as a service line does (``skip``, not ``--skip``).
 
     """
     song = source
+    notes: tuple[str, ...] = ()
     if entry.no_key_change:
         try:
-            joined = in_one_key(song)
+            one = one_key_for_chart(song, skip, "no-key-change")
         except ComposeError as error:
-            raise ComposeError(f"no-key-change: {error}") from error
-        skip = names_in_one_key(song, skip)
-        song = joined
+            raise ComposeError(_in_service_words(error)) from error
+        song, skip, notes = one.song, one.skip, one.notes
     if not entry.repeat_chorus:
-        return song, skip, None
-    arranged = repeated_for_chart(song, skip)
-    return arranged.song, (), arranged
+        return song, skip, None, notes
+    try:
+        arranged = repeated_for_chart(song, skip)
+    except ComposeError as error:
+        raise ComposeError(_in_service_words(error)) from error
+    return arranged.song, (), arranged, notes
 
 
 def _song_part(
@@ -317,7 +333,7 @@ def _song_part(
         else:
             cues = tuple(cue for cue in (entry.capo_cue, entry.note) if cue)
             assert source is not None  # only a ``chart:`` song may have no source
-            chart_song, chart_skip, arranged = _for_the_chart(source, skip, entry)
+            chart_song, chart_skip, arranged, joined = _for_the_chart(source, skip, entry)
             built = packet_chart(
                 chart_song,
                 entry.chart_keys,
@@ -330,6 +346,7 @@ def _song_part(
                 built = replace(
                     built, notes=(*arranged.notes, *in_source_names(arranged, built.notes))
                 )
+            built = replace(built, notes=(*joined, *built.notes))
         lyrics = None
         if print_words:
             assert source is not None  # checked above

@@ -129,18 +129,60 @@ def _same_name_entries(folder: Path, name: str) -> list[Path]:
         raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
 
 
+def _found_path(path: Path, songs_root: Path) -> Path | None:
+    """Return ``path`` where the command runs, else under the Songs folder, else ``None``.
+
+    A full path is looked for once.
+
+    Raises:
+        OSError: the operating system cannot say whether a path exists.
+
+    """
+    if path.exists():
+        return path
+    if path.is_absolute():
+        return None
+    inside = songs_root / path
+    return inside if inside.exists() else None
+
+
+def _missing(path: Path, option: str) -> CommandError:
+    """Return the refusal for a file found nowhere; a relative path was tried in two places."""
+    where = "" if path.is_absolute() else ", here or in the Songs folder"
+    return CommandError(f"{option}{path}: no such file{where}")
+
+
+def located(path: Path, songs_root: Path, *, option: str = "") -> Path:
+    """Return the path of a file named on the command line.
+
+    A relative path is looked for where the command runs, then in the Songs folder. ``option``
+    is the text before the path in a refusal (``--words ``).
+
+    Raises:
+        CommandError: neither place has the file, or the operating system cannot say.
+
+    """
+    try:
+        found = _found_path(path, songs_root)
+    except OSError as error:
+        raise CommandError(f"{path}: cannot be read: {why(error)}") from error
+    if found is None:
+        raise _missing(path, option)
+    return found
+
+
 def find_place(request: Request, songs_root: Path) -> Place:
     """Check the file, the ``--words`` file and the target, reading no file's contents.
+
+    Both files may be relative to the Songs folder (see :func:`located`).
 
     Raises:
         CommandError: any refusal of spec section 1, steps 2 to 4; the message names the
             file or the option.
 
     """
-    file = request.file
+    file = located(request.file, songs_root)
     try:
-        if not file.exists():
-            raise CommandError(f"{file}: no such file")
         if not file.is_file():
             raise CommandError(f"{file}: not a file")
     except OSError as error:
@@ -150,9 +192,8 @@ def find_place(request: Request, songs_root: Path) -> Place:
     folder, entry = _song_folder(file, songs_root)
     words = request.words
     if words is not None:
+        words = located(words, songs_root, option="--words ")
         try:
-            if not words.exists():
-                raise CommandError(f"--words {words}: no such file")
             if not words.is_file():
                 raise CommandError(f"--words {words}: not a file")
         except OSError as error:
@@ -476,6 +517,11 @@ def run_import(
         CommandError: a refusal of spec section 1; nothing is written.
 
     """
+    request = replace(
+        request,
+        file=located(request.file, songs_root),
+        words=located(request.words, songs_root, option="--words ") if request.words else None,
+    )
     place = find_place(request, songs_root)
     folder = place.folder
     skipped: list[str] = []
@@ -489,6 +535,7 @@ def run_import(
             numbers_key=key_chart[0] if key_chart else None,
             ccli_license=license_number,
             sheet_kind=hint,
+            song_name=place.name,
         )
         read = _read(request.file, options, to_docx, stack)
         lines = [f"{place.entry.relative_to(songs_root).as_posix()}/"]
@@ -509,7 +556,9 @@ def run_import(
                     raise CommandError(f"{folder}: could not be listed: {why(error)}") from error
         else:
             words_hint = sheet_hint(_resolved(request.words))
-            words_options = ImportOptions(ccli_license=license_number, sheet_kind=words_hint)
+            words_options = ImportOptions(
+                ccli_license=license_number, sheet_kind=words_hint, song_name=place.name
+            )
             words = _read(request.words, words_options, to_docx, stack)
             lines.append(_read_line(words, words_hint is not None))
             lines.append(_key_line(read.imported, key_chart))

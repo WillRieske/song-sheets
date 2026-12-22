@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, parse_numbers
-from songsheets.importers.ccli import CcliLine, read_ccli_line
+from songsheets.importers.ccli import credits_authors, read_ccli_line
 from songsheets.importers.classify import Role, classify, verse_number
 from songsheets.importers.header import (
     HeaderLine,
@@ -42,7 +42,15 @@ from songsheets.importers.marks import (
     note_text,
     pair_line,
 )
-from songsheets.importers.names import ChartName, major_key, read_chart_name, same_key, source_key
+from songsheets.importers.names import (
+    ChartName,
+    capital_small_word,
+    house_title,
+    major_key,
+    read_chart_name,
+    same_key,
+    source_key,
+)
 from songsheets.importers.result import (
     Imported,
     ImportOptions,
@@ -74,17 +82,52 @@ class _Section:
     lines: list[Line] = field(default_factory=list)
 
 
+def _ends_header(lines: Sequence[SourceLine], roles: Sequence[Role], index: int) -> bool:
+    """Return whether the line at ``index`` is a blank, chord, label or CCLI line."""
+    role = roles[index]
+    return role in (Role.BLANK, Role.CHORDS, Role.CCLI) or (
+        role is Role.LABEL and looks_like_label(lines[index].text)
+    )
+
+
 def _header_end(lines: Sequence[SourceLine], roles: Sequence[Role], start: int) -> int:
     """Return the index of the first line after the header that starts at ``start``."""
     end = start
-    while end < len(lines):
-        role = roles[end]
-        if role in (Role.BLANK, Role.CHORDS, Role.CCLI):
-            return end
-        if role is Role.LABEL and looks_like_label(lines[end].text):
-            return end
+    while end < len(lines) and not _ends_header(lines, roles, end):
         end += 1
     return end
+
+
+def _remark_end(lines: Sequence[SourceLine], roles: Sequence[Role], first: int) -> int:
+    """Return the index of the first line after the remark that opens a parenthesis at ``first``.
+
+    The remark ends with the line that closes the parenthesis, and never runs past a blank,
+    chord, label or CCLI line.
+    """
+    depth, end = 0, first
+    while end < len(lines) and (end == first or not _ends_header(lines, roles, end)):
+        depth += lines[end].text.count("(") - lines[end].text.count(")")
+        end += 1
+        if depth <= 0:
+            break
+    return end
+
+
+def _kept_title(title: str, options: ImportOptions, notes: NoteList, *, spell: bool = True) -> str:
+    """Return the title the source keeps, with the notes on how it was settled.
+
+    It takes the song folder's spelling (``spell``) when the letters agree. A small word with a
+    capital inside the title it keeps is noted once.
+    """
+    if spell and options.song_name is not None:
+        spelled = house_title(title, options.song_name)
+        if spelled != title:
+            notes.changed("the title takes the song folder's spelling")
+            title = spelled
+    capital = capital_small_word(title)
+    if capital is not None:
+        notes.guessed(f'the title capitals "{capital}"; tidy {{title}} if that is not wanted')
+    return title
 
 
 @dataclass
@@ -158,9 +201,19 @@ def _add_header_line(header: _Header, found: HeaderLine, number: int, notes: Not
 
 
 def _read_header(
-    lines: Sequence[SourceLine], roles: Sequence[Role], *, house: bool, notes: NoteList
+    lines: Sequence[SourceLine],
+    roles: Sequence[Role],
+    *,
+    house: bool,
+    kind: SourceKind,
+    options: ImportOptions,
+    notes: NoteList,
 ) -> tuple[_Header, int]:
-    """Read the header; return it and the index of the first body line."""
+    """Read the header; return it and the index of the first body line.
+
+    A text file whose first line opens a parenthesis starts with a remark, not a title, when the
+    song folder's name is known: the remark is left out and the folder's name is the title.
+    """
     header = _Header()
     shown = [index for index, role in enumerate(roles) if role is not Role.BLANK]
     if not shown:
@@ -174,14 +227,27 @@ def _read_header(
         )
         notes.guessed(f"line {lines[first].number}: the file starts with {what}, not a title")
         return header, first
-    header.title = lines[first].text.strip()
-    if not house:
-        parts = _BY.split(header.title, maxsplit=1)
-        if len(parts) == 2:
-            header.title, header.composer = parts[0].strip(), parts[1].strip()
-            notes.guessed(f"line {lines[first].number}: the title line was split at 'by'")
-    end = _header_end(lines, roles, first + 1)
-    for line in lines[first + 1 : end]:
+    remark_end = first + 1
+    if (
+        kind is SourceKind.TEXT_CHART
+        and options.song_name is not None
+        and lines[first].text.lstrip().startswith("(")
+    ):
+        remark_end = _remark_end(lines, roles, first)
+        left = line_numbers([line.number for line in lines[first:remark_end]])
+        notes.left_out(f"{left}: a remark in parentheses was left out")
+        folder = house_title(options.song_name, options.song_name)
+        header.title = _kept_title(folder, options, notes, spell=False)
+    else:
+        header.title = lines[first].text.strip()
+        if not house:
+            parts = _BY.split(header.title, maxsplit=1)
+            if len(parts) == 2:
+                header.title, header.composer = parts[0].strip(), parts[1].strip()
+                notes.guessed(f"line {lines[first].number}: the title line was split at 'by'")
+        header.title = _kept_title(header.title, options, notes)
+    end = _header_end(lines, roles, remark_end)
+    for line in lines[remark_end:end]:
         found = read_header_line(line.text)
         style = line.first_style()
         may_be_authors = style is not None and (
@@ -267,26 +333,89 @@ def _reference_key(
     return key, f"{key}, from {origin}"
 
 
+@dataclass
+class _Credits:
+    """What the credits at the end of a chart hold."""
+
+    ccli: str | None = None
+    copyright: str | None = None
+    composer: str | None = None
+
+
 def _ccli(
-    lines: Sequence[SourceLine], roles: Sequence[Role], options: ImportOptions, notes: NoteList
-) -> tuple[CcliLine | None, int]:
-    """Read the last CCLI line; return its parts and the index where the body stops."""
+    lines: Sequence[SourceLine],
+    roles: Sequence[Role],
+    *,
+    authors_read: bool,
+    options: ImportOptions,
+    notes: NoteList,
+) -> tuple[_Credits, int]:
+    """Read the credits; return them and the index where the body stops.
+
+    The body stops at the first CCLI line with no chord line or label after it, and the credits
+    run from there to the end: the first song number and copyright are kept, and when no authors
+    were read (``authors_read``) the first other line is the authors. With no such CCLI line the
+    last one is read alone, and any line after it is left out.
+    """
     found = [index for index, role in enumerate(roles) if role is Role.CCLI]
     if not found:
         notes.left_out("CCLI line not read: the file has none")
-        return None, len(lines)
-    index = found[-1]
-    for earlier in found[:-1]:
+        return _Credits(), len(lines)
+    closing = [
+        index
+        for index in found
+        if all(role not in (Role.CHORDS, Role.LABEL) for role in roles[index + 1 :])
+    ]
+    stop = closing[0] if closing else found[-1]
+    for earlier in (index for index in found if index < stop):
         notes.left_out(f"line {lines[earlier].number}: an earlier CCLI line was not kept")
-    for line, role in zip(lines[index + 1 :], roles[index + 1 :], strict=True):
+    end = len(lines) if closing else stop + 1
+    credits = _Credits()
+    others: list[SourceLine] = []
+    for line, role in zip(lines[stop:end], roles[stop:end], strict=True):
+        if role is Role.BLANK:
+            continue
+        if role is not Role.CCLI:
+            others.append(line)
+            continue
+        parts = read_ccli_line(line.text)
+        if parts is None:
+            notes.left_out(f"line {line.number}: CCLI line not read")
+            continue
+        credits.ccli = credits.ccli or parts.ccli
+        credits.copyright = credits.copyright or parts.copyright
+        credits.composer = credits.composer or parts.composer
+        if parts.license is not None and options.ccli_license not in (None, parts.license):
+            notes.left_out("the CCLI line names a different license number; it was not kept")
+    for line, role in zip(lines[end:], roles[end:], strict=True):
         if role is not Role.BLANK:
             notes.left_out(f"line {line.number}: a line after the CCLI line that was not placed")
-    parts = read_ccli_line(lines[index].text)
-    if parts is None:
-        notes.left_out(f"line {lines[index].number}: CCLI line not read")
-    elif parts.license is not None and options.ccli_license not in (None, parts.license):
-        notes.left_out("the CCLI line names a different license number; it was not kept")
-    return parts, index
+    for position, line in enumerate(others):
+        written = credits_authors(line.text)
+        if position == 0 and not authors_read and credits.composer is None and written is not None:
+            credits.composer = written
+            notes.guessed(f"line {line.number}: read as the authors line")
+        else:
+            notes.left_out(f"line {line.number}: a line after the CCLI line that was not placed")
+    return credits, stop
+
+
+def _label_parts(line: SourceLine, *, house: bool) -> tuple[str, str]:
+    """Split a label line into its label text and its cue.
+
+    On a house chart the cue starts at the first italic character, except that a ``*`` straight
+    after the label word belongs to the label even when set in italic. Otherwise the cue starts at
+    the first run of two or more spaces.
+    """
+    text = line.text
+    italic = [i for i, style in enumerate(line.styles) if style.italic and house]
+    cut = italic[0] if italic else len(text)
+    if italic and text[cut] == "*" and cut > 0 and not text[cut - 1].isspace():
+        cut += 1
+    written, cue = split_cue(text[:cut])
+    if italic:
+        cue = f"{cue} {text[cut:].strip()}".strip()
+    return written, cue
 
 
 class _Body:
@@ -402,14 +531,7 @@ class _Body:
 
     def label(self, line: SourceLine) -> None:
         """Start a section at a label line, with its cue as the section's first comment."""
-        text = line.text
-        italic = [i for i, style in enumerate(line.styles) if style.italic and self.house]
-        cut = italic[0] if italic else len(text)
-        if italic and text[cut] == "*" and cut > 0 and not text[cut - 1].isspace():
-            cut += 1  # a star straight after the label word belongs to the label
-        written, cue = split_cue(text[:cut])
-        if italic:
-            cue = f"{cue} {text[cut:].strip()}".strip()
+        written, cue = _label_parts(line, house=self.house)
         if has_brackets(written) or has_brackets(cue):
             note_parenthesized(self.notes, f"line {line.number}")
             written, cue = parenthesized(written), parenthesized(cue)
@@ -565,7 +687,7 @@ class _Body:
 
 
 def _starts_verse(
-    lines: Sequence[SourceLine], roles: Sequence[Role], index: int
+    lines: Sequence[SourceLine], roles: Sequence[Role], index: int, *, house: bool
 ) -> tuple[int, int] | None:
     """Return the number and cut of the line at ``index`` when it starts a numbered verse.
 
@@ -580,14 +702,16 @@ def _starts_verse(
     if above in (Role.BLANK, Role.CHORDS):
         return found
     if above is Role.LABEL:
-        written, _ = split_cue(lines[index - 1].text)
+        written, _ = _label_parts(lines[index - 1], house=house)
         return found if read_label(written).text == f"Verse {found[0]}" else None
     if above is Role.NOTE and verse_number(lines[index - 1]) is None:
         return found
     return None
 
 
-def _unlabeled_blocks(lines: Sequence[SourceLine], roles: Sequence[Role]) -> tuple[int, ...]:
+def _unlabeled_blocks(
+    lines: Sequence[SourceLine], roles: Sequence[Role], *, house: bool
+) -> tuple[int, ...]:
     """Return the line number each block of words starts at, when the chart has no label.
 
     A chart has none when no line is a label and none is a numbered line that starts a verse;
@@ -597,7 +721,7 @@ def _unlabeled_blocks(lines: Sequence[SourceLine], roles: Sequence[Role]) -> tup
     open_block = False
     for index, (line, role) in enumerate(zip(lines, roles, strict=True)):
         below = index + 1 < len(lines)
-        if role is Role.LABEL or _starts_verse(lines, roles, index) is not None:
+        if role is Role.LABEL or _starts_verse(lines, roles, index, house=house) is not None:
             return ()
         if role is Role.BLANK:
             open_block = False
@@ -633,8 +757,10 @@ def read_chart(
     """
     notes = NoteList()
     roles = [classify(line, house=house) for line in lines]
-    header, start = _read_header(lines, roles, house=house, notes=notes)
-    ccli, stop = _ccli(lines, roles, options, notes)
+    header, start = _read_header(lines, roles, house=house, kind=kind, options=options, notes=notes)
+    credits, stop = _ccli(
+        lines, roles, authors_read=header.composer is not None, options=options, notes=notes
+    )
     body_lines, body_roles = lines[start:stop], roles[start:stop]
     numbers = _spelling_kind(body_lines, body_roles)
     name = read_chart_name(file_name)
@@ -646,7 +772,7 @@ def read_chart(
         notes,
         house=house,
         name_keys=name.keys if name is not None and name.capo is None else (),
-        block_lines=_unlabeled_blocks(body_lines, body_roles),
+        block_lines=_unlabeled_blocks(body_lines, body_roles, house=house),
     )
     index = 0
     while index < len(body_lines):
@@ -654,7 +780,7 @@ def read_chart(
         below = body_lines[index + 1] if index + 1 < len(body_lines) else None
         below_role = body_roles[index + 1] if below is not None else None
         verse = verse_number(below) if role is Role.CHORDS and below is not None else None
-        starts = _starts_verse(body_lines, body_roles, index)
+        starts = _starts_verse(body_lines, body_roles, index, house=house)
         if verse is not None and below is not None:
             reader.start_verse(verse[0], below, note_above=False)
             reader.chords(line, without_start(below, verse[1]))
@@ -679,14 +805,11 @@ def read_chart(
     two_keys = name is not None and name.capo is None and len(name.keys) > 1
     if two_keys and not reader.cue_seen and not numbers:
         notes.left_out("the file name gives two keys but no key change cue was found")
-    composer = header.composer
-    if composer is None and ccli is not None:
-        composer = ccli.composer
     song = Song(
         title=header.title,
-        composer=composer,
-        copyright=ccli.copyright if ccli is not None else None,
-        ccli=ccli.ccli if ccli is not None else None,
+        composer=header.composer or credits.composer,
+        copyright=credits.copyright,
+        ccli=credits.ccli,
         key=key,
         tempo=header.line.tempo if header.line is not None else None,
         roadmap=header.line.roadmap if header.line is not None else None,

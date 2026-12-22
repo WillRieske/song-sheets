@@ -17,6 +17,7 @@ from songsheets.commands.import_song import (
     Request,
     find_place,
     folder_lyrics_sheet,
+    located,
     plain_keyed_charts,
     reference_key,
     sheet_hint,
@@ -836,3 +837,124 @@ class TestFolderLyricsSheet:
 
         # Assert
         assert found is None
+
+
+class TestLocated:
+    """Tests of :func:`songsheets.commands.import_song.located`."""
+
+    def test_a_path_found_where_the_command_runs_is_used_as_given(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a relative path exists in the working directory, located should return it as is.
+
+        Function under test: :func:`songsheets.commands.import_song.located`
+        """
+        # Arrange
+        here = tmp_path / "here"
+        here.mkdir()
+        (here / "Lorem.docx").write_bytes(b"")
+        (songs / "Lorem.docx").write_bytes(b"")
+        monkeypatch.chdir(here)
+
+        # Act
+        found = located(Path("Lorem.docx"), songs)
+
+        # Assert
+        assert found == Path("Lorem.docx")
+
+    def test_a_path_found_only_in_the_songs_folder_is_joined_to_it(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a relative path exists only in the Songs folder, located should join them.
+
+        Function under test: :func:`songsheets.commands.import_song.located`
+        """
+        # Arrange
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        relative = Path("Lorem Ipsum") / "Lorem Ipsum.cho"
+
+        # Act
+        found = located(relative, songs)
+
+        # Assert
+        assert found == songs / relative
+
+    def test_a_relative_path_found_nowhere_names_both_places(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a relative path is in neither place, located should say both were tried.
+
+        Function under test: :func:`songsheets.commands.import_song.located`
+        """
+        # Arrange
+        monkeypatch.chdir(tmp_path)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"Missing\.docx: no such file, here or in the Songs folder$",
+        ):
+            located(Path("Missing.docx"), songs)
+
+    def test_a_full_path_found_nowhere_is_not_looked_for_twice(self, songs: Path) -> None:
+        """When a full path does not exist, located should not mention the Songs folder.
+
+        Function under test: :func:`songsheets.commands.import_song.located`
+        """
+        # Arrange
+        missing = songs / "Missing.docx"
+
+        # Act / Assert
+        with pytest.raises(CommandError) as raised:
+            located(missing, songs)
+        assert str(raised.value) == f"{missing}: no such file"
+
+
+class TestFindPlaceFromTheSongsFolder:
+    """Tests of :func:`songsheets.commands.import_song.find_place` with relative paths."""
+
+    def test_a_file_and_a_words_file_relative_to_the_songs_folder_are_found(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When both paths are relative to the Songs folder, find_place should find them.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        copy_sample(folder, "Lorem Ipsum - lyrics.docx", "keyed")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        request = Request(
+            Path("Lorem Ipsum") / "Lorem Ipsum - #.docx",
+            words=Path("Lorem Ipsum") / "Lorem Ipsum - lyrics.docx",
+        )
+
+        # Act
+        place = find_place(request, songs)
+
+        # Assert
+        assert place.folder == folder.resolve()
+
+    def test_a_words_file_found_nowhere_names_both_places(
+        self, songs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a relative --words file is in neither place, find_place should say both.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+        monkeypatch.chdir(tmp_path)
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"^--words Missing\.docx: no such file, here or in the Songs folder$",
+        ):
+            find_place(Request(file, words=Path("Missing.docx")), songs)

@@ -179,3 +179,40 @@ def passed_over(file_name: str, folder_name: str) -> str | None:
     if any(re.search(rf"\b{re.escape(word)}\b", notes) for word in _PARTIAL):
         return "a partial chart: the source lacks the sections it leaves out"
     return None
+
+
+_FOLDER_LACKS = re.compile(r'[?:"/\\|<>*]')
+_STRAIGHT_APOSTROPHE = "'"
+_CURLY_APOSTROPHE = chr(0x2019)
+_SMALL_WORDS = frozenset(
+    {"a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to"}
+)
+
+
+def _letters_and_digits(text: str) -> str:
+    """Return the letters and digits of ``text`` in lower case, with nothing else."""
+    return "".join(char.casefold() for char in text if char.isalnum())
+
+
+def house_title(title: str, song_name: str) -> str:
+    """Return the song folder's spelling of ``title``, or ``title`` when it is not the same name.
+
+    The title and the folder's name are the same name when their letters and digits agree,
+    ignoring case, spaces and punctuation. A title with a character a folder name cannot hold
+    (``? : " / \\ | < > *``) is kept, since the folder then has less. The folder's straight
+    apostrophe is written curly.
+    """
+    if _FOLDER_LACKS.search(title) or _letters_and_digits(title) != _letters_and_digits(song_name):
+        return title
+    return song_name.replace(_STRAIGHT_APOSTROPHE, _CURLY_APOSTROPHE)
+
+
+def capital_small_word(title: str) -> str | None:
+    """Return the first small word inside ``title`` that starts with a capital, else ``None``.
+
+    The first word of a title is a capital whatever it is, so it is not looked at.
+    """
+    for word in title.split()[1:]:
+        if word.casefold() in _SMALL_WORDS and word[0].isupper():
+            return word
+    return None

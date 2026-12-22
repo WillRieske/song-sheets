@@ -22,6 +22,7 @@ _SIGN = re.compile(rf"{COPYRIGHT_SIGN}|\(c\)", re.IGNORECASE)
 # with digits. Such a line is refused whole, so a license number is never kept (spec 7.1a).
 _LEFTOVER = re.compile(r"\blicen[cs]e\b|\blic\.|\bCCLI\b|#\s*\d", re.IGNORECASE)
 _WRITTEN_BY = re.compile(r"\bw\.\s*by\b", re.IGNORECASE)
+_PERMISSION = re.compile(r"\b(?:use[ds]?|permission)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -73,3 +74,15 @@ def read_ccli_line(text: str) -> CcliLine | None:
     if any(_LEFTOVER.search(part) for part in (copyright_text, composer) if part is not None):
         return None
     return CcliLine(ccli=ccli, copyright=copyright_text, composer=composer, license=license_number)
+
+
+def credits_authors(text: str) -> str | None:
+    """Return a line among the credits as the authors, or ``None`` when it cannot be.
+
+    It cannot when it speaks of use or permission, or holds what a CCLI line must not keep (a
+    license label, a number sign with digits), so a license number never becomes authors.
+    """
+    authors = " ".join(text.split())
+    if not authors or _PERMISSION.search(authors) or _LEFTOVER.search(authors):
+        return None
+    return authors

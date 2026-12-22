@@ -5,6 +5,8 @@ import pytest
 from songsheets.chords import ChordError
 from songsheets.importers.names import (
     ChartName,
+    capital_small_word,
+    house_title,
     is_large_print,
     major_key,
     passed_over,
@@ -323,3 +325,67 @@ class TestIsLargePrint:
         Function under test: :func:`songsheets.importers.names.is_large_print`
         """
         assert is_large_print(file_name, folder_name) is False
+
+
+class TestHouseTitle:
+    """Tests of :func:`songsheets.importers.names.house_title`."""
+
+    @pytest.mark.parametrize(
+        ("title", "folder"),
+        [
+            ("Lorem, Ipsum", "Lorem Ipsum"),
+            ("LOREM IPSUM", "Lorem Ipsum"),
+            ("Lorem Ipsum To The Dolor", "Lorem Ipsum to the Dolor"),
+            ("Lorem-Ipsum 2", "Lorem Ipsum 2"),
+        ],
+    )
+    def test_the_same_letters_give_the_folders_spelling(self, title: str, folder: str) -> None:
+        """When the title has the folder's letters and digits, house_title should give the folder's.
+
+        Function under test: :func:`songsheets.importers.names.house_title`
+        """
+        assert house_title(title, folder) == folder
+
+    @pytest.mark.parametrize(
+        ("title", "folder"),
+        [
+            ("Lorem Ipsum", "Lorem Dolor"),
+            ("Lorem Ipsum 2", "Lorem Ipsum 3"),
+            ("Lorem Ipsum?", "Lorem Ipsum"),
+            ("Lorem: Ipsum", "Lorem Ipsum"),
+        ],
+    )
+    def test_other_letters_or_a_character_a_folder_lacks_keep_the_title(
+        self, title: str, folder: str
+    ) -> None:
+        """When the letters differ or the title holds ? or :, house_title should keep the title.
+
+        Function under test: :func:`songsheets.importers.names.house_title`
+        """
+        assert house_title(title, folder) == title
+
+    def test_the_folders_straight_apostrophe_is_written_curly(self) -> None:
+        """When the folder has a straight apostrophe, house_title should write it curly.
+
+        Function under test: :func:`songsheets.importers.names.house_title`
+        """
+        assert house_title("Lorems Ipsum", "Lorem's Ipsum") == f"Lorem{chr(0x2019)}s Ipsum"
+
+
+class TestCapitalSmallWord:
+    """Tests of :func:`songsheets.importers.names.capital_small_word`."""
+
+    def test_a_small_word_inside_the_title_with_a_capital_is_found(self) -> None:
+        """When a small word inside the title starts with a capital, it should be returned.
+
+        Function under test: :func:`songsheets.importers.names.capital_small_word`
+        """
+        assert capital_small_word("Lorem To The Ipsum") == "To"
+
+    @pytest.mark.parametrize("title", ["The Lorem", "Lorem to the Ipsum", "Lorem Ipsum"])
+    def test_no_such_word_gives_none(self, title: str) -> None:
+        """When the first word is small or the small words are lower case, it should give None.
+
+        Function under test: :func:`songsheets.importers.names.capital_small_word`
+        """
+        assert capital_small_word(title) is None

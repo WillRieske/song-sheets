@@ -18,9 +18,12 @@ from songsheets.compose.roadmap import (
     split_blocks,
     unnamed_sections,
 )
-from tests.compose_helpers import song_of
+from tests.compose_helpers import song_of, split_verse
 
 NONE: frozenset[int] = frozenset()
+
+CHORUS_AFTER = ("{start_of_chorus}", "[D]Amet minim", "{end_of_chorus}")
+"""A chorus written after the second part of a verse."""
 
 
 def section(directive: str, label: str, *lines: str) -> list[str]:
@@ -1474,3 +1477,51 @@ class TestDoubledNote:
         # Assert
         assert note is not None
         assert "leaves C twice running in the road map, in 2 places (V3-C-C-V5-C-C);" in note
+
+
+class TestAVerseThatChangesKeyHalfWay:
+    """Tests of the road map functions for the rest of a verse (decision S8)."""
+
+    @pytest.mark.parametrize(
+        ("skipped", "expected"),
+        [
+            pytest.param({0, 1}, "C", id="both parts skipped: V3 goes"),
+            pytest.param({1}, "V3-C", id="the second part alone: V3 stays"),
+        ],
+    )
+    def test_one_token_stands_for_both_parts(self, skipped: set[int], expected: str) -> None:
+        """When a verse has two parts, kept_roadmap should drop V3 only when both are skipped.
+
+        Function under test: :func:`songsheets.compose.roadmap.kept_roadmap`
+        """
+        # Arrange
+        source = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        kept = kept_roadmap(source, frozenset(skipped))
+
+        # Assert
+        assert kept == expected
+
+    @pytest.mark.parametrize(
+        ("roadmap", "names"),
+        [
+            pytest.param("V3-C", (), id="V3 names both parts"),
+            pytest.param("C", ("Verse 3", "Verse 3#2"), id="left out, both parts"),
+        ],
+    )
+    def test_a_service_road_map_names_or_leaves_out_both_parts(
+        self, roadmap: str, names: tuple[str, ...]
+    ) -> None:
+        """When a service line gives a road map, unnamed_sections should treat parts as one.
+
+        Function under test: :func:`songsheets.compose.roadmap.unnamed_sections`
+        """
+        # Arrange
+        source = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        dropped = unnamed_sections(source, roadmap)
+
+        # Assert
+        assert dropped.names == names

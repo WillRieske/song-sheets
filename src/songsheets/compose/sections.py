@@ -3,6 +3,7 @@
 import re
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
+from songsheets.chords import ChordError, key_pitch
 from songsheets.compose.model import ComposeError
 from songsheets.compose.text import first_words
 
@@ -43,7 +44,9 @@ def section_names(song: Song) -> tuple[str, ...]:
 def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
     """Return the positions, in :func:`sections`, of the sections ``skip`` names.
 
-    Names match in full, capital letters included (``bridge`` is not ``Bridge``).
+    Names match in full, capital letters included (``bridge`` is not ``Bridge``). A section
+    that is the rest of another (:func:`rest_of`) is skipped with it; its own name, such as
+    ``Verse 3#2``, names it alone.
 
     Raises:
         ComposeError: a name matches no section (the message lists the song's section
@@ -60,6 +63,8 @@ def skipped_sections(song: Song, skip: tuple[str, ...]) -> frozenset[int]:
         if positions[name] in chosen:
             raise ComposeError(f"--skip {name} is given twice")
         chosen.add(positions[name])
+    parents = rest_of(song)
+    chosen |= {index for index, parent in enumerate(parents) if parent in chosen}
     if names and len(chosen) == len(names):
         raise ComposeError("--skip names every section: nothing left to build")
     return frozenset(chosen)
@@ -93,17 +98,76 @@ def words_key(section: Section) -> str:
     return " ".join(_PUNCTUATION.sub(" ", text).casefold().split())
 
 
+def _rest_of_before(found: Section, earlier: tuple[Section, ...], key: str | None) -> bool:
+    """Whether ``found`` is the rest of the verse ``earlier`` holds, which ends in ``key``."""
+    if found.key is None or key is None or found.label != earlier[0].label:
+        return False
+    try:
+        if key_pitch(found.key) == key_pitch(key):
+            return False
+    except ChordError:
+        return False
+    used = {words for part in earlier for words in _line_keys(part)}
+    return used.isdisjoint(_line_keys(found))
+
+
+def _line_keys(section: Section) -> set[str]:
+    """Return each line of words of a section with capitals and punctuation ignored."""
+    keys = (
+        " ".join(_PUNCTUATION.sub(" ", words).casefold().split()) for words in word_lines(section)
+    )
+    return {key for key in keys if key}
+
+
+def rest_of(song: Song) -> tuple[int | None, ...]:
+    """Return, for each section, the position of the section it is the rest of, else None.
+
+    A section is the rest of the section before it (spec decision S8) when it follows it
+    directly, with only a ``{key}`` between them, has the same label, that ``{key}`` changes
+    the key in force, and no line of its words is a line of the earlier parts' (a chorus
+    written again in a new key shares lines, so it is not one). A third part gives the first
+    part's position.
+    """
+    found = sections(song)
+    keys = section_keys(song)
+    result: list[int | None] = [None] * len(found)
+    index = -1
+    follows = False  # whether the last item of the body was the section before this one
+    for item in song.body:
+        if not isinstance(item, Section):
+            follows = False
+            continue
+        index += 1
+        if follows:
+            first = result[index - 1] if result[index - 1] is not None else index - 1
+            assert first is not None
+            earlier = tuple(
+                found[other]
+                for other in range(first, index)
+                if other == first or result[other] == first
+            )
+            if _rest_of_before(item, earlier, keys[index - 1]):
+                result[index] = first
+        follows = True
+    return tuple(result)
+
+
 def groups(song: Song) -> tuple[int, ...]:
     """Return, for each section, the position of the first section that is the same.
 
     Two sections are the same when they have the same label and the same words, chords,
     capitals and punctuation ignored (spec section 4.1: a chorus written out again in a new
-    key is one section).
+    key is one section). The rest of a verse (:func:`rest_of`) is in its first part's group.
     """
     found = sections(song)
     keys = [words_key(section) for section in found]
+    parents = rest_of(song)
     result: list[int] = []
     for index, section in enumerate(found):
+        parent = parents[index]
+        if parent is not None:
+            result.append(result[parent])
+            continue
         result.append(
             next(
                 first

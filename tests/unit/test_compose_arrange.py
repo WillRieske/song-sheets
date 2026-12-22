@@ -3,12 +3,18 @@
 import pytest
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
-from songsheets.compose.arrange import in_one_key, in_source_names, with_repeated_chorus
+from songsheets.compose.arrange import (
+    in_one_key,
+    in_source_names,
+    joined_sections,
+    names_in_one_key,
+    with_repeated_chorus,
+)
 from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError
 from songsheets.compose.packet import packet_chart
-from songsheets.compose.sections import sections
-from tests.compose_helpers import song_of, texts
+from songsheets.compose.sections import section_names, sections
+from tests.compose_helpers import song_of, split_verse, texts
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -688,3 +694,173 @@ class TestInSourceNames:
 
         # Assert
         assert turned == (expected,)
+
+
+CHORUS_AFTER = ("{start_of_chorus}", "[D]Amet minim", "{end_of_chorus}")
+"""A chorus written after the second part of a verse, so in the new key."""
+
+
+class TestJoinedSections:
+    """Tests for :func:`songsheets.compose.arrange.joined_sections`."""
+
+    def test_the_rest_of_a_verse_follows_its_first_part(self) -> None:
+        """When a verse has a second part, joined_sections should make one section of both.
+
+        Function under test: :func:`songsheets.compose.arrange.joined_sections`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        joined = joined_sections(song)
+
+        # Assert
+        found = sections(joined)
+        assert [part.label for part in found] == ["Verse 3", "Chorus"]
+        assert [line.lyric for line in found[0].lines] == ["Lorem ipsum", "Dolor sit"]
+        assert found[0].key is None
+
+    def test_a_chorus_written_again_is_left_as_it_is(self) -> None:
+        """When a second section shares a line with the first, joined_sections should keep both.
+
+        Function under test: :func:`songsheets.compose.arrange.joined_sections`
+        """
+        # Arrange
+        song = split_verse(second=("[D]Lorem ipsum", "[D]Dolor sit"))
+
+        # Act
+        joined = joined_sections(song)
+
+        # Assert
+        assert len(sections(joined)) == 2
+
+
+class TestInOneKeyJoinsTheRestOfAVerse:
+    """Tests for :func:`songsheets.compose.arrange.in_one_key` on decision S8."""
+
+    def test_one_section_with_the_second_parts_chords_in_the_first_key(self) -> None:
+        """When a verse goes on in D, in_one_key should give one Verse 3 written in C.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange
+        song = split_verse(second=("{comment_italic: soft}", "[D]Dolor [A]sit"))
+
+        # Act
+        moved = in_one_key(song)
+
+        # Assert
+        (only,) = sections(moved)
+        assert only.label == "Verse 3"
+        assert chords_of(only) == ["C", "C", "G"]
+        assert [line.text for line in only.lines if line.kind is LineKind.COMMENT] == ["soft"]
+        assert [line.lyric for line in only.lines if line.kind is LineKind.LYRIC] == [
+            "Lorem ipsum",
+            "Dolor sit",
+        ]
+
+    def test_the_road_map_token_still_finds_the_joined_section(self) -> None:
+        """When the road map has V3, the chart of the joined song should keep it once.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange & Act
+        moved = in_one_key(split_verse(roadmap="V3-C", after=CHORUS_AFTER))
+
+        # Assert
+        assert moved.roadmap == "V3-C"
+        assert labels(moved) == ["Verse 3", "Chorus"]
+
+    def test_a_chart_with_it_prints_the_label_once(self) -> None:
+        """When a joined verse is charted, the label should print once and no cue should.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        printed = texts(keyed_chart(in_one_key(song), ("C",)).document)
+
+        # Assert
+        assert printed.count("Verse 3") == 1
+        assert not any("modulate" in text for text in printed)
+
+
+class TestNamesInOneKey:
+    """Tests for :func:`songsheets.compose.arrange.names_in_one_key`."""
+
+    def test_a_later_section_with_the_label_is_counted_without_the_part(self) -> None:
+        """When a label comes again after a joined part, its name should be one sooner.
+
+        Function under test: :func:`songsheets.compose.arrange.names_in_one_key`
+        """
+        # Arrange
+        again = ("{key: E}", "{start_of_verse: Verse 3}", "[E]Lorem ipsum", "{end_of_verse}")
+        song = split_verse(after=(*again, *CHORUS_AFTER))
+
+        # Act
+        names = names_in_one_key(song, ("Verse 3#3", "Verse 3"))
+
+        # Assert
+        assert section_names(song) == ("Verse 3", "Verse 3#2", "Verse 3#3", "Chorus")
+        assert names == ("Verse 3", "Verse 3#2")
+
+    def test_the_second_part_alone_cannot_be_skipped_in_one_section(self) -> None:
+        """When only the second part is named, names_in_one_key should refuse and say why.
+
+        Function under test: :func:`songsheets.compose.arrange.names_in_one_key`
+        """
+        # Arrange
+        song = split_verse()
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"Verse 3#2: it is the rest of Verse 3"):
+            names_in_one_key(song, ("Verse 3#2",))
+
+    def test_a_name_that_matches_nothing_is_refused_as_skip_refuses_it(self) -> None:
+        """When a name matches no section, names_in_one_key should list the sections.
+
+        Function under test: :func:`songsheets.compose.arrange.names_in_one_key`
+        """
+        # Arrange
+        song = split_verse()
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match=r"--skip Verse 9: the song has no section"):
+            names_in_one_key(song, ("Verse 9",))
+
+
+class TestRepeatedChorusAfterJoining:
+    """Tests for :func:`songsheets.compose.arrange.with_repeated_chorus` on a joined song."""
+
+    def test_the_chorus_follows_the_one_verse_and_names_stay_the_source_names(self) -> None:
+        """When a joined verse is arranged, with_repeated_chorus should print it once.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = split_verse(roadmap="V3-C-V3", after=CHORUS_AFTER)
+
+        # Act
+        arranged = with_repeated_chorus(in_one_key(song))
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 3", "Chorus"]
+        assert arranged.printed_names == ("Verse 3", "Chorus")
+
+    def test_a_skip_taken_as_the_joined_names_drops_the_whole_verse(self) -> None:
+        """When Verse 3 is skipped, with_repeated_chorus should drop it and note it once.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+        skip = names_in_one_key(song, ("Verse 3",))
+
+        # Act
+        arranged = with_repeated_chorus(in_one_key(song), skip)
+
+        # Assert
+        assert labels(arranged.song) == ["Chorus"]
+        assert arranged.notes == ("dropped Verse 3: Lorem ipsum ...",)

@@ -49,6 +49,7 @@ from songsheets.compose import (
     in_source_names,
     is_layout_note,
     keyed_chart,
+    names_in_one_key,
     numbers_chart,
     repeated_for_chart,
     slide_lyrics,
@@ -326,9 +327,14 @@ def arrange(found: Found, request: Request) -> Arrangement:
     repeated: Arranged | None = None
     if request.no_key_change:
         try:
-            song = in_one_key(song)
+            joined = in_one_key(song)
         except ComposeError as error:
             raise CommandError(f"--no-key-change: {error}") from error
+        try:
+            skip = names_in_one_key(song, skip)
+        except ComposeError as error:
+            raise CommandError(str(error)) from error
+        song = joined
         changes.append("no key change")
     if request.repeat_chorus:
         changes.append("chorus repeated")

@@ -1328,6 +1328,99 @@ def lyrics_without(tmp_path: Path, option: str, *body: str) -> list[str]:
     return printed_of(plan_of(with_first_song(tmp_path, option, *body)), 1)
 
 
+SPLIT_VERSE_BODY = (
+    "{key: G}",
+    "{x_roadmap: V1-C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Velit esse",
+    "{end_of_verse}",
+    "{key: A}",
+    "{start_of_verse: Verse 1}",
+    "[A]Cillum dolore",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[A]Fugiat nulla",
+    "{end_of_chorus}",
+)
+"""A first song whose verse changes key half way: the same label, a {key}, other words."""
+
+
+class TestPlanServiceAVerseThatChangesKeyHalfWay:
+    """Tests of :func:`songsheets.commands.service.plan_service` for decision S8."""
+
+    def test_no_key_change_prints_one_verse_on_the_chart_and_the_lyrics(
+        self, tmp_path: Path
+    ) -> None:
+        """When a song line says no-key-change, the verse should print once, in both files.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G | no-key-change", *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything, lyrics = printed_of(plan, 0), printed_of(plan, 1)
+        chords = everything[everything.index("Lorem Title One") : everything.index("Prayer Time")]
+        assert chords.count("Verse 1") == 1
+        assert not any("modulate" in text for text in chords)
+        assert lyrics.index("Cillum dolore") == lyrics.index("Velit esse") + 1
+
+    def test_skip_takes_both_parts_off_the_chart_and_the_lyrics(self, tmp_path: Path) -> None:
+        """When a song line skips the verse, no-key-change should leave neither part anywhere.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | no-key-change | skip Verse 1"
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything = printed_of(plan, 0) + printed_of(plan, 1)
+        assert "Velit esse" not in everything and "Cillum dolore" not in everything
+        assert "Fugiat nulla" in printed_of(plan, 0)
+
+    def test_a_road_map_that_leaves_the_verse_out_drops_both_parts(self, tmp_path: Path) -> None:
+        """When a song line's road map leaves the verse out, no-key-change should drop both.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        option = "key G | no-key-change | roadmap C"
+        description = with_first_song(tmp_path, option, *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything = printed_of(plan, 0) + printed_of(plan, 1)
+        assert "Velit esse" not in everything and "Cillum dolore" not in everything
+        assert "Fugiat nulla" in printed_of(plan, 0)
+
+    def test_the_lyrics_join_the_verse_when_the_chart_keeps_both_keys(self, tmp_path: Path) -> None:
+        """When a song line has no option, the chart should keep two parts, the lyrics one.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = with_first_song(tmp_path, "key G,A", *SPLIT_VERSE_BODY)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        chords = printed_of(plan, 0)
+        assert chords[: chords.index("Prayer Time")].count("Verse 1") == 1
+        assert "Verse 1  modulate to A" in chords
+        lyrics = printed_of(plan, 1)
+        assert lyrics.index("Cillum dolore") == lyrics.index("Velit esse") + 1
+
+
 class TestPlanServiceChartOptions:
     """Tests of :func:`songsheets.commands.service.plan_service`: the chart options."""
 

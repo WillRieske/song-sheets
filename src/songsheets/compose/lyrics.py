@@ -1,6 +1,7 @@
 """The slide lyrics sheet and the congregation lyrics sheet (rules document section 3)."""
 
 from songsheets.chordpro import LineKind, Song
+from songsheets.compose.arrange import joined_for_lyrics
 from songsheets.compose.header import closing_lines, missing_notes, page_setup, title_lines
 from songsheets.compose.model import Built, ComposeError, FolderChart
 from songsheets.compose.roadmap import (
@@ -58,6 +59,7 @@ def slide_lyrics(
     _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    song, skipped = joined_for_lyrics(song, skipped)
     doubled = doubled_note(song, skipped)
     if doubled is not None:
         notes.append(doubled)
@@ -94,6 +96,7 @@ def congregation_lyrics(
     _check_words(song, skipped)
     notes = missing_notes(song)
     notes.extend(dropped_notes(song, skipped))
+    song, skipped = joined_for_lyrics(song, skipped)
     blocks = congregation_order(song, skipped, folder_charts, notes)
     lines = title_lines(song, sheet, authors_break_italic=False)
     lines.append(spacer(sheet))

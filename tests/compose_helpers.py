@@ -18,6 +18,7 @@ __all__ = [
     "entry",
     "license_words_in",
     "song_of",
+    "split_verse",
     "text_of",
     "texts",
     "with_format",
@@ -30,6 +31,33 @@ LICENSE = "00000"
 def song_of(*lines: str) -> Song:
     """Read a Lorem song source given as lines of ChordPro text."""
     return read("\n".join(lines) + "\n")
+
+
+def split_verse(
+    *,
+    roadmap: str | None = "V3",
+    second: tuple[str, ...] = ("[D]Dolor sit",),
+    key: str | None = "D",
+    label: str = "Verse 3",
+    between: tuple[str, ...] = (),
+    after: tuple[str, ...] = (),
+) -> Song:
+    """Read a Lorem song in C whose ``Verse 3`` goes on in a second section after a ``{key}``.
+
+    ``second`` is the lines of the second part, ``key`` the ``{key}`` before it (None for no
+    ``{key}``), ``label`` its label, ``between`` lines written between the two parts and
+    ``after`` lines written after the second part.
+    """
+    head = ["{title: Lorem}", "{key: C}"]
+    head += [f"{{x_roadmap: {roadmap}}}"] if roadmap is not None else []
+    return song_of(
+        *head,
+        "{start_of_verse: Verse 3}", "[C]Lorem ipsum", "{end_of_verse}",
+        *between,
+        *([f"{{key: {key}}}"] if key is not None else []),
+        f"{{start_of_verse: {label}}}", *second, "{end_of_verse}",
+        *after,
+    )  # fmt: skip
 
 
 def all_lines(document: Document) -> list[Line]:

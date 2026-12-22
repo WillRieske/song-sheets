@@ -5,12 +5,20 @@ from dataclasses import replace
 
 import pytest
 
+from songsheets.chordpro import Song
 from songsheets.compose.lyrics import _add_marker, congregation_lyrics, slide_lyrics
 from songsheets.compose.model import Built, ComposeError, FolderChart
 from songsheets.compose.roadmap import Marker
 from songsheets.docx_io import Line, Run
 from songsheets.profile import SLIDE_LYRICS
-from tests.compose_helpers import LICENSE, all_lines, license_words_in, song_of, texts
+from tests.compose_helpers import (
+    LICENSE,
+    all_lines,
+    license_words_in,
+    song_of,
+    split_verse,
+    texts,
+)
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -318,3 +326,134 @@ class TestDoubledChorusNote:
 
         # Assert
         assert not any("twice running" in note for note in built.notes)
+
+
+CHORUS_AFTER = ("{start_of_chorus}", "[D]Amet minim", "{end_of_chorus}")
+"""A chorus written after the second part of a verse."""
+
+
+def dropped(built: Built) -> list[str]:
+    """Return the notes of ``built`` that say a section was dropped."""
+    return [note for note in built.notes if note.startswith("dropped")]
+
+
+class TestAVerseThatChangesKeyHalfWay:
+    """Tests of the lyrics sheets for a verse written as two sections (decision S8)."""
+
+    def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
+        """When a verse changes key half way, the lyrics sheet should print it as one verse.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = split_verse()
+
+        # Act
+        printed = texts(slide_lyrics(song, with_license=False).document)
+
+        # Assert
+        assert printed.index("Dolor sit") == printed.index("Lorem ipsum") + 1
+
+    def test_the_congregation_sheet_joins_it_too(self) -> None:
+        """When a verse changes key half way, the congregation sheet should print one verse.
+
+        Function under test: :func:`songsheets.compose.lyrics.congregation_lyrics`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_AFTER)
+
+        # Act
+        printed = texts(congregation_lyrics(song).document)
+
+        # Assert
+        assert printed.index("Dolor sit") == printed.index("Lorem ipsum") + 1
+        assert "Amet minim" in printed
+
+    def test_the_verse_prints_once_when_the_road_map_names_it_twice(self) -> None:
+        """When V3 comes twice in the road map, the slide sheet should print a marker second.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = split_verse(roadmap="V3-C-V3", after=CHORUS_AFTER)
+
+        # Act
+        printed = texts(slide_lyrics(song, with_license=False).document)
+
+        # Assert
+        assert printed.count("Dolor sit") == 1
+        assert "(Verse 3)" in printed
+
+    def test_skipping_the_verse_drops_both_parts_with_a_note_for_each(self) -> None:
+        """When Verse 3 is skipped, the sheets should drop both parts and say so for each.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        built = slide_lyrics(song, skip=("Verse 3",), with_license=False)
+
+        # Assert
+        printed = texts(built.document)
+        assert "Lorem ipsum" not in printed and "Dolor sit" not in printed
+        assert "Amet minim" in printed
+        assert dropped(built) == ["dropped Verse 3: Lorem ipsum", "dropped Verse 3#2: Dolor sit"]
+
+    @pytest.mark.parametrize("build", [slide_lyrics, congregation_lyrics])
+    def test_skipping_the_second_part_alone_keeps_the_first(
+        self, build: Callable[..., Built]
+    ) -> None:
+        """When Verse 3#2 is skipped, the sheets should keep the first part only.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = split_verse(roadmap="V3-C", after=CHORUS_AFTER)
+
+        # Act
+        built = build(song, skip=("Verse 3#2",))
+
+        # Assert
+        printed = texts(built.document)
+        assert "Lorem ipsum" in printed and "Dolor sit" not in printed
+        assert dropped(built) == ["dropped Verse 3#2: Dolor sit"]
+
+    @pytest.mark.parametrize(
+        "song",
+        [
+            split_verse(second=("[D]Lorem ipsum", "[D]Dolor sit")),
+            split_verse(between=("Loose words",)),
+            split_verse(key=None),
+            split_verse(between=("{start_of_chorus}", "[C]Amet minim", "{end_of_chorus}")),
+        ],
+        ids=["a line shared", "words between them", "no key", "another section between them"],
+    )
+    def test_a_second_section_that_is_not_the_rest_stops_the_sheet_as_today(
+        self, song: Song
+    ) -> None:
+        """When two Verse 3 sections are not one verse, slide_lyrics should refuse as before.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="two sections are labeled Verse 3"):
+            slide_lyrics(song)
+
+    def test_a_chorus_written_again_in_a_new_key_with_a_changed_line_is_refused(self) -> None:
+        """When a last chorus is written again with a changed line, slide_lyrics should refuse.
+
+        Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: C}",
+            "{start_of_chorus}", "[C]Dolor sit", "[C]Amet minim", "{end_of_chorus}",
+            "{key: D}",
+            "{start_of_chorus}", "[D]Dolor sit", "[D]Amet lorem", "{end_of_chorus}",
+        )  # fmt: skip
+
+        # Act & Assert
+        with pytest.raises(ComposeError, match="two sections are labeled Chorus"):
+            slide_lyrics(song)

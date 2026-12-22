@@ -15,6 +15,7 @@ from tests.compose_helpers import (
     all_lines,
     chord_starts,
     song_of,
+    split_verse,
     text_of,
     texts,
 )
@@ -1142,3 +1143,66 @@ class TestLayoutNotes:
         # Assert
         assert built.notes
         assert not any(is_layout_note(note) for note in built.notes)
+
+
+class TestAVerseThatChangesKeyHalfWay:
+    """Tests of a chart of a verse written as two sections (decision S8)."""
+
+    SONG = split_verse(
+        roadmap="V3-C", after=("{start_of_chorus}", "[D]Amet minim", "{end_of_chorus}")
+    )
+
+    def test_a_keyed_chart_in_two_keys_prints_its_label_again_with_the_cue(self) -> None:
+        """When a verse goes on in a new key, a two-key keyed chart should print as before.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange & Act
+        built = keyed_chart(self.SONG, ("C", "D"))
+
+        # Assert
+        assert texts(built.document) == [
+            "Lorem", "V3-C", "",
+            "Verse 3", "C", "Lorem ipsum", "", "", "", "",
+            "Verse 3  modulate to D", "D", "Dolor sit", "",
+            "Chorus", "D", "Amet minim", "",
+        ]  # fmt: skip
+
+    def test_a_numbers_chart_prints_its_label_again_with_the_cue(self) -> None:
+        """When a verse goes on in a new key, a numbers chart should print as before.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        built = numbers_chart(self.SONG)
+
+        # Assert
+        assert texts(built.document) == [
+            "Lorem", "V3-C       Key: ", "",
+            "Verse 3", "1", "Lorem ipsum", "", "", "", "",
+            "Verse 3  modulate up a whole step", "1", "Dolor sit", "",
+            "Chorus", "1", "Amet minim", "",
+        ]  # fmt: skip
+
+    def test_skipping_the_verse_drops_both_parts_with_a_note_for_each(self) -> None:
+        """When Verse 3 is skipped on a chart, both parts should go, each with a note.
+
+        Function under test: :func:`songsheets.compose.chart.numbers_chart`
+        """
+        # Arrange & Act
+        built = numbers_chart(self.SONG, skip=("Verse 3",))
+
+        # Assert
+        assert texts(built.document) == [
+            "Lorem",
+            "C       Key: ",
+            "",
+            "Chorus",
+            "1",
+            "Amet minim",
+            "",
+        ]
+        assert [note for note in built.notes if note.startswith("dropped")] == [
+            "dropped Verse 3: Lorem ipsum",
+            "dropped Verse 3#2: Dolor sit",
+        ]

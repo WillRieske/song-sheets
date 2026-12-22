@@ -19,6 +19,7 @@ from songsheets.compose import (
     in_one_key,
     in_source_names,
     is_layout_note,
+    names_in_one_key,
     repeated_for_chart,
     slide_lyrics,
 )
@@ -243,9 +244,11 @@ def _for_the_chart(
     song = source
     if entry.no_key_change:
         try:
-            song = in_one_key(song)
+            joined = in_one_key(song)
         except ComposeError as error:
             raise ComposeError(f"no-key-change: {error}") from error
+        skip = names_in_one_key(song, skip)
+        song = joined
     if not entry.repeat_chorus:
         return song, skip, None
     arranged = repeated_for_chart(song, skip)

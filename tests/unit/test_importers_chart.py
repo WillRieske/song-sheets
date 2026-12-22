@@ -978,6 +978,30 @@ class TestReadChart:
         assert [kind for kind, _ in notes_of(result)] == [NoteKind.LEFT_OUT]
         assert "Verse 1" in notes_of(result)[0][1]
 
+    def test_the_note_for_a_cue_inside_a_line_says_how_to_write_the_change(self) -> None:
+        """When a cue sits inside a line of words, read_chart should say how to write it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        document = chart(
+            *verse(
+                label("Verse 1"), chords("Lorem", {0: "G"}),
+                lyric("Lorem", "modulate up a step"), spacer(),
+                label("Verse 2"), lyric("Dolor"),
+            ),
+            ccli(),
+        )  # fmt: skip
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        assert notes_of(result)[0][1].endswith(
+            "it stays an annotation; to write it, end the section there, add {key: ...}, "
+            "and give the rest the same label"
+        )
+
     def test_chords_after_a_cue_in_its_section_are_read_in_the_old_key(self) -> None:
         """When chords follow a distance cue in the same section, read_chart should note it.
 

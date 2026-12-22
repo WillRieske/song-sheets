@@ -3,6 +3,7 @@
 import pytest
 
 from songsheets import compose
+from songsheets.chordpro import Song
 from songsheets.compose.model import ComposeError
 from songsheets.compose.sections import (
     check_repeated_labels,
@@ -12,6 +13,7 @@ from songsheets.compose.sections import (
     has_words,
     lyric_words,
     removed_groups,
+    rest_of,
     section_keys,
     section_names,
     skipped_sections,
@@ -19,7 +21,7 @@ from songsheets.compose.sections import (
     words_key,
 )
 from songsheets.compose.sections import sections as sections_of
-from tests.compose_helpers import song_of
+from tests.compose_helpers import song_of, split_verse
 
 KEY_CHANGE = song_of(
     "{title: Lorem}",
@@ -147,6 +149,47 @@ class TestSkippedSections:
             skipped_sections(KEY_CHANGE, ("Bridge", "Bridge"))
 
 
+class TestSkippedSectionsOfAVerseInTwoKeys:
+    """Tests of :func:`songsheets.compose.sections.skipped_sections` for decision S8."""
+
+    @pytest.mark.parametrize(
+        ("skip", "expected"),
+        [
+            pytest.param(("Verse 3",), {0, 1}, id="the first name takes its rest too"),
+            pytest.param(("Verse 3#2",), {1}, id="the second name is the rest alone"),
+        ],
+    )
+    def test_skipping_a_verse_skips_its_parts(
+        self, skip: tuple[str, ...], expected: set[int]
+    ) -> None:
+        """When a verse has a second part, skipped_sections should add the parts it skips.
+
+        Function under test: :func:`songsheets.compose.sections.skipped_sections`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_BETWEEN)
+
+        # Act
+        found = skipped_sections(song, skip)
+
+        # Assert
+        assert found == expected
+
+    def test_one_dropped_note_is_made_for_each_part(self) -> None:
+        """When both parts of a verse are skipped, dropped_notes should name each part.
+
+        Function under test: :func:`songsheets.compose.sections.dropped_notes`
+        """
+        # Arrange
+        song = split_verse(after=CHORUS_BETWEEN)
+
+        # Act
+        notes = dropped_notes(song, skipped_sections(song, ("Verse 3",)))
+
+        # Assert
+        assert notes == ["dropped Verse 3: Lorem ipsum", "dropped Verse 3#2: Dolor sit"]
+
+
 class TestDroppedNotes:
     """Tests of :func:`songsheets.compose.sections.dropped_notes`."""
 
@@ -247,6 +290,72 @@ class TestWordsKey:
         assert words_key(joined) == words_key(spaced) == "lorem ipsum dolor"
 
 
+CHORUS_BETWEEN = ("{start_of_chorus}", "[C]Amet minim", "{end_of_chorus}")
+"""A chorus that can be written between the two parts of a verse."""
+
+
+class TestRestOf:
+    """Tests of :func:`songsheets.compose.sections.rest_of`."""
+
+    @pytest.mark.parametrize(
+        ("song", "expected"),
+        [
+            pytest.param(split_verse(), (None, 0), id="same label, a new key, other words"),
+            pytest.param(
+                split_verse(label="Verse 4"), (None, None), id="another label is another verse"
+            ),
+            pytest.param(split_verse(key=None), (None, None), id="no key between them"),
+            pytest.param(
+                split_verse(key="C"), (None, None), id="a key that is the key in force"
+            ),
+            pytest.param(
+                split_verse(second=("[D]Lorem ipsum, [A]sit",)),
+                (None, 0),
+                id="a word line that only starts the same is another line",
+            ),
+            pytest.param(
+                split_verse(second=("[D]LOREM, ipsum!", "[D]Dolor sit")),
+                (None, None),
+                id="a line shared, capitals and punctuation ignored",
+            ),
+            pytest.param(
+                split_verse(between=("Loose words",)),
+                (None, None),
+                id="a line of words between them",
+            ),
+            pytest.param(
+                split_verse(between=CHORUS_BETWEEN),
+                (None, None, None),
+                id="another section between them",
+            ),
+            pytest.param(
+                split_verse(after=("{key: E}", "{start_of_verse: Verse 3}", "[E]Amet minim",
+                                   "{end_of_verse}")),
+                (None, 0, 0),
+                id="a third part gives the first part's position",
+            ),
+            pytest.param(
+                split_verse(after=("{key: E}", "{start_of_verse: Verse 3}", "[E]Dolor sit",
+                                   "{end_of_verse}")),
+                (None, 0, None),
+                id="a third part that repeats a second part's line is not the rest",
+            ),
+        ],
+    )  # fmt: skip
+    def test_a_section_is_the_rest_of_the_one_before_it_by_the_rule(
+        self, song: Song, expected: tuple[int | None, ...]
+    ) -> None:
+        """When a section follows another, rest_of should apply the rule of decision S8.
+
+        Function under test: :func:`songsheets.compose.sections.rest_of`
+        """
+        # Arrange & Act
+        found = rest_of(song)
+
+        # Assert
+        assert found == expected
+
+
 class TestGroups:
     """Tests of :func:`songsheets.compose.sections.groups`."""
 
@@ -260,6 +369,31 @@ class TestGroups:
 
         # Assert
         assert found == (0, 1, 2, 1)
+
+    def test_the_rest_of_a_verse_is_in_its_first_part_group(self) -> None:
+        """When a verse goes on in a new key, groups should give both parts one group.
+
+        Function under test: :func:`songsheets.compose.sections.groups`
+        """
+        # Arrange & Act
+        found = groups(split_verse(after=CHORUS_BETWEEN))
+
+        # Assert
+        assert found == (0, 0, 2)
+
+    def test_a_chorus_written_again_with_a_changed_line_is_not_a_part(self) -> None:
+        """When a chorus returns in a new key sharing a line, groups should keep it apart.
+
+        Function under test: :func:`songsheets.compose.sections.groups`
+        """
+        # Arrange
+        song = split_verse(second=("[D]Lorem ipsum", "[D]Dolor sit"))
+
+        # Act
+        found = groups(song)
+
+        # Assert
+        assert found == (0, 1)
 
 
 class TestRemovedGroups:

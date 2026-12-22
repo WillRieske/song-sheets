@@ -16,6 +16,7 @@ from songsheets.compose.sections import (
     dropped_notes,
     groups,
     removed_groups,
+    rest_of,
     section_names,
     sections,
     skipped_sections,
@@ -77,13 +78,92 @@ def _move_line(line: Line, first: str, current: str, where: str) -> Line:
     return replace(line, chords=marks, lead_in=lead_in)
 
 
+def _join(
+    song: Song, parents: tuple[int | None, ...], skipped: frozenset[int] = frozenset()
+) -> tuple[Song, frozenset[int]]:
+    """Return ``song`` with each section that is the rest of another moved into it.
+
+    ``parents`` is :func:`~songsheets.compose.sections.rest_of` of the song as written. A part
+    that is in ``skipped``, or whose first part is, is dropped. The second result is
+    ``skipped`` as positions of the new song's sections.
+    """
+    body: list[Section | Line] = []
+    moved: dict[int, int] = {}  # position as written -> index in ``body``, of each kept section
+    position = -1
+    for item in song.body:
+        if not isinstance(item, Section):
+            body.append(item)
+            continue
+        position += 1
+        parent = parents[position]
+        if parent is None:
+            moved[position] = len(body)
+            body.append(item)
+        elif position not in skipped and parent not in skipped:
+            first = body[moved[parent]]
+            assert isinstance(first, Section)
+            body[moved[parent]] = replace(first, lines=(*first.lines, *item.lines))
+    order = {index: number for number, index in enumerate(sorted(moved))}
+    return replace(song, body=tuple(body)), frozenset(
+        order[index] for index in skipped if index in moved
+    )
+
+
+def joined_sections(song: Song) -> Song:
+    """Return ``song`` with the rest of each verse moved into its first section (decision S8).
+
+    A section that is the rest of another (:func:`~songsheets.compose.sections.rest_of`) loses
+    its place: its lines follow the lines of its first part, words and chords in order. The
+    first part keeps its label, its kind and its ``{key}``.
+    """
+    return _join(song, rest_of(song))[0]
+
+
+def joined_for_lyrics(song: Song, skipped: frozenset[int]) -> tuple[Song, frozenset[int]]:
+    """Return ``song`` joined as :func:`joined_sections` does, and ``skipped`` in the joined song.
+
+    ``skipped`` holds positions of the song as written. A part named on its own (``Verse 3#2``)
+    is left out of its first section; the positions that are returned are those of the sections
+    left in the joined song.
+    """
+    return _join(song, rest_of(song), skipped)
+
+
+def names_in_one_key(song: Song, skip: tuple[str, ...]) -> tuple[str, ...]:
+    """Return ``skip``, names as ``song`` is written, as the names of ``in_one_key(song)``.
+
+    Joining two parts of a verse leaves one section, so ``Verse 3#2`` would name nothing, and
+    a later ``Verse 3`` written again would be counted one place sooner.
+
+    Raises:
+        ComposeError: a name is not one of the song's sections, or names the second part of a
+            verse alone, which the one section cannot do.
+
+    """
+    skipped = skipped_sections(song, skip)
+    parents = rest_of(song)
+    names = section_names(song)
+    for index in sorted(skipped):
+        parent = parents[index]
+        if parent is not None and parent not in skipped:
+            raise ComposeError(
+                f"--skip {names[index]}: it is the rest of {names[parent]}, which no-key-change "
+                "prints as one section; skip the whole verse, or do not use no-key-change"
+            )
+    joined = section_names(joined_sections(song))
+    kept = [index for index in range(len(names)) if parents[index] is None]
+    return tuple(joined[number] for number, index in enumerate(kept) if index in skipped)
+
+
 def in_one_key(song: Song) -> Song:
     """Return ``song`` with every chord written in its first key, and no later ``{key}``.
 
     A section, or a line outside the sections, after a later ``{key}`` is moved by its numbers
     (as :func:`songsheets.chords.transpose` does): chords over words, lead-ins, chord-only
     lines and chords in notes alike. Annotations and bar lines are left alone. A line outside
-    the sections is in the key in force at its place in ``song.body``.
+    the sections is in the key in force at its place in ``song.body``. The rest of a verse
+    (:func:`~songsheets.compose.sections.rest_of`) is then joined to its first section, so the
+    song has one section for it; use :func:`names_in_one_key` for the names ``skip`` takes.
 
     Raises:
         ComposeError: the source has no key change, a ``{key}`` is missing, bad or names the key
@@ -108,7 +188,7 @@ def in_one_key(song: Song) -> Song:
             loose += 1
             where = f"item {loose} outside the sections"
             body.append(_move_line(item, first, keys[number], where))
-    return replace(song, body=tuple(body))
+    return _join(replace(song, body=tuple(body)), rest_of(song))[0]
 
 
 def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:

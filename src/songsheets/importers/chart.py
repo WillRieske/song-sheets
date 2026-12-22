@@ -703,7 +703,8 @@ class _Body:
             self.cue_seen = True
             self.notes.left_out(
                 f"{self.where(line)}: a key change inside a line of words or chords is not a "
-                "place a key can change; it stays an annotation"
+                "place a key can change; it stays an annotation; to write it, end the section "
+                "there, add {key: ...}, and give the rest the same label"
             )
 
     def body(self) -> tuple[Section | Line, ...]:

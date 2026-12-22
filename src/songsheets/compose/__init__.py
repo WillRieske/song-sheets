@@ -16,6 +16,7 @@ from songsheets.compose.arrange import (
     Arranged,
     in_one_key,
     in_source_names,
+    names_in_one_key,
     repeated_for_chart,
     with_repeated_chorus,
 )
@@ -63,6 +64,7 @@ __all__ = [
     "license_footer",
     "long_date",
     "lyrics_block",
+    "names_in_one_key",
     "numbers_chart",
     "packet_chart",
     "pasted_chart",

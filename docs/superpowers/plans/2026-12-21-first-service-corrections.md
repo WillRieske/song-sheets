@@ -512,7 +512,7 @@ def test_a_mixed_starred_token_is_two_tokens(self) -> None:
   styles, every style made plain); `classify.verse_number(line: SourceLine) -> tuple[int, int] |
   None` (the number and how many characters it and its period and spaces take).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `chord_word`: `5^7` is `57`, `6^7/#1` is `67/#1`, `G...` and `G\u2026` are `G`, `^7` and
     `lorem` unchanged. `is_chord` and `Spelling.name` accept those words. A cue `^one beat` stays
     a cue.
@@ -551,14 +551,16 @@ def test_a_numbered_line_starts_its_verse(self) -> None:
 
   (Read how `import_text` tests name a text file's key first, and place the chords to suit.)
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement.** The loop in `read_chart` looks ahead:
+- [x] **Step 2: Run; expect failures. Step 3: Implement.** The loop in `read_chart` looks ahead:
   when the line, or the line under a chord line, is a numbered verse line, start the section first,
   then pair. A note above it, still outside any section, moves in as its first comment. Apply
   `chord_word` in `is_chord_line_word`, `is_chord`, `chord_tokens` (token text) and `note_text`.
   Name the unlabeled blocks after the loop, when `items` holds no labeled section.
 
-- [ ] **Step 4: Run the five files; expect PASS.**
-- [ ] **Step 5: Commit** `fix: import reads numbered verse lines, trailing dots and ^7 chords`
+- [x] **Step 4: Run the five files; expect PASS.**
+- [x] **Step 5: Commit** `fix: import reads numbered verse lines, trailing dots and ^7 chords`
+
+> **As built (`1273f7b`):** diverged — a numbered line under a matching empty `Verse N` label continues that section; blocks are named by a pre-scan; the looks-like-chords note needs one real chord; reason: per-task review and a real chart (controller ruling).
 
 ---
 
@@ -1064,3 +1066,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 1 | `85b5604` | the hand-made numbers sample moves a fifth chord (`6m` over a last letter), so its tests expect five; test runs use `--testmon-noselect`; reason: section 1 applied to that sample (controller ruling), and plain testmon skipped most of the named files. |
 | 2 | `cce1114` | a cue that lands on the key already in force is not applied and is noted, and the two-keys note now says `no key change cue was found`; reason: found on a real chart, whose source would not build (controller ruling). |
 | 3 | `656207d` | on a house chart the authors stop at the first bold character; `authors_in` returns `str \| None`; a repeated road map, tempo or key is noted; reason: two real charts took a bold cue or key as authors (controller ruling). |
+| 4 | `1273f7b` | a numbered line under a matching empty `Verse N` label continues that section; blocks are named by a pre-scan; the looks-like-chords note needs one real chord; reason: per-task review and a real chart (controller ruling). |

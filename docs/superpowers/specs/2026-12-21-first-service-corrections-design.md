@@ -182,11 +182,12 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   lyrics sheets that build today.
 - **Numbered verse lines** (decision S3). A line that starts with a number, a period and words
   (not a CCLI line), directly under a chord line, a blank line or a note that is not itself
-  numbered, is words, however it is formatted. It starts the section `Verse <number>`, with the chord line above it as that
-  section's first, and the number is left out of the words. A note directly above becomes the
-  verse's first comment, and a chord typed over the number goes to the first letter. One note per
-  file says so. Its bold
-  or italic type is ignored, so the line is not taken for a cue.
+  numbered, is words, however it is formatted. It starts the section `Verse <number>`, with the
+  chord line above it as that section's first. A note directly above, outside any section, becomes
+  the verse's first comment. Under a label `Verse <the same number>` with no words yet, the line
+  continues that section and starts none. The number is left out of the words, and a chord typed
+  over it goes to the first letter. One note per file says so. Its bold or italic type is ignored,
+  so the line is not taken for a cue.
 - **Trailing dots.** `...` or the one-character form, alone or straight after a chord on a chord
   line, no longer stops the line from being a chord line. The dots are left out and noted.
 - **The title** (decision S4). When the title and the song folder's name have the same letters
@@ -213,7 +214,7 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   `6^7/#1` as `67/#1`, wherever chords are read: a `^` with something before it is dropped if the
   result is a chord. A `^` that starts a word still starts a cue.
 - **A line that looks like chords but was kept as words** is noted: on a chart read by its
-  content, a line of words below the header, of at least two words, half or more of them chord-line words.
+  content, a line of words below the header, of at least two words, half or more of them chord-line words and at least one a chord.
   `guessed: line 7: looks like a chord line but was read as words; an item on it is not a chord
   this tool knows`.
 - **`<file>` and `--words` may be relative to the Songs folder.** A relative path is looked for

@@ -267,9 +267,12 @@ first time only.
 - A section the road map never names, and a line between sections, stays after the section it was
   written after, at that section's first printing; if that one is not printed, after the nearest
   earlier one that is, else first.
-- A source whose chorus is already written out after each verse gives the same chart as before.
-  Two copies with different chords are both kept: each is printed at its own turn, and when the
-  copies run out the last one is repeated.
+- **Written-out copies.** The nth turn of a section takes its nth written copy, for every kind of
+  section. When the copies run out, a chorus repeats its last one and any other section is not
+  printed again. A copy whose turn never comes is kept, placed like a section the road map never
+  names, unless it is the same, chords included, as a copy that is printed. "That same chorus" in
+  the rule above means the same chords too. So nothing written is lost, and a source whose chorus is already
+  written out after each verse gives the same chart as before.
 - Refused: a source with no road map; a road map token that names no section (except `I`, `E`,
   `O`); a source that changes key, unless `no-key-change` is given too, since the key a repeated
   chorus belongs in would be a guess.

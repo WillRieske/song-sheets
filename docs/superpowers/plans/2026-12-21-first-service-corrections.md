@@ -643,7 +643,7 @@ def test_credits_on_three_lines_are_read_together(self) -> None:
   `with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged`. Both raise
   `ComposeError`.
 
-- [ ] **Step 1: Write the failing tests** (build songs with `compose_helpers.song_of`).
+- [x] **Step 1: Write the failing tests** (build songs with `compose_helpers.song_of`).
   - `in_one_key`: a D then E source gives the E sections' chords a step down, spelling kept by
     number (`E/G#` is `D/F#`, `B#` after `{key: E}` keeps its number's accidental); chords over
     words, lead-ins, chord-only tokens, `[E]` in comments and lines outside sections after the
@@ -682,7 +682,7 @@ def test_the_chorus_follows_every_verse(self) -> None:
     assert labels == ["Verse 1", "Chorus", "Verse 2", "Chorus"]
 ```
 
-- [ ] **Step 2: Run; expect an import error. Step 3: Implement.** Order for
+- [x] **Step 2: Run; expect an import error. Step 3: Implement.** Order for
   `with_repeated_chorus`: check a road map and one key; `skipped_sections`; walk
   `parse_roadmap(song.roadmap)` with `Resolver(song, skipped=skipped)`, dropping tokens whose group
   is in `removed_groups`; for each token print the section unless it is not of `SectionKind.CHORUS`
@@ -695,8 +695,10 @@ def test_the_chorus_follows_every_verse(self) -> None:
   `ChordError` raised again as `ComposeError` naming the section; the key in force follows
   `song.body` order, loose lines included.
 
-- [ ] **Step 4: Run; expect PASS. Step 5: Commit**
+- [x] **Step 4: Run; expect PASS. Step 5: Commit**
   `feat: arrange a song in one key or with its chorus repeated`
+
+> **As built (`b9da29d`):** diverged — every kind of section takes its nth written copy at its nth turn, and a copy with no turn is kept unless identical to a printed one; reason: a real chart writes each verse out twice, and a written section must not be lost (controller ruling).
 
 ---
 
@@ -1070,3 +1072,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 3 | `656207d` | on a house chart the authors stop at the first bold character; `authors_in` returns `str \| None`; a repeated road map, tempo or key is noted; reason: two real charts took a bold cue or key as authors (controller ruling). |
 | 4 | `1273f7b` | a numbered line under a matching empty `Verse N` label continues that section; blocks are named by a pre-scan; the looks-like-chords note needs one real chord; reason: per-task review and a real chart (controller ruling). |
 | 5 | `fe70ac5` | the title with more punctuation wins, then the one with fewer capital small words; one candidate line only is authors; a text file may head its title with `#` and set its authors above the CCLI line; a CCLI line in the header no longer ends the body; reason: the real folders and charts (controller rulings). |
+| 6 | `b9da29d` | every kind of section takes its nth written copy at its nth turn, and a copy with no turn is kept unless identical to a printed one; reason: a real chart writes each verse out twice, and a written section must not be lost (controller ruling). |

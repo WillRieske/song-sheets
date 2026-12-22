@@ -1005,7 +1005,7 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
   documentation's note on `SIGPIPE` shows.
 - [x] **Step 4: Run; expect PASS. Step 5: Commit** `fix: a command finishes when its reader closes`
 
-> **As built (`5a65ce4`):** diverged — `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review.
+> **As built (`1e0eaba`):** diverged — `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review.
 
 ---
 
@@ -1151,4 +1151,4 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
 | 8 | `b1a293e` | `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review. |
 | 9 | `74e838e` | the hint about `no-key-change` for one key given twice is added only when both names are spelled the same. |
 | 10 | `041e5ba` | a hymnal line is matched anywhere outside a section, not only before the first one, and a new line still goes in the header; reason: `song_number` reads them all, so a second line would have been refused later (controller ruling). |
-| 11 | `5a65ce4` | `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review. |
+| 11 | `1e0eaba` | `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review. |

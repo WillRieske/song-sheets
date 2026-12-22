@@ -268,15 +268,19 @@ The source writes the rest of the verse as a second section with the same label 
 ```
 
 A section is **the rest of the section before it** when it comes straight after it with nothing but a
-`{key}` between them, has the same label, changes the key, and has no line of words in common with it.
+`{key}` between them, is of the same kind and has the same label (not none), changes the key, holds
+words as they both must, and has no line of words in common with it or with an earlier part of the
+same verse. An interlude of chords alone played again in the new key is therefore never joined.
 (A last chorus written again in a new key with a changed line shares its other lines, so it is not
 one; it stops the lyrics sheets as today.)
 
 - A keyed or numbers chart prints it as today: its label again, with the key-change cue.
 - Lyrics sheets, and a chart with `no-key-change`, join the two into one section, words and chords
-  in order. So the label prints once.
+  in order. So the label prints once. Each join is noted, since two sections given one label by
+  mistake look the same: `Verse 3 is printed as one: it changes key half way`.
 - One road map token, `V3`, stands for both parts, and `skip Verse 3` drops both. `Verse 3#2` still
-  names the second part alone.
+  names the second part alone; a chart with `no-key-change` refuses it and says to write
+  `skip Verse 3`, since one section cannot lose half of itself.
 - Import's note about a key change inside a line now ends `; to write it, end the section there, add
   {key: ...}, and give the rest the same label`.
 

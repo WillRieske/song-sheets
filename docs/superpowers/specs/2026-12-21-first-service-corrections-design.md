@@ -109,7 +109,7 @@ syllable`. The rule holds for Word charts and text files, house and loose. The r
 lists those chords as moved, which is right: the source is better than the chart. A chart the
 toolkit built from a source with a chord in such a place (the Lorem sample has four, `l[G]orem`,
 `m[G/B]inim`, `i[G/B]n` and `l[Am]au`) no longer comes back exactly the same; the acceptance tests name those
-four.
+four. The hand-made numbers sample has a fifth, over the last letter of a word.
 
 ### Bars (decision S2)
 

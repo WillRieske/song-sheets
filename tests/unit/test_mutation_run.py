@@ -36,8 +36,8 @@ def _driver() -> ModuleType:
 
 driver = _driver()
 
-COLLECT_OUTPUT = """tests/unit/test_event_log.py::test_a
-tests/unit/test_event_log.py::test_b
+COLLECT_OUTPUT = """tests/unit/test_chords.py::test_a
+tests/unit/test_chords.py::test_b
 
 2 tests collected in 0.11s
 """
@@ -47,7 +47,7 @@ def _result(gremlin_id: str, status: str) -> dict[str, Any]:
     """Return one gremlins result for the given mutant id and status."""
     return {
         "gremlin_id": gremlin_id,
-        "file_path": "checks.py",
+        "file_path": "chords.py",
         "line_number": 1,
         "status": status,
         "operator": "comparison",
@@ -121,8 +121,8 @@ class TestParseCollected:
         code 0; the result is the two node ids in order.
         """
         assert driver.parse_collected(COLLECT_OUTPUT, 0) == [
-            "tests/unit/test_event_log.py::test_a",
-            "tests/unit/test_event_log.py::test_b",
+            "tests/unit/test_chords.py::test_a",
+            "tests/unit/test_chords.py::test_b",
         ]
 
     def test_a_subset_that_collected_nothing_is_refused(self) -> None:
@@ -1059,7 +1059,7 @@ class TestCorrectedPytestRunsRun:
 
         Function under test: :meth:`scripts.gremlins_full_pytest._CorrectedPytestRuns.run`
 
-        A module-level path join made `*` raises while checks.py imports: no test can run,
+        A module-level path join made `*` raises while the module imports: no test can run,
         pytest exits at collection, and the plugin called each such mutant an error.
 
         The cases are an import error in a conftest, one collection error, several collection errors
@@ -1395,6 +1395,22 @@ class TestPureCore:
             assert (REPO_ROOT / driver.module_path(module)).is_file(), module
             assert driver.expand_subset(patterns, REPO_ROOT), module
 
+    def test_every_compose_module_is_listed(self) -> None:
+        """When compose gains a module, PURE_CORE should list it.
+
+        Function under test: :data:`scripts.mutation_run.PURE_CORE`
+
+        `songsheets.compose.*` promises the whole package, so an unlisted module would be
+        skipped without a word. The package's `__init__` only re-exports names.
+        """
+        # Arrange
+        files = (REPO_ROOT / "src" / "songsheets" / "compose").glob("*.py")
+        expected = {f"songsheets.compose.{f.stem}" for f in files if f.stem != "__init__"}
+        # Act
+        listed = {m for m in driver.PURE_CORE if m.startswith("songsheets.compose.")}
+        # Assert
+        assert listed == expected
+
 
 class TestModulePath:
     def test_a_dotted_module_maps_to_its_source_file(self) -> None:
@@ -1636,6 +1652,15 @@ class TestMain:
         assert calls == [record]
 
 
+def _repository_with_chords(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Make `tmp_path` the repository, its chords module holding FUNCTIONS_SOURCE."""
+    source = tmp_path / "src" / "songsheets" / "chords.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(FUNCTIONS_SOURCE, encoding="utf-8")
+    monkeypatch.setattr(driver, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(driver, "EVIDENCE_DIR", tmp_path / "evidence")
+
+
 def _fake_module_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, results: list[dict[str, Any]]
 ) -> None:
@@ -1643,11 +1668,10 @@ def _fake_module_run(
 
     Collection returns one node ID, so the run has exactly one chunk.
     """
+    _repository_with_chords(monkeypatch, tmp_path)
     monkeypatch.setattr(driver, "collect_node_ids", lambda subset: ["tests/test_x.py::test_a"])
     monkeypatch.setattr(driver, "run_chunk", lambda target, ids, out: {"results": results})
     monkeypatch.setattr(driver, "COVERAGE_DIR", tmp_path / "coverage")
-    monkeypatch.setattr(driver, "EVIDENCE_DIR", tmp_path / "evidence")
-    monkeypatch.setattr(driver, "REPO_ROOT", tmp_path)
 
 
 class TestRunTarget:
@@ -1689,8 +1713,6 @@ class TestRunTarget:
         """
         # Arrange
         _fake_module_run(monkeypatch, tmp_path, [{**_result("g1", "zapped"), "line_number": 1}])
-        (tmp_path / "src" / "songsheets").mkdir(parents=True)
-        (tmp_path / "src" / "songsheets" / "chords.py").write_text(FUNCTIONS_SOURCE, "utf-8")
         # Act
         code = driver.run_target("songsheets.chords", [], functions, record=record)
         # Assert
@@ -1712,8 +1734,6 @@ class TestRunTarget:
         """
         # Arrange
         _fake_module_run(monkeypatch, tmp_path, [{**_result("g1", "zapped"), "line_number": 1}])
-        (tmp_path / "src" / "songsheets").mkdir(parents=True)
-        (tmp_path / "src" / "songsheets" / "chords.py").write_text(FUNCTIONS_SOURCE, "utf-8")
         # Act
         code = driver.run_target("songsheets.chords", [], ["last"], record=True)
         # Assert
@@ -1746,6 +1766,12 @@ class TestRunTarget:
         assert "songsheets.chords: collected nothing" in capsys.readouterr().err
 
 
+def _stripped_lines(module: str) -> set[str]:
+    """Return the lines of a module of this repository, without their indentation."""
+    source = (REPO_ROOT / driver.module_path(module)).read_text(encoding="utf-8")
+    return {line.strip() for line in source.splitlines()}
+
+
 class TestWriteEvidence:
     def test_the_record_keeps_counts_and_sorted_non_zapped_mutants_only(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1755,16 +1781,17 @@ class TestWriteEvidence:
         Function under test: :func:`scripts.mutation_run.write_evidence`
 
         The file is named for the dotted module; it holds the summary and the non-zapped
-        mutants sorted by id, without `file_path` or timings.
+        mutants sorted by id, without `file_path`, timings or the path hash in each id, so a
+        run from another checkout writes the same file. Each entry carries its source line.
         """
         # Arrange
-        monkeypatch.setattr(driver, "EVIDENCE_DIR", tmp_path)
+        _repository_with_chords(monkeypatch, tmp_path)
         merged = {
             "summary": {"total": 3},
             "results": [
-                {**_result("g3", "survived"), "duration": 1.5},
-                _result("g1", "zapped"),
-                _result("g2", "pardoned"),
+                {**_result("chords_b714_g003", "survived"), "line_number": 2, "duration": 1.5},
+                _result("chords_b714_g001", "zapped"),
+                _result("chords_b714_g002", "pardoned"),
             ],
         }
         # Act
@@ -1773,5 +1800,30 @@ class TestWriteEvidence:
         assert path.name == "songsheets.chords.json"
         record = json.loads(path.read_text(encoding="utf-8"))
         assert record["summary"] == {"total": 3}
-        assert [m["gremlin_id"] for m in record["not_zapped"]] == ["g2", "g3"]
+        assert [m["gremlin_id"] for m in record["not_zapped"]] == ["chords_g002", "chords_g003"]
+        assert [m["source"] for m in record["not_zapped"]] == ["def first():", "return 1"]
         assert all("file_path" not in m and "duration" not in m for m in record["not_zapped"])
+
+    def test_every_committed_record_still_matches_its_module(self) -> None:
+        """When recorded code changes, the write_evidence record should be made again.
+
+        Function under test: :func:`scripts.mutation_run.write_evidence`
+
+        Each entry's source line is still in its module. Lines may shift, so the line number
+        is not compared. On a failure, run scripts/mutation_run.py on that module.
+        """
+        # Arrange
+        records = [
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in driver.EVIDENCE_DIR.glob("*.json")
+        ]
+        # Act
+        missing = [
+            f"{record['target']}: {entry['source']}"
+            for record in records
+            for entry in record["not_zapped"]
+            if entry["source"] not in _stripped_lines(record["target"])
+        ]
+        # Assert
+        assert records
+        assert missing == []

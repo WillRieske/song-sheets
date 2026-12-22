@@ -103,10 +103,12 @@ def _seconds_from_env(name: str, default: int) -> float:
 
 
 def mutant_timeout() -> float:
+    """Return the seconds one mutant's test run may take."""
     return _seconds_from_env("GREMLINS_MUTANT_TIMEOUT_SECONDS", DEFAULT_MUTANT_TIMEOUT_SECONDS)
 
 
 def prescan_timeout() -> float:
+    """Return the seconds the coverage pre-scan may take."""
     return _seconds_from_env("GREMLINS_PRESCAN_TIMEOUT_SECONDS", DEFAULT_PRESCAN_TIMEOUT_SECONDS)
 
 

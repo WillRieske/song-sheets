@@ -139,12 +139,9 @@ class TestChord:
         # Arrange
         chord = Chord("A", "7", "C#")
 
-        # Act
-        with pytest.raises(dataclasses.FrozenInstanceError) as raised:
+        # Act & Assert
+        with pytest.raises(dataclasses.FrozenInstanceError, match="root"):
             chord.root = "B"  # type: ignore[misc]
-
-        # Assert
-        assert raised.value.args
 
 
 class TestParseLetters:
@@ -914,12 +911,9 @@ class TestPiece:
         # Arrange
         piece = Piece("m7", PieceStyle.NORMAL)
 
-        # Act
-        with pytest.raises(dataclasses.FrozenInstanceError) as raised:
+        # Act & Assert
+        with pytest.raises(dataclasses.FrozenInstanceError, match="text"):
             piece.text = "7"  # type: ignore[misc]
-
-        # Assert
-        assert raised.value.args
 
 
 class TestTypeset:

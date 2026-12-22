@@ -15,6 +15,7 @@
       "gremlin_id": "chords_g074",
       "status": "pardoned",
       "line_number": 404,
+      "source": "shifted = gap + 6",
       "operator": "arithmetic",
       "description": "+ to -"
     }

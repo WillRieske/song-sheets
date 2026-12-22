@@ -245,8 +245,13 @@ Claude desktop app.
 Mutation testing runs on demand, not in the gate. `scripts/mutation_run.py` runs
 [pytest-gremlins](https://pypi.org/project/pytest-gremlins/) on the pure core only:
 `songsheets.chords`, `songsheets.chordpro`, `songsheets.compose.*`,
-`songsheets.service.model` and `songsheets.service.description`. On a machine that uses
-the shared test lock, wrap it like any other pytest run:
+`songsheets.service.model` and `songsheets.service.description`:
+
+```powershell
+uv run python scripts/mutation_run.py songsheets.chords
+```
+
+On a machine that has the shared test lock, put the lock's wrapper in front:
 
 ```powershell
 python "$HOME/.claude/hooks/run_lock.py" -- uv run python scripts/mutation_run.py songsheets.chords
@@ -261,8 +266,10 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run python scripts/mutation_run.p
 It exits 1 unless the module produced mutants and every one was killed or pardoned. A run
 with the default tests and no `--function` writes its counts and every mutant not killed to
 `docs/mutation/<module>.json`, the record of known survivors: commit it with the change it
-reflects. Mark a survivor that cannot be killed (an equivalent mutant) in the
-source with `# gremlin: pardon[reason]`.
+reflects. Mark a survivor that no test can kill in the source with
+`# gremlin: pardon[equivalent] <why>`, on its line or the line above. The reason code
+(`equivalent`, `untestable` or `out_of_scope`) and the explanation are both required, and a
+pardon covers every mutant on its line, so give the expression a line of its own.
 
 On Windows the script splits the test node IDs into chunks under the ~32K command-line
 limit. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`), so

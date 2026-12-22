@@ -32,12 +32,9 @@ class TestKey:
         # Arrange
         key = Key("Em", "G", minor=True)
 
-        # Act
-        with pytest.raises(dataclasses.FrozenInstanceError) as raised:
+        # Act & Assert
+        with pytest.raises(dataclasses.FrozenInstanceError, match="major"):
             key.major = "C"  # type: ignore[misc]
-
-        # Assert
-        assert raised.value.args
 
 
 class TestParseKey:

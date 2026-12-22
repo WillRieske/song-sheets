@@ -84,32 +84,53 @@ FIXED_JSON_REPORT_PATH = COVERAGE_DIR / "gremlins.json"
 EVIDENCE_DIR = REPO_ROOT / "docs" / "mutation"
 
 #: The pure core and each module's default test subset (paths or globs, from the
-#: repository root): every unit-test file that imports the module. These modules run no
-#: external programs and touch no user files, so their unit tests can kill their mutants.
+#: repository root): its own tests, plus tests of other modules that exercise it, chosen by
+#: hand. These modules run no external programs and touch no user files, so their unit
+#: tests can kill their mutants.
 PURE_CORE: dict[str, tuple[str, ...]] = {
     "songsheets.chords": ("tests/unit/test_chords*.py",),
     "songsheets.chordpro": (
-        "tests/unit/test_chordpro.py",
+        "tests/unit/test_chordpro*.py",
         "tests/unit/test_compose_*.py",
         "tests/unit/test_importers*.py",
+        "tests/unit/test_service_hymnal.py",
     ),
+    "songsheets.compose.arrange": ("tests/unit/test_compose_arrange.py",),
     "songsheets.compose.chart": (
         "tests/unit/test_compose_chart.py",
+        "tests/unit/test_compose_arrange.py",
         "tests/unit/test_compose_samples.py",
     ),
     "songsheets.compose.chordline": ("tests/unit/test_compose_chordline.py",),
-    "songsheets.compose.header": ("tests/unit/test_compose_header.py",),
+    "songsheets.compose.combined": (
+        "tests/unit/test_compose_combined_*.py",
+        "tests/unit/test_compare_documents.py",
+    ),
+    "songsheets.compose.header": (
+        "tests/unit/test_compose_header.py",
+        "tests/unit/test_compose_arrange.py",
+        "tests/unit/test_compose_packet.py",
+    ),
+    "songsheets.compose.join": ("tests/unit/test_compose_join.py",),
     "songsheets.compose.lyrics": (
         "tests/unit/test_compose_lyrics.py",
         "tests/unit/test_compose_samples.py",
     ),
     "songsheets.compose.model": ("tests/unit/test_compose_*.py",),
+    "songsheets.compose.packet": (
+        "tests/unit/test_compose_packet.py",
+        "tests/unit/test_compose_arrange.py",
+        "tests/unit/test_compose_combined_chords.py",
+    ),
+    "songsheets.compose.readings": ("tests/unit/test_compose_readings.py",),
     "songsheets.compose.roadmap": (
         "tests/unit/test_compose_roadmap.py",
         "tests/unit/test_compose_lyrics.py",
     ),
     "songsheets.compose.sections": (
         "tests/unit/test_compose_sections.py",
+        "tests/unit/test_compose_arrange.py",
+        "tests/unit/test_compose_join.py",
         "tests/unit/test_compose_chordline.py",
     ),
     "songsheets.compose.text": (
@@ -117,7 +138,12 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
         "tests/unit/test_compose_chart.py",
         "tests/unit/test_compose_chordline.py",
     ),
-    "songsheets.service.model": ("tests/unit/test_service_*.py",),
+    "songsheets.service.model": (
+        "tests/unit/test_service_*.py",
+        "tests/unit/test_compose_combined_*.py",
+        "tests/unit/test_compose_readings.py",
+        "tests/unit/test_compare_documents.py",
+    ),
     "songsheets.service.description": (
         "tests/unit/test_service_description.py",
         "tests/unit/test_service_resolve.py",
@@ -140,7 +166,7 @@ STATUS_RANK = {"zapped": 5, "unscored": 4, "survived": 3, "error": 2, "timeout":
 UNSCORED_MARKER = "UNSCORED:"
 
 # The only two outcomes that do not fail the run. `pardoned` is an inline
-# `# gremlin: pardon[reason]` in the source - a deliberate, reviewable triage decision.
+# `# gremlin: pardon[equivalent] why` in the source - a deliberate, reviewable triage decision.
 # `error` and `timeout` are not passes: they mean the mutant was never scored.
 RESOLVED = frozenset({"zapped", "pardoned"})
 
@@ -393,6 +419,7 @@ def _is_node_id(line: str) -> bool:
 
 
 def parse_collected(stdout: str, returncode: int) -> list[str]:
+    """Return the node IDs in `--collect-only` output, refusing one that failed or is empty."""
     if returncode != 0:
         raise MutationRunError(f"pytest --collect-only exited {returncode}")
     node_ids = [line for line in stdout.splitlines() if _is_node_id(line)]
@@ -419,6 +446,7 @@ def parse_collected(stdout: str, returncode: int) -> list[str]:
 
 
 def collect_node_ids(subset: list[str]) -> list[str]:
+    """Return the node ID of every test pytest collects from the `subset` files."""
     result = subprocess.run(
         [*PYTEST_PREFIX, *subset, "--collect-only", "-q"],
         capture_output=True,
@@ -431,6 +459,7 @@ def collect_node_ids(subset: list[str]) -> list[str]:
 
 
 def chunk_node_ids(node_ids: list[str], budget: int) -> list[list[str]]:
+    """Split node IDs, in order, into chunks of at most `budget` command-line characters."""
     chunks: list[list[str]] = []
     current: list[str] = []
     length = 0
@@ -470,6 +499,7 @@ def read_chunk_report(path: Path, returncode: int) -> dict[str, Any]:
 
 
 def run_chunk(target: str, node_ids: list[str], report_dir: Path) -> dict[str, Any]:
+    """Mutate `target` against one chunk of tests; return its report and copy it to `report_dir`."""
     report_dir.mkdir(parents=True, exist_ok=True)
     FIXED_JSON_REPORT_PATH.unlink(missing_ok=True)
     result = subprocess.run(
@@ -560,19 +590,27 @@ def run_verdict(summary: dict[str, int]) -> int:
     return 1 if summary["unresolved"] else 0
 
 
+#: The hash of the source file's absolute path inside a gremlin ID (`chords_b714_g046`).
+_PATH_HASH_RE = re.compile(r"_[0-9a-f]{4}(?=_g\d+$)")
+
+
 def write_evidence(target: str, merged: dict[str, Any]) -> Path:
     """Write the committed record for module `target`: counts, plus every mutant not zapped.
 
     Timings and per-mutant selected-test lists are dropped - the first is not
     reproducible, the second is the bulk. `file_path` is dropped too: the plugin records
-    it as an absolute path, which differs per machine. Everything kept is deterministic,
-    so the file is diffable and a re-run either reproduces it or shows what moved.
+    it as an absolute path, which differs per checkout, and the hash of that path is cut
+    out of each gremlin ID. Everything kept is deterministic, so the file is diffable and
+    a re-run either reproduces it or shows what moved. `source` is the mutated line's text:
+    it finds the mutant again after an edit above it has shifted `line_number`.
     """
+    source_lines = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8").splitlines()
     not_zapped = [
         {
-            "gremlin_id": result["gremlin_id"],
+            "gremlin_id": _PATH_HASH_RE.sub("", result["gremlin_id"]),
             "status": result["status"],
             "line_number": result["line_number"],
+            "source": source_lines[result["line_number"] - 1].strip(),
             "operator": result["operator"],
             "description": result["description"],
         }
@@ -658,6 +696,7 @@ def run_target(module: str, subset: list[str], functions: Sequence[str], *, reco
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    """Read the command line."""
     parser = argparse.ArgumentParser(
         description="Mutation-test song-sheets' pure core with pytest-gremlins."
     )
@@ -678,6 +717,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run the named modules and return the exit code: 0 only when every one passes."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if args.list:
         for module, patterns in PURE_CORE.items():

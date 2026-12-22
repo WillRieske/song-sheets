@@ -155,6 +155,7 @@ class TestImportFile:
         text = write(song)
         assert "[C]Dolor [D]sit amet [G]lorem  [*adde dolor, sit amet]\n" in text
         assert "[G]lorem[Am] | [Em]            [C]    [*^unus ictus]\n" in text
+        assert "[C]Aliqua enim [B]ad mi[Em]nim\n" in text
         # The hand-made numbers chart holds the Em of line 17 over the last letter of a word,
         # which is no syllable start; with the four the toolkit's sample has, that is five.
         assert [(note.kind, note.text) for note in result.notes] == [

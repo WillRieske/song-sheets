@@ -56,6 +56,10 @@ LEFT_OUT = {
 by place and chord: the four of the sample source, and in the numbers chart the Em of line 17,
 which that chart holds over the last letter of its word."""
 
+LEFT_OUT_LIMIT = 12000
+"""The most a corrected chord may sit from the hand-made sample, in millipoints: 12 pt, about
+one short word at 12 pt (the largest seen is 10.96 pt)."""
+
 KEY_CHANGE_CHART = f"{SONG} - G,A.docx"
 
 
@@ -205,8 +209,8 @@ class TestHandMadeSamplesComeBack:
         left_out = LEFT_OUT[sample]
         kept = [move for move in comparison.moved if (move.place, move.name) not in left_out]
         assert max((abs(move.millipoints) for move in kept), default=0) <= SAMPLE_ALLOWANCE
-        over = {(move.place, move.name) for move in comparison.over(SAMPLE_ALLOWANCE)}
-        assert over <= left_out
+        corrected = [move for move in comparison.moved if (move.place, move.name) in left_out]
+        assert all(abs(move.millipoints) <= LEFT_OUT_LIMIT for move in corrected)
         assert comparison.lines_added == ()
         assert comparison.lines_removed == ()
         assert comparison.lines_changed == ()

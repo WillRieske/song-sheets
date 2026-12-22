@@ -80,7 +80,7 @@ class TestRoundTrip:
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
         """
         # Arrange
-        chart = write_built(tmp_path, numbers=False)
+        chart = write_built(tmp_path, numbers=False, corrected=True)
         imported = import_file(chart, OPTIONS)
         last_chord_moved(chart, chart)
 
@@ -89,10 +89,9 @@ class TestRoundTrip:
 
         # Assert
         assert result.lines == (
-            "5 chords moved",
-            "largest move: 10.01 pt",
+            "1 chord moved",
+            "largest move: 3.34 pt",
             "line 7 (Lorem ipsum): C moved 3.34 pt right",
-            *SAMPLE_MOVES,
         )
         assert result.comparison is not None
         assert result.comparison.moved[0].place == "line 7 (Lorem ipsum)"
@@ -122,7 +121,7 @@ class TestRoundTrip:
         Function under test: :func:`songsheets.commands.round_trip.round_trip`
         """
         # Arrange
-        chart = write_built(tmp_path, numbers=False)
+        chart = write_built(tmp_path, numbers=False, corrected=True)
         imported = import_file(chart, OPTIONS)
         last_chord_moved(chart, chart, fine=True)
 
@@ -130,7 +129,7 @@ class TestRoundTrip:
         result = round_trip(imported, chart, draw=font_width_draw)
 
         # Assert
-        assert result.lines == ("4 chords moved", "largest move: 10.01 pt", *SAMPLE_MOVES)
+        assert result.lines == ("the same", "largest move: 0.56 pt")
         assert not any(line.endswith("--all lists them") for line in result.lines)
         assert result.comparison is not None
         assert any(line.endswith("--all lists them") for line in result.comparison.notes())

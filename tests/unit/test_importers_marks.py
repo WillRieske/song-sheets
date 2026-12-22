@@ -21,6 +21,7 @@ from songsheets.importers.marks import (
     pair_line,
 )
 from songsheets.importers.result import NoteKind, NoteList, SongImportError
+from songsheets.importers.syllables import corrected
 
 LETTERS = Spelling(numbers=False, key="G")
 NUMBERS_IN_G = Spelling(numbers=True, key="G")
@@ -1098,18 +1099,29 @@ class TestPairLineSyllables:
         Function under test: :func:`songsheets.importers.marks.pair_line`
         """
         # Arrange
+        lyric = " ".join(words)
+        places = [index for index, char in enumerate(lyric) if char != " "]
         chord_text = ""
+        stays: list[ChordMark] = []
         for name, gap in marks:
-            chord_text += " " * (gap + (1 if chord_text else 0)) + name
+            chord_text += " " * (gap + (1 if chord_text else 0))
+            column = len(chord_text)
+            chord_text += name
+            nearest = min([*places, len(lyric)], key=lambda i: (abs(i - column), i))
+            if name != "|" and nearest < len(lyric) and corrected(lyric, nearest) is None:
+                stays.append(ChordMark(nearest, name))
         if not chord_text.strip():
             return
 
         # Act
-        line = pair(chord_text, " ".join(words))
+        line = pair(chord_text, lyric)
 
         # Assert
         indexes = [mark.index for mark in line.chords]
         assert indexes == sorted(indexes)
+        past = [index >= len(lyric) for index in indexes]
+        assert past == sorted(past)
+        assert all(mark in line.chords for mark in stays)
         assert write(Song(body=(line,)))
 
 

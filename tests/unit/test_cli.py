@@ -7,6 +7,7 @@ test files.
 import argparse
 import errno
 import io
+import os
 import shutil
 import subprocess
 import sys
@@ -455,3 +456,106 @@ class TestRunClosedReader:
         # Assert
         assert "Traceback" not in error, error
         assert status == 0, error
+
+    def test_the_second_stream_is_finished_when_the_first_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When finishing stdout raises, run should still finish stderr and raise the error.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+
+        # Arrange
+        class FullDisk(io.StringIO):
+            def flush(self) -> None:
+                raise OSError(errno.ENOSPC, "No space left")
+
+        class GoneReader(io.StringIO):
+            flushes = 0
+
+            def flush(self) -> None:
+                self.flushes += 1
+                raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+
+        stderr = GoneReader()
+        monkeypatch.setattr(sys, "stdout", FullDisk())
+        monkeypatch.setattr(sys, "stderr", stderr)
+
+        # Act and assert
+        with pytest.raises(OSError, match="No space"):
+            run(["lorem", "dolor"], [command("lorem")])
+        assert stderr.flushes == 1
+
+    def test_a_closed_pipe_is_pointed_at_the_null_device(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a real stdout pipe has no reader, run should finish and leave the stream usable.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        stream = os.fdopen(write_end, "w", encoding="utf-8")
+        monkeypatch.setattr(sys, "stdout", stream)
+
+        def print_lines(args: argparse.Namespace) -> int:
+            for _ in range(5000):
+                print("lorem ipsum dolor sit amet")
+            return 7
+
+        try:
+            # Act
+            status = run(["lorem", "dolor"], [command("lorem", print_lines)])
+            stream.write("later")
+            stream.flush()
+        finally:
+            stream.close()
+
+        # Assert
+        assert status == 7
+
+    def test_a_child_always_meets_a_closed_pipe(self) -> None:
+        """When the reader is closed before any output, the program should exit with its status.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        code = (
+            "import sys\n"
+            "sys.stdin.read()\n"
+            "from songsheets.cli import run\n"
+            "from songsheets.commands import Command\n"
+            "def go(args):\n"
+            "    for _ in range(5000):\n"
+            "        print('lorem ipsum dolor sit amet')\n"
+            "    return 7\n"
+            "command = Command(name='lorem', summary='x', description='x',\n"
+            "                  add_arguments=lambda parser: None, run=go)\n"
+            "sys.exit(run(['lorem'], [command]))\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        assert proc.stderr is not None
+
+        # Act
+        try:
+            proc.stdout.close()
+            proc.stdin.close()
+            error = proc.stderr.read().decode(errors="replace")
+            status = proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise
+        finally:
+            proc.stderr.close()
+
+        # Assert
+        assert "Traceback" not in error, error
+        assert status == 7, error

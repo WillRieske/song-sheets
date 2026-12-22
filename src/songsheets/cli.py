@@ -121,6 +121,9 @@ class Quiet(io.TextIOBase):
                     raise
                 self.reader_closed = True
 
+    def close(self) -> None:
+        """Do nothing: the wrapped stream is not ours to close or flush when this is dropped."""
+
     @property
     def encoding(self) -> str:  # type: ignore[override]
         """The stream's encoding."""
@@ -144,14 +147,15 @@ class Quiet(io.TextIOBase):
         return getattr(self.stream, name)
 
 
-def _silence_exit_flush(quiet: Quiet) -> None:
-    """Point a real stream's descriptor at the null device after its reader closed.
+def _finish_stream(quiet: Quiet) -> None:
+    """Flush a stream and, if its reader has closed, point its descriptor at the null device.
 
-    Python flushes ``sys.stdout`` again at exit; the closed pipe would fail that flush and
+    Flushing shows a closed reader that a buffered stream has not yet met. Python flushes
+    ``sys.stdout`` again at exit; the closed pipe would fail that flush and
     change the exit status. This is the remedy the Python documentation gives for ``SIGPIPE``.
     A stream with no descriptor (a test's capture) is left alone.
     """
-    quiet.flush()  # a buffered stream shows a closed reader only when it is flushed
+    quiet.flush()
     if not quiet.reader_closed:
         return
     try:
@@ -187,8 +191,10 @@ def run(argv: Sequence[str] | None, commands: Sequence[Command]) -> int:
                 print(f"{PROGRAM} {command.name}: {error}", file=sys.stderr)
                 return 1
     finally:
-        _silence_exit_flush(out)
-        _silence_exit_flush(err)
+        try:
+            _finish_stream(out)
+        finally:
+            _finish_stream(err)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -13,7 +13,15 @@ from songsheets import chordpro, files, profile, render
 from songsheets.commands import Command, CommandError
 from songsheets.commands.check import count_pages as count_pages_with
 from songsheets.compare import document_difference
-from songsheets.compose import ComposeError, slide_lyrics
+from songsheets.compose import (
+    Arranged,
+    ComposeError,
+    in_one_key,
+    in_source_names,
+    is_layout_note,
+    repeated_for_chart,
+    slide_lyrics,
+)
 from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.roadmap import unnamed_sections
@@ -219,6 +227,31 @@ def _with_roadmap(
     return changed, skip, replaced
 
 
+def _for_the_chart(
+    source: chordpro.Song, skip: tuple[str, ...], entry: SongEntry
+) -> tuple[chordpro.Song, tuple[str, ...], Arranged | None]:
+    """Return the song to chart, its skip list and its arrangement, as the line's options ask.
+
+    ``no-key-change`` writes the song in its first key; ``repeat-chorus`` then orders it by
+    its road map and builds it with no skip, as ``sheets build`` does. The lyrics sheets are
+    built from the song as written, not from this one.
+
+    Raises:
+        ComposeError: an option cannot be applied; the message starts with the option.
+
+    """
+    song = source
+    if entry.no_key_change:
+        try:
+            song = in_one_key(song)
+        except ComposeError as error:
+            raise ComposeError(f"no-key-change: {error}") from error
+    if not entry.repeat_chorus:
+        return song, skip, None
+    arranged = repeated_for_chart(song, skip)
+    return arranged.song, (), arranged
+
+
 def _song_part(
     song: ResolvedSong,
     in_lyrics_file: bool,
@@ -281,14 +314,19 @@ def _song_part(
         else:
             cues = tuple(cue for cue in (entry.capo_cue, entry.note) if cue)
             assert source is not None  # only a ``chart:`` song may have no source
+            chart_song, chart_skip, arranged = _for_the_chart(source, skip, entry)
             built = packet_chart(
-                source,
+                chart_song,
                 entry.chart_keys,
-                skip=skip,
+                skip=chart_skip,
                 hymnal=number,
                 cues=cues,
                 minor=entry.minor,
             )
+            if arranged is not None:
+                built = replace(
+                    built, notes=(*arranged.notes, *in_source_names(arranged, built.notes))
+                )
         lyrics = None
         if print_words:
             assert source is not None  # checked above
@@ -604,7 +642,8 @@ def run_service(
     """Build a service's files and write the ones that are missing or may be replaced.
 
     ``echo`` gets the results: the hymnal line, ``wrote ...``, "the same as this build" and
-    the page counts. ``warn`` gets the notes, the stops and the errors. The first line
+    the page counts. ``warn`` gets the notes, the stops and the errors; the notes about a line
+    wider than its column come last of the notes, under ``check the layout:``. The first line
     echoed is the hymnal used and where that choice came from, so a number that appears or
     is missing is never a surprise.
 
@@ -624,7 +663,13 @@ def run_service(
     plan = plan_service(description, songs_root, hymnal=hymnal, no_hymnal=no_hymnal)
     echo(f"hymnal: {plan.hymnal.code or 'none'} ({plan.hymnal.source})")
     for note in plan.notes:
-        warn(f"note: {note}")
+        if not is_layout_note(note):
+            warn(f"note: {note}")
+    layout = [note for note in plan.notes if is_layout_note(note)]
+    if layout:
+        warn("check the layout:")
+        for note in layout:
+            warn(f"  {note}")
     judged = [judge(planned) for planned in plan.files]
     stops = [
         (item, reason) for item in judged if (reason := _blocked(item, overwrite, discard_edits))

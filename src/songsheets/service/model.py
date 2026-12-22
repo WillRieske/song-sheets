@@ -69,6 +69,8 @@ class ServiceSection:
     note: str | None = None
     reading: Reading | None = None
     lyrics_heading: bool = False
+    in_lyrics: bool = True
+    """False for ``not-in-lyrics``: the reading is in the chords file, not the lyrics file."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ class SongEntry:
     skip: tuple[str, ...] = ()
     roadmap: str | None = None
     hymnal: str | None = None
+    no_key_change: bool = False
+    repeat_chorus: bool = False
 
     @property
     def chart_keys(self) -> tuple[str, ...]:

@@ -29,7 +29,8 @@ from songsheets.profile import SONGS_ENV
 from songsheets.service import hymnal as hymnal_module
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import ShortcutState, judge_shortcut, shortcut_bytes
-from tests.service_folder import make_service
+from tests.service_folder import FIRST_SONG, make_service
+from tests.service_tree import write_source
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -1011,6 +1012,81 @@ class TestRunService:
                 hymnal="TWC",
                 no_hymnal=True,
             )
+
+
+WIDE_LINE = "Lorem ipsum dolor sit amet " * 14
+WIDE_BODY = ("{key: G}", "{start_of_verse: Verse 1}", f"[G]{WIDE_LINE}", "{end_of_verse}")
+"""A song body with a line far wider than its column, which a chart notes and does not cut."""
+LAYOUT = "check the layout:"
+
+
+def with_a_wide_line(root: Path) -> Path:
+    """Make the Lorem service whose first song has a line wider than its column."""
+    description = make_service(root)
+    write_source(root / "Songs" / FIRST_SONG, title="Lorem Title One", body=WIDE_BODY)
+    return description
+
+
+class TestRunServiceLayoutNotes:
+    """Tests of where `service` prints the notes about a line wider than its column."""
+
+    def test_they_come_last_under_a_heading_when_the_run_writes(self, tmp_path: Path) -> None:
+        """When a song has a layout note, run_service should print it after every other note.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = with_a_wide_line(tmp_path)
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 0
+        heading = said.index(LAYOUT)
+        layout = said[heading + 1]
+        assert layout.startswith("  song 1, ")
+        assert layout.endswith("wider than the column and is not cut")
+        assert said.count(LAYOUT) == 1
+        notes = [i for i, line in enumerate(said) if line.startswith("note: ")]
+        assert notes
+        assert max(notes) < heading
+        assert not any(line.startswith("note: ") and "wider than" in line for line in said)
+
+    def test_they_come_last_when_the_run_stops(self, tmp_path: Path) -> None:
+        """When the run stops, run_service should print the layout notes before the stop.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = with_a_wide_line(tmp_path)
+        run(description, tmp_path)
+        (description.parent / CHORDS).write_bytes(b"not a Word file")
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 1
+        heading = said.index(LAYOUT)
+        notes = [i for i, line in enumerate(said) if line.startswith("note: ")]
+        assert max(notes) < heading
+        assert said[-1] == "nothing was written"
+        assert sum("wider than" in line for line in said) == 1
+
+    def test_no_heading_when_there_is_none(self, tmp_path: Path) -> None:
+        """When no line is too wide, run_service should print no layout heading.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        _, said = run(description, tmp_path)
+
+        # Assert
+        assert LAYOUT not in said
 
 
 class TestJudge:

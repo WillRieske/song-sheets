@@ -2237,3 +2237,39 @@ class TestRepeatedChorusNotes:
         # Assert
         wide = [line for line in printed if "wider than" in line]
         assert [line.strip().split(":")[0] for line in wide] == ["Chorus, line 1"]
+
+
+class TestNameOnDisk:
+    """Tests of :func:`songsheets.commands.build._name_on_disk`."""
+
+    def test_a_name_that_only_folds_to_an_existing_one_is_not_mapped(self, tmp_path: Path) -> None:
+        """When another name casefolds the same but is not the file, it should stay as asked.
+
+        Function under test: :func:`songsheets.commands.build._name_on_disk`
+        """
+        # Arrange
+        (tmp_path / "Lorem - Stra\u00dfe.docx").write_bytes(b"x")
+        target = tmp_path / "Lorem - Strasse.docx"
+
+        # Act
+        found = build_module._name_on_disk(target)
+
+        # Assert
+        assert found == target
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="letter case is ignored on Windows only")
+    def test_a_name_in_another_letter_case_is_mapped_to_the_one_on_disk(
+        self, tmp_path: Path
+    ) -> None:
+        """When the target is the file in another letter case, it should take the disk's spelling.
+
+        Function under test: :func:`songsheets.commands.build._name_on_disk`
+        """
+        # Arrange
+        (tmp_path / "Lorem - G.docx").write_bytes(b"x")
+
+        # Act
+        found = build_module._name_on_disk(tmp_path / "LOREM - g.DOCX")
+
+        # Assert
+        assert found.name == "Lorem - G.docx"

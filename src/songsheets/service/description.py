@@ -29,9 +29,22 @@ from songsheets.service.model import (
 _HEADERS = ("date:", "readings-from:", "lyrics-file:", "hymnal:")
 _KINDS = ("song", "item", "reading")
 _COLON_OPTIONS = ("note:", "chart:", "text:")
-_SONG_OPTIONS = ("key", "arrangement", "capo", "note:", "chart:", "skip", "roadmap", "hymnal")
-_ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading")
-_READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading")
+_FLAGS = ("lyrics-heading", "no-key-change", "repeat-chorus", "not-in-lyrics")
+"""The options that take no value."""
+_SONG_OPTIONS = (
+    "key",
+    "arrangement",
+    "capo",
+    "note:",
+    "chart:",
+    "skip",
+    "roadmap",
+    "hymnal",
+    "no-key-change",
+    "repeat-chorus",
+)
+_ITEM_OPTIONS = ("note:", "reading", "paragraphs", "text:", "lyrics-heading", "not-in-lyrics")
+_READING_OPTIONS = ("paragraphs", "text:", "lyrics-heading", "not-in-lyrics")
 # CRLF, CR and LF each end one line; a lone CR must, or the next line is read as an option.
 _LINE_END = re.compile(r"\r\n|\r|\n")
 _PROBLEM_LINE = re.compile(r"line ([0-9]+):")
@@ -223,10 +236,10 @@ def _options(
         elif name in options:
             reader.fail(number, f"{name} is given twice")
             ok = False
-        elif name == "lyrics-heading" and value:
-            reader.fail(number, f"lyrics-heading takes no value, not {_shown(value)!r}")
+        elif name in _FLAGS and value:
+            reader.fail(number, f"{name} takes no value, not {_shown(value)!r}")
             ok = False
-        elif name != "lyrics-heading" and not value:
+        elif name not in _FLAGS and not value:
             reader.fail(number, f"{name} has no value")
             ok = False
         else:
@@ -253,6 +266,7 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
     skip = tuple(part.strip() for part in options.get("skip", "").split(",") if part.strip())
     if "skip" in options and len(skip) != len(options["skip"].split(",")):
         reader.fail(number, f"skip {_shown(options['skip'])!r} has an empty section name")
+    _chart_flags(reader, number, options, keys)
     if len(reader.problems) > before:
         return
     note = options.get("note:")
@@ -275,8 +289,22 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
             skip=skip,
             roadmap=options.get("roadmap"),
             hymnal=hymnal,
+            no_key_change="no-key-change" in options,
+            repeat_chorus="repeat-chorus" in options,
         )
     )
+
+
+def _chart_flags(
+    reader: _Reader, number: int, options: dict[str, str], keys: tuple[Key, ...]
+) -> None:
+    """Record a fault for ``no-key-change`` or ``repeat-chorus`` given with what it cannot join."""
+    if "no-key-change" in options and len(keys) == 2:
+        written = ",".join(key.name for key in keys)
+        reader.fail(number, f"no-key-change takes one key, not {written!r}")
+    for flag in ("no-key-change", "repeat-chorus"):
+        if flag in options and "chart:" in options:
+            reader.fail(number, f"{flag} cannot go with chart:, which is pasted as it is")
 
 
 def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
@@ -302,7 +330,12 @@ def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
         reader.fail(
             number,
             f"key {_shown(value)!r} names one key twice ({keys[0].name} and {keys[1].name} "
-            "share a chart key); a key change needs two different keys",
+            "share a chart key); a key change needs two different keys"
+            + (
+                f"; for one key throughout write key {keys[0].name} | no-key-change"
+                if keys[0].name == keys[1].name
+                else ""
+            ),
         )
         return ()
     return tuple(keys)
@@ -334,6 +367,11 @@ def _section(reader: _Reader, number: int, kind: str, parts: list[str]) -> None:
         return
     heading = value if kind == "item" else READING_HEADING
     written = options.get("reading") if kind == "item" else value
+    if "not-in-lyrics" in options:
+        if "lyrics-heading" in options:
+            reader.fail(number, "not-in-lyrics cannot go with lyrics-heading")
+        if written is None:
+            reader.fail(number, "not-in-lyrics needs a reading on the same line")
     if written is None:
         for name in ("paragraphs", "text:"):
             if name in options:
@@ -350,6 +388,7 @@ def _section(reader: _Reader, number: int, kind: str, parts: list[str]) -> None:
             note=options.get("note:"),
             reading=reading,
             lyrics_heading="lyrics-heading" in options,
+            in_lyrics="not-in-lyrics" not in options,
         )
     )
 

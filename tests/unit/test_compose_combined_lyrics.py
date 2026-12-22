@@ -8,7 +8,13 @@ from datetime import date
 import pytest
 
 from songsheets.compose import ComposeError, slide_lyrics
-from songsheets.compose.combined import SectionPart, SongPart, combined_lyrics, lyrics_block
+from songsheets.compose.combined import (
+    SectionPart,
+    SongPart,
+    combined_chords,
+    combined_lyrics,
+    lyrics_block,
+)
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CCLI_LICENSE_ENV, PACKET_LYRICS
 from songsheets.service.model import Reading, ServiceSection
@@ -48,13 +54,16 @@ def lyrics(*source: str) -> Document:
     return slide_lyrics(song_of(*(source or SOURCE)), with_license=False).document
 
 
-def reading_part(heading: str = "CTW", *, lyrics_heading: bool = False) -> SectionPart:
+def reading_part(
+    heading: str = "CTW", *, lyrics_heading: bool = False, in_lyrics: bool = True
+) -> SectionPart:
     """Return a section with a reading of one leader line and one line everyone reads."""
     section = ServiceSection(
         line=1,
         heading=heading,
         reading=Reading("Lorem 1:2, 6", "ESV", text="x"),
         lyrics_heading=lyrics_heading,
+        in_lyrics=in_lyrics,
     )
     return SectionPart(section, ("Lorem ipsum.", "All: Dolor sit."))
 
@@ -118,6 +127,36 @@ class TestCombinedLyrics:
         # Assert
         assert "Prayer Time" not in printed
         assert not any(text.startswith("CTW") for text in printed)
+
+    def test_a_reading_that_is_not_in_the_lyrics_is_left_out(self) -> None:
+        """When a reading is not in the lyrics, combined_lyrics should leave it out.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        parts = (reading_part("Responsive Reading", lyrics_heading=True, in_lyrics=False),)
+
+        # Act
+        printed = texts(combined_lyrics(DAY, parts).document)
+
+        # Assert
+        assert "Lorem 1:2, 6 ESV" not in printed
+        assert "Responsive Reading" not in printed
+        assert "Lorem ipsum." not in printed
+
+    def test_a_reading_that_is_not_in_the_lyrics_is_in_the_chords_file(self) -> None:
+        """When a reading is not in the lyrics, combined_chords should still print it.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange
+        parts = (reading_part("Responsive Reading", in_lyrics=False),)
+
+        # Act
+        printed = texts(combined_chords(DAY, parts).document)
+
+        # Assert
+        assert "Lorem ipsum." in printed
 
     def test_the_first_paragraph_is_the_date_in_regular_12_point(self) -> None:
         """When the file is built, combined_lyrics should start it with the date, regular 12 pt.

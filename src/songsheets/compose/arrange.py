@@ -9,9 +9,9 @@ from dataclasses import dataclass, replace
 
 from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
 from songsheets.chords import ChordError, format_chord, parse_letters, transpose
-from songsheets.compose.chart import source_keys
+from songsheets.compose.chart import source_keys, words_after, words_between
 from songsheets.compose.model import ComposeError
-from songsheets.compose.roadmap import Resolver, kept_roadmap, parse_roadmap
+from songsheets.compose.roadmap import Resolver, doubled_note, kept_roadmap, parse_roadmap
 from songsheets.compose.sections import (
     dropped_notes,
     groups,
@@ -212,24 +212,55 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
     )
 
 
+def repeated_for_chart(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
+    """Return :func:`with_repeated_chorus`, plus the note that ``skip`` doubles a chorus.
+
+    The arranged song is built with no skip, so a chart of it cannot make the note that a skip
+    leaves a chorus twice running in the road map; it is made here, from ``song`` and ``skip``,
+    and put after the other notes unless they hold it already.
+
+    Raises:
+        ComposeError: as :func:`with_repeated_chorus`.
+
+    """
+    arranged = with_repeated_chorus(song, skip)
+    doubled = doubled_note(song, skipped_sections(song, skip))
+    if doubled is None or doubled in arranged.notes:
+        return arranged
+    return replace(arranged, notes=(*arranged.notes, doubled))
+
+
+def _turned_back(note: str, pairs: tuple[tuple[str, str], ...]) -> str:
+    """Return ``note`` with the section names it holds turned from ``pairs`` (built, source)."""
+    for name, source in pairs:
+        if note.startswith(f"{name}, "):
+            return f"{source}, {note[len(name) + 2 :]}"
+        if note == words_after(name):
+            return words_after(source)
+    for before, source_before in pairs:
+        for after, source_after in pairs:
+            if note == words_between(before, after):
+                return words_between(source_before, source_after)
+    return note
+
+
 def in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ...]:
     """Return ``notes`` of a build of ``arranged.song`` with section names as the source has them.
 
-    A note that starts ``<section>, `` names the section as the arranged song counts it
-    (``Chorus#2`` for the chorus printed a second time); it is turned back to the source's name,
-    and a note that is then the same as one before it is dropped, so a chorus printed four
-    times warns once. Notes that name no section are kept as they are.
+    A note that starts ``<section>, ``, or says words come between two sections or after one,
+    names the section as the arranged song counts it (``Chorus#2`` for the chorus printed a
+    second time); it is turned back to the source's name, and a note that is then the same as
+    one before it is dropped, so a chorus printed four times warns once. Notes that name no
+    section are kept as they are.
     """
     try:
         built = section_names(arranged.song)
     except ComposeError:
         return notes
+    pairs = tuple(zip(built, arranged.printed_names, strict=False))
     turned: list[str] = []
     for note in notes:
-        for name, source in zip(built, arranged.printed_names, strict=False):
-            if note.startswith(f"{name}, "):
-                note = f"{source}, {note[len(name) + 2 :]}"
-                break
+        note = _turned_back(note, pairs)
         if note not in turned:
             turned.append(note)
     return tuple(turned)

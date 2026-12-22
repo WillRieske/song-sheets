@@ -649,3 +649,42 @@ class TestInSourceNames:
             "Verse 2, line 1: other",
             "no {tempo}: the tempo is left out",
         )
+
+    @pytest.mark.parametrize(
+        ("note", "expected"),
+        [
+            (
+                "words between Verse 2 and Chorus#2 are printed with no label",
+                "words between Verse 2 and Chorus are printed with no label",
+            ),
+            (
+                "words between Chorus#2 and Verse 2 are printed with no label",
+                "words between Chorus and Verse 2 are printed with no label",
+            ),
+            (
+                "words after Chorus#2 are printed with no label",
+                "words after Chorus are printed with no label",
+            ),
+        ],
+    )
+    def test_a_note_about_words_between_or_after_sections_is_turned_back(
+        self, note: str, expected: str
+    ) -> None:
+        """When a note names a repeated chorus by its printing, it should name the source.
+
+        Function under test: :func:`songsheets.compose.arrange.in_source_names`
+        """
+        # Arrange
+        song = road(
+            "V1-C-V2-C",
+            verse("Verse 1", "[G]Lorem"),
+            chorus("[C]Dolor"),
+            verse("Verse 2", "[G]Amet"),
+        )
+        arranged = with_repeated_chorus(song)
+
+        # Act
+        turned = in_source_names(arranged, (note,))
+
+        # Assert
+        assert turned == (expected,)

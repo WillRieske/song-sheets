@@ -175,7 +175,8 @@ def combined_lyrics(
     are governed by that setting, and the bulletin command takes a hymnal song's printed
     title from this line. A hymnal song's words are never printed. Any other song with
     ``lyrics`` is printed whole, starting a column. ``lyrics`` must be a slide lyrics sheet
-    built with ``with_license=False``.
+    built with ``with_license=False``. A reading whose section is not ``in_lyrics`` is left
+    out, whatever its heading.
 
     Raises:
         ComposeError: The license number is not set, the sheet has no date size, a hymnal
@@ -187,7 +188,7 @@ def combined_lyrics(
     for part in parts:
         if isinstance(part, SectionPart):
             reading = part.section.reading
-            if reading is None:
+            if reading is None or not part.section.in_lyrics:
                 continue
             check_text(reading.translation, "a reading's translation")
             if part.section.lyrics_heading:

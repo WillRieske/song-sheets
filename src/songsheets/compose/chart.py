@@ -292,12 +292,12 @@ WORDS_BEFORE_LABEL = "words before the first section label, printed with no labe
 """The note for a chart whose source has words outside any section (decision 11)."""
 
 
-def _words_after(name: str) -> str:
+def words_after(name: str) -> str:
     """Return the note for words after the last section, ``name`` (decision 11)."""
     return f"words after {name} are printed with no label"
 
 
-def _words_between(before: str, after: str) -> str:
+def words_between(before: str, after: str) -> str:
     """Return the note for words between two sections, named by position (decision 11)."""
     return f"words between {before} and {after} are printed with no label"
 
@@ -340,7 +340,7 @@ def _body(
             index = position
             position += 1
             if between:
-                notes.append(_words_between(names[index - 1], names[index]))
+                notes.append(words_between(names[index - 1], names[index]))
                 between = False
             if item.key is not None:
                 key_number += 1
@@ -368,7 +368,7 @@ def _body(
             elif item.kind is LineKind.LYRIC and item.lyric.strip(" |"):
                 between = True
     if between:
-        notes.append(_words_after(names[position - 1]))
+        notes.append(words_after(names[position - 1]))
     return first, second, lead
 
 

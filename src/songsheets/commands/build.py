@@ -50,12 +50,10 @@ from songsheets.compose import (
     is_layout_note,
     keyed_chart,
     numbers_chart,
+    repeated_for_chart,
     slide_lyrics,
     source_keys,
-    with_repeated_chorus,
 )
-from songsheets.compose.roadmap import doubled_note
-from songsheets.compose.sections import skipped_sections
 from songsheets.docx_io import MAX_FILE_BYTES, Document, DocxError, from_bytes, to_bytes
 from songsheets.importers import SongImportError, import_file
 from songsheets.render import Page, RenderError
@@ -336,13 +334,10 @@ def arrange(found: Found, request: Request) -> Arrangement:
         changes.append("chorus repeated")
         if any(kind.is_chart for kind in request.kinds):
             try:
-                arranged = with_repeated_chorus(song, skip)
-                doubled = doubled_note(song, skipped_sections(song, skip))
+                arranged = repeated_for_chart(song, skip)
             except ComposeError as error:
                 raise CommandError(str(error)) from error
             notes.extend(arranged.notes)
-            if doubled is not None and doubled not in notes:
-                notes.append(doubled)
             song, skip, repeated = arranged.song, (), arranged
     return Arrangement(song, skip, tuple(notes), tuple(changes), repeated)
 
@@ -446,12 +441,15 @@ def _name_on_disk(target: Path) -> Path:
     """Return ``target`` spelled as the file is on disk (Windows ignores letter case).
 
     The record is kept by that spelling, so a sheet asked for in another letter case is
-    judged by its record.
+    judged by its record. A name that only folds to the same text (an ``ss`` and a sharp s)
+    is another file on Windows, so it is mapped only when ``target`` exists and is that entry.
     """
     try:
-        for entry in target.parent.iterdir():
-            if entry.name.casefold() == target.name.casefold() and entry.is_file():
-                return entry
+        if target.exists():
+            for entry in target.parent.iterdir():
+                same_fold = entry.name.casefold() == target.name.casefold()
+                if same_fold and entry.is_file() and target.samefile(entry):
+                    return entry
     except OSError:
         pass  # the folder is read again, and any failure reported, when the target is judged
     return target

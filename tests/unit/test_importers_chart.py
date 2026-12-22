@@ -2405,3 +2405,88 @@ class TestChordLinesWithDotsAndCarets:
 
         # Assert
         assert [mark.text for mark in section(result.song).lines[0].chords] == ["C", "G7"]
+
+
+class TestUnlabeledBlocksKeepTheirNamesInNotes:
+    """Tests of the place a note names inside a renamed unlabeled block."""
+
+    def test_a_note_inside_the_second_block_names_verse_2(self) -> None:
+        """When blocks are numbered, read_chart should name the number in a note made inside one.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\n\n    C\nDolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        moved = [found.text for found in result.notes if "moved to the nearest" in found.text]
+        assert moved == ["Verse 2, line 7: 1 chord moved to the nearest syllable"]
+        assert all("Verse, line" not in found.text for found in result.notes)
+
+
+class TestNumberedLineContinuesItsLabel:
+    """Tests of a numbered line under a label that already says the same number."""
+
+    @pytest.mark.parametrize("cue", [True, False], ids=["with a cue", "without a cue"])
+    @pytest.mark.parametrize("over", [True, False], ids=["chord line above", "no chord line"])
+    def test_a_numbered_line_continues_a_section_labeled_with_its_number(
+        self, *, cue: bool, over: bool
+    ) -> None:
+        """When a Verse 3 section holds no words yet, a 3. line should continue it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        cue_line = DocxLine(runs=(Run("softly", 12.0, italic=True),), break_size=12.0)
+        body = [label("Verse 3")]
+        if cue:
+            body.append(cue_line)
+        if over:
+            body.append(chords("3. Lorem ipsum", {3: "G"}))
+        body.append(bold_numbered("3. Lorem ipsum"))
+        document = chart(*verse(*body), ccli())
+
+        # Act
+        result = imported(document)
+
+        # Assert
+        (only,) = sections_of(result.song)
+        assert only.label == "Verse 3"
+        words = [line for line in only.lines if line.kind is LineKind.LYRIC]
+        assert [line.lyric for line in words] == ["Lorem ipsum"]
+        assert (only.lines[0].kind is LineKind.COMMENT) is cue
+
+    def test_a_numbered_line_after_words_starts_a_new_section(self) -> None:
+        """When a Verse 3 section already holds words, a 3. line should open another.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\nVerse 3\n   G\nLorem ipsum\n\n3. Dolor sit\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert [item.label for item in sections_of(result.song)] == ["Verse 3", "Verse 3"]
+
+
+class TestBarsAloneAreNotChords:
+    """Tests of the looks-like-chords note on lines with no real chord."""
+
+    def test_a_line_of_bars_is_not_noted(self) -> None:
+        """When a words line holds only bars, read_chart should not note it.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\n   G\nLorem ipsum\nLorem | |\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert all(LOOKS_LIKE_CHORDS not in found.text for found in result.notes)

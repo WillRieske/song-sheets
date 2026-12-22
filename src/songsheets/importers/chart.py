@@ -37,6 +37,7 @@ from songsheets.importers.marks import (
     Spelling,
     chord_only_line,
     chord_tokens,
+    is_chord,
     is_chord_line_word,
     note_text,
     pair_line,
@@ -45,8 +46,6 @@ from songsheets.importers.names import ChartName, major_key, read_chart_name, sa
 from songsheets.importers.result import (
     Imported,
     ImportOptions,
-    Note,
-    NoteKind,
     NoteList,
     SongImportError,
     SourceKind,
@@ -63,20 +62,6 @@ _BY = re.compile(r"\s+by\s+")
 _LOOKS_LIKE_CHORDS = (
     "looks like a chord line but was read as words; an item on it is not a chord this tool knows"
 )
-
-
-class _Notes(NoteList):
-    """A note list that can merge notes it made earlier into one."""
-
-    def next_slot(self) -> int:
-        """Return where the next note will stand."""
-        return len(self._notes)
-
-    def merge_guesses(self, slots: Sequence[int], text: str) -> None:
-        """Replace the notes at ``slots`` (in order) with one guess, in the first one's place."""
-        for slot in reversed(slots[1:]):
-            del self._notes[slot]
-        self._notes[slots[0]] = Note(NoteKind.GUESSED, text)
 
 
 @dataclass
@@ -308,7 +293,13 @@ class _Body:
     """Reads the body of a chart, line by line, into sections and song-level lines."""
 
     def __init__(
-        self, spelling: Spelling, notes: _Notes, *, house: bool, name_keys: tuple[str, ...] = ()
+        self,
+        spelling: Spelling,
+        notes: NoteList,
+        *,
+        house: bool,
+        name_keys: tuple[str, ...] = (),
+        block_lines: Sequence[int] = (),
     ) -> None:
         """Start with no sections.
 
@@ -329,7 +320,8 @@ class _Body:
         self.old_key_noted = False
         self.floating: Line | None = None
         self.numbers_noted = False
-        self.blocks: list[tuple[_Section, int, int]] = []
+        self.block_lines = tuple(block_lines)
+        self.blocks_opened = 0
 
     def where(self, line: SourceLine) -> str:
         """Return a note's place: the open section's house label, if any, and the file line."""
@@ -455,12 +447,23 @@ class _Body:
         The note above is kept only when it stands outside any section. The file is told once
         that numbers were left out of the words.
         """
+        if (
+            self.current is not None
+            and self.current.label == f"Verse {number}"
+            and all(item.kind is LineKind.COMMENT for item in self.current.lines)
+        ):
+            self.note_numbers(line)
+            return
         moved = None
         if note_above and self.current is None and self.items and self.items[-1] is self.floating:
             moved = self.items.pop()
         opened = self.start_section(f"Verse {number}", SectionKind.VERSE)
         if isinstance(moved, Line):
             opened.lines.append(moved)
+        self.note_numbers(line)
+
+    def note_numbers(self, line: SourceLine) -> None:
+        """Note, once, that the numbers of numbered lines were left out of the words."""
         if not self.numbers_noted:
             self.numbers_noted = True
             self.notes.changed(
@@ -471,29 +474,24 @@ class _Body:
     def open_for_words(self, line: SourceLine) -> None:
         """Open a section named ``Verse`` for words that come before any label, and note it."""
         if self.current is None:
-            slot = self.notes.next_slot()
-            self.notes.guessed(f"line {line.number}: words outside any section put in a Verse")
-            opened = self.start_section("Verse", SectionKind.VERSE)
-            self.blocks.append((opened, line.number, slot))
-
-    def name_blocks(self) -> None:
-        """Name the unlabeled blocks ``Verse 1``, ``Verse 2``, ... when the chart has no label."""
-        sections = [item for item in self.items if isinstance(item, _Section)]
-        if len(self.blocks) < 2 or len(sections) != len(self.blocks):
-            return
-        for number, (opened, _, _) in enumerate(self.blocks, start=1):
-            opened.label = f"Verse {number}"
-        where = line_numbers([number for _, number, _ in self.blocks])
-        self.notes.merge_guesses(
-            [slot for _, _, slot in self.blocks],
-            f"{where}: words with no label were named Verse 1 to Verse {len(self.blocks)} "
-            "in file order; this is a guess",
-        )
+            if not self.block_lines:
+                self.notes.guessed(f"line {line.number}: words outside any section put in a Verse")
+                self.start_section("Verse", SectionKind.VERSE)
+                return
+            self.blocks_opened += 1
+            if self.blocks_opened == 1:
+                self.notes.guessed(
+                    f"{line_numbers(self.block_lines)}: words with no label were named "
+                    f"Verse 1 to Verse {len(self.block_lines)} in file order; this is a guess"
+                )
+            self.start_section(f"Verse {self.blocks_opened}", SectionKind.VERSE)
 
     def looks_like_chords(self, line: SourceLine) -> None:
         """Note a line of words on a chart read by content that is half or more chord items."""
         words = line.text.split()
         if self.house or len(words) < 2 or read_header_line(line.text) is not None:
+            return
+        if not any(is_chord(word) for word in words):
             return
         if 2 * sum(is_chord_line_word(word) for word in words) >= len(words):
             self.notes.guessed(f"line {line.number}: {_LOOKS_LIKE_CHORDS}")
@@ -581,9 +579,39 @@ def _starts_verse(
     above = roles[index - 1]
     if above in (Role.BLANK, Role.CHORDS):
         return found
+    if above is Role.LABEL:
+        written, _ = split_cue(lines[index - 1].text)
+        return found if read_label(written).text == f"Verse {found[0]}" else None
     if above is Role.NOTE and verse_number(lines[index - 1]) is None:
         return found
     return None
+
+
+def _unlabeled_blocks(lines: Sequence[SourceLine], roles: Sequence[Role]) -> tuple[int, ...]:
+    """Return the line number each block of words starts at, when the chart has no label.
+
+    A chart has none when no line is a label and none is a numbered line that starts a verse;
+    the blocks are then named by their order. A chart with fewer than two blocks gives ``()``.
+    """
+    starts: list[int] = []
+    open_block = False
+    for index, (line, role) in enumerate(zip(lines, roles, strict=True)):
+        below = index + 1 < len(lines)
+        if role is Role.LABEL or _starts_verse(lines, roles, index) is not None:
+            return ()
+        if role is Role.BLANK:
+            open_block = False
+        elif role is Role.CHORDS and below and verse_number(lines[index + 1]) is not None:
+            return ()
+        elif role is Role.CHORDS and below and roles[index + 1] is Role.LYRIC:
+            if not open_block:
+                starts.append(lines[index + 1].number)
+            open_block = True
+        elif role is Role.LYRIC:
+            if not open_block:
+                starts.append(line.number)
+            open_block = True
+    return tuple(starts) if len(starts) >= 2 else ()
 
 
 def read_chart(
@@ -603,7 +631,7 @@ def read_chart(
         SongImportError: the chart cannot be read; the message names the line.
 
     """
-    notes = _Notes()
+    notes = NoteList()
     roles = [classify(line, house=house) for line in lines]
     header, start = _read_header(lines, roles, house=house, notes=notes)
     ccli, stop = _ccli(lines, roles, options, notes)
@@ -618,6 +646,7 @@ def read_chart(
         notes,
         house=house,
         name_keys=name.keys if name is not None and name.capo is None else (),
+        block_lines=_unlabeled_blocks(body_lines, body_roles),
     )
     index = 0
     while index < len(body_lines):
@@ -647,7 +676,6 @@ def read_chart(
         elif role is Role.LYRIC:
             reader.lyric(line)
         index += 1
-    reader.name_blocks()
     two_keys = name is not None and name.capo is None and len(name.keys) > 1
     if two_keys and not reader.cue_seen and not numbers:
         notes.left_out("the file name gives two keys but no key change cue was found")

@@ -916,7 +916,7 @@ def test_no_key_change_takes_no_value(self) -> None:
 - Produces: `chordpro.set_hymnal(text: str, code: str, number: str, *, add_missing: bool) ->
   HeaderEdit`, whose field name in `changed`, `added` and `missing` is `hymnal`.
 
-- [ ] **Step 1: Write the failing tests.** `set_hymnal`: changes the line of that code in any
+- [x] **Step 1: Write the failing tests.** `set_hymnal`: changes the line of that code in any
   letter case; keeps other hymnals' lines, spacing, line endings and a byte order mark; adds a line
   after the last header line; the same number changes nothing; two lines for the code raise
   `ChordProError`; a commented line is not one; everything else in the song reads the same. The
@@ -942,7 +942,7 @@ def test_another_hymnals_line_is_kept(self) -> None:
     assert edit.text == "{title: Lorem}\n{meta: hymnal ABC 5}\n{meta: hymnal TWC 77}\n"
 ```
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement** beside `set_header`. `read` keeps
+- [x] **Step 2: Run; expect failures. Step 3: Implement** beside `set_header`. `read` keeps
   a hymnal line as an `Extra` with no line number, so find it in `_split_lines`: a line before the
   first section whose stripped text is `{meta: hymnal ...}` in any letter case, never a `#` line. A
   new line goes after the last header or hymnal line. Share
@@ -950,8 +950,10 @@ def test_another_hymnals_line_is_kept(self) -> None:
   tuple[str, str] | None`, `read_details` a `hymnal` parameter, and `_edit` applies `set_hymnal` to
   `set_header`'s text and joins the two results. `plan_edits` takes the hymnal as a fourth argument, and a run with
   `--hymnal` alone has empty `changes` and still edits.
-- [ ] **Step 4: Run both files plus `test_service_hymnal.py`; expect PASS.**
-- [ ] **Step 5: Commit** `feat: sheets meta sets a song's hymnal number`
+- [x] **Step 4: Run both files plus `test_service_hymnal.py`; expect PASS.**
+- [x] **Step 5: Commit** `feat: sheets meta sets a song's hymnal number`
+
+> **As built (`041e5ba`):** diverged — a hymnal line is matched anywhere outside a section, not only before the first one, and a new line still goes in the header; reason: `song_number` reads them all, so a second line would have been refused later (controller ruling).
 
 ---
 
@@ -968,7 +970,7 @@ def test_another_hymnals_line_is_kept(self) -> None:
   more once the stream raises `BrokenPipeError`, or `OSError` with `errno.EINVAL` or
   `errno.EPIPE`; any other error is raised.
 
-- [ ] **Step 1: Write the failing tests:** a stream that raises each error on its second write; the
+- [x] **Step 1: Write the failing tests:** a stream that raises each error on its second write; the
   command after it still runs to its end and its status is returned; `errno.ENOSPC` is raised;
   `encoding`, `isatty` and `reconfigure` reach the stream; both streams are put back after `run`.
   One test starts the real program with `subprocess` (`sheets --help`, its output closed by the test with
@@ -995,13 +997,15 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
     quiet.flush()
 ```
 
-- [ ] **Step 2: Run; expect an import error. Step 3: Implement** with
+- [x] **Step 2: Run; expect an import error. Step 3: Implement** with
   `contextlib.redirect_stdout` and `redirect_stderr` around all of `run`, `parse_args`
   included, since `--help` prints there and leaves by `SystemExit`; do the next step in a
   `finally`. At exit Python flushes the real
   stream again: after a closed reader, point file descriptor 1 at `os.devnull`, as the Python
   documentation's note on `SIGPIPE` shows.
-- [ ] **Step 4: Run; expect PASS. Step 5: Commit** `fix: a command finishes when its reader closes`
+- [x] **Step 4: Run; expect PASS. Step 5: Commit** `fix: a command finishes when its reader closes`
+
+> **As built (`5a65ce4`):** diverged — `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review.
 
 ---
 
@@ -1146,3 +1150,5 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
 | 7 | `7b0b3c8` | the doubled-token note is about the chorus only, says how many times running, and in how many places; one test outside the named files (`test_command_service_build.py`) sets the new note aside and asserts it; reason: per-task review (controller ruling). |
 | 8 | `b1a293e` | `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review. |
 | 9 | `74e838e` | the hint about `no-key-change` for one key given twice is added only when both names are spelled the same. |
+| 10 | `041e5ba` | a hymnal line is matched anywhere outside a section, not only before the first one, and a new line still goes in the header; reason: `song_number` reads them all, so a second line would have been refused later (controller ruling). |
+| 11 | `5a65ce4` | `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review. |

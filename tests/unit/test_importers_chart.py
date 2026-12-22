@@ -2589,8 +2589,8 @@ class TestCreditsOnSeveralLines:
             result, NoteKind.LEFT_OUT
         )
 
-    def test_the_second_of_two_other_lines_is_noted(self) -> None:
-        """When two other lines follow the CCLI line, the first should be the authors.
+    def test_two_possible_authors_lines_are_both_noted_and_neither_taken(self) -> None:
+        """When two lines could be the authors, read_chart should take neither and note both.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
@@ -2601,11 +2601,10 @@ class TestCreditsOnSeveralLines:
         result = read_text(text)
 
         # Assert
-        assert result.song.composer == "Dolor Sit"
-        assert kinds(result, NoteKind.GUESSED) == ["line 8: read as the authors line"]
-        assert "line 9: a line after the CCLI line that was not placed" in kinds(
-            result, NoteKind.LEFT_OUT
-        )
+        assert result.song.composer is None
+        not_placed = kinds(result, NoteKind.LEFT_OUT)
+        assert "line 8: a line after the CCLI line that was not placed" in not_placed
+        assert "line 9: a line after the CCLI line that was not placed" in not_placed
 
     def test_authors_in_the_header_win_over_the_credits(self) -> None:
         """When the header gave authors, the line after the CCLI line should only be noted.
@@ -2793,19 +2792,21 @@ class TestRemarkAtTheTopOfATextFile:
 class TestTitleTakesTheFoldersSpelling:
     """Tests of the title's spelling and capitals."""
 
-    def test_a_title_spelled_differently_takes_the_folders_spelling_and_is_noted(self) -> None:
-        """When the letters match but the spelling differs, the folder's should be used.
+    def test_a_title_the_folder_spells_better_takes_the_folders_spelling_and_is_noted(
+        self,
+    ) -> None:
+        """When the folder has fewer capital small words, its spelling should be used.
 
         Function under test: :func:`songsheets.importers.chart.read_chart`
         """
         # Arrange
-        text = "LOREM, IPSUM\n\nVerse 1\n  G\nLorem ipsum\n"
+        text = "Lorem Of Ipsum\n\nVerse 1\n  G\nLorem ipsum\n"
 
         # Act
-        result = read_text(text, song_name=FOLDER)
+        result = read_text(text, song_name="Lorem of Ipsum")
 
         # Assert
-        assert result.song.title == FOLDER
+        assert result.song.title == "Lorem of Ipsum"
         assert kinds(result, NoteKind.CHANGED) == ["the title takes the song folder's spelling"]
 
     def test_a_title_spelled_the_same_is_not_noted(self) -> None:
@@ -2892,3 +2893,115 @@ class TestLabelAboveANumberedLineWithACue:
         assert only.label == "Verse 3"
         words = [line for line in only.lines if line.kind is LineKind.LYRIC]
         assert [line.lyric for line in words] == ["Lorem ipsum"]
+
+
+class TestAuthorsAboveTheCredits:
+    """Tests of a text file's authors standing alone just above the CCLI line."""
+
+    def test_a_one_line_block_above_the_credits_is_the_authors_and_not_a_verse(self) -> None:
+        """When one line stands between a blank line and the CCLI line, it should be the authors.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = (
+            "Lorem\n\nVerse 1\n  G\nLorem ipsum\n\nDolor Sit\n"
+            f"CCLI Song # 0000000\n{chr(0xA9)} 0000 Amet\n"
+        )
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer == "Dolor Sit"
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1"]
+        assert kinds(result, NoteKind.GUESSED) == ["line 7: read as the authors line"]
+
+    def test_a_two_line_block_above_the_credits_stays_words(self) -> None:
+        """When two lines stand above the CCLI line, read_chart should keep them as words.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n\nVerse 1\n  G\nLorem ipsum\n\nDolor sit\nAmet elit\nCCLI Song # 0000000\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer is None
+        assert len(sections_of(result.song)) == 2
+
+    def test_authors_already_read_stay(self) -> None:
+        """When the header gave authors, a line above the CCLI line should stay words.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\nAmet Elit\n\nVerse 1\n  G\nLorem ipsum\n\nDolor Sit\nCCLI Song # 0000000\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer == "Amet Elit"
+        assert len(sections_of(result.song)) == 2
+
+
+class TestTextFileHeader:
+    """Tests of a text file's title as a Markdown heading and of a header remark."""
+
+    @pytest.mark.parametrize(
+        ("written", "title"), [("# Lorem", "Lorem"), ("##  Lorem Ipsum", "Lorem Ipsum")]
+    )
+    def test_the_marks_of_a_markdown_heading_are_dropped(self, written: str, title: str) -> None:
+        """When the title line is a Markdown heading, read_chart should drop the # marks.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = f"{written}\n\nVerse 1\n  G\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.title == title
+
+    def test_a_header_line_in_parentheses_is_not_the_authors(self) -> None:
+        """When a header line opens a parenthesis, read_chart should leave it out as not placed.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = "Lorem\n(Dolor sit)\n\nVerse 1\n  G\nLorem ipsum\n"
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert result.song.composer is None
+        assert "line 2: a header line that was not placed" in kinds(result, NoteKind.LEFT_OUT)
+
+
+class TestCcliLineInTheHeader:
+    """Tests of a CCLI line with chord lines or labels after it."""
+
+    def test_the_number_and_copyright_are_read_and_the_body_runs_to_the_end(self) -> None:
+        """When the only CCLI line has sections after it, read_chart should keep every section.
+
+        Function under test: :func:`songsheets.importers.chart.read_chart`
+        """
+        # Arrange
+        text = (
+            f"Lorem\nCCLI Song # 0000000 {chr(0xA9)} 0000 Amet\n\n"
+            "Verse 1\n  G\nLorem ipsum\n\nVerse 2\n  C\nDolor sit\n"
+        )
+
+        # Act
+        result = read_text(text)
+
+        # Assert
+        assert (result.song.ccli, result.song.copyright) == ("0000000", "0000 Amet")
+        assert [item.label for item in sections_of(result.song)] == ["Verse 1", "Verse 2"]
+        assert all("not placed" not in found.text for found in result.notes)

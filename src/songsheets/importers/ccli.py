@@ -20,8 +20,9 @@ _SONG = re.compile(r"^CCLI\s+Song\s*(?:#|No\.?)\s*(?P<number>\d+)", re.IGNORECAS
 _SIGN = re.compile(rf"{COPYRIGHT_SIGN}|\(c\)", re.IGNORECASE)
 # What a copyright or authors text must not hold: a license label in any spelling or a number sign
 # with digits. Such a line is refused whole, so a license number is never kept (spec 7.1a).
-_LEFTOVER = re.compile(r"\blicen[cs]e\b|\blic\.|\bCCLI\b|#\s*\d", re.IGNORECASE)
+_LEFTOVER = re.compile(r"\blicen[cs]e[ds]?\b|\blic\.|\bCCLI\b|#\s*\d", re.IGNORECASE)
 _WRITTEN_BY = re.compile(r"\bw\.\s*by\b", re.IGNORECASE)
+_LONG_NUMBER = re.compile(r"\d{6,}")
 _PERMISSION = re.compile(r"\b(?:use[ds]?|permission)\b", re.IGNORECASE)
 
 
@@ -80,9 +81,15 @@ def credits_authors(text: str) -> str | None:
     """Return a line among the credits as the authors, or ``None`` when it cannot be.
 
     It cannot when it speaks of use or permission, or holds what a CCLI line must not keep (a
-    license label, a number sign with digits), so a license number never becomes authors.
+    license label, a number sign with digits, six digits in a row), so a license number never
+    becomes authors.
     """
     authors = " ".join(text.split())
-    if not authors or _PERMISSION.search(authors) or _LEFTOVER.search(authors):
+    if (
+        not authors
+        or _PERMISSION.search(authors)
+        or _LEFTOVER.search(authors)
+        or _LONG_NUMBER.search(authors)
+    ):
         return None
     return authors

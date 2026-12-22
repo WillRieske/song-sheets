@@ -1226,23 +1226,47 @@ class TestQuotedThreeWords:
 class TestRunImportTitleAndPaths:
     """Tests of the song name the run passes on and of paths relative to the Songs folder."""
 
-    def test_the_title_takes_the_song_folders_spelling(self, songs: Path) -> None:
-        """When a text file spells its title differently, the source should use the folder's.
+    def test_a_title_with_more_marks_than_the_folders_name_is_kept(self, songs: Path) -> None:
+        """When a text file's title has commas the folder lacks, the source should keep them.
 
         Function under test: :func:`songsheets.commands.import_song.run_import`
         """
         # Arrange
         folder = sourceless(songs)
         text = folder / "Lorem Ipsum - G.txt"
-        text.write_text(CHORDS_TEXT.replace("Lorem Ipsum", "LOREM, IPSUM", 1), encoding="utf-8")
+        text.write_text(CHORDS_TEXT.replace("Lorem Ipsum", "Lorem, Ipsum", 1), encoding="utf-8")
 
         # Act
         status, printed = run(songs, text)
 
         # Assert
         assert status == 0
-        assert chordpro.read_file(folder / "Lorem Ipsum.cho").title == "Lorem Ipsum"
-        assert "    changed: the title takes the song folder's spelling" in printed
+        assert chordpro.read_file(folder / "Lorem Ipsum.cho").title == "Lorem, Ipsum"
+        assert all("spelling" not in line for line in printed)
+
+    def test_each_path_is_located_once(self, songs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When run_import is given a file, it should look the path up once.
+
+        Function under test: :func:`songsheets.commands.import_song.run_import`
+        """
+        # Arrange
+        folder = sourceless(songs)
+        text = folder / "Lorem Ipsum - G.txt"
+        text.write_text(CHORDS_TEXT, encoding="utf-8")
+        calls: list[Path] = []
+        real = import_module.located
+
+        def counting(path: Path, root: Path, *, option: str = "") -> Path:
+            calls.append(path)
+            return real(path, root, option=option)
+
+        monkeypatch.setattr(import_module, "located", counting)
+
+        # Act
+        run(songs, text)
+
+        # Assert
+        assert calls == [text]
 
     def test_the_folders_name_goes_to_both_files_of_a_words_import(
         self, songs: Path, monkeypatch: pytest.MonkeyPatch

@@ -171,6 +171,23 @@ def located(path: Path, songs_root: Path, *, option: str = "") -> Path:
     return found
 
 
+def located_request(request: Request, songs_root: Path) -> Request:
+    """Return ``request`` with its file and ``--words`` file located (see :func:`located`).
+
+    A ``--words`` file found nowhere is left as given; :func:`find_place` refuses it after the
+    file's own checks.
+
+    Raises:
+        CommandError: the file is found in neither place.
+
+    """
+    words = request.words
+    if words is not None:
+        with contextlib.suppress(CommandError):
+            words = located(words, songs_root, option="--words ")
+    return replace(request, file=located(request.file, songs_root), words=words)
+
+
 def find_place(request: Request, songs_root: Path) -> Place:
     """Check the file, the ``--words`` file and the target, reading no file's contents.
 
@@ -181,7 +198,12 @@ def find_place(request: Request, songs_root: Path) -> Place:
             file or the option.
 
     """
-    file = located(request.file, songs_root)
+    return _place_of(located_request(request, songs_root), songs_root)
+
+
+def _place_of(request: Request, songs_root: Path) -> Place:
+    """Check an already located request; see :func:`find_place`."""
+    file = request.file
     try:
         if not file.is_file():
             raise CommandError(f"{file}: not a file")
@@ -192,8 +214,9 @@ def find_place(request: Request, songs_root: Path) -> Place:
     folder, entry = _song_folder(file, songs_root)
     words = request.words
     if words is not None:
-        words = located(words, songs_root, option="--words ")
         try:
+            if not words.exists():
+                raise _missing(words, "--words ")
             if not words.is_file():
                 raise CommandError(f"--words {words}: not a file")
         except OSError as error:
@@ -517,12 +540,8 @@ def run_import(
         CommandError: a refusal of spec section 1; nothing is written.
 
     """
-    request = replace(
-        request,
-        file=located(request.file, songs_root),
-        words=located(request.words, songs_root, option="--words ") if request.words else None,
-    )
-    place = find_place(request, songs_root)
+    request = located_request(request, songs_root)
+    place = _place_of(request, songs_root)
     folder = place.folder
     skipped: list[str] = []
     with contextlib.ExitStack() as stack:

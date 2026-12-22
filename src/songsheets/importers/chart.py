@@ -45,6 +45,7 @@ from songsheets.importers.marks import (
 from songsheets.importers.names import (
     ChartName,
     capital_small_word,
+    folder_spelling,
     house_title,
     major_key,
     read_chart_name,
@@ -67,6 +68,7 @@ from songsheets.importers.result import (
 )
 
 _BY = re.compile(r"\s+by\s+")
+_HEADING_MARKS = re.compile(r"^#+\s*")
 _LOOKS_LIKE_CHORDS = (
     "looks like a chord line but was read as words; an item on it is not a chord this tool knows"
 )
@@ -236,10 +238,11 @@ def _read_header(
         remark_end = _remark_end(lines, roles, first)
         left = line_numbers([line.number for line in lines[first:remark_end]])
         notes.left_out(f"{left}: a remark in parentheses was left out")
-        folder = house_title(options.song_name, options.song_name)
-        header.title = _kept_title(folder, options, notes, spell=False)
+        header.title = _kept_title(folder_spelling(options.song_name), options, notes, spell=False)
     else:
         header.title = lines[first].text.strip()
+        if kind is SourceKind.TEXT_CHART:
+            header.title = _HEADING_MARKS.sub("", header.title) or header.title
         if not house:
             parts = _BY.split(header.title, maxsplit=1)
             if len(parts) == 2:
@@ -269,6 +272,7 @@ def _read_header(
             and header.line is None
             and style is not None
             and (style.italic or not house)
+            and not (kind is SourceKind.TEXT_CHART and line.text.lstrip().startswith("("))
         ):
             header.composer = line.text.strip()
             if not house:
@@ -342,10 +346,25 @@ class _Credits:
     composer: str | None = None
 
 
+def _authors_above(
+    lines: Sequence[SourceLine], roles: Sequence[Role], start: int, stop: int
+) -> SourceLine | None:
+    """Return the one line of words standing alone between a blank line and the CCLI at ``stop``.
+
+    It is a one-line block: the blank line above it, the CCLI line straight under it, no chords.
+    """
+    above = stop - 1
+    if above - 1 < start or roles[above] is not Role.LYRIC or roles[above - 1] is not Role.BLANK:
+        return None
+    return lines[above] if credits_authors(lines[above].text) is not None else None
+
+
 def _ccli(
     lines: Sequence[SourceLine],
     roles: Sequence[Role],
     *,
+    start: int,
+    kind: SourceKind,
     authors_read: bool,
     options: ImportOptions,
     notes: NoteList,
@@ -354,8 +373,10 @@ def _ccli(
 
     The body stops at the first CCLI line with no chord line or label after it, and the credits
     run from there to the end: the first song number and copyright are kept, and when no authors
-    were read (``authors_read``) the first other line is the authors. With no such CCLI line the
-    last one is read alone, and any line after it is left out.
+    were read (``authors_read``) the one line that could be the authors is, or none when two
+    could. In a text file, a one-line block of words just above the CCLI line is the authors
+    first, and is no verse. With no such CCLI line (it stands in the header) the last one is read
+    alone and the body runs to the end of the file.
     """
     found = [index for index, role in enumerate(roles) if role is Role.CCLI]
     if not found:
@@ -366,13 +387,13 @@ def _ccli(
         for index in found
         if all(role not in (Role.CHORDS, Role.LABEL) for role in roles[index + 1 :])
     ]
-    stop = closing[0] if closing else found[-1]
-    for earlier in (index for index in found if index < stop):
+    first = closing[0] if closing else found[-1]
+    for earlier in (index for index in found if index < first):
         notes.left_out(f"line {lines[earlier].number}: an earlier CCLI line was not kept")
-    end = len(lines) if closing else stop + 1
+    end = len(lines) if closing else first + 1
     credits = _Credits()
     others: list[SourceLine] = []
-    for line, role in zip(lines[stop:end], roles[stop:end], strict=True):
+    for line, role in zip(lines[first:end], roles[first:end], strict=True):
         if role is Role.BLANK:
             continue
         if role is not Role.CCLI:
@@ -387,15 +408,26 @@ def _ccli(
         credits.composer = credits.composer or parts.composer
         if parts.license is not None and options.ccli_license not in (None, parts.license):
             notes.left_out("the CCLI line names a different license number; it was not kept")
-    for line, role in zip(lines[end:], roles[end:], strict=True):
-        if role is not Role.BLANK:
-            notes.left_out(f"line {line.number}: a line after the CCLI line that was not placed")
-    for position, line in enumerate(others):
-        written = credits_authors(line.text)
-        if position == 0 and not authors_read and credits.composer is None and written is not None:
-            credits.composer = written
-            notes.guessed(f"line {line.number}: read as the authors line")
-        else:
+    stop = first if closing else len(lines)
+    above = (
+        _authors_above(lines, roles, start, first)
+        if closing
+        and kind is SourceKind.TEXT_CHART
+        and not authors_read
+        and credits.composer is None
+        else None
+    )
+    if above is not None:
+        credits.composer = above.text.strip()
+        notes.guessed(f"line {above.number}: read as the authors line")
+        stop = first - 1
+    usable = [line for line in others if credits_authors(line.text) is not None]
+    take = usable[0] if len(usable) == 1 and not authors_read and credits.composer is None else None
+    if take is not None:
+        credits.composer = credits_authors(take.text)
+        notes.guessed(f"line {take.number}: read as the authors line")
+    for line in others:
+        if line is not take:
             notes.left_out(f"line {line.number}: a line after the CCLI line that was not placed")
     return credits, stop
 
@@ -759,7 +791,13 @@ def read_chart(
     roles = [classify(line, house=house) for line in lines]
     header, start = _read_header(lines, roles, house=house, kind=kind, options=options, notes=notes)
     credits, stop = _ccli(
-        lines, roles, authors_read=header.composer is not None, options=options, notes=notes
+        lines,
+        roles,
+        start=start,
+        kind=kind,
+        authors_read=header.composer is not None,
+        options=options,
+        notes=notes,
     )
     body_lines, body_roles = lines[start:stop], roles[start:stop]
     numbers = _spelling_kind(body_lines, body_roles)

@@ -182,7 +182,6 @@ def passed_over(file_name: str, folder_name: str) -> str | None:
 
 
 _FOLDER_LACKS = re.compile(r'[?:"/\\|<>*]')
-_STRAIGHT_APOSTROPHE = "'"
 _CURLY_APOSTROPHE = chr(0x2019)
 _SMALL_WORDS = frozenset(
     {"a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to"}
@@ -194,25 +193,60 @@ def _letters_and_digits(text: str) -> str:
     return "".join(char.casefold() for char in text if char.isalnum())
 
 
-def house_title(title: str, song_name: str) -> str:
-    """Return the song folder's spelling of ``title``, or ``title`` when it is not the same name.
+_APOSTROPHES = "'" + chr(0x2019) + chr(0x2018) + chr(0x2BC) + "`"
 
-    The title and the folder's name are the same name when their letters and digits agree,
-    ignoring case, spaces and punctuation. A title with a character a folder name cannot hold
-    (``? : " / \\ | < > *``) is kept, since the folder then has less. The folder's straight
-    apostrophe is written curly.
+
+def _marks(text: str) -> int:
+    """Return how many punctuation marks ``text`` holds, apostrophes of any kind not counted."""
+    return sum(
+        1 for char in text if not char.isalnum() and not char.isspace() and char not in _APOSTROPHES
+    )
+
+
+def _capital_small_words(text: str) -> int:
+    """Return how many small words inside ``text`` start with a capital."""
+    return sum(1 for word in text.split()[1:] if _is_capital_small(word))
+
+
+def folder_spelling(song_name: str) -> str:
+    """Return the song folder's name as a title: its straight apostrophe written curly."""
+    return song_name.replace("'", _CURLY_APOSTROPHE)
+
+
+def house_title(title: str, song_name: str) -> str:
+    """Return the spelling of a title to keep: the folder's, or ``title`` as it is.
+
+    The folder's spelling is a candidate only when its letters and digits agree with the title's
+    (ignoring case, spaces and punctuation) and the title holds no character a folder name cannot
+    (``? : " / \\ | < > *``). Folder names drop commas and parentheses the charts have, so the
+    spelling with more punctuation marks (apostrophes not counted) wins; with the same count the
+    folder wins only when it has fewer capital small words inside it.
     """
     if _FOLDER_LACKS.search(title) or _letters_and_digits(title) != _letters_and_digits(song_name):
         return title
-    return song_name.replace(_STRAIGHT_APOSTROPHE, _CURLY_APOSTROPHE)
+    folder_marks, title_marks = _marks(song_name), _marks(title)
+    if folder_marks != title_marks:
+        return folder_spelling(song_name) if folder_marks > title_marks else title
+    if _capital_small_words(song_name) < _capital_small_words(title):
+        return folder_spelling(song_name)
+    return title
+
+
+def _is_capital_small(word: str) -> bool:
+    """Return whether ``word``, punctuation around it ignored, is a small word with a capital."""
+    core = re.sub(r"^\W+|\W+$", "", word)
+    return bool(core) and core.casefold() in _SMALL_WORDS and core[0].isupper()
 
 
 def capital_small_word(title: str) -> str | None:
     """Return the first small word inside ``title`` that starts with a capital, else ``None``.
 
-    The first word of a title is a capital whatever it is, so it is not looked at.
+    The first word of a title is a capital whatever it is, so it is not looked at. A title with
+    no lowercase letter gives ``None``, and punctuation around a word is ignored.
     """
+    if not any(char.islower() for char in title):
+        return None
     for word in title.split()[1:]:
-        if word.casefold() in _SMALL_WORDS and word[0].isupper():
-            return word
+        if _is_capital_small(word):
+            return re.sub(r"^\W+|\W+$", "", word)
     return None

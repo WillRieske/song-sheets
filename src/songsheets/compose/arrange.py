@@ -1,0 +1,199 @@
+"""Arrange a song for one build: one key throughout, or the chorus where the road map sings it.
+
+Spec section 5, decisions S5 and S6. Both functions take a ``Song`` and give back the ``Song`` to
+build, so the builders need no knowledge of either option.
+"""
+
+import re
+from dataclasses import dataclass, replace
+
+from songsheets.chordpro import ChordMark, Line, LineKind, Section, SectionKind, Song
+from songsheets.chords import ChordError, format_chord, parse_letters, transpose
+from songsheets.compose.chart import source_keys
+from songsheets.compose.model import ComposeError
+from songsheets.compose.roadmap import Resolver, kept_roadmap, parse_roadmap
+from songsheets.compose.sections import (
+    dropped_notes,
+    groups,
+    removed_groups,
+    sections,
+    skipped_sections,
+)
+
+_BRACKET = re.compile(r"\[([^\]]*)\]")
+
+
+@dataclass(frozen=True)
+class Arranged:
+    """A song arranged for one build, and the notes the arranging makes."""
+
+    song: Song
+    notes: tuple[str, ...]
+
+
+def _moved(name: str, first: str, current: str, where: str) -> str:
+    """Return the chord ``name``, written in ``current``, as it is in ``first``.
+
+    Raises:
+        ComposeError: the chord cannot be read or moved; the message starts with ``where``.
+
+    """
+    try:
+        return format_chord(transpose(parse_letters(name), current, first))
+    except ChordError as error:
+        raise ComposeError(f"{where}: {error}") from error
+
+
+def _move_line(line: Line, first: str, current: str, where: str) -> Line:
+    """Return ``line`` with its chords moved from ``current`` to ``first``."""
+    if line.kind is LineKind.COMMENT:
+        text = _BRACKET.sub(
+            lambda found: (
+                found.group(0)
+                if found.group(1).startswith("*")
+                else f"[{_moved(found.group(1), first, current, where)}]"
+            ),
+            line.text,
+        )
+        return replace(line, text=text)
+    if line.kind is LineKind.CHORDS_ONLY:
+        tokens = tuple(
+            token if token == "|" or token.startswith("*") else _moved(token, first, current, where)
+            for token in line.tokens
+        )
+        return replace(line, tokens=tokens)
+    if line.kind is not LineKind.LYRIC:
+        return line
+    marks = tuple(
+        mark if mark.annotation else ChordMark(mark.index, _moved(mark.text, first, current, where))
+        for mark in line.chords
+    )
+    lead_in = line.lead_in
+    if lead_in is not None:
+        lead_in = ChordMark(lead_in.index, _moved(lead_in.text, first, current, where))
+    return replace(line, chords=marks, lead_in=lead_in)
+
+
+def in_one_key(song: Song) -> Song:
+    """Return ``song`` with every chord written in its first key, and no later ``{key}``.
+
+    A section, or a line outside the sections, after a later ``{key}`` is moved by its numbers
+    (as :func:`songsheets.chords.transpose` does): chords over words, lead-ins, chord-only
+    lines and chords in notes alike. Annotations and bar lines are left alone. A line outside
+    the sections is in the key in force at its place in ``song.body``.
+
+    Raises:
+        ComposeError: the source has no key change, a ``{key}`` is missing, bad or names the key
+            already in force (from :func:`~songsheets.compose.chart.source_keys`), or a chord
+            cannot be moved (the message names its section).
+
+    """
+    keys = source_keys(song)
+    if len(keys) == 1:
+        raise ComposeError("the song source has no key change")
+    first = keys[0]
+    number = 0
+    body: list[Section | Line] = []
+    loose = 0
+    for item in song.body:
+        if isinstance(item, Section):
+            if item.key is not None:
+                number += 1
+            lines = tuple(_move_line(line, first, keys[number], item.label) for line in item.lines)
+            body.append(replace(item, lines=lines, key=None))
+        else:
+            loose += 1
+            where = f"item {loose} outside the sections"
+            body.append(_move_line(item, first, keys[number], where))
+    return replace(song, body=tuple(body))
+
+
+def _walk(song: Song, skipped: frozenset[int]) -> tuple[list[int], list[str]]:
+    """Return the sections the road map prints, in order, and the resolver's notes.
+
+    A section of the chorus kind is printed each time the road map comes to it, unless the
+    section printed just before is the same chorus; each turn takes the next kept copy, the last
+    one when they run out. Any other section is printed the first time only.
+    """
+    tokens = parse_roadmap(song.roadmap or "")
+    found_sections = sections(song)
+    group_of = groups(song)
+    removed = removed_groups(song, skipped)
+    resolver = Resolver(song, skipped=skipped)
+    printed: list[int] = []
+    seen: set[int] = set()
+    turns: dict[int, int] = {}
+    for token in tokens:
+        found = resolver.resolve(token)
+        if found is None or found.group in removed:
+            continue
+        if found_sections[found.section].kind is not SectionKind.CHORUS:
+            if found.group not in seen:
+                seen.add(found.group)
+                printed.append(found.section)
+            continue
+        if printed and group_of[printed[-1]] == found.group:
+            continue
+        copies = [
+            index
+            for index, group in enumerate(group_of)
+            if group == found.group and index not in skipped
+        ]
+        turn = turns.get(found.group, 0)
+        turns[found.group] = turn + 1
+        printed.append(copies[min(turn, len(copies) - 1)])
+    return printed, resolver.notes
+
+
+def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
+    """Return ``song`` with its sections in road map order, a chorus at each turn it is sung.
+
+    ``skip`` names sections of the source as written; they and their road map tokens are gone
+    from the result, whose ``roadmap`` is the kept one. A section the road map never names, and
+    a line between sections, stays after the first printing of the section written before it
+    (the nearest earlier one that is printed, else first). The notes are the dropped sections
+    and the resolver's.
+
+    Raises:
+        ComposeError: the source has no road map or changes key, a ``skip`` name matches nothing
+            or every section is skipped, or a road map token names no section.
+
+    """
+    if not parse_roadmap(song.roadmap or ""):
+        raise ComposeError("--repeat-chorus: the song source has no road map")
+    if any(section.key is not None for section in sections(song)):
+        raise ComposeError(
+            "--repeat-chorus: the song source changes key; give no-key-change too, "
+            "since the key a repeated chorus belongs in would be a guess"
+        )
+    skipped = skipped_sections(song, skip)
+    printed, resolver_notes = _walk(song, skipped)
+    found_sections = sections(song)
+    group_of = groups(song)
+    named = {group_of[index] for index in printed}
+    attached: dict[int | None, list[Section | Line]] = {}
+    home: dict[int, int | None] = {index: index for index in printed}
+    last: int | None = None
+    position = 0
+    for item in song.body:
+        if not isinstance(item, Section):
+            attached.setdefault(None if last is None else home[last], []).append(item)
+            continue
+        index = position
+        position += 1
+        if index in printed:
+            last = index
+        elif index not in skipped and group_of[index] not in named:
+            key = None if last is None else home[last]
+            attached.setdefault(key, []).append(item)
+            home[index] = key
+            last = index
+    body: list[Section | Line] = list(attached.get(None, []))
+    placed: set[int] = set()
+    for index in printed:
+        body.append(found_sections[index])
+        if index not in placed:
+            placed.add(index)
+            body.extend(attached.get(index, []))
+    arranged = replace(song, body=tuple(body), roadmap=kept_roadmap(song, skipped))
+    return Arranged(arranged, (*dropped_notes(song, skipped), *resolver_notes))

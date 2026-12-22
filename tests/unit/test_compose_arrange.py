@@ -1,0 +1,487 @@
+"""Unit tests for :mod:`songsheets.compose.arrange` (spec section 5, decisions S5 and S6)."""
+
+import pytest
+
+from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
+from songsheets.compose.arrange import in_one_key, with_repeated_chorus
+from songsheets.compose.chart import keyed_chart
+from songsheets.compose.model import ComposeError
+from songsheets.compose.sections import sections
+from tests.compose_helpers import song_of, texts
+
+pytestmark = pytest.mark.usefixtures("lorem_license")
+
+
+def verse(label: str, *lines: str) -> list[str]:
+    """Return the ChordPro lines of a verse called ``label``."""
+    return [f"{{start_of_verse: {label}}}", *lines, "{end_of_verse}"]
+
+
+def chorus(*lines: str, label: str = "") -> list[str]:
+    """Return the ChordPro lines of a chorus (named ``label`` when one is given)."""
+    head = f"{{start_of_chorus: {label}}}" if label else "{start_of_chorus}"
+    return [head, *lines, "{end_of_chorus}"]
+
+
+def bridge(*lines: str) -> list[str]:
+    """Return the ChordPro lines of a bridge."""
+    return ["{start_of_bridge}", *lines, "{end_of_bridge}"]
+
+
+def road(roadmap: str | None, *parts: list[str], key: str | None = "G") -> Song:
+    """Return a Lorem song in ``key`` with ``roadmap`` and the given sections."""
+    head = ["{title: Lorem}"]
+    head += [f"{{key: {key}}}"] if key else []
+    head += [f"{{x_roadmap: {roadmap}}}"] if roadmap else []
+    return song_of(*head, *(line for part in parts for line in part))
+
+
+def labels(song: Song) -> list[str]:
+    """Return the labels of the sections of ``song``, in order."""
+    return [found.label for found in sections(song)]
+
+
+def chords_of(section: Section) -> list[str]:
+    """Return every chord on the lyric lines of ``section``, lead-ins first."""
+    names: list[str] = []
+    for line in section.lines:
+        if line.lead_in is not None:
+            names.append(line.lead_in.text)
+        names.extend(mark.text for mark in line.chords)
+    return names
+
+
+TWO_KEYS = song_of(
+    "{title: Lorem}",
+    "{key: D}",
+    "[A]Loose [D]words",
+    *verse("Verse 1", "[D]Lorem [A/C#]ipsum"),
+    "{key: E}",
+    *chorus(
+        "[E]Dolor [E/G#]sit",
+        "[B7] Amet dolor",
+        "[E] [B#/E] | [*cresc.]",
+        "{comment: Play [E] then [B] twice}",
+        label="Chorus",
+    ),
+    "{comment: Outro: [E] [B]}",
+    "[B]Last [E]words",
+)
+"""D, then E from the chorus on; loose lines before and after the change."""
+
+
+class TestInOneKey:
+    """Tests for :func:`songsheets.compose.arrange.in_one_key`."""
+
+    def test_chords_after_the_change_move_to_the_first_key(self) -> None:
+        """When the source goes from D to E, the E chords should be written in D.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Act
+        moved = in_one_key(TWO_KEYS)
+
+        # Assert
+        first, second = sections(moved)
+        assert chords_of(first) == ["D", "A/C#"]
+        assert chords_of(second) == ["D", "D/F#", "A7"]
+
+    def test_chord_only_lines_keep_bars_and_annotations(self) -> None:
+        """When a chord-only line is moved, its chords should change and its marks not.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Act
+        moved = in_one_key(TWO_KEYS)
+
+        # Assert
+        line = sections(moved)[1].lines[2]
+        assert line.tokens == ("D", "A#/D", "|", "*cresc.")
+
+    def test_comments_after_the_change_move_their_chords(self) -> None:
+        """When a note holds chords after the change, they should be in the first key.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Act
+        moved = in_one_key(TWO_KEYS)
+
+        # Assert
+        assert sections(moved)[1].lines[3].text == "Play [D] then [A] twice"
+        outside = [item for item in moved.body if isinstance(item, Line)]
+        assert [item.text for item in outside if item.kind is LineKind.COMMENT] == [
+            "Outro: [D] [A]"
+        ]
+
+    def test_lines_outside_sections_follow_the_key_in_force_at_their_place(self) -> None:
+        """When loose lines stand before and after the change, each should follow its place.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Act
+        moved = in_one_key(TWO_KEYS)
+
+        # Assert
+        loose = [item for item in moved.body if isinstance(item, Line)]
+        assert [mark.text for mark in loose[0].chords] == ["A", "D"]
+        assert [mark.text for mark in loose[-1].chords] == ["A", "D"]
+
+    def test_lines_before_the_change_are_not_moved(self) -> None:
+        """When a note stands before the section that changes key, it should stay as written.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: D}", "{comment: Intro: [A]}",
+            *verse("Verse 1", "[D]Lorem"), "{key: E}",
+            *chorus("[E]Ipsum"),
+        )  # fmt: skip
+
+        # Act
+        moved = in_one_key(song)
+
+        # Assert
+        first = moved.body[0]
+        assert isinstance(first, Line)
+        assert first.text == "Intro: [A]"
+
+    def test_no_section_keeps_a_key(self) -> None:
+        """When the arranged song is read, no section should hold a key change.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Act
+        moved = in_one_key(TWO_KEYS)
+
+        # Assert
+        assert all(found.key is None for found in sections(moved))
+        assert moved.key == "D"
+
+    def test_the_chart_has_no_cue_and_one_column(self) -> None:
+        """When the arranged song is built in A, it should have no cue and one paragraph.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Act
+        built = keyed_chart(in_one_key(TWO_KEYS), ("A",))
+
+        # Assert
+        assert len(built.document.paragraphs) == 1
+        assert not any("modulate" in line for line in texts(built.document))
+
+    def test_a_source_with_one_key_is_refused(self) -> None:
+        """When the source has no key change, it should be refused.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange
+        song = road(None, verse("Verse 1", "[G]Lorem"))
+
+        # Act / Assert
+        with pytest.raises(ComposeError, match="the song source has no key change"):
+            in_one_key(song)
+
+    @pytest.mark.parametrize(
+        ("key", "message"),
+        [(None, "no {key}"), ("H", r"\{key: H\}")],
+    )
+    def test_a_missing_or_bad_key_gives_the_key_message(
+        self, key: str | None, message: str
+    ) -> None:
+        """When the song has no key or a bad one, the message should say so.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange
+        song = road(None, verse("Verse 1", "[G]Lorem"), key=key)
+
+        # Act / Assert
+        with pytest.raises(ComposeError, match=message):
+            in_one_key(song)
+
+    def test_a_chord_that_cannot_be_moved_names_its_section(self) -> None:
+        """When a chord cannot be read, the error should name the section.
+
+        Function under test: :func:`songsheets.compose.arrange.in_one_key`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: D}", *verse("Verse 1", "[D]Lorem"), "{key: E}",
+            *chorus("[Q9]Ipsum", label="Refrain"),
+        )  # fmt: skip
+
+        # Act / Assert
+        with pytest.raises(ComposeError, match="Refrain"):
+            in_one_key(song)
+
+
+class TestWithRepeatedChorus:
+    """Tests for :func:`songsheets.compose.arrange.with_repeated_chorus`."""
+
+    V1 = verse("Verse 1", "[G]Lorem")
+    V2 = verse("Verse 2", "[G]Dolor")
+    V3 = verse("Verse 3", "[G]Amet")
+    C = chorus("[C]Ipsum")
+    B = bridge("[D]Sit")
+
+    def test_the_chorus_follows_every_verse(self) -> None:
+        """When the road map sings the chorus after each verse, each printing should be there.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: G}", "{x_roadmap: V1-C-V2-C}",
+            "{start_of_verse: Verse 1}", "[G]Lorem", "{end_of_verse}",
+            "{start_of_chorus}", "[C]Ipsum", "{end_of_chorus}",
+            "{start_of_verse: Verse 2}", "[G]Dolor", "{end_of_verse}",
+        )  # fmt: skip
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Verse 2", "Chorus"]
+
+    def test_a_double_chorus_at_the_end_is_printed_once(self) -> None:
+        """When the road map ends V3-CC, the chorus should follow each verse once.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, self.V3)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == [
+            "Verse 1", "Chorus", "Verse 2", "Chorus", "Verse 3", "Chorus",
+        ]  # fmt: skip
+        assert arranged.song.roadmap == "V1-C-V2-C-V3-CC"
+
+    def test_a_chorus_is_not_printed_twice_running(self) -> None:
+        """When the bridge is not printed again, the chorus should not be printed twice running.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-B-C-B-C", self.V1, self.C, self.B)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Bridge", "Chorus"]
+
+    def test_a_skipped_verse_is_gone_and_the_chorus_stays_at_each_turn(self) -> None:
+        """When a verse is skipped, its tokens should go and the other turns should stay.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, self.V3)
+
+        # Act
+        arranged = with_repeated_chorus(song, skip=("Verse 2",))
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Verse 3", "Chorus"]
+        assert arranged.song.roadmap == "V1-C-C-V3-CC"
+        assert arranged.notes[0].startswith("dropped Verse 2")
+
+    def test_a_skipped_second_copy_leaves_the_first_for_every_turn(self) -> None:
+        """When Chorus#2 is skipped, the first copy should be printed at each turn.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C", self.V1, self.C, self.V2, self.C)
+
+        # Act
+        arranged = with_repeated_chorus(song, skip=("Chorus#2",))
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Verse 2", "Chorus"]
+        assert arranged.notes[0].startswith("dropped Chorus#2")
+
+    def test_copies_with_different_chords_are_each_printed_at_their_turn(self) -> None:
+        """When two written copies differ in chords, each should come at its turn, then the last.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        second = chorus("[D]Ipsum")
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, second, self.V3)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        found = sections(arranged.song)
+        assert [chords_of(item) for item in found if item.kind is SectionKind.CHORUS] == [
+            ["C"],
+            ["D"],
+            ["D"],
+        ]
+
+    def test_an_unnamed_section_stays_after_the_one_written_before_it(self) -> None:
+        """When the road map never names a section, it should follow the section before it.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C", self.V1, self.C, self.B, self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus", "Bridge", "Verse 2", "Chorus"]
+
+    def test_a_note_after_the_chorus_is_printed_once(self) -> None:
+        """When a note follows the chorus, it should follow its first printing only.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C", self.V1, self.C, ["{comment: Hold}"], self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        body = arranged.song.body
+        kinds = [item.label if isinstance(item, Section) else item.text for item in body]
+        assert kinds == ["Verse 1", "Chorus", "Hold", "Verse 2", "Chorus"]
+
+    def test_a_note_after_a_skipped_section_follows_the_one_before(self) -> None:
+        """When the section a note follows is skipped, it should follow the nearest printed.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C", self.V1, self.C, self.V3, ["{comment: Hold}"], self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song, skip=("Verse 3",))
+
+        # Assert
+        body = arranged.song.body
+        kinds = [item.label if isinstance(item, Section) else item.text for item in body]
+        assert kinds == ["Verse 1", "Chorus", "Hold", "Verse 2", "Chorus"]
+
+    def test_a_note_before_every_section_stays_first(self) -> None:
+        """When a note is written before any section, it should stay first.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C", ["{comment: Intro}"], self.V1, self.C)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        first = arranged.song.body[0]
+        assert isinstance(first, Line)
+        assert first.text == "Intro"
+
+    def test_a_pre_chorus_is_printed_once(self) -> None:
+        """When the road map names a pre-chorus twice, it should be printed once.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        pre = verse("Prechorus", "[G]Sed")
+        song = road("V1-P-C-V2-P-C", self.V1, pre, self.C, self.V2)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == [
+            "Verse 1", "Prechorus", "Chorus", "Verse 2", "Chorus",
+        ]  # fmt: skip
+
+    def test_a_token_with_no_section_makes_nothing_and_a_note(self) -> None:
+        """When the road map has an I with no section, it should print nothing and note it.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("I-V1-C", self.V1, self.C)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert labels(arranged.song) == ["Verse 1", "Chorus"]
+        assert any("road map token I" in note for note in arranged.notes)
+
+    def test_the_chart_builds_without_an_error_about_names(self) -> None:
+        """When a chorus is printed three times, the chart should still build.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C-V3-CC", self.V1, self.C, self.V2, self.V3)
+
+        # Act
+        built = keyed_chart(with_repeated_chorus(song).song, ("G",))
+
+        # Assert
+        assert texts(built.document).count("Chorus") == 3
+
+    def test_a_song_with_the_chorus_written_out_keeps_its_order(self) -> None:
+        """When the chorus is written after each verse, the body order should not change.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-V2-C", self.V1, self.C, self.V2, self.C)
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert arranged.song.body == song.body
+
+    def test_a_source_with_no_road_map_is_refused(self) -> None:
+        """When the source has no road map, it should be refused.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road(None, self.V1, self.C)
+
+        # Act / Assert
+        with pytest.raises(ComposeError, match="no road map"):
+            with_repeated_chorus(song)
+
+    def test_a_token_naming_no_section_is_refused(self) -> None:
+        """When a token names no section, it should be refused naming the token.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road("V1-C-B", self.V1, self.C)
+
+        # Act / Assert
+        with pytest.raises(ComposeError, match="road map token B"):
+            with_repeated_chorus(song)
+
+    def test_a_source_that_changes_key_is_refused(self) -> None:
+        """When the source changes key, it should be refused and name the other option.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}", "{key: D}", "{x_roadmap: V1-C}", *self.V1, "{key: E}", *self.C,
+        )  # fmt: skip
+
+        # Act / Assert
+        with pytest.raises(ComposeError, match="no-key-change"):
+            with_repeated_chorus(song)

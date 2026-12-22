@@ -430,11 +430,11 @@ COMMAND = Command(
     summary="set a song source's CCLI number, copyright, composer or hymnal number",
     description=(
         "Change the {meta: ccli}, {copyright}, {composer} or {meta: hymnal} line of a song's "
-        "source, after "
-        "copying it into _backups; every other line stays as it was. The song's arrangement "
-        "files that hold a line named get the same change; with --arrangement, only that "
-        "arrangement changes. A missing line is added to the song source or the named "
-        "arrangement. Built Word files are not changed: build again to get the new line."
+        "source, after copying it into _backups; every other line stays as it was. The "
+        "song's arrangement files that hold a line named get the same change; with "
+        "--arrangement, only that arrangement changes. A missing line is added to the song "
+        "source or the named arrangement. Built Word files are not changed: build again to "
+        "get the new line."
     ),
     add_arguments=_add_arguments,
     run=_run,

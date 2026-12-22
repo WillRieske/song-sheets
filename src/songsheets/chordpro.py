@@ -306,9 +306,12 @@ class _Parser:
         self.pending_key: tuple[str, int] | None = None
         self.field_lines: dict[str, int] = {}
         self.extra_lines: list[int] = []
+        self.first_body: int | None = None
+        self.current = 0
 
     def feed(self, number: int, raw: str) -> None:
         """Read line ``number`` (counted from 1)."""
+        self.current = number
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             return
@@ -332,6 +335,8 @@ class _Parser:
 
     def _add_line(self, line: Line) -> None:
         """Put a line in the open section, or in the body when none is open."""
+        if self.first_body is None:
+            self.first_body = self.current
         if self.open is not None:
             self.open.lines.append(line)
         else:
@@ -361,6 +366,8 @@ class _Parser:
 
     def _start(self, number: int, word: str, value: str) -> None:
         """Open a section."""
+        if self.first_body is None:
+            self.first_body = number
         if self.open is not None:
             raise ChordProError(
                 f"line {number}: {{start_of_{self.open.word}}} on line {self.open.start} "
@@ -651,7 +658,9 @@ def _hymnal_lines(text: str) -> list[tuple[int, str, str]]:
             continue
         parts = (match.group(1) or "").split()
         if len(parts) != 2:
-            raise ChordProError(f"{extra.text}: write it as {{meta: hymnal CODE number}}")
+            raise ChordProError(
+                f"line {number}: {extra.text}: write it as {{meta: hymnal CODE number}}"
+            )
         found.append((number, parts[0], parts[1]))
     return found
 
@@ -676,9 +685,10 @@ def set_hymnal(text: str, code: str, number: str, *, add_missing: bool) -> Heade
     ``{meta: hymnal CODE number}``. The line of that code, in any letter case, is rewritten,
     keeping what comes before its ``{``, any spaces after its ``}`` and its line ending; one that
     already holds ``number`` is left as written. Other hymnals' lines are kept. With no line for
-    the code, one is added after the last header or hymnal line when ``add_missing`` is true
-    (taking the file's first line ending, or LF; first in the file when there is none) and
-    reported as missing otherwise. The field is named ``hymnal`` in the result.
+    the code, one is added when ``add_missing`` is true, after the last header or hymnal line
+    that stands before the first section (taking the file's first line ending, or LF; first in
+    the file when there is none) and reported as missing otherwise. The field is named
+    ``hymnal`` in the result.
 
     Raises:
         ChordProError: ``text`` is not a song source, a hymnal line is not ``hymnal <code>
@@ -704,7 +714,9 @@ def set_hymnal(text: str, code: str, number: str, *, add_missing: bool) -> Heade
             changed = True
         new_text = "".join(content + end for content, end in pairs)
     elif add_missing:
-        last = max([*header_lines(text).values(), *(line for line, _, _ in lines)], default=0)
+        end = _parse(text).first_body or len(pairs) + 1
+        stands = [*header_lines(text).values(), *(line for line, _, _ in lines)]
+        last = max((line for line in stands if line < end), default=0)
         new_text = _put_line(pairs, last, directive)
         added = True
     else:

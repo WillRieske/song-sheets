@@ -165,9 +165,9 @@ def song_number(song: Song, code: str) -> str | None:
     """Return the song's number in the hymnal ``code``, from its ``{meta: hymnal ...}`` lines.
 
     A song source holds one such line per hymnal the song is in:
-    ``{meta: hymnal TWC 133}``. The code is compared without regard to letter case. Only lines
-    before the first section are found: ChordPro keeps one inside a verse as a line of the
-    verse.
+    ``{meta: hymnal TWC 133}``. The code is compared without regard to letter case. Every such
+    line outside a section is found, wherever it stands; ChordPro keeps one inside a verse as a
+    line of the verse, so it is not.
 
     Raises:
         HymnalError: A hymnal line is not ``hymnal <code> <number>``, the line for ``code``

@@ -548,3 +548,101 @@ class TestSetHymnal:
             "{meta: hymnal TWC 77}",
             "{x_other: a}",
         ]
+
+    def test_a_new_line_stays_in_the_header_when_a_hymnal_line_follows_a_section(self) -> None:
+        """When another hymnal's line comes after a section, set_hymnal should add in the header.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = (
+            "{title: Lorem}\n{start_of_verse}\nLorem\n{end_of_verse}\n"
+            "{meta: hymnal ABC 5}\n{start_of_verse}\nIpsum\n{end_of_verse}\n"
+        )
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text.startswith("{title: Lorem}\n{meta: hymnal TWC 77}\n{start_of_verse}\n")
+        assert edit.text.count("{meta: hymnal") == 2
+
+    def test_the_directive_name_may_be_in_any_letter_case(self) -> None:
+        """When the line is written ``{META: Hymnal ...}``, set_hymnal should change that line.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{META: Hymnal twc 7}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == "{title: Lorem}\n{meta: hymnal TWC 77}\n"
+
+    def test_a_new_line_goes_after_a_hymnal_line_that_is_the_last_header_line(self) -> None:
+        """When another hymnal's line ends the header, set_hymnal should add right after it.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal ABC 5}\n\n{start_of_verse}\nLorem\n{end_of_verse}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text.startswith(
+            "{title: Lorem}\n{meta: hymnal ABC 5}\n{meta: hymnal TWC 77}\n\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("{title: Lorem}\n{key: G}", "{title: Lorem}\n{key: G}\n{meta: hymnal TWC 77}\n"),
+            (
+                "{title: Lorem}\r\n{key: G}\r\n",
+                "{title: Lorem}\r\n{key: G}\r\n{meta: hymnal TWC 77}\r\n",
+            ),
+        ],
+    )
+    def test_a_new_line_takes_the_file_s_ending(self, text: str, expected: str) -> None:
+        """When the file has no final newline, or CRLF endings, set_hymnal should add cleanly.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == expected
+
+    def test_a_hymnal_line_inside_a_section_is_left_alone(self) -> None:
+        """When a section holds a hymnal-shaped line, set_hymnal should not treat it as a line.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{start_of_verse}\n{meta: hymnal TWC 7}\nLorem\n{end_of_verse}\n"
+
+        # Act
+        edit = set_hymnal(text, "TWC", "77", add_missing=True)
+
+        # Assert
+        assert edit.text == (
+            "{title: Lorem}\n{meta: hymnal TWC 77}\n"
+            "{start_of_verse}\n{meta: hymnal TWC 7}\nLorem\n{end_of_verse}\n"
+        )
+
+    def test_a_wrong_shape_is_refused_with_its_line_number(self) -> None:
+        """When a hymnal line has the wrong shape, set_hymnal's message should give its line.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n\n{meta: hymnal TWC}\n"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match=r"^line 3: "):
+            set_hymnal(text, "TWC", "77", add_missing=True)

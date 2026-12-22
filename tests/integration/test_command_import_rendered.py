@@ -14,7 +14,7 @@ from songsheets.commands.import_song import Request, run_import
 from songsheets.commands.round_trip import round_trip
 from songsheets.docx_io import to_bytes
 from songsheets.importers import ImportOptions, import_file
-from songsheets.profile import CCLI_LICENSE_ENV
+from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV
 from songsheets.render import convert
 from tests.build_tree import SONG, songs_with_sample
 from tests.compare_helpers import last_chord_moved
@@ -147,6 +147,44 @@ class TestToolkitBuiltChartsComeBack:
             assert any(line.strip() == "4 chords moved" for line in printed)
             listed = [line for line in printed if "pt right" in line or "pt left" in line]
             assert [line.split(":")[0].strip() for line in listed] == list(SAMPLE_MOVES)
+
+    @pytest.mark.parametrize("numbers", [False, True])
+    def test_every_other_chord_comes_back_exactly(
+        self, tmp_path: Path, drawings: Drawings, *, numbers: bool
+    ) -> None:
+        """When a toolkit-built chart is imported, only the four corrected chords should move.
+
+        The chord after a corrected one on its line may follow it by under 0.8 pt, since the
+        builder spaces it from the one before.
+
+        Function under test: :func:`songsheets.commands.round_trip.round_trip`
+        """
+        # Arrange
+        _, folder = song_folder(tmp_path)
+        if numbers:
+            write_built(folder, numbers=False)
+        chart = write_built(folder, numbers=numbers)
+        drop_source(folder)
+
+        # Act
+        trip = round_trip(
+            import_file(chart, OPTIONS), chart, draw=lambda path: drawings.draw(path).pages
+        )
+
+        # Assert
+        comparison = trip.comparison
+        assert comparison is not None
+        corrected = {
+            (place, name) for place, name in LEFT_OUT["numbers" if numbers else "keyed"]
+        } - {("line 17 (Aliqua enim)", "6m")}
+        moved = {(move.place, move.name) for move in comparison.moved}
+        assert corrected <= moved
+        assert {place for place, _ in moved} == set(SAMPLE_MOVES)
+        others = [move for move in comparison.moved if (move.place, move.name) not in corrected]
+        assert all(abs(move.millipoints) <= ALLOWANCE for move in others)
+        assert comparison.lines_added == ()
+        assert comparison.lines_removed == ()
+        assert comparison.lines_changed == ()
 
     def test_one_moved_chord_is_the_only_one_listed(
         self, tmp_path: Path, drawings: Drawings

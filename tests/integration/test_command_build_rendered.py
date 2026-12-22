@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from songsheets import chordpro, compose
+from songsheets.check import check_file
 from songsheets.chordpro import LineKind, Section, Song
 from songsheets.commands.build import Request, run_build
 from songsheets.commands.drawings import Drawings
@@ -75,8 +76,43 @@ KEY_CHANGE = """{title: Lorem Mutatio}
 """
 """A song that changes key; the header lines keep the build free of notes."""
 
+REPEAT_CHORUS = """{title: Lorem Repetitio}
+{composer: Consectetur Adipiscing}
+{copyright: 0000 Lorem Ipsum Publishing}
+{meta: ccli 0000000}
+{key: G}
+{tempo: 64}
+{x_roadmap: V1-C-V2-V3-C}
+
+{start_of_verse: Verse 1}
+[G]Lorem ipsum dolor [C]sit amet
+[D]Consectetur [G]adipiscing elit
+{end_of_verse}
+
+{start_of_verse: Verse 2}
+[G]Sed do [C]eiusmod tempor
+[D]Incididunt [G]ut labore
+{end_of_verse}
+
+{start_of_verse: Verse 3}
+[G]Ut enim [C]ad minim veniam
+[D]Quis nostrud [G]exercitation
+{end_of_verse}
+
+{start_of_chorus}
+[C]Dolor [D]sit amet [Em]lorem
+[C]Ut enim [D]ad minim [G]veniam
+{end_of_chorus}
+"""
+"""A song with its chorus written once and sung after every verse; the header lines keep the
+build free of notes."""
+
 EXPECTED_COMPARED = 16
 """The chords of ``KEY_CHANGE`` over words: 4 in the verse, 6 in each of the two choruses."""
+
+EXPECTED_REPEAT_COMPARED = 24
+"""The chords of ``REPEAT_CHORUS`` over words once repeated: 4 in each of three verses, and
+6 in each of two printings of the chorus."""
 
 
 @pytest.fixture(autouse=True)
@@ -236,6 +272,62 @@ class TestOwnSyllable:
         misses, compared = own_syllable_misses(song, document, pages)
         assert misses == []
         assert compared == EXPECTED_COMPARED
+
+
+class TestArrangedCharts:
+    """Charts of an arranged song (``--no-key-change``, ``--repeat-chorus``), as drawn."""
+
+    def test_a_chart_in_one_key(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
+        """When a key change is built in one key, the chart should pass check, one column.
+
+        Function under test: :func:`songsheets.compose.one_key_for_chart`
+
+        Rule under test: design of 2026-12-21, section 5, "One key throughout".
+        """
+        # Arrange
+        song = chordpro.read(
+            KEY_CHANGE.replace("[G]Lorem ipsum dolor [C]sit amet", "[G]Lorem [C]ipsum dolor sit")
+        )
+        one = compose.one_key_for_chart(song, ())
+        built = compose.keyed_chart(one.song, ("A",))
+        path = tmp_path / "Lorem Mutatio - A (no key change).docx"
+        path.write_bytes(to_bytes(built.document))
+
+        # Act
+        document, pages = draw_document(built.document, tmp_path, shared)
+        misses, compared = own_syllable_misses(one.song, document, pages)
+
+        # Assert
+        assert built.notes == ()
+        assert check_file(path).findings == ()
+        assert len(pages) == 1
+        assert misses == []
+        assert compared == EXPECTED_COMPARED
+
+    def test_a_chart_with_the_chorus_repeated(
+        self, tmp_path: Path, shared: LibreOfficeProfile
+    ) -> None:
+        """When the chorus is repeated, the chart should pass check and sit on its syllables.
+
+        Function under test: :func:`songsheets.compose.repeated_for_chart`
+
+        Rule under test: design of 2026-12-21, section 5, "The chorus after every verse".
+        """
+        # Arrange
+        arranged = compose.repeated_for_chart(chordpro.read(REPEAT_CHORUS))
+        built = compose.keyed_chart(arranged.song, ("G",))
+        path = tmp_path / "Lorem Repetitio - G (chorus repeated).docx"
+        path.write_bytes(to_bytes(built.document))
+
+        # Act
+        document, pages = draw_document(built.document, tmp_path, shared)
+        misses, compared = own_syllable_misses(arranged.song, document, pages)
+
+        # Assert
+        assert built.notes == ()
+        assert check_file(path).findings == ()
+        assert misses == []
+        assert compared == EXPECTED_REPEAT_COMPARED
 
 
 class TestBuildAgainstDrawnFiles:

@@ -5,6 +5,7 @@ test files.
 """
 
 import argparse
+import errno
 import io
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ from importlib import metadata
 
 import pytest
 
-from songsheets.cli import COMMANDS, build_parser, main, run
+from songsheets.cli import COMMANDS, Quiet, build_parser, main, run
 from songsheets.commands import Command, CommandError, import_song
 
 
@@ -235,3 +236,222 @@ class TestMain:
         # Assert
         assert finished.returncode == 0, finished.stderr
         assert finished.stdout.startswith("usage: sheets ")
+
+
+class Closing(io.StringIO):
+    """A stream whose reader goes away: every write after the first raises ``error``."""
+
+    def __init__(self, error: OSError) -> None:
+        super().__init__()
+        self.error = error
+        self.writes = 0
+
+    def write(self, text: str) -> int:
+        """Accept the first write, then raise the error on each later one."""
+        self.writes += 1
+        if self.writes > 1:
+            raise self.error
+        return super().write(text)
+
+
+CLOSED_READER_ERRORS = [
+    pytest.param(BrokenPipeError(errno.EPIPE, "Broken pipe"), id="BrokenPipeError"),
+    pytest.param(OSError(errno.EINVAL, "Invalid argument"), id="EINVAL"),
+    pytest.param(OSError(errno.EPIPE, "Broken pipe"), id="EPIPE"),
+]
+
+
+class TestQuiet:
+    """Tests of :class:`songsheets.cli.Quiet`."""
+
+    def test_a_closed_reader_does_not_stop_the_command(self) -> None:
+        """When the reader closes, writes should be dropped and nothing raised.
+
+        Function under test: :class:`songsheets.cli.Quiet`
+        """
+
+        # Arrange
+        class Closed(io.StringIO):
+            def write(self, text: str) -> int:
+                raise OSError(errno.EINVAL, "Invalid argument")
+
+        quiet = Quiet(Closed())
+
+        # Act and assert
+        assert quiet.write("lorem") == 5
+        quiet.flush()
+
+    @pytest.mark.parametrize("error", CLOSED_READER_ERRORS)
+    def test_each_closed_reader_error_is_dropped(self, error: OSError) -> None:
+        """When the second write fails as a closed reader does, Quiet should drop it and later ones.
+
+        Function under test: :class:`songsheets.cli.Quiet`
+        """
+        # Arrange
+        stream = Closing(error)
+        quiet = Quiet(stream)
+
+        # Act
+        results = [quiet.write("lorem"), quiet.write("ipsum"), quiet.write("dolor")]
+        quiet.flush()
+
+        # Assert
+        assert results == [5, 5, 5]
+        assert stream.getvalue() == "lorem"
+        assert stream.writes == 2
+
+    def test_another_error_is_raised(self) -> None:
+        """When a write fails for another reason, Quiet should raise it.
+
+        Function under test: :class:`songsheets.cli.Quiet`
+        """
+        # Arrange
+        quiet = Quiet(Closing(OSError(errno.ENOSPC, "No space left on device")))
+        quiet.write("lorem")
+
+        # Act and assert
+        with pytest.raises(OSError, match="No space") as raised:
+            quiet.write("ipsum")
+        assert raised.value.errno == errno.ENOSPC
+
+    def test_a_flush_error_of_a_closed_reader_is_dropped(self) -> None:
+        """When flush fails as a closed reader does, Quiet should not raise.
+
+        Function under test: :class:`songsheets.cli.Quiet`
+        """
+
+        # Arrange
+        class FlushFails(io.StringIO):
+            def flush(self) -> None:
+                raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+
+        quiet = Quiet(FlushFails())
+
+        # Act and assert
+        quiet.flush()
+
+    def test_the_stream_attributes_reach_the_stream(self) -> None:
+        """When asked for encoding, isatty or reconfigure, Quiet should answer from the stream.
+
+        Function under test: :class:`songsheets.cli.Quiet`
+        """
+        # Arrange
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252")
+        quiet = Quiet(stream)
+
+        # Act
+        quiet.reconfigure(errors="replace")
+
+        # Assert
+        assert quiet.encoding == "cp1252"
+        assert quiet.errors == "replace"
+        assert quiet.isatty() is False
+
+
+class TestRunClosedReader:
+    """Tests of :func:`songsheets.cli.run` when the output reader closes early."""
+
+    @pytest.mark.parametrize("error", CLOSED_READER_ERRORS)
+    def test_the_command_finishes_and_returns_its_status(
+        self, error: OSError, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When stdout closes after the first line, run should let the command finish.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        finished: list[str] = []
+
+        def print_then_finish(args: argparse.Namespace) -> int:
+            print("lorem")
+            print("ipsum")
+            finished.append("done")
+            return 3
+
+        monkeypatch.setattr(sys, "stdout", Closing(error))
+
+        # Act
+        status = run(["lorem", "dolor"], [command("lorem", print_then_finish)])
+
+        # Assert
+        assert status == 3
+        assert finished == ["done"]
+
+    def test_a_failing_command_keeps_its_status_and_message(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When stdout is closed and the command fails, run should still print and return 1.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        stderr = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", Closing(BrokenPipeError(errno.EPIPE, "Broken pipe")))
+        monkeypatch.setattr(sys, "stderr", stderr)
+
+        # Act
+        status = run(["ipsum", "dolor.docx"], [command("ipsum", refuse)])
+
+        # Assert
+        assert status == 1
+        assert stderr.getvalue() == "sheets ipsum: dolor.docx: cannot be read\n"
+
+    def test_another_error_is_still_seen(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When stdout fails for a reason other than a closed reader, run should raise it.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        monkeypatch.setattr(sys, "stdout", Closing(OSError(errno.ENOSPC, "No space left")))
+
+        def print_twice(args: argparse.Namespace) -> int:
+            print("lorem")
+            print("ipsum")
+            return 0
+
+        # Act and assert
+        with pytest.raises(OSError, match="No space"):
+            run(["lorem", "dolor"], [command("lorem", print_twice)])
+
+    def test_both_streams_are_put_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When run ends, sys.stdout and sys.stderr should be the streams they were before.
+
+        Function under test: :func:`songsheets.cli.run`
+        """
+        # Arrange
+        out, err = io.StringIO(), io.StringIO()
+        monkeypatch.setattr(sys, "stdout", out)
+        monkeypatch.setattr(sys, "stderr", err)
+
+        # Act
+        run(["lorem", "dolor"], [command("lorem")])
+        with pytest.raises(SystemExit):
+            run(["--help"], [command("lorem")])
+
+        # Assert
+        assert sys.stdout is out
+        assert sys.stderr is err
+
+    def test_the_installed_program_survives_a_closed_stdout(self) -> None:
+        """When the reader of `sheets --help` closes at once, the program should exit 0 quietly.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        program = shutil.which("sheets")
+        assert program is not None, "no `sheets` program on PATH: run `uv sync`"
+
+        # Act
+        with subprocess.Popen(
+            [program, "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as proc:
+            assert proc.stdout is not None
+            assert proc.stderr is not None
+            proc.stdout.close()
+            error = proc.stderr.read().decode(errors="replace")
+            status = proc.wait(timeout=60)
+
+        # Assert
+        assert "Traceback" not in error, error
+        assert status == 0, error

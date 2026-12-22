@@ -6,8 +6,13 @@ import and an entry in ``COMMANDS``.
 """
 
 import argparse
+import contextlib
+import errno
+import io
+import os
 import sys
 from collections.abc import Sequence
+from typing import Any, TextIO
 
 from songsheets.commands import (
     Command,
@@ -70,22 +75,120 @@ def _replace_unprintable(stream: object) -> None:
         reconfigure(errors="replace")
 
 
+_CLOSED_READER_ERRNOS = frozenset({errno.EINVAL, errno.EPIPE})
+"""The ``OSError`` codes of a closed reader: Linux gives ``EPIPE``, Windows ``EINVAL``."""
+
+
+def _is_closed_reader(error: OSError) -> bool:
+    """Tell whether ``error`` means the program reading the output has gone."""
+    return isinstance(error, BrokenPipeError) or error.errno in _CLOSED_READER_ERRNOS
+
+
+class Quiet(io.TextIOBase):
+    """A text stream that drops its output once the program reading it has closed.
+
+    A command such as ``sheets import ... | head`` should finish its work even when ``head``
+    stops reading. After the wrapped stream raises ``BrokenPipeError``, or ``OSError`` with
+    ``EINVAL`` or ``EPIPE`` (Windows), ``write`` and ``flush`` do nothing more. Any other error
+    is raised, so a full disk is still seen.
+    """
+
+    def __init__(self, stream: TextIO) -> None:
+        """Wrap ``stream``."""
+        super().__init__()
+        self.stream = stream
+        self.reader_closed = False
+        """Whether the reader has closed, so the stream's own exit flush would fail too."""
+
+    def write(self, text: str) -> int:
+        """Write ``text``; return its length even when the reader has closed."""
+        if not self.reader_closed:
+            try:
+                self.stream.write(text)
+            except OSError as error:
+                if not _is_closed_reader(error):
+                    raise
+                self.reader_closed = True
+        return len(text)
+
+    def flush(self) -> None:
+        """Flush the stream unless the reader has closed."""
+        if not self.reader_closed:
+            try:
+                self.stream.flush()
+            except OSError as error:
+                if not _is_closed_reader(error):
+                    raise
+                self.reader_closed = True
+
+    @property
+    def encoding(self) -> str:  # type: ignore[override]
+        """The stream's encoding."""
+        return self.stream.encoding
+
+    @property
+    def errors(self) -> str | None:  # type: ignore[override]
+        """The stream's error handler."""
+        return self.stream.errors
+
+    def isatty(self) -> bool:
+        """Whether the stream is a terminal."""
+        return self.stream.isatty()
+
+    def writable(self) -> bool:
+        """Always true: output is accepted, even when it is dropped."""
+        return True
+
+    def __getattr__(self, name: str) -> Any:
+        """Pass any other attribute, such as ``reconfigure``, to the stream."""
+        return getattr(self.stream, name)
+
+
+def _silence_exit_flush(quiet: Quiet) -> None:
+    """Point a real stream's descriptor at the null device after its reader closed.
+
+    Python flushes ``sys.stdout`` again at exit; the closed pipe would fail that flush and
+    change the exit status. This is the remedy the Python documentation gives for ``SIGPIPE``.
+    A stream with no descriptor (a test's capture) is left alone.
+    """
+    quiet.flush()  # a buffered stream shows a closed reader only when it is flushed
+    if not quiet.reader_closed:
+        return
+    try:
+        descriptor = quiet.stream.fileno()
+    except (OSError, ValueError):
+        return
+    null = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(null, descriptor)
+    finally:
+        os.close(null)
+
+
 def run(argv: Sequence[str] | None, commands: Sequence[Command]) -> int:
     """Parse ``argv`` (the process arguments when ``None``) and run the command it names.
 
     Returns the command's exit status, or 1 after printing a ``CommandError`` to standard
     error as ``sheets <command>: <message>``. A usage error or ``--help`` exits through
     ``argparse`` (``SystemExit`` with status 2 or 0).
+
+    Output goes through :class:`Quiet`, so a reader that closes early does not stop the command.
     """
     _replace_unprintable(sys.stdout)
     _replace_unprintable(sys.stderr)
-    args = build_parser(commands).parse_args(argv)
-    command: Command = args.command
+    out, err = Quiet(sys.stdout), Quiet(sys.stderr)
     try:
-        return command.run(args)
-    except CommandError as error:
-        print(f"{PROGRAM} {command.name}: {error}", file=sys.stderr)
-        return 1
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            args = build_parser(commands).parse_args(argv)
+            command: Command = args.command
+            try:
+                return command.run(args)
+            except CommandError as error:
+                print(f"{PROGRAM} {command.name}: {error}", file=sys.stderr)
+                return 1
+    finally:
+        _silence_exit_flush(out)
+        _silence_exit_flush(err)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

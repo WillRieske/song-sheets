@@ -20,7 +20,7 @@ unless "parent" is said). Parent spec: `2026-11-21-song-sheet-tooling-design.md`
 **Staleness:** written against `da287bc`. If the code has moved since, run `/review-plan` on this
 file before executing it.
 
-**Task order:** 1 to 12 in order. Tasks 1 to 5 change the importer and share
+**Task order:** 1 to 11 in order, then 13, then 12. Tasks 1 to 5 change the importer and share
 `importers/chart.py`. Task 8 needs 6 and 7. Task 9 needs 6 and 7. Tasks 10 and 11 stand alone.
 Task 12 closes.
 
@@ -868,7 +868,7 @@ def test_an_as_sheet_the_tool_wrote_can_be_rebuilt(self, tmp_path: Path) -> None
 - Produces: `SongEntry.no_key_change: bool = False`, `SongEntry.repeat_chorus: bool = False`,
   `ServiceSection.in_lyrics: bool = True`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - The three options take no value (`no-key-change lorem` is a fault); given twice; on the wrong
     kind of line.
   - `no-key-change` with two keys; either chart option with `chart:`; `not-in-lyrics` with
@@ -894,11 +894,13 @@ def test_no_key_change_takes_no_value(self) -> None:
         parse_description("date: 2026-01-04\nsong Lorem | key D | no-key-change now\n")
 ```
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement.** Replace the two tests on
+- [x] **Step 2: Run; expect failures. Step 3: Implement.** Replace the two tests on
   `"lyrics-heading"` in `_options` with one set, `_FLAGS`. In `_song_part`, arrange after
   `_with_roadmap` and only for the chart; keep `replaced` working by mapping the arranged notes.
-- [ ] **Step 4: Run the five files; expect PASS.**
-- [ ] **Step 5: Commit** `feat: service lines take no-key-change, repeat-chorus and not-in-lyrics`
+- [x] **Step 4: Run the five files; expect PASS.**
+- [x] **Step 5: Commit** `feat: service lines take no-key-change, repeat-chorus and not-in-lyrics`
+
+> **As built (`74e838e`):** diverged — the hint about `no-key-change` for one key given twice is added only when both names are spelled the same.
 
 ---
 
@@ -1003,6 +1005,69 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 
 ---
 
+### Task 13: The rest of a verse after a key change
+
+Done before Task 12. Added on 2026-12-21, after Task 9's try on the real service (spec decision S8).
+
+**Files:**
+
+- Modify: `src/songsheets/compose/sections.py`, `src/songsheets/compose/arrange.py`,
+  `src/songsheets/compose/lyrics.py`, `src/songsheets/compose/roadmap.py`,
+  `src/songsheets/importers/chart.py` (one note's text)
+- Test: `tests/unit/test_compose_sections.py`, `tests/unit/test_compose_arrange.py`,
+  `tests/unit/test_compose_lyrics.py`, `tests/unit/test_compose_roadmap.py`,
+  `tests/unit/test_compose_chart.py`, `tests/unit/test_importers_chart.py`,
+  `tests/unit/test_command_service_build.py`
+
+**Interfaces:**
+
+- Produces: `sections.rest_of(song: Song) -> tuple[int | None, ...]`: for each section, the position
+  of the section it is the rest of, or None (a third part gives the first part's position);
+  `arrange.joined_sections(song: Song) -> Song`: each such part's lines moved into its first
+  section. `in_one_key` returns a joined song. `sections.groups` gives a part its first section's
+  group, and `skipped_sections` adds the parts of every section it skips.
+
+- [ ] **Step 1: Write the failing tests.** Every rule and row of the spec's section "A key change
+  in the middle of a verse": the rule itself (same label and key and other words; a line shared; a
+  line of words between them; another section between them; no `{key}`; a `{key}` naming the key in
+  force; three parts); both lyrics sheets; a two-key keyed chart and numbers chart unchanged by
+  this task; `in_one_key` with one section, one label, the second part's chords in the first key and
+  its comments kept; `kept_roadmap` and `unnamed_sections` with `V3`; `skip Verse 3` on charts and
+  lyrics, one `dropped` note per part; `skip Verse 3#2`; `with_repeated_chorus(in_one_key(song))`; a
+  service run with `no-key-change` and its lyrics file.
+
+  Model:
+
+```python
+def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
+    """When a verse changes key half way, the lyrics sheet should print it as one verse.
+
+    Function under test: :func:`songsheets.compose.lyrics.slide_lyrics`
+    """
+    # Arrange
+    song = song_of(
+        "{title: Lorem}", "{key: C}", "{x_roadmap: V3}",
+        "{start_of_verse: Verse 3}", "[C]Lorem ipsum", "{end_of_verse}",
+        "{key: D}",
+        "{start_of_verse: Verse 3}", "[D]Dolor sit", "{end_of_verse}",
+    )  # fmt: skip
+
+    # Act
+    printed = texts(slide_lyrics(song, with_license=False).document)
+
+    # Assert
+    assert printed.index("Dolor sit") == printed.index("Lorem ipsum") + 1
+```
+
+- [ ] **Step 2: Run; expect failures. Step 3: Implement.** `slide_lyrics` and
+  `congregation_lyrics` work out `skip` on the song as written, then build from the joined song with
+  what is left. `check_repeated_labels` and `removed_groups` need no rule of their own once `groups`
+  knows the parts.
+- [ ] **Step 4: Run the seven files; expect PASS.**
+- [ ] **Step 5: Commit** `feat: a verse may change key half way`
+
+---
+
 ### Task 12: Rendered tests, the catalog probe and the documents
 
 **Files:**
@@ -1054,6 +1119,7 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 3 Header, stars, verses, dots, title, credits | 3, 4, 5 |
 | 4 Carets, lines kept as words, relative paths, Title Case | 4, 5 |
 | 5 The two chart options | 6, 8, 9 |
+| 5 A key change in the middle of a verse | 13 |
 | 6 Cue chords, doubled token, public domain, layout notes | 7, 8, 9 |
 | 6 `not-in-lyrics` | 9 |
 | 6 `--as` with `--overwrite`, unreadable names, `--out` | 8 |
@@ -1079,3 +1145,4 @@ def test_a_closed_reader_does_not_stop_the_command(self) -> None:
 | 6 | `b9da29d` | every kind of section takes its nth written copy at its nth turn, and a copy with no turn is kept unless identical to a printed one; reason: a real chart writes each verse out twice, and a written section must not be lost (controller ruling). |
 | 7 | `7b0b3c8` | the doubled-token note is about the chorus only, says how many times running, and in how many places; one test outside the named files (`test_command_service_build.py`) sets the new note aside and asserts it; reason: per-task review (controller ruling). |
 | 8 | `b1a293e` | `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review. |
+| 9 | `74e838e` | the hint about `no-key-change` for one key given twice is added only when both names are spelled the same. |

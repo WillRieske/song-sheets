@@ -253,6 +253,33 @@ notes for its road map.
 - `build --key A,A` is refused, as `key A,A` already is on a service line, with a message that
   names this option. So is the service line's message.
 
+### A key change in the middle of a verse (decision S8)
+
+The source writes the rest of the verse as a second section with the same label and its own `{key}`:
+
+```text
+{start_of_verse: Verse 3}
+[C]Lorem ipsum
+{end_of_verse}
+{key: D}
+{start_of_verse: Verse 3}
+[D]Dolor sit
+{end_of_verse}
+```
+
+A section is **the rest of the section before it** when it comes straight after it with nothing but a
+`{key}` between them, has the same label, changes the key, and has no line of words in common with it.
+(A last chorus written again in a new key with a changed line shares its other lines, so it is not
+one; it stops the lyrics sheets as today.)
+
+- A keyed or numbers chart prints it as today: its label again, with the key-change cue.
+- Lyrics sheets, and a chart with `no-key-change`, join the two into one section, words and chords
+  in order. So the label prints once.
+- One road map token, `V3`, stands for both parts, and `skip Verse 3` drops both. `Verse 3#2` still
+  names the second part alone.
+- Import's note about a key change inside a line now ends `; to write it, end the section there, add
+  {key: ...}, and give the rest the same label`.
+
 ### The chorus after every verse (decision S6)
 
 `--repeat-chorus`, and `| repeat-chorus` on a song line. The chart prints its sections in road map
@@ -355,7 +382,7 @@ The README's command table and the service options change with them.
 | Importing a chart in a version subfolder | The catalog plan, which defines the arrangement file it writes |
 | Setup paragraph for agents; environment variables in the desktop app | The `song-chart` skill |
 | **Repeating verse 1's chords over later verses** | Needs a way to count English syllables with no dependency, and a wrong count puts chords on wrong words. It wants a design of its own. |
-| A key change in the middle of a verse | One song; the source format would have to allow `{key}` inside a section. Import now says plainly that it saw one. |
+| Import reading a key change in the middle of a verse | One song, whose cue stands over a chord line. Import says plainly that it saw one and how to write it. |
 | Renumbering verses to match a hymnal; hiding one place's cues; the name a new chart takes from its folder | Low value, or the specified rule |
 | The bulletin | Another project |
 
@@ -377,6 +404,10 @@ The README's command table and the service options change with them.
   for that reason.
 - **S6. Road map order, not a rule about verses.** The road map already says when the chorus is
   sung, so a song with a bridge or a tag needs no rule of its own.
+- **S8. The rest of a verse is a second section, not a `{key}` inside one.** It was left out at first.
+  Building the 2027-01-03 service with the new options (2026-12-21) showed that without it one of the
+  two songs that began this work still needed its second file: its own source has this shape, and the
+  lyrics sheets refused it. The source format needs no change.
 - **S7. Only `--as` files are recorded.** Sheets under their usual names already have
   `--overwrite`, which compares and backs up; recording them would add a `_backups` folder to
   every song folder.
@@ -408,6 +439,8 @@ All on Lorem Ipsum. Unit tests for each rule and each refusal above, and these i
 | A text chart with `5^7`, a lone CCLI number, authors and a copyright line | Every chord line read; number, authors and copyright in the header |
 | `--no-key-change` on a source in D then E, built in A | Every chord as in an A chart; no cue; one column; the name's note |
 | `--repeat-chorus` with `V1-C-V2-C-V3-CC` | The three verses in order, the chorus once after each |
+| Two `Verse 3` sections, the second with a `{key}` and other words | One verse on both lyrics sheets; two parts on a two-key chart; one section with `--no-key-change`; `V3` and `skip Verse 3` take both |
+| Two `Chorus` sections, the second with a `{key}` and one changed line | Refused by the lyrics sheets, as today |
 | `--no-key-change` with an outro note of chords after the change | The note's chords in the one key |
 | `--repeat-chorus` with `V1-C-B-C-B-C`; a note after the chorus | The chorus not printed twice running; the note once |
 | `--repeat-chorus` with `skip` | The skipped verse gone, and its chorus printed at each remaining turn |

@@ -17,6 +17,8 @@ hypothesis), ruff, mypy strict, import-linter; LibreOffice and Ghostscript for t
 **Spec:** `2026-12-21-first-service-corrections-design.md` (section numbers below are its sections
 unless "parent" is said). Parent spec: `2026-11-21-song-sheet-tooling-design.md`.
 
+**Status:** implemented 2026-12-21
+
 **Staleness:** written against `da287bc`. If the code has moved since, run `/review-plan` on this
 file before executing it.
 
@@ -1031,7 +1033,7 @@ Done before Task 12. Added on 2026-12-21, after Task 9's try on the real service
   section. `in_one_key` returns a joined song. `sections.groups` gives a part its first section's
   group, and `skipped_sections` adds the parts of every section it skips.
 
-- [ ] **Step 1: Write the failing tests.** Every rule and row of the spec's section "A key change
+- [x] **Step 1: Write the failing tests.** Every rule and row of the spec's section "A key change
   in the middle of a verse": the rule itself (same label and key and other words; a line shared; a
   line of words between them; another section between them; no `{key}`; a `{key}` naming the key in
   force; three parts); both lyrics sheets; a two-key keyed chart and numbers chart unchanged by
@@ -1063,12 +1065,14 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
     assert printed.index("Dolor sit") == printed.index("Lorem ipsum") + 1
 ```
 
-- [ ] **Step 2: Run; expect failures. Step 3: Implement.** `slide_lyrics` and
+- [x] **Step 2: Run; expect failures. Step 3: Implement.** `slide_lyrics` and
   `congregation_lyrics` work out `skip` on the song as written, then build from the joined song with
   what is left. `check_repeated_labels` and `removed_groups` need no rule of their own once `groups`
   knows the parts.
-- [ ] **Step 4: Run the seven files; expect PASS.**
-- [ ] **Step 5: Commit** `feat: a verse may change key half way`
+- [x] **Step 4: Run the seven files; expect PASS.**
+- [x] **Step 5: Commit** `feat: a verse may change key half way`
+
+> **As built (`c966d81`):** diverged — parts are joined only when of one kind, labeled, and both with words, and each join is noted; `one_key_for_chart` gives `build` and `service` the joined song with its skip names; a chord line whose only words are a repeat count prints nothing on lyrics sheets; reason: per-task review and the real service (controller rulings).
 
 ---
 
@@ -1083,12 +1087,12 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
   `docs/superpowers/specs/2026-12-21-sheets-import-design.md`,
   `docs/superpowers/specs/2026-12-21-first-service-corrections-design.md`
 
-- [ ] **Step 1: Rendered tests.** The toolkit-built chart comes back with exactly the four chords of
+- [x] **Step 1: Rendered tests.** The toolkit-built chart comes back with exactly the four chords of
   section 1 moved and every other at 0.00 pt. One build with `--repeat-chorus` and one with
   `--no-key-change` pass `sheets check` and every chord is within 0.8 pt of its syllable (use the
   file's existing measure). Run:
   `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_command_import_rendered.py tests/integration/test_command_build_rendered.py -q -n 4`
-- [ ] **Step 2: The catalog probe**, a script in the session's scratch folder, never committed. At most
+- [x] **Step 2: The catalog probe**, a script in the session's scratch folder, never committed. At most
   six worker processes, in a pool with a time limit that ends them; `main`'s code comes from `git
   archive main` unpacked in the scratch folder, not from a second worktree. It imports every chart of the real Songs folder, read-only, with the code of
   `main` and of this branch, and reports only counts: charts that import on `main` and not here
@@ -1096,12 +1100,14 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
   would move (list the reasons); road maps read, before and after; charts whose lyrics sheet builds
   on `main` and not here (must be 0, or each explained); key changes read. Fix what it finds, each
   with a Lorem test.
-- [ ] **Step 3: The documents.** Each row of spec section 7, in the parent's own wording. README:
+- [x] **Step 3: The documents.** Each row of spec section 7, in the parent's own wording. README:
   the command table, a table of the song, item and reading options added, and the import notes.
   Build order table: a row `Corrections after the first real service | 2, 3, 5 |` this plan `|
   Built |`. Parent section 14: what is settled. This spec's Status: ``implemented 2026-12-21 via
   `2026-12-21-first-service-corrections.md` `` (the date it is finished).
-- [ ] **Step 4: Commit** `docs: the corrections after the first real service`
+- [x] **Step 4: Commit** `docs: the corrections after the first real service`
+
+> **As built (`ede4780`):** diverged — the chord after a corrected one may shift by up to half a point, so the rendered test allows 0.8 pt there and nowhere else; the documents also cover section S8 and the small points fixed after Task 13 (`7c98aae`); reason: measured on the rendered chart, and per-task review.
 
 ---
 
@@ -1152,3 +1158,13 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
 | 9 | `74e838e` | the hint about `no-key-change` for one key given twice is added only when both names are spelled the same. |
 | 10 | `041e5ba` | a hymnal line is matched anywhere outside a section, not only before the first one, and a new line still goes in the header; reason: `song_number` reads them all, so a second line would have been refused later (controller ruling). |
 | 11 | `1e0eaba` | `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review. |
+| 13 | `c966d81` | parts are joined only when of one kind, labeled, and both with words, and each join is noted; `one_key_for_chart` gives `build` and `service` the joined song with its skip names; a chord line whose only words are a repeat count prints nothing on lyrics sheets; reason: per-task review and the real service (controller rulings). |
+| 12 | `ede4780` | the chord after a corrected one may shift by up to half a point, so the rendered test allows 0.8 pt there and nowhere else; the documents also cover section S8 and the small points fixed after Task 13 (`7c98aae`); reason: measured on the rendered chart, and per-task review. |
+
+## Resume State
+
+- Last completed task: Task 12: Rendered tests, the catalog probe and the documents
+- Commit SHA: ede4780
+- Checkboxes: 53/53 ticked
+- Next task: none; `/review-will`, then the pull request
+- Known-failing tests / caveats: none known; the tasks were done in the order 1 to 11, 13, 12

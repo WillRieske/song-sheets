@@ -12,7 +12,7 @@ It also says what a source can build: ``has_chords``, ``has_words``, ``source_ke
 Not here yet: large print and cutting lines wider than the column.
 """
 
-from songsheets.compose.arrange import Arranged, in_one_key, with_repeated_chorus
+from songsheets.compose.arrange import Arranged, in_one_key, in_source_names, with_repeated_chorus
 from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart, source_keys
 from songsheets.compose.combined import (
     SectionPart,
@@ -51,6 +51,7 @@ __all__ = [
     "has_chords",
     "has_words",
     "in_one_key",
+    "in_source_names",
     "is_layout_note",
     "keyed_chart",
     "license_footer",

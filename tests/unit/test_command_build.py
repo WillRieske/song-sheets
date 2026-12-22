@@ -585,7 +585,11 @@ class TestPlanSheets:
         existing.write_bytes(b"x")
 
         # Act & Assert
-        with pytest.raises(CommandError, match="already exists"):
+        with pytest.raises(
+            CommandError,
+            match=r"already exists in Lorem Ipsum; --overwrite replaces it if sheets build "
+            r"--as wrote it and nobody has edited it since",
+        ):
             planned(sample_songs, keys=("G",), as_name="Lorem new.docx")
         assert existing.read_bytes() == b"x"
 

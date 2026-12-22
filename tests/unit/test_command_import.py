@@ -404,6 +404,23 @@ class TestFindPlace:
             find_place(Request(file, as_name=as_name), songs)
         assert listing(folder) == before
 
+    def test_as_naming_an_existing_file_says_import_never_replaces(self, songs: Path) -> None:
+        """When --as names an existing file, find_place should say import never replaces one.
+
+        Function under test: :func:`songsheets.commands.import_song.find_place`
+        """
+        # Arrange
+        folder = songs / "Lorem Ipsum"
+        file = copy_sample(folder, "Lorem Ipsum - #.docx", "numbers")
+
+        # Act / Assert
+        with pytest.raises(
+            CommandError,
+            match=r"already exists in Lorem Ipsum; import never replaces a source or file",
+        ) as caught:
+            find_place(Request(file, as_name="Lorem Ipsum.cho"), songs)
+        assert "--overwrite" not in str(caught.value)
+
     def test_as_gives_the_target_beside_the_source(self, songs: Path) -> None:
         """When --as names a new .cho in a folder with a source, find_place should target it.
 

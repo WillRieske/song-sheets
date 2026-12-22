@@ -3,7 +3,7 @@
 import pytest
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
-from songsheets.compose.arrange import in_one_key, with_repeated_chorus
+from songsheets.compose.arrange import in_one_key, in_source_names, with_repeated_chorus
 from songsheets.compose.chart import keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError
 from songsheets.compose.packet import packet_chart
@@ -596,3 +596,56 @@ class TestWithRepeatedChorus:
         # Assert
         assert texts(numbers.document).count("Chorus") == 2
         assert texts(packet.document).count("Chorus") == 2
+
+
+class TestInSourceNames:
+    """Tests for :func:`songsheets.compose.arrange.in_source_names`."""
+
+    def test_each_printed_section_knows_its_name_in_the_source(self) -> None:
+        """When the chorus is printed after each verse, printed_names should name the source.
+
+        Function under test: :func:`songsheets.compose.arrange.with_repeated_chorus`
+        """
+        # Arrange
+        song = road(
+            "V1-C-V2-C",
+            verse("Verse 1", "[G]Lorem"),
+            chorus("[C]Dolor"),
+            verse("Verse 2", "[G]Amet"),
+        )
+
+        # Act
+        arranged = with_repeated_chorus(song)
+
+        # Assert
+        assert arranged.printed_names == ("Verse 1", "Chorus", "Verse 2", "Chorus")
+
+    def test_a_note_about_a_printing_is_turned_back_and_repeats_are_dropped(self) -> None:
+        """When one chorus line is noted at each printing, the source name should come once.
+
+        Function under test: :func:`songsheets.compose.arrange.in_source_names`
+        """
+        # Arrange
+        song = road(
+            "V1-C-V2-C",
+            verse("Verse 1", "[G]Lorem"),
+            chorus("[C]Dolor"),
+            verse("Verse 2", "[G]Amet"),
+        )
+        arranged = with_repeated_chorus(song)
+        notes = (
+            "Chorus, line 1: the line is wider than the column and is not cut",
+            "Chorus#2, line 1: the line is wider than the column and is not cut",
+            "Verse 2, line 1: other",
+            "no {tempo}: the tempo is left out",
+        )
+
+        # Act
+        turned = in_source_names(arranged, notes)
+
+        # Assert
+        assert turned == (
+            "Chorus, line 1: the line is wider than the column and is not cut",
+            "Verse 2, line 1: other",
+            "no {tempo}: the tempo is left out",
+        )

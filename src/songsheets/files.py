@@ -723,6 +723,10 @@ def name_problem(name: str) -> str | None:
     return None
 
 
+class AsNameExistsError(AsNameError):
+    """An ``--as`` name that is already a file in the folder."""
+
+
 def _as_name_problem(name: str, suffix: str) -> str | None:
     """Return why ``name`` cannot be an ``--as`` name ending in ``suffix``, or None."""
     if "/" in name or "\\" in name:
@@ -742,7 +746,9 @@ def check_as_name(name: str, *, folder: Path, suffix: str, allow_existing: bool 
     ``allow_existing`` and takes over that judging.
 
     Raises:
-        AsNameError: the name is refused; the message starts ``--as`` and says why.
+        AsNameExistsError: the name exists; the message says so and no more, for the caller to
+            add what it does about it.
+        AsNameError: the name is refused for another reason; the message starts ``--as``.
 
     """
     problem = _as_name_problem(name, suffix)
@@ -750,10 +756,7 @@ def check_as_name(name: str, *, folder: Path, suffix: str, allow_existing: bool 
         raise AsNameError(f"--as {name!r}: {problem}")
     target = folder / name
     if target.exists() and not allow_existing:
-        raise AsNameError(
-            f"--as {name!r}: {name} already exists in {folder.name}; --as never replaces a "
-            "file, even with --overwrite"
-        )
+        raise AsNameExistsError(f"--as {name!r}: {name} already exists in {folder.name}")
     return target
 
 

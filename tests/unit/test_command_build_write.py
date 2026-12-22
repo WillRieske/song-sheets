@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import stat
@@ -1969,15 +1970,17 @@ class TestOut:
         folder = sample_songs / SONG
         (folder / "Dolor - G.docx").write_bytes(b"x")
         (folder / "Dolor - PPT lyrics.docx").write_bytes(b"x")
+        (folder / "Dolor - lyrics.docx").write_bytes(b"x")
 
         # Act
-        status, _ = build(sample_songs, lyrics=True, keys=("A",), out=trial)
+        status, _ = build(sample_songs, lyrics=True, congregation=True, keys=("A",), out=trial)
 
         # Assert
         assert status == 0
         assert sorted(path.name for path in trial.iterdir()) == [
             "Dolor - A.docx",
             "Dolor - PPT lyrics.docx",
+            "Dolor - lyrics.docx",
         ]
 
 
@@ -2057,3 +2060,180 @@ class TestOptionsFromTheCommandLine:
         # Assert
         assert code == 0
         assert [path.name for path in trial.iterdir()] == [f"{SONG} - G (chorus repeated).docx"]
+
+
+class TestOutSpellings:
+    """Tests of the ways ``--out`` can name a folder that is the Songs folder or the source's."""
+
+    def test_the_source_folder_itself_is_refused(self, tmp_path: Path, sample_songs: Path) -> None:
+        """When --out is the folder the source is in, check_out should refuse it.
+
+        Function under test: :func:`songsheets.commands.build.check_out`
+        """
+        # Arrange
+        elsewhere = trial_folder(tmp_path)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"--out .*song's own folder"):
+            build_module.check_out(Request(SONG, out=elsewhere), sample_songs, elsewhere)
+
+    def test_a_dot_names_the_folder_it_stands_for(
+        self, tmp_path: Path, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When --out is ``.``, run_build should print and write the real folder, not an empty name.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        trial = trial_folder(tmp_path)
+        monkeypatch.chdir(trial)
+
+        # Act
+        status, printed = build(sample_songs, keys=("G",), out=Path())
+
+        # Assert
+        assert status == 0
+        assert (trial / KEYED).is_file()
+        assert f"  writing to {trial.resolve()}" in printed
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="extended paths are a Windows feature")
+    def test_an_extended_path_into_the_songs_folder_is_refused(self, sample_songs: Path) -> None:
+        """When --out has the extended-length prefix, run_build should refuse the Songs folder.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Act & Assert
+        with pytest.raises(CommandError, match="Songs folder"):
+            build(sample_songs, keys=("G",), out=Path("\\\\?\\" + str(sample_songs / "Lorem")))
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="short names are a Windows feature")
+    def test_a_short_name_into_the_songs_folder_is_refused(self, sample_songs: Path) -> None:
+        """When --out spells a folder in the Songs folder by its 8.3 short name, run_build refuses.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        import ctypes
+
+        long = sample_songs / "Dolor Sit"
+        buffer = ctypes.create_unicode_buffer(500)
+        size = ctypes.windll.kernel32.GetShortPathNameW(str(long), buffer, 500)  # type: ignore[attr-defined,unused-ignore]
+        if size == 0 or buffer.value.lower() == str(long).lower():
+            pytest.skip("this volume makes no short names")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="Songs folder"):
+            build(sample_songs, keys=("G",), out=Path(buffer.value))
+
+
+class TestAsSheetRecordKeptTrue:
+    """Tests of the record after a replace, and of an --as name in another letter case."""
+
+    def test_a_name_in_another_letter_case_is_judged_by_its_record(
+        self, sample_songs: Path
+    ) -> None:
+        """When --as names a recorded sheet in other letter case, it should be replaced.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+        change_a_chord(sample_songs)
+
+        # Act
+        status, printed = build(
+            sample_songs, keys=("G",), as_name=AS_NAME.swapcase(), overwrite=True
+        )
+
+        # Assert
+        assert status == 0
+        assert any(f"{AS_NAME}: replaced" in line for line in printed)
+        assert [path.name for path in (sample_songs / SONG).glob("Lorem - *.docx")] == [AS_NAME]
+
+    def test_a_sheet_that_became_this_build_is_recorded(
+        self, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When replace_with_backup finds the file is now this build, the record should say so.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",), as_name=AS_NAME)
+        change_a_chord(sample_songs)
+        monkeypatch.setattr(files, "replace_with_backup", lambda *args, **kwargs: None)
+        folder = sample_songs / SONG
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), as_name=AS_NAME, overwrite=True)
+
+        # Assert
+        assert status == 0
+        digest = hashlib.sha256(plan_one(sample_songs, keys=("G",), as_name="x.docx").data)
+        assert record_of(folder)[AS_NAME] == digest.hexdigest()
+
+    def test_a_replaced_file_that_has_a_record_keeps_it_true(self, sample_songs: Path) -> None:
+        """When build replaces a recorded file under its own name, it should record the new bytes.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        target = sample_songs / SONG / KEYED
+        files.record_written(target, target.read_bytes())
+        change_a_chord(sample_songs)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert files.judge_written(target) is files.Written.UNCHANGED
+
+    def test_a_replaced_file_with_no_record_gets_none(self, sample_songs: Path) -> None:
+        """When build replaces a file that has no record, it should make no record.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        change_a_chord(sample_songs)
+
+        # Act
+        status, _ = build(sample_songs, keys=("G",), overwrite=True)
+
+        # Assert
+        assert status == 0
+        assert not (sample_songs / SONG / "_backups" / files.RECORD_NAME).exists()
+
+
+class TestRepeatedChorusNotes:
+    """Tests of the notes a repeated chorus gives, named as the source names its sections."""
+
+    def test_a_note_names_the_source_section_once(self, sample_songs: Path) -> None:
+        """When a chorus line is too wide and printed at each turn, the note should come once.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(
+            sample_songs,
+            "Lorem",
+            "{key: G}",
+            "{x_roadmap: V1-C-V2-C}",
+            "{start_of_verse: Verse 1}",
+            "[G]Lorem",
+            "{end_of_verse}",
+            "{start_of_chorus}",
+            f"[C]{LONG_LINE}",
+            "{end_of_chorus}",
+            "{start_of_verse: Verse 2}",
+            "[G]Amet",
+            "{end_of_verse}",
+        )
+
+        # Act
+        _, printed = build(sample_songs, song="Lorem", keys=("G",), repeat_chorus=True)
+
+        # Assert
+        wide = [line for line in printed if "wider than" in line]
+        assert [line.strip().split(":")[0] for line in wide] == ["Chorus, line 1"]

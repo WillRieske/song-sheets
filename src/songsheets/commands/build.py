@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import enum
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from songsheets import files, profile
@@ -38,6 +38,7 @@ from songsheets.compare import (
     text_rows,
 )
 from songsheets.compose import (
+    Arranged,
     ComposeError,
     FolderChart,
     chart_keys,
@@ -45,6 +46,7 @@ from songsheets.compose import (
     has_chords,
     has_words,
     in_one_key,
+    in_source_names,
     is_layout_note,
     keyed_chart,
     numbers_chart,
@@ -133,14 +135,30 @@ def _same_pitch(first: str, second: str) -> bool:
         return False
 
 
-def check_out(request: Request, songs_root: Path) -> Path | None:
-    """Return the folder ``--out`` names, or None when it was not given.
+def _is_in(candidate: Path, folder: Path, resolved: Path) -> bool:
+    """Whether ``candidate`` is ``folder`` or inside it, by resolved path or by the disk."""
+    if candidate == resolved or candidate.is_relative_to(resolved):
+        return True
+    for place in (candidate, *candidate.parents):
+        try:
+            if place.samefile(folder):
+                return True
+        except OSError:
+            continue  # a parent that cannot be opened cannot be the Songs folder
+    return False
 
-    The test is made on resolved paths, so a relative path, another letter case and a junction
-    cannot lead into the Songs folder.
+
+def check_out(request: Request, songs_root: Path, source_folder: Path) -> Path | None:
+    """Return the resolved folder ``--out`` names, or None when it was not given.
+
+    The test is made on resolved paths and, for the folder and each of its parents, on the
+    disk itself (``samefile``), so a relative path, another letter case, a junction, a short
+    name or an extended path cannot lead into the Songs folder. The song's own folder is
+    refused too.
 
     Raises:
-        CommandError: the folder is not an existing folder, or is the Songs folder or inside it.
+        CommandError: the folder is not an existing folder, is the Songs folder or inside it,
+            or is the song's own folder.
 
     """
     if request.out is None:
@@ -149,14 +167,18 @@ def check_out(request: Request, songs_root: Path) -> Path | None:
         out = request.out.resolve()
         root = songs_root.resolve()
         exists = out.is_dir()
+        inside = exists and _is_in(out, songs_root, root)
+        own = exists and out.samefile(source_folder)
     except OSError as error:
         raise CommandError(f"--out {request.out}: cannot be read: {why(error)}") from error
     if not exists:
         raise CommandError(f"--out {request.out}: give an existing folder")
-    if out == root or out.is_relative_to(root):
+    if inside:
         raise CommandError(
             f"--out {request.out}: the Songs folder, or a folder in it; give a folder elsewhere"
         )
+    if own:
+        raise CommandError(f"--out {request.out}: the song's own folder; give another folder")
     return out
 
 
@@ -286,6 +308,7 @@ class Arrangement:
     skip: tuple[str, ...]
     notes: tuple[str, ...]
     changes: tuple[str, ...]
+    arranged: Arranged | None = None
 
 
 def arrange(found: Found, request: Request) -> Arrangement:
@@ -302,6 +325,7 @@ def arrange(found: Found, request: Request) -> Arrangement:
     song, skip = found.song, request.skip
     notes: list[str] = []
     changes: list[str] = []
+    repeated: Arranged | None = None
     if request.no_key_change:
         try:
             song = in_one_key(song)
@@ -319,8 +343,8 @@ def arrange(found: Found, request: Request) -> Arrangement:
             notes.extend(arranged.notes)
             if doubled is not None and doubled not in notes:
                 notes.append(doubled)
-            song, skip = arranged.song, ()
-    return Arrangement(song, skip, tuple(notes), tuple(changes))
+            song, skip, repeated = arranged.song, (), arranged
+    return Arrangement(song, skip, tuple(notes), tuple(changes), repeated)
 
 
 def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) -> list[Planned]:
@@ -361,14 +385,23 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
                 built = congregation_lyrics(found.song, skip=request.skip, folder_charts=charts)
         except ComposeError as error:
             raise CommandError(f"{kind.value}: {error}") from error
-        notes = (*(arranged.notes if kind.is_chart else ()), *built.notes)
+        built_notes = built.notes
+        if kind.is_chart and arranged.arranged is not None:
+            built_notes = in_source_names(arranged.arranged, built_notes)
+        notes = (*(arranged.notes if kind.is_chart else ()), *built_notes)
         if request.as_name is not None:
             try:
                 target = files.check_as_name(
                     request.as_name, folder=where, suffix=".docx", allow_existing=request.overwrite
                 )
+            except files.AsNameExistsError as error:
+                raise CommandError(
+                    f"{error}; --overwrite replaces it if sheets build --as wrote it and "
+                    "nobody has edited it since"
+                ) from error
             except files.AsNameError as error:
                 raise CommandError(str(error)) from error
+            target = _name_on_disk(target)
             if _unreadable(request.as_name):
                 notes = (*notes, _UNREADABLE_NAME)
         else:
@@ -385,23 +418,43 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
             target = where / name
             if older and not kind.is_chart:
                 try:
-                    target = lyrics_target(
-                        where,
-                        start,
-                        kind,
-                        arrangement=found.song.arrangement,
-                        skip=request.skip,
-                        older=True,
+                    target = (
+                        where
+                        / lyrics_target(
+                            folder,
+                            start,
+                            kind,
+                            arrangement=found.song.arrangement,
+                            skip=request.skip,
+                            older=True,
+                        ).name
                     )
                 except OSError as error:
                     reason = why(error)
-                    raise CommandError(f"{where}: the folder cannot be listed: {reason}") from error
+                    raise CommandError(
+                        f"{folder}: the folder cannot be listed: {reason}"
+                    ) from error
         data = to_bytes(built.document)
         document = from_bytes(data, str(target), tab_text=" ")
         planned.append(
             Planned(kind, target, data, document, notes, as_sheet=request.as_name is not None)
         )
     return planned
+
+
+def _name_on_disk(target: Path) -> Path:
+    """Return ``target`` spelled as the file is on disk (Windows ignores letter case).
+
+    The record is kept by that spelling, so a sheet asked for in another letter case is
+    judged by its record.
+    """
+    try:
+        for entry in target.parent.iterdir():
+            if entry.name.casefold() == target.name.casefold() and entry.is_file():
+                return entry
+    except OSError:
+        pass  # the folder is read again, and any failure reported, when the target is judged
+    return target
 
 
 def _unreadable(name: str) -> bool:
@@ -700,6 +753,24 @@ def _layout(planned: Planned) -> list[str]:
     return ["    check the layout:", *found] if found else []
 
 
+def _keeps_a_record(judged: Judged) -> bool:
+    """Whether the sheet just dealt with is to be recorded as the tool's.
+
+    An ``--as`` sheet always is (unless it was left alone). A sheet under its own name is only
+    when it was replaced and the record already names it, so that record stays true.
+    """
+    if judged.state is State.SAME:
+        return False
+    if judged.planned.as_sheet:
+        return True
+    if judged.state is not State.DIFFERENT:
+        return False
+    try:
+        return files.judge_written(judged.planned.target) is not files.Written.NEVER
+    except OSError:
+        return False
+
+
 def _record(judged: Judged, echo: Callable[[str], None]) -> None:
     """Record an ``--as`` sheet as written by the tool; a record that fails is only reported."""
     planned = judged.planned
@@ -759,8 +830,10 @@ def run_build(
 
     """
     check_options(request)
-    out = check_out(request, songs_root)
     found = find(request, songs_root)
+    out = check_out(request, songs_root, found.source.parent)
+    if out is not None:
+        request = replace(request, out=out)
     if not request.kinds:
         for line in listing(found):
             echo(line)
@@ -807,7 +880,7 @@ def run_build(
         if wrote:
             written.append(item.planned.target.name)
         echo(line)
-        if item.planned.as_sheet and item.state is not State.SAME:
+        if _keeps_a_record(item):
             _record(item, echo)  # written, replaced, or found to have become this build
         for note in (*_notes(item.planned), *_layout(item.planned)):
             echo(note)

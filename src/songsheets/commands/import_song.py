@@ -247,6 +247,8 @@ def _place_of(request: Request, songs_root: Path) -> Place:
         )
     try:
         target = files.check_as_name(request.as_name, folder=folder, suffix=_SOURCE_SUFFIX)
+    except files.AsNameExistsError as error:
+        raise CommandError(f"{error}; import never replaces a source or file") from error
     except files.AsNameError as error:
         raise CommandError(str(error)) from error
     return Place(folder, target, entry)

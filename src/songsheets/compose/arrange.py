@@ -16,6 +16,7 @@ from songsheets.compose.sections import (
     dropped_notes,
     groups,
     removed_groups,
+    section_names,
     sections,
     skipped_sections,
 )
@@ -29,6 +30,8 @@ class Arranged:
 
     song: Song
     notes: tuple[str, ...]
+    printed_names: tuple[str, ...] = ()
+    """Each section of ``song``, in order, as the source names it (``Chorus#2`` for a copy)."""
 
 
 def _moved(name: str, first: str, current: str, where: str) -> str:
@@ -169,7 +172,9 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
     printed, resolver_notes = _walk(song, skipped)
     found_sections = sections(song)
     group_of = groups(song)
+    names = section_names(song)
     attached: dict[int | None, list[Section | Line]] = {}
+    source_name: dict[int, str] = {}  # id of an attached Section object -> its source name
     home: dict[int, int | None] = {index: index for index in printed}
     last: int | None = None
     position = 0
@@ -187,14 +192,44 @@ def with_repeated_chorus(song: Song, skip: tuple[str, ...] = ()) -> Arranged:
         ):
             key = None if last is None else home[last]
             attached.setdefault(key, []).append(item)
+            source_name[id(item)] = names[index]
             home[index] = key
             last = index
     body: list[Section | Line] = list(attached.get(None, []))
+    printed_names = [source_name[id(item)] for item in body if isinstance(item, Section)]
     placed: set[int] = set()
     for index in printed:
         body.append(found_sections[index])
+        printed_names.append(names[index])
         if index not in placed:
             placed.add(index)
-            body.extend(attached.get(index, []))
+            extra = attached.get(index, [])
+            body.extend(extra)
+            printed_names.extend(source_name[id(x)] for x in extra if isinstance(x, Section))
     arranged = replace(song, body=tuple(body), roadmap=kept_roadmap(song, skipped))
-    return Arranged(arranged, (*dropped_notes(song, skipped), *resolver_notes))
+    return Arranged(
+        arranged, (*dropped_notes(song, skipped), *resolver_notes), tuple(printed_names)
+    )
+
+
+def in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, ...]:
+    """Return ``notes`` of a build of ``arranged.song`` with section names as the source has them.
+
+    A note that starts ``<section>, `` names the section as the arranged song counts it
+    (``Chorus#2`` for the chorus printed a second time); it is turned back to the source's name,
+    and a note that is then the same as one before it is dropped, so a chorus printed four
+    times warns once. Notes that name no section are kept as they are.
+    """
+    try:
+        built = section_names(arranged.song)
+    except ComposeError:
+        return notes
+    turned: list[str] = []
+    for note in notes:
+        for name, source in zip(built, arranged.printed_names, strict=False):
+            if note.startswith(f"{name}, "):
+                note = f"{source}, {note[len(name) + 2 :]}"
+                break
+        if note not in turned:
+            turned.append(note)
+    return tuple(turned)

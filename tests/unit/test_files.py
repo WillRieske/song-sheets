@@ -2090,7 +2090,8 @@ class TestCheckAsName:
             check_as_name(name, folder=tmp_path, suffix=".docx")
 
         # Assert
-        assert "even with --overwrite" in str(caught.value)
+        assert str(caught.value) == (f"--as {name!r}: {name} already exists in {tmp_path.name}")
+        assert "even with --overwrite" not in str(caught.value)
         assert existing.read_bytes() == b"lorem ipsum"
 
 

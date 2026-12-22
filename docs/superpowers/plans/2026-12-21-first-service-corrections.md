@@ -4,12 +4,12 @@
 
 **Goal:** Fix what the first real Sunday showed in `sheets import`, `build`, `service` and
 `meta`: chords land on syllables, more of a chart is read, and one service can play a song in one
-key or print its chorus after every verse.
+key or print its chorus each time the road map comes to it.
 
 **Architecture:** Import gains one pure module, `importers/syllables.py`, that says where a chord
 may stand in a word, and one, `importers/key_cues.py`, that reads a key-change cue; the rest are
-corrections in the reader. Build gains one pure module, `compose/arrange.py`, whose two functions
-turn a `Song` into the `Song` to build. Commands and the service grammar only pass options through.
+corrections in the reader. Build gains one pure module, `compose/arrange.py`, whose functions
+turn a `Song` into the `Song` to build (the join of a verse split by a key change is in `compose/join.py`). Commands and the service grammar only pass options through.
 
 **Tech Stack:** Python 3.12 (standard library only at run time), uv, pytest (xdist, testmon,
 hypothesis), ruff, mypy strict, import-linter; LibreOffice and Ghostscript for the rendered tests.
@@ -850,7 +850,7 @@ def test_an_as_sheet_the_tool_wrote_can_be_rebuilt(self, tmp_path: Path) -> None
 - [x] **Step 4: Run the five files; expect PASS.**
 - [x] **Step 5: Commit** `feat: sheets build --no-key-change, --repeat-chorus and --out`
 
-> **As built (`b1a293e`):** diverged — `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review.
+> **As built (`b1a293e`):** diverged — `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; `_name_on_disk` and a Windows name fold find a file under the name the disk gives it, `_keeps_a_record` maps names to it, and `check_out` walks the parents of `--out` with `samefile`; reason: per-task review, and a record keyed by the on-disk name, with junctions and short names leading into the Songs folder.
 
 ---
 
@@ -902,7 +902,7 @@ def test_no_key_change_takes_no_value(self) -> None:
 - [x] **Step 4: Run the five files; expect PASS.**
 - [x] **Step 5: Commit** `feat: service lines take no-key-change, repeat-chorus and not-in-lyrics`
 
-> **As built (`74e838e`):** diverged — the hint about `no-key-change` for one key given twice is added only when both names are spelled the same.
+> **As built (`74e838e`):** diverged — the hint about `no-key-change` for one key given twice was added only when both names are spelled the same, and is now given for two spellings of one key as well (`F#,Gb`); reason: a second spelling of one key was thought not to need the hint; the branch review showed it does, and it is given now for both.
 
 ---
 
@@ -1029,7 +1029,7 @@ Done before Task 12. Added on 2026-12-21, after Task 9's try on the real service
 
 - Produces: `sections.rest_of(song: Song) -> tuple[int | None, ...]`: for each section, the position
   of the section it is the rest of, or None (a third part gives the first part's position);
-  `arrange.joined_sections(song: Song) -> Song`: each such part's lines moved into its first
+  `join.joined_sections(song: Song) -> Song` (in `compose/join.py`): each such part's lines moved into its first
   section. `in_one_key` returns a joined song. `sections.groups` gives a part its first section's
   group, and `skipped_sections` adds the parts of every section it skips.
 
@@ -1107,7 +1107,7 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
   `2026-12-21-first-service-corrections.md` `` (the date it is finished).
 - [x] **Step 4: Commit** `docs: the corrections after the first real service`
 
-> **As built (`ede4780`):** diverged — the chord after a corrected one may shift by up to half a point, so the rendered test allows 0.8 pt there and nowhere else; the documents also cover section S8 and the small points fixed after Task 13 (`7c98aae`); reason: measured on the rendered chart, and per-task review.
+> **As built (`ede4780`):** diverged — the chord after a corrected one may shift (measured 0.46 to 0.56 pt), so the rendered test allows 0.6 pt for the one mark after a corrected chord and nowhere else; the documents also cover section S8 and the small points fixed after Task 13 (`7c98aae`); reason: measured on the rendered chart, and per-task review.
 
 ---
 
@@ -1154,12 +1154,12 @@ def test_the_rest_of_a_verse_is_joined_on_the_lyrics_sheet(self) -> None:
 | 5 | `fe70ac5` | the title with more punctuation wins, then the one with fewer capital small words; one candidate line only is authors; a text file may head its title with `#` and set its authors above the CCLI line; a CCLI line in the header no longer ends the body; reason: the real folders and charts (controller rulings). |
 | 6 | `b9da29d` | every kind of section takes its nth written copy at its nth turn, and a copy with no turn is kept unless identical to a printed one; reason: a real chart writes each verse out twice, and a written section must not be lost (controller ruling). |
 | 7 | `7b0b3c8` | the doubled-token note is about the chorus only, says how many times running, and in how many places; one test outside the named files (`test_command_service_build.py`) sets the new note aside and asserts it; reason: per-task review (controller ruling). |
-| 8 | `b1a293e` | `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; reason: per-task review. |
-| 9 | `74e838e` | the hint about `no-key-change` for one key given twice is added only when both names are spelled the same. |
+| 8 | `b1a293e` | `Arranged.printed_names` and `in_source_names` turn notes on a repeated chorus back to source names; `files.AsNameExistsError` lets `build` and `import` word their own refusal; a replaced file that has a record is recorded again; `_name_on_disk` and a Windows name fold find a file under the name the disk gives it, `_keeps_a_record` maps names to it, and `check_out` walks the parents of `--out` with `samefile`; reason: per-task review, and a record keyed by the on-disk name, with junctions and short names leading into the Songs folder. |
+| 9 | `74e838e` | the hint about `no-key-change` for one key given twice was added only when both names are spelled the same, and is now given for two spellings of one key as well (`F#,Gb`); reason: a second spelling of one key was thought not to need the hint; the branch review showed it does, and it is given now for both. |
 | 10 | `041e5ba` | a hymnal line is matched anywhere outside a section, not only before the first one, and a new line still goes in the header; reason: `song_number` reads them all, so a second line would have been refused later (controller ruling). |
 | 11 | `1e0eaba` | `Quiet.close` does nothing, and both streams are finished even when the first raises; reason: per-task review. |
 | 13 | `c966d81` | parts are joined only when of one kind, labeled, and both with words, and each join is noted; `one_key_for_chart` gives `build` and `service` the joined song with its skip names; a chord line whose only words are a repeat count prints nothing on lyrics sheets; reason: per-task review and the real service (controller rulings). |
-| 12 | `ede4780` | the chord after a corrected one may shift by up to half a point, so the rendered test allows 0.8 pt there and nowhere else; the documents also cover section S8 and the small points fixed after Task 13 (`7c98aae`); reason: measured on the rendered chart, and per-task review. |
+| 12 | `ede4780` | the chord after a corrected one may shift (measured 0.46 to 0.56 pt), so the rendered test allows 0.6 pt for the one mark after a corrected chord and nowhere else; the documents also cover section S8 and the small points fixed after Task 13 (`7c98aae`); reason: measured on the rendered chart, and per-task review. |
 
 ## Resume State
 

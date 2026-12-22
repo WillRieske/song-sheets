@@ -74,8 +74,12 @@ The run stops at the first of these that fails, prints its message to standard e
    with no key once empty parts are dropped (`--key: give a key`; `--key G,` is `G`, and
    `--skip` drops empty parts the same way); `--key`
    with three or more keys (`--key G,A,B: give one key, or two for a song that changes
-   key`); `--as` with more than one sheet asked for, or with none (`--as: names one sheet;
-   ask for exactly one`). `--overwrite` together with `--as` is allowed (see `--as` below).
+   key`); the same key twice, under any two spellings of one key (`--key G,G`, `--key F#,Gb`;
+   the message gives the fix, `--key G --no-key-change`); `--no-key-change` with two keys;
+   `--out`, `--no-key-change` and `--repeat-chorus` with no sheet asked for, and
+   `--repeat-chorus` with no chart asked for (it changes charts only); `--as` with more than
+   one sheet asked for, or with none (`--as: names one sheet; ask for exactly one`).
+   `--overwrite` together with `--as` is allowed (see `--as` below).
 2. `profile.songs_root()` (`ValueError`: the variable not set, not a full path, not a
    folder). No second reader is added.
 3. `service.songs.find_song_folder(root, song)` and `song_source(folder, arrangement)`
@@ -83,11 +87,14 @@ The run stops at the first of these that fails, prints its message to standard e
    "no song source; import one first", an arrangement not found with the arrangements
    found listed, a `.cho` that cannot be read while looking).
 4. `chordpro.read_file(source)` (`ChordProError`, `OSError`), the message naming the file.
+   Then the `--out` check (an existing folder, not the Songs folder or inside it, not the
+   song's own folder), so a bad `--out` stops the run before the listing or any build.
 5. With no sheet flag: the listing below, status 0.
 6. Building every sheet (`ComposeError`), then the `--as` name (`files.AsNameError`), then
    judging (section 2), then writing (section 3).
 
 `--overwrite` with no sheet flag is harmless: the listing is printed and nothing is written.
+`--out`, `--no-key-change` and `--repeat-chorus` with no sheet flag are refused, not ignored.
 
 ### The options
 
@@ -125,19 +132,23 @@ The run stops at the first of these that fails, prints its message to standard e
   the usual target is never read, so `--as` works beside a chart that cannot be compared
   (section 2). Every refusal names the option. Since 2026-12-21 a name that exists is not
   refused when `--overwrite` is given and the file is one `build --as` wrote earlier and nobody
-  has edited since: `build --as` records each file it writes in `_backups/written.json`, and
-  such a file is judged, backed up and replaced like any sheet. A file edited since, or not
+  has edited since: `build --as` records each file it writes in `_backups/written.json` (and a file that is the
+  build byte for byte but has no matching entry, after a record that failed to save, on the next
+  run), and such a file is judged, backed up and replaced like any sheet. A file edited since, or not
   written by the tool, is refused, and the message says which. Without `--overwrite` a name
   that exists is refused as before.
 - **`--no-key-change`** builds the charts from the song written in its first key throughout:
   no later `{key}`, no cue, one column. It is refused with two keys and on a source with no key
-  change, whatever sheets are asked for. Lyrics sheets are the same with it as without.
+  change, whatever sheets are asked for, and when none is asked for. Lyrics sheets are the same
+  with it as without.
 - **`--repeat-chorus`** prints a section of the chorus kind each time the road map comes to it
-  and every other section once, in the charts only. It is refused on a source with no road map,
-  or that changes key unless `--no-key-change` is given too.
+  and every other section once, in the charts only. It is refused when no chart is asked for
+  (no sheet, or lyrics sheets alone), on a source with no road map, or that changes key unless
+  `--no-key-change` is given too.
 - **`--out <folder>`** writes the sheets in that existing folder, outside the Songs folder,
   instead of beside the source, for a trial. It is refused when it cannot be read, is not an
-  existing folder, is the Songs folder or inside it, or is the song's own folder.
+  existing folder, is the Songs folder or inside it, or is the song's own folder, and when no
+  sheet is asked for.
 - **`--overwrite`** replaces a target that differs from the new build, after a dated backup
   (section 3).
 
@@ -342,9 +353,13 @@ A failure during the writes (a lock that appeared, a file changed since judging,
 Windows refused: `FileSafetyError` or `OSError`) stops the run there. The message names the
 sheets already written and those not written; status 1.
 
-`build` does not record what it writes in `_backups/written.json`: that record is for
-combined files, whose hand edits `--discard-edits` guards (parent 7.2). A single sheet's hand
-edit is seen by the comparison, and `--overwrite` is the user's answer to it (decision D25).
+`build` records in `_backups/written.json` each `--as` sheet it writes, and also one that is
+already the build byte for byte (decision B6). A sheet under its own name is recorded when it is
+written or replaced and the record already names it (a deleted sheet built again included); the
+entry is then kept under the name the file has after the write, as the platform compares names,
+so the record stays true. Otherwise the record is for combined files, whose hand edits
+`--discard-edits` guards (parent 7.2). A single sheet's hand edit is seen by the
+comparison, and `--overwrite` is the user's answer to it (decision D25).
 
 ## 4. The format check
 
@@ -465,7 +480,7 @@ change; a test pins that the new fixture passes `sheets check`.
 | B3 | Tell an old congregation sheet named `- lyrics.docx` from a slide sheet by its content before comparing it (parent decision D7)? | No; compare it by its lines like any lyrics sheet, detail capped at 12 lines | Probe of 2026-12-20 over the real Songs folder: of 13 sheets named `(congregation sheet)`, 1 has repeat markers and 4 have no bold chorus; most slide sheets (`PPT lyrics`, `- lyrics`) have no repeat marker, long blocks appear in both kinds, and line spacing (1.0, 1.08, 1.15) and body size (11 to 24 pt) are mixed in both. Since 2026-12-10 a new congregation sheet has no bold chorus either. No content rule separates them, and a wrong guess would hide a real difference. The old file is never written over without `--overwrite`, whatever its kind. The importer keeps its own guess (section 5), since it only names a kind in its report. Narrowed by B13: in a folder with a `PPT lyrics` sheet the name settles the kind, so this applies only to folders without one. Narrowed again on 2026-12-21: `sheets import` gives the importer the kind where the name settles it (`ImportOptions.sheet_kind`; 2026-12-21 spec, section 2) |
 | B4 | Does one stopped sheet stop the whole run? | Yes: all targets are judged first; any different or blocked one means nothing is written | As `sheets service`: a run is all or nothing, and running it again finishes it |
 | B5 | `--large-print` before large print exists | Refused with a message; nothing written | A chart scaled up is not a large print chart (rules 3A item 10: laid out again at 14 pt); writing a wrong one is worse than none |
-| B6 | Record built sheets in `written.json`? | Only the files `build --as` writes (changed 2026-12-21, corrections spec decision S7) | Parent 7.2 keeps that record for combined files; a sheet under its usual name has `--overwrite`, which compares and backs up, so recording it would add a `_backups` folder to every song folder. An `--as` name has no such comparison with a usual file, so the record is what lets `--as --overwrite` tell a file the tool wrote and nobody edited from any other |
+| B6 | Record built sheets in `written.json`? | `--as` files, and a sheet under its own name that the record already names (changed 2026-12-21, corrections spec decision S7) | Parent 7.2 keeps that record for combined files; a sheet under its usual name has `--overwrite`, which compares and backs up, so recording it would add a `_backups` folder to every song folder; a sheet that already had an entry stays recorded, under its on-disk name. An `--as` name has no such comparison with a usual file, so the record is what lets `--as --overwrite` tell a file the tool wrote and nobody edited from any other |
 | B7 | Name start for an arrangement in a version subfolder with no sheets | The parent song folder's name start | The subfolder's name (`Karen version`) is not the song's name |
 | B8 | Print page counts? | No | `sheets check` gives them and the `song-chart` skill runs it after a build; a build with no existing file draws nothing, so a page count would add a render to every build |
 | B9 | Where the shared drawing helper lives | `Drawn`, `draw_file` and the private `_Drawings` move together from `commands/check.py` to `songsheets/commands/drawings.py`, the class public as `Drawings`. `commands/check.py` imports them; tests that patch `draw_file` patch it where it is looked up, and the plan moves those patches | The comparison plan's "For sibling plans" allows this when a second command needs the class; `_Drawings.draw` calls `draw_file` in the same module, so they move together |
@@ -555,8 +570,10 @@ Unit tests (no LibreOffice) cover, with Lorem Ipsum sources in a temporary Songs
   existing target that is not a Word file (written; the target never read).
 - **The listing:** a full source; a words-only source; a chords-only source; a source with
   two `{key}`; a source with `{key: Bm}` (`cannot be built`).
-- **Option checks:** `--large-print`, `--key G,A,B`, `--as` with two sheets and with none,
-  each before the Songs folder is read. `--as` with `--overwrite` is allowed: it is judged later, by
+- **Option checks:** `--large-print`, `--key G,A,B`, the same key twice (`G,G`, `F#,Gb`),
+  `--no-key-change` with two keys, `--out`, `--no-key-change` and `--repeat-chorus` with no
+  sheet asked for, `--repeat-chorus` with lyrics sheets only, `--as` with two sheets and with
+  none, each before the Songs folder is read. `--as` with `--overwrite` is allowed: it is judged later, by
   the record of what `build --as` wrote (section 1).
 - **`folder_charts`:** built from the folder's charts, newest first; a chart that cannot be
   imported prints its note and the build goes on.

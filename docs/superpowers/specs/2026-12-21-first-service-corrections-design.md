@@ -209,7 +209,8 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
   `Verse`, as today: beside labels it is more often the rest of a chorus.
 - **Credits.** Today the body ends at the last CCLI line. It now ends at the first CCLI line that
   has no chord line or label after it. The credits' CCLI lines are read together: the first song
-  number and the first copyright found are used. When no authors were read and exactly one other
+  number and the first copyright found are used; a later credits line that names a second song
+  number, copyright or authors is noted as not kept. When no authors were read and exactly one other
   line stands there that does not speak of use or permission, hold license text or hold six digits
   running, it becomes `{composer}` with a note; otherwise each is noted as not placed. In a text
   file, a block of one line straight above the credits is the authors in the same way. When the
@@ -234,7 +235,8 @@ distance cue gives everything the source needs. A numbers chart with no cue is u
 ## 5. Build and service: two chart options
 
 Both options are a change to the song before it is built: a function that takes a `Song` and
-gives a new `Song`. They live in a new module, `compose/arrange.py`, so large print will get them for nothing.
+gives a new `Song`. They live in a new module, `compose/arrange.py` (the join of section S8 is in
+`compose/join.py`), so large print will get them for nothing.
 `--repeat-chorus` also takes the skip names, which refer to the source as written: it gives back
 the arranged song, with the skipped sections and their tokens gone, and the notes on what was
 dropped, worded as today; the builder is then given no skip. File names use the skip as asked, and
@@ -248,14 +250,15 @@ notes for its road map.
 - Every section, and every line outside the sections, after a later `{key}` is rewritten into the song's first key by its numbers (as
   `chords.transpose` does), its chords, chord-only lines, lead-ins and chords in comments alike,
   and the later `{key}` is dropped. So no cue is printed and there is no second column.
-- It is refused with two keys (`--no-key-change: give one key`) and on a source with no key
-  change (`the song source has no key change`).
+- It is refused with two keys (`--no-key-change: give one key`), on a source with no key
+  change (`the song source has no key change`), and when no sheet is asked for.
 - With `--numbers` it leaves the cue out. It is refused whatever the sheets when the source has
   no key change; a lyrics sheet is the same with it as without.
 - The file name's note is `no key change`, after the arrangement and before the skipped sections:
   `Lorem - A (no key change, no verse 2).docx`. Lyrics sheets do not carry it.
 - `build --key A,A` is refused, as `key A,A` already is on a service line, with a message that
-  names this option. So is the service line's message.
+  names this option. So is the service line's message, and both give it for two spellings of one
+  key (`F#,Gb`).
 
 ### A key change in the middle of a verse (decision S8)
 
@@ -272,7 +275,7 @@ The source writes the rest of the verse as a second section with the same label 
 ```
 
 A section is **the rest of the section before it** when it comes straight after it with nothing but a
-`{key}` between them, is of the same kind and has the same label (not none), changes the key, both hold
+`{key}` between them, is of the same kind and has the same label (not none: a label that is only the kind's default, `Verse` on a verse or `Chorus` on a chorus, counts as none, so such parts are never joined), changes the key, both hold
 words, and has no line of words in common with it or with an earlier part of the
 same verse. An interlude of chords alone played again in the new key is therefore never joined.
 (A last chorus written again in a new key with a changed line shares its other lines, so it is not
@@ -312,7 +315,7 @@ first time only.
   names, unless it is the same, chords included, as a copy that is printed. "That same chorus" in
   the rule above means the same chords too. So nothing written is lost, and a source whose chorus is already
   written out after each verse gives the same chart as before.
-- Refused: a source with no road map; a road map token that names no section (except `I`, `E`,
+- Refused: no chart asked for (no sheet, or lyrics sheets alone); a source with no road map; a road map token that names no section (except `I`, `E`,
   `O`); a source that changes key, unless `no-key-change` is given too, since the key a repeated
   chorus belongs in would be a guess.
 - Only charts change. Lyrics sheets already follow the road map. The file name's note is
@@ -339,7 +342,8 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
   of the combined lyrics file. The chords file still prints it. With `lyrics-heading` it is an
   error, and so it is on an `item` with no reading.
 - **Rebuilding an `--as` sheet** (decision S7). `build --as` records the file it wrote in
-  `_backups/written.json`, as `service` does for combined files. `--as <name> --overwrite` is then
+  `_backups/written.json`, as `service` does for combined files; so does an `--as` file that is
+  already the build byte for byte. `--as <name> --overwrite` is then
   allowed for a name that exists when the file still holds what the tool wrote there; it is
   judged, backed up and replaced like any sheet. A file edited since, or not written by the tool,
   is refused, and the message says which. `check_as_name` is shared with `import`, so `build` words
@@ -355,7 +359,7 @@ On a `chart:` line (a pasted chart) either option is an error naming the line.
 - **`sheets meta --hymnal "TWC 77"`** sets the `{meta: hymnal TWC 77}` line: changes the line of
   that hymnal, or adds one after the other header lines, keeping other hymnals' lines. The code is
   checked by `check_code` and the number is digits only. Two lines for one hymnal are refused, as
-  `song_number` refuses them. `chordpro.set_header` sets only three fields today and gains this one. Arrangement files that hold a line for
+  `song_number` refuses them. `chordpro.set_header` is left as it is (it sets the three header fields); the hymnal line is set by a separate `chordpro.set_hymnal`. Arrangement files that hold a line for
   that hymnal get the same change.
 - **A public domain song** (its copyright text is a public domain credit, the words rule 6.6 of `check`
   accepts, without the sign the source leaves off) no longer gets the note that it has no `{meta: ccli}`.
@@ -422,9 +426,11 @@ The README's command table and the service options change with them.
   Building the 2027-01-03 service with the new options (2026-12-21) showed that without it one of the
   two songs that began this work still needed its second file: its own source has this shape, and the
   lyrics sheets refused it. The source format needs no change.
-- **S7. Only `--as` files are recorded.** Sheets under their usual names already have
+- **S7. `--as` files, and own-name sheets the record already names, are recorded.** Sheets under their usual names already have
   `--overwrite`, which compares and backs up; recording them would add a `_backups` folder to
-  every song folder.
+  every song folder. A sheet under its own name is recorded when it is written or
+  replaced and the record already names it (a deleted sheet built again included), under the name
+  the file has on disk, so that record stays true.
 
 ## 10. Test cases
 
@@ -460,7 +466,7 @@ All on Lorem Ipsum. Unit tests for each rule and each refusal above, and these i
 | `--repeat-chorus` with `skip` | The skipped verse gone, and its chorus printed at each remaining turn |
 | A cue with `[Bb]` in a section, keyed and numbers | Chords typeset, no brackets |
 | `--as X --overwrite`: as written; edited since; never written by the tool | Replaced after a backup; refused; refused |
-| `--out` in the Songs folder; not there; the song's own folder; elsewhere | Refused; refused; refused; written, song folder untouched |
+| `--out` in the Songs folder; not there; the song's own folder; elsewhere; with no sheet asked for | Refused; refused; refused; written, song folder untouched; refused |
 | Output closed after one line | Every file still written, usual exit status |
 
 **Against the local installation** (read-only on the user's files, results never committed): the

@@ -429,7 +429,7 @@ belong to this section:
 - A chord moves to the nearest syllable start when it stands where none can start, and a bar
   goes with its chord (that spec's section 1). A chart the toolkit built comes back with those
   four chords of the Lorem sample moved. The chord after a corrected one on the same line can shift
-  by up to about half a point (under 0.8 pt), since the build spaces it from the one before; every
+  by up to about half a point (under 0.6 pt), since the build spaces it from the one before; every
   other chord is where it was.
 - A key-change cue that gives a distance is read, on keyed and numbers charts (section 2).
 - Authors beside the tempo, starred road map tokens and labels, numbered verse lines, trailing
@@ -585,8 +585,9 @@ test):
 **Drawn by LibreOffice** (`tests/integration/test_command_import_rendered.py`):
 
 - The Lorem keyed, numbers and key-change charts built by the toolkit, each imported with
-  `sheets import` in a Lorem Songs folder: the round trip prints a largest move of 0.00 pt
-  and lists no chord (parent 12.3).
+  `sheets import` in a Lorem Songs folder: the keyed and numbers charts come back with the four
+  corrected chords moved and listed (the chord after one on its line within 0.6 pt); the
+  key-change chart prints a largest move of 0.00 pt and lists no chord (parent 12.3).
 - A toolkit-built chart with one chord moved right by one 12 pt space (3.34 pt): the
   round trip lists that chord with its move and no other.
 - The two hand-made samples (`lorem-sample-numbers.docx`, `lorem-sample-keyed.docx`, copied
@@ -599,7 +600,7 @@ test):
   Measured on 2026-12-21, as LibreOffice draws them: the numbers sample's largest move is
   1.65 pt, with 39 chords more than 0.8 pt from the sample; the keyed sample's is 1.43 pt,
   with 25; neither shows a changed line. The toolkit-built keyed and numbers charts
-  come back with the four corrected chords moved (the chord after one on its line within 0.8 pt)
+  come back with the four corrected chords moved (the chord after one on its line within 0.6 pt)
   and the rest at 0.00 pt; the key change chart comes back at 0.00 pt.
 - A `.doc` made from the Lorem keyed sample with `render.convert`: imported, the `.doc`'s
   bytes and its folder's listing unchanged apart from the new `.cho`.

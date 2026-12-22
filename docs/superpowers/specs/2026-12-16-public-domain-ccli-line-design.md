@@ -1,6 +1,6 @@
 # Public domain songs print no license number: design spec
 
-**Status:** approved (option B, chosen by the user on 2026-12-16)
+**Status:** implemented 2026-12-22 (option B, chosen by the user on 2026-12-16)
 
 **Amends:** the main design spec (`2026-11-21-song-sheet-tooling-design.md`): section 4.1's
 CCLI line row, section 9 (decision D29 and review table row 27), section 12's test row for a

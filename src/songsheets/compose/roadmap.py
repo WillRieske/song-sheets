@@ -286,21 +286,22 @@ def kept_roadmap(song: Song, skipped: frozenset[int]) -> str | None:
 
 
 def doubled_note(song: Song, skipped: frozenset[int]) -> str | None:
-    """Return a note when skipping leaves a token twice running that the source does not.
+    """Return a note when skipping leaves a chorus token twice running that the source does not.
 
     The road map is read by what is sung: ``CC`` is two ``C``, and ``CC*`` is ``C`` then
-    ``C*``. Two neighbors in the kept road map that were not neighbors in the source's make the
-    note, which names the skipped sections between them and the kept road map as printed.
-    None when the source has no road map, or when no such repeat appears. Only the first is
-    noted.
+    ``C*``. A run of one chorus token in the kept road map is new when two of its neighbors
+    were not neighbors in the source's. The note names the skipped sections before the first
+    such run, how many times the token runs, how many places there are when more than one, and
+    the kept road map as printed. None when the source has no road map or no such run appears.
     """
     if song.roadmap is None:
         return None
     removed = removed_groups(song, skipped)
     names = section_names(song)
+    found_sections = sections(song)
     resolver = Resolver(song, skipped=skipped)
-    kept: list[tuple[str, int]] = []  # each token kept, and its place among all tokens sung
-    skipped_names: list[tuple[int, str]] = []  # each token dropped, and the section it names
+    kept: list[tuple[str, int, bool]] = []  # token, place among all tokens sung, is a chorus
+    dropped: list[tuple[int, str]] = []  # place and section name of each token skipped
     place = 0
     for token in parse_roadmap(song.roadmap):
         try:
@@ -309,19 +310,31 @@ def doubled_note(song: Song, skipped: frozenset[int]) -> str | None:
             found = None
         for _ in range(token.count):
             if found is not None and found.group in removed:
-                skipped_names.append((place, names[found.section]))
+                dropped.append((place, names[found.section]))
             else:
-                kept.append((token.base, place))
+                chorus = found is not None and found_sections[found.section].kind is (
+                    SectionKind.CHORUS
+                )
+                kept.append((token.base, place, chorus))
             place += 1
-    for (before, first), (after, second) in itertools.pairwise(kept):
-        if before == after and second != first + 1:
-            between = dict.fromkeys(name for where, name in skipped_names if first < where < second)
-            return (
-                f"skipping {', '.join(between)} leaves {before} twice running in the road map "
-                f"({kept_roadmap(song, skipped)}); to change it, give the whole road map "
-                "(roadmap ... on the service line)"
-            )
-    return None
+    runs: list[list[tuple[str, int, bool]]] = []
+    for _, group in itertools.groupby(kept, key=lambda item: item[0]):
+        run = list(group)
+        if run[0][2] and any(
+            after[1] != before[1] + 1 for before, after in itertools.pairwise(run)
+        ):
+            runs.append(run)
+    if not runs:
+        return None
+    first = runs[0]
+    between = dict.fromkeys(name for where, name in dropped if first[0][1] < where < first[-1][1])
+    times = "twice" if len(first) == 2 else f"{len(first)} times"
+    where = f", in {len(runs)} places" if len(runs) > 1 else ""
+    return (
+        f"skipping {', '.join(between)} leaves {first[0][0]} {times} running in the road map"
+        f"{where} ({kept_roadmap(song, skipped)}); to change it, give the whole road map "
+        "(roadmap ... on the service line)"
+    )
 
 
 NOTHING_LEFT = "the road map and skip leave no section"

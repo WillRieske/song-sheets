@@ -1433,3 +1433,44 @@ class TestDoubledNote:
 
         # Act & Assert
         assert doubled_note(source, frozenset({2})) is None
+
+    def test_only_a_chorus_is_noted(self) -> None:
+        """When skipping the chorus leaves a verse twice running, doubled_note should give None.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V3-C-V3", VERSE_3, CHORUS)
+
+        # Act & Assert
+        assert doubled_note(source, frozenset({1})) is None
+
+    def test_a_run_of_three_is_counted(self) -> None:
+        """When a skip leaves the chorus three times running, doubled_note should say 3 times.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-CC-V5", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note is not None
+        assert note.startswith("skipping Verse 4 leaves C 3 times running in the road map (")
+
+    def test_several_places_are_counted(self) -> None:
+        """When a skip doubles the chorus in two places, doubled_note should say how many.
+
+        Function under test: :func:`songsheets.compose.roadmap.doubled_note`
+        """
+        # Arrange
+        source = song("V3-C-V4-C-V5-C-V4-C", VERSE_3, CHORUS, VERSE_4, VERSE_5)
+
+        # Act
+        note = doubled_note(source, frozenset({2}))
+
+        # Assert
+        assert note is not None
+        assert "leaves C twice running in the road map, in 2 places (V3-C-C-V5-C-C);" in note

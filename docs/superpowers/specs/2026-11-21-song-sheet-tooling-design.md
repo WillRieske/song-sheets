@@ -43,7 +43,7 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 
 | Term | Meaning |
 |---|---|
-| **Chart** | A chord chart for one song: chords on a line above each line of words. |
+| **Chart** | A chord chart for one song: chords on a line above each line of words that has any. |
 | **Numbers chart** | A chart written in Nashville numbers (1, 4, 5, 6m) instead of letter chords, so it works in any key. |
 | **Keyed chart** | A chart in letter chords for one key, or two keys when the song changes key. |
 | **Lyrics sheet** | Words only, cut into slide-sized blocks, for whoever builds the slides (`- lyrics.docx`; older files, from the user's earlier church, say "PPT lyrics"). Also called the slide lyrics sheet. |
@@ -770,7 +770,9 @@ puts back the first-pass layout and reports that it did. The steps:
    congregation reads together may have its short lines joined too.
 2. After that, as needed and in no fixed order: let a song start under the item before it
    instead of at the top of a column (its column break is removed); and the two close-ups
-   of the first pass, wherever they were not already used.
+   of the first pass, wherever they were not already used. Where a reading heading is too
+   long for one line, abbreviate a book name in its reference (`2 Cor.`). Where a song's CCLI
+   song line and license line are printed apart, join them on one line with a semicolon.
 
 *Limits, in both passes.* A chord line is never separated from the lyric line under it, by
 a column or a page. A verse is not split across a page boundary where that can be avoided;
@@ -1094,11 +1096,12 @@ These were worked out and confirmed during the session.
       halves are at least 35% of the laid-out line's width, otherwise at the word gap that
       leaves the two halves most nearly equal in width. Where more than one punctuation
       mark qualifies, the cut is after the one that leaves the halves most nearly equal.
+      The cut never falls before or inside a cue at the end of the lyric line.
    3. Lay each half out again as a line of its own, by rules 1 to 3 with the room test, so
       its chords sit right from its new start. Chords go to the half their syllable is in.
-      A half with no chords prints its lyric line alone, with no blank chord line above it
-      (rules document 2.3, chord line item 2). The cut never falls before or inside a cue
-      at the end of the line.
+      A cue on the chord line goes to the half it sits over. A half with no chords and no
+      chord-line cue prints its lyric line alone, with no blank chord line above it (rules
+      document 2.3, chord line item 2).
 
    Because widths include the chords, a letter chart and a numbers chart of the same song
    may cut the same line at different words. The second half of any cut line starts with a
@@ -1999,6 +2002,8 @@ All at 12 pt.
 | Line wider than the column, with a comma 40% of the way along | cut after the comma; second half capitalized |
 | Wide line with four chords, two in each half | two chords on each new chord line, each within 0.8 pt of its syllable |
 | Wide line whose chords are all in one half | the half with no chords prints its lyric line alone, with no blank line above it |
+| Wide line with a cue on its chord line, over a half with no chords | the cue prints on a chord line above that half |
+| Wide lyric line with no chords | cut like any other wide line, with no chord line above either half; reported if it cannot be cut |
 | Wide line with a cue after its last word | the cut falls between words of the lyric, never before or inside the cue |
 | Words fit but chords run on past the column | chords over the words stay; the rest move to a chord-only line directly under the lyric line; the lyric is not cut; `check` on the built chart does not report that chord-only line |
 | Line that cannot be cut so both halves fit | reported; left alone |
@@ -2398,7 +2403,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 2.5 item 3, and 4 | Ordinal endings in a cue are superscript bold italic | On the line in a regular chart (12 pt); superscript bold italic in a large print chart (14 pt), with a section 4 row for it | 2026-12-08; made 2026-12-08 |
 | 2.3 opening paragraph | A section is a label line followed by chord and lyric lines | Every lyric line belongs to a section, so a chart's first lyric line comes after a label; an older chart that starts with words is imported with them in a `Verse` section, flagged | 2026-12-08; made 2026-12-08 |
 | 1.5 (new item 5), and 6 item 6 | Every sheet ends with a line starting `CCLI` | A public domain song with no CCLI song number ends with its credit alone, `© <label>: Public Domain` | D29; made 2026-12-17 and 2026-12-22 |
-| 2.3 chord line item 2, and 2.9 item 7 | Every lyric line has a chord line | Only a lyric line with a chord does: one with none, such as half of a cut line, has no blank line above it; a cut never falls before or inside a cue at the end of the line | user rule, 2026-12-23 (done) |
+| 2.3 chord line item 2, and 2.9 item 7 | Every lyric line has a chord line | Only a lyric line with a chord or a chord-line cue does: one with neither, such as half of a cut line, has no blank line above it; a cut never falls before or inside a cue at the end of the line | user rule, 2026-12-23 (done) |
 | 3A items 4 and 9c | A reading's book name is always spelled out | Where a reading heading is too long for one line, abbreviating a book name in the reference (`2 Cor.`) is one of the ways to save a line | user rule, 2026-12-23 (done) |
 
 ## 14. Resume state and next steps

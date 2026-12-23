@@ -1096,6 +1096,9 @@ These were worked out and confirmed during the session.
       mark qualifies, the cut is after the one that leaves the halves most nearly equal.
    3. Lay each half out again as a line of its own, by rules 1 to 3 with the room test, so
       its chords sit right from its new start. Chords go to the half their syllable is in.
+      A half with no chords prints its lyric line alone, with no blank chord line above it
+      (rules document 2.3, chord line item 2). The cut never falls before or inside a cue
+      at the end of the line.
 
    Because widths include the chords, a letter chart and a numbers chart of the same song
    may cut the same line at different words. The second half of any cut line starts with a
@@ -1995,6 +1998,8 @@ All at 12 pt.
 | A section label followed by a chord line | not treated as a chord/lyric pair |
 | Line wider than the column, with a comma 40% of the way along | cut after the comma; second half capitalized |
 | Wide line with four chords, two in each half | two chords on each new chord line, each within 0.8 pt of its syllable |
+| Wide line whose chords are all in one half | the half with no chords prints its lyric line alone, with no blank line above it |
+| Wide line with a cue after its last word | the cut falls between words of the lyric, never before or inside the cue |
 | Words fit but chords run on past the column | chords over the words stay; the rest move to a chord-only line directly under the lyric line; the lyric is not cut; `check` on the built chart does not report that chord-only line |
 | Line that cannot be cut so both halves fit | reported; left alone |
 | A wide line with a crowded chord pair on neighboring words (it needs a spread and a cut) | laid out first with its spread; the cut point is chosen from that layout's widths; each half is then laid out again, and every chord in both halves is within 0.8 pt of its syllable |
@@ -2393,6 +2398,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 2.5 item 3, and 4 | Ordinal endings in a cue are superscript bold italic | On the line in a regular chart (12 pt); superscript bold italic in a large print chart (14 pt), with a section 4 row for it | 2026-12-08; made 2026-12-08 |
 | 2.3 opening paragraph | A section is a label line followed by chord and lyric lines | Every lyric line belongs to a section, so a chart's first lyric line comes after a label; an older chart that starts with words is imported with them in a `Verse` section, flagged | 2026-12-08; made 2026-12-08 |
 | 1.5 (new item 5), and 6 item 6 | Every sheet ends with a line starting `CCLI` | A public domain song with no CCLI song number ends with its credit alone, `© <label>: Public Domain` | D29; made 2026-12-17 and 2026-12-22 |
+| 2.3 chord line item 2, and 2.9 item 7 | Every lyric line has a chord line | Only a lyric line with a chord does: one with none, such as half of a cut line, has no blank line above it; a cut never falls before or inside a cue at the end of the line | user rule, 2026-12-23 (done) |
 
 ## 14. Resume state and next steps
 

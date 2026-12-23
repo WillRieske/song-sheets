@@ -226,13 +226,14 @@ def function_lines(source: str, names: Sequence[str]) -> set[int]:
     matches nothing is refused: a misspelled name would otherwise leave no mutants.
     """
     tree = ast.parse(source)
-    spans: dict[str, tuple[int, int]] = {}
+    spans: dict[str, set[int]] = {}
 
     def visit(body: list[ast.stmt], prefix: str) -> None:
         for node in body:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 end = node.end_lineno if node.end_lineno is not None else node.lineno
-                spans[prefix + node.name] = (node.lineno, end)
+                # A property's getter and setter share a name: keep the lines of both.
+                spans.setdefault(prefix + node.name, set()).update(range(node.lineno, end + 1))
             elif isinstance(node, ast.ClassDef):
                 visit(node.body, f"{prefix}{node.name}.")
 
@@ -241,8 +242,7 @@ def function_lines(source: str, names: Sequence[str]) -> set[int]:
     for name in names:
         if name not in spans:
             raise MutationRunError(f"no function or method {name!r} in the module")
-        first, last = spans[name]
-        lines.update(range(first, last + 1))
+        lines |= spans[name]
     return lines
 
 
@@ -669,7 +669,10 @@ def run_target(module: str, subset: list[str], functions: Sequence[str], *, reco
                 f"  {summary['unscored']} mutant(s) unscored: no test failed, but a test "
                 "that ran against them skipped, so nobody can say whether they survive"
             )
-        if record and not functions:
+        never_scored = summary["error"] + summary["timeout"] + summary["unscored"]
+        if summary["total"] == 0 or never_scored:
+            print("  known survivors not recorded: this run did not score every mutant")
+        elif record and not functions:
             evidence = write_evidence(module, merged)
             print(f"  known survivors recorded in: {evidence.relative_to(REPO_ROOT).as_posix()}")
         else:

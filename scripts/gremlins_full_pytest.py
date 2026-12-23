@@ -31,6 +31,17 @@ coverage pre-scan and the per-mutant run, and refuses any other command:
   error whose output starts with UNSCORED_MARKER, which the driver counts as `unscored`.
 - A mutant that stops the tests loading (pytest exits at collection) is a kill, which
   the plugin recorded as `error`.
+- pytest's exit code 1 is a kill only when its summary line reports a failed test or an
+  error. A process that something else ended with that code is an `error`.
+
+Two more corrections guard which tests ran, and that they ran against the mutant alone:
+
+- The plugin cut a final `[C]` off a test's node ID, and its coverage data cuts an ID at
+  the first ` [`. The two then disagreed, and the plugin left such a test out without a
+  word. The IDs are now kept whole and matched either way.
+- Before the first mutant and after the last, the chunk's tests run with no mutant active.
+  They must pass. If a file changed during the run and broke a test, every later mutant
+  would count as killed. A break that is undone before the last run is not seen.
 
 These patch the plugin's internals, which is why pyproject.toml pins pytest-gremlins to a
 narrow range.
@@ -38,10 +49,12 @@ narrow range.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +86,20 @@ _NOT_RUN_RE = re.compile(r"\b(\d+) (skipped|deselected|xfailed)\b")
 #: The plugin's mutant runs start its bootstrap script (or `python -m pytest` when it has
 #: no instrumented directory); its pre-scan is `python -m coverage run`.
 _BOOTSTRAP_SCRIPT = "gremlin_bootstrap.py"
+
+
+#: The return code given to a run that ended with 1 but reported no failure.
+UNCONFIRMED_RETURNCODE = 98
+
+#: Outcomes that make a run with exit code 1 a kill.
+_FAILED_RE = re.compile(r"\b\d+ (failed|errors?)\b")
+
+#: The gremlin ID of a run in which no mutant is active: no mutant has this ID.
+CONTROL_ID = "control_no_mutant"
+
+
+class ControlRunError(RuntimeError):
+    """The chunk's tests did not pass with no mutant active, so no kill can be trusted."""
 
 
 class PrescanTimeoutError(RuntimeError):
@@ -208,6 +235,23 @@ def killed_if_it_cannot_load(
     return subprocess.CompletedProcess(outcome.args, 1, outcome.stdout, outcome.stderr)
 
 
+def error_if_no_failure_is_reported(
+    outcome: subprocess.CompletedProcess[Any],
+) -> subprocess.CompletedProcess[Any]:
+    """Turn an exit code of 1 into an error unless the summary reports a failure.
+
+    pytest exits 1 when a test fails, but a process ended from outside can exit 1 too.
+    """
+    if outcome.returncode != 1:
+        return outcome
+    if any(_FAILED_RE.search(summary) for summary in _summary_lines(outcome.stdout)):
+        return outcome
+    message = "exit code 1 without a pytest summary that reports a failure"
+    return subprocess.CompletedProcess(
+        outcome.args, UNCONFIRMED_RETURNCODE, outcome.stdout, message.encode()
+    )
+
+
 class _CorrectedPytestRuns:
     """Correct the pytest runs pytest-gremlins launches.
 
@@ -232,7 +276,9 @@ class _CorrectedPytestRuns:
         if _is_mutant_run(command):
             kwargs["timeout"] = mutant_timeout()
             outcome = subprocess.run(command, *args, **kwargs)
-            return unscored_if_skipped(killed_if_it_cannot_load(outcome))
+            return unscored_if_skipped(
+                killed_if_it_cannot_load(error_if_no_failure_is_reported(outcome))
+            )
         raise UnsupportedRunError(
             f"pytest-gremlins ran a command the mutation run does not recognize: {command[:4]}; "
             "check the plugin version against gremlins_full_pytest"
@@ -269,11 +315,63 @@ def _bootstrap_script_with_file() -> str:
     return script.replace(_BARE_SPEC, _SPEC_WITH_ORIGIN)
 
 
+def _whole_node_ids(node_ids: list[str], rootdir: Path) -> list[str]:
+    """Return the node IDs as pytest gave them: the driver's are already relative."""
+    return list(node_ids)
+
+
+def _command_with_every_selected_test(
+    base_command: list[str], selected_tests: Sequence[str], gremlin_session: Any
+) -> list[str]:
+    """Build a mutant's command from every selected test, dropping none.
+
+    A selected name is a node ID, or one that the coverage data cut at its first ` [`; a
+    cut name stands for each test it could be. If a name matches no test, the command
+    names all the chunk's tests, which can only add tests that kill the mutant.
+    """
+    known: dict[str, list[str]] = {}
+    for node_id in gremlin_session.test_node_ids:
+        known.setdefault(node_id.split(" [", 1)[0], []).append(node_id)
+        if " [" in node_id:
+            known.setdefault(node_id, []).append(node_id)
+    if any(name not in known for name in selected_tests):
+        return [*base_command, *gremlin_session.test_node_ids]
+    chosen = dict.fromkeys(node_id for name in selected_tests for node_id in known[name])
+    return [*base_command, *chosen]
+
+
+def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: str) -> None:
+    """Run the chunk's tests as a mutant run does, but with no mutant active.
+
+    Raises:
+        ControlRunError: the run did not pass. A pass that skipped tests is accepted.
+
+    """
+    base = _plugin._build_test_command(
+        gremlin_session.instrumented_dir, gremlin_session.preserved_addopts
+    )
+    result = _plugin._test_gremlin(
+        dataclasses.replace(gremlin_session.gremlins[0], gremlin_id=CONTROL_ID),
+        [*base, *gremlin_session.test_node_ids],
+        rootdir,
+        gremlin_session.instrumented_dir,
+    )
+    skipped = (result.error_output or "").startswith(UNSCORED_MARKER)
+    if result.status.value != "survived" and not skipped:
+        raise ControlRunError(
+            f"{when}, the tests did not pass with no mutant active ({result.status.value}); "
+            "a file may have changed during the run, so no kill in this chunk can be trusted"
+        )
+
+
 _original_dispatch = _plugin._dispatch_mutation_run
 
 
 def _serial_subprocess_only(session: Any, gremlin_session: Any) -> Any:
-    """Run the plugin's own dispatch, after refusing every mode this module cannot reach."""
+    """Run the plugin's own dispatch between two control runs.
+
+    Every mode this module cannot reach is refused first.
+    """
     executor = getattr(session.config.option, "gremlin_executor", None) or "subprocess"
     refused = [
         name
@@ -290,7 +388,11 @@ def _serial_subprocess_only(session: Any, gremlin_session: Any) -> Any:
             f"the mutation run supports only serial subprocess runs, but {', '.join(refused)} "
             "would score mutants without its corrections; remove that setting"
         )
-    return _original_dispatch(session, gremlin_session)
+    rootdir = _plugin._get_rootdir(session.config)
+    _require_a_passing_control_run(gremlin_session, rootdir, "before the first mutant")
+    results = _original_dispatch(session, gremlin_session)
+    _require_a_passing_control_run(gremlin_session, rootdir, "after the last mutant")
+    return results
 
 
 def _install() -> None:
@@ -303,6 +405,8 @@ def _install() -> None:
     _plugin.subprocess = _CorrectedPytestRuns()  # type: ignore[assignment,attr-defined]
     _plugin._dispatch_mutation_run = _serial_subprocess_only
     _plugin._get_bootstrap_script = _bootstrap_script_with_file
+    _plugin._make_node_ids_relative = _whole_node_ids
+    _plugin._build_filtered_test_command = _command_with_every_selected_test
     _bootstrap_script_with_file()  # a changed bootstrap fails at load, not per mutant
 
 

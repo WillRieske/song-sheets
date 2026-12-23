@@ -9,6 +9,7 @@ path stops failing.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import os
@@ -164,6 +165,17 @@ class TestParseCollected:
         with pytest.raises(driver.MutationRunError, match="output format has changed"):
             driver.parse_collected(COLLECT_OUTPUT.replace("2 tests", "3 tests"), 0)
 
+    def test_output_without_pytests_own_count_is_refused(self) -> None:
+        """When the output has no count line, parse_collected should refuse it.
+
+        Function under test: :func:`scripts.mutation_run.parse_collected`
+
+        The node IDs are there, but nothing shows that they are all of them.
+        """
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match="N tests collected"):
+            driver.parse_collected("tests/unit/test_chords.py::test_a\n", 0)
+
 
 class TestReadChunkReport:
     def test_a_chunk_that_wrote_no_report_is_refused(self, tmp_path: Path) -> None:
@@ -285,6 +297,28 @@ class TestRunSanityCheck:
         monkeypatch.setattr(driver.subprocess, "run", fake_run)
         # Act & Assert
         with pytest.raises(driver.MutationRunError, match="fails without any mutation"):
+            driver.run_sanity_check()
+
+    def test_a_sanity_report_with_a_wrong_result_fails_the_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the sanity report holds a false kill, run_sanity_check should fail the run.
+
+        Function under test: :func:`scripts.mutation_run.run_sanity_check`
+
+        The run exits 0 and its report calls the unkillable mutant zapped.
+        """
+
+        # Arrange
+        def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            report = Path(kwargs["cwd"]) / "coverage" / "gremlins" / "gremlins.json"
+            report.parent.mkdir(parents=True)
+            report.write_text(json.dumps(_sanity_report("zapped", "zapped")), encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        monkeypatch.setattr(driver.subprocess, "run", fake_run)
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match="scoring non-kills as kills"):
             driver.run_sanity_check()
 
 
@@ -751,7 +785,12 @@ def full_pytest_plugin(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
         monkeypatch.setattr(module, "build_lightweight_command", module.build_lightweight_command)
     monkeypatch.setattr(gremlins, "subprocess", vars(gremlins)["subprocess"])
     monkeypatch.setattr(gremlins, "_dispatch_mutation_run", gremlins._dispatch_mutation_run)
-    monkeypatch.setattr(gremlins, "_get_bootstrap_script", gremlins._get_bootstrap_script)
+    for name in (
+        "_get_bootstrap_script",
+        "_make_node_ids_relative",
+        "_build_filtered_test_command",
+    ):
+        monkeypatch.setattr(gremlins, name, getattr(gremlins, name))
     spec = importlib.util.spec_from_file_location(
         "gremlins_full_pytest", REPO_ROOT / "scripts" / "gremlins_full_pytest.py"
     )
@@ -1102,6 +1141,62 @@ class TestCorrectedPytestRunsRun:
             == returncode
         )
 
+    @pytest.mark.parametrize("stdout", [b"", b"3 passed in 0.10s\n"], ids=["silent", "passed"])
+    def test_exit_code_1_without_a_reported_failure_is_not_a_kill(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, stdout: bytes
+    ) -> None:
+        """When exit code 1 comes with no reported failure, run should not report a kill.
+
+        Function under test: :meth:`scripts.gremlins_full_pytest._CorrectedPytestRuns.run`
+
+        A process ended from outside can exit 1. Neither the survived nor the zapped code is
+        returned, so the plugin records an error.
+        """
+        # Arrange
+        _fake_runs(monkeypatch, full_pytest_plugin, 1, stdout)
+        # Act
+        outcome = full_pytest_plugin._CorrectedPytestRuns().run(MUTANT_RUN, timeout=30)
+        # Assert
+        assert outcome.returncode not in (0, 1)
+
+
+class TestCommandWithEverySelectedTest:
+    @pytest.mark.parametrize(
+        ("selected", "expected"),
+        [
+            (["t.py::test_key[C]"], ["t.py::test_key[C]"]),
+            (["t.py::test_line[G"], ["t.py::test_line[G [Am]]", "t.py::test_line[G [C]]"]),
+            (["t.py::test_line[G [C]]"], ["t.py::test_line[G [C]]"]),
+            (
+                ["t.py::test_gone"],
+                ["t.py::test_key[C]", "t.py::test_line[G [Am]]", "t.py::test_line[G [C]]"],
+            ),
+        ],
+        ids=["capital-letters", "cut-at-a-bracket", "whole-id-with-a-bracket", "unknown"],
+    )
+    def test_no_selected_test_is_dropped(
+        self, full_pytest_plugin: ModuleType, selected: list[str], expected: list[str]
+    ) -> None:
+        """When tests are selected, _command_with_every_selected_test should name them all.
+
+        Function under test:
+        :func:`scripts.gremlins_full_pytest._command_with_every_selected_test`
+
+        The plugin matched names it had changed and dropped the rest. A command that names no
+        test would run the whole suite, so an unknown name brings in all the chunk's tests.
+        The IDs first go through the plugin's own normalizer, as they do in a run.
+        """
+        # Arrange
+        import pytest_gremlins.plugin as gremlins
+
+        ids = ["t.py::test_key[C]", "t.py::test_line[G [Am]]", "t.py::test_line[G [C]]"]
+        kept = gremlins._make_node_ids_relative(ids, REPO_ROOT)
+        session: Any = SimpleNamespace(test_node_ids={node_id: node_id for node_id in kept})
+        # Act
+        command = gremlins._build_filtered_test_command(["pytest"], selected, session)
+        # Assert
+        assert command == ["pytest", *expected]
+
 
 class TestInstall:
     @pytest.mark.parametrize(
@@ -1148,16 +1243,48 @@ class TestInstall:
         assert gremlins._dispatch_mutation_run is full_pytest_plugin._serial_subprocess_only
 
 
+@dataclasses.dataclass(frozen=True)
+class _Gremlin:
+    """Stands in for pytest-gremlins' Gremlin, of which only the ID matters here."""
+
+    gremlin_id: str
+
+
 def _run_mode(
     *, batch: bool = False, parallel: bool = False, cache: bool = False, executor: str = "auto"
 ) -> tuple[SimpleNamespace, SimpleNamespace]:
     """Return the pytest session and gremlins session stand-ins for one run mode."""
     option = SimpleNamespace(gremlin_executor=executor)
-    session = SimpleNamespace(config=SimpleNamespace(option=option))
+    session = SimpleNamespace(config=SimpleNamespace(option=option, rootdir=REPO_ROOT))
     gremlin_session = SimpleNamespace(
-        batch_enabled=batch, parallel_enabled=parallel, cache_enabled=cache
+        batch_enabled=batch,
+        parallel_enabled=parallel,
+        cache_enabled=cache,
+        gremlins=[_Gremlin("g1")],
+        instrumented_dir=None,
+        preserved_addopts="",
+        test_node_ids={"t.py::test_a": "t.py::test_a"},
     )
     return session, gremlin_session
+
+
+def _fake_control_runs(
+    monkeypatch: pytest.MonkeyPatch, plugin: ModuleType, outcomes: list[tuple[str, str]]
+) -> list[tuple[str, list[str]]]:
+    """Give the control runs these (status, error output) pairs; return the runs asked for."""
+    calls: list[tuple[str, list[str]]] = []
+    remaining = iter(outcomes)
+
+    def fake_test_gremlin(gremlin: _Gremlin, command: list[str], *_: Any) -> SimpleNamespace:
+        calls.append((gremlin.gremlin_id, command))
+        status, error_output = next(remaining)
+        return SimpleNamespace(status=SimpleNamespace(value=status), error_output=error_output)
+
+    monkeypatch.setattr(plugin._plugin, "_get_rootdir", lambda _: REPO_ROOT)
+    monkeypatch.setattr(plugin._plugin, "_build_test_command", lambda *_: ["pytest"])
+    monkeypatch.setattr(plugin._plugin, "_test_gremlin", fake_test_gremlin)
+    monkeypatch.setattr(plugin, "_original_dispatch", lambda *_: ["result"])
+    return calls
 
 
 class TestSerialSubprocessOnly:
@@ -1211,10 +1338,55 @@ class TestSerialSubprocessOnly:
         """
         # Arrange
         monkeypatch.setattr(full_pytest_plugin, "_original_dispatch", lambda *_: ["result"])
+        monkeypatch.setattr(full_pytest_plugin, "_require_a_passing_control_run", lambda *_: None)
         # Act & Assert
         assert full_pytest_plugin._serial_subprocess_only(*_run_mode(executor=executor)) == [
             "result"
         ]
+
+    @pytest.mark.parametrize(
+        ("statuses", "when"),
+        [(["zapped"], "before the first"), (["survived", "zapped"], "after the last")],
+        ids=["before", "after"],
+    )
+    def test_tests_that_fail_with_no_mutant_stop_the_run(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        full_pytest_plugin: ModuleType,
+        statuses: list[str],
+        when: str,
+    ) -> None:
+        """When a control run fails, _serial_subprocess_only should raise.
+
+        Function under test: :func:`scripts.gremlins_full_pytest._serial_subprocess_only`
+
+        A test file saved half-written during a run made every later mutant a kill. The
+        control runs give the listed statuses; the error says which one failed.
+        """
+        # Arrange
+        _fake_control_runs(monkeypatch, full_pytest_plugin, [(s, "") for s in statuses])
+        # Act & Assert
+        with pytest.raises(full_pytest_plugin.ControlRunError, match=when):
+            full_pytest_plugin._serial_subprocess_only(*_run_mode())
+
+    def test_control_runs_that_pass_or_only_skip_are_accepted(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType
+    ) -> None:
+        """When control runs pass or only skip, _serial_subprocess_only should give the results.
+
+        Function under test: :func:`scripts.gremlins_full_pytest._serial_subprocess_only`
+
+        A skip reads as an error whose output starts with UNSCORED_MARKER. Both control runs
+        use an ID that no mutant has, and name every test of the chunk.
+        """
+        # Arrange
+        skipped = ("error", full_pytest_plugin.UNSCORED_MARKER + " 1 skipped")
+        calls = _fake_control_runs(monkeypatch, full_pytest_plugin, [("survived", ""), skipped])
+        # Act
+        results = full_pytest_plugin._serial_subprocess_only(*_run_mode())
+        # Assert
+        assert results == ["result"]
+        assert calls == [(full_pytest_plugin.CONTROL_ID, ["pytest", "t.py::test_a"])] * 2
 
 
 class TestUnscoredMarker:
@@ -1512,6 +1684,23 @@ class TestFunctionLines:
         with pytest.raises(driver.MutationRunError, match="'open'"):
             driver.function_lines(FUNCTIONS_SOURCE, ["open"])
 
+    def test_a_getter_and_its_setter_both_count(self) -> None:
+        """When two definitions share a name, function_lines should return both.
+
+        Function under test: :func:`scripts.mutation_run.function_lines`
+
+        A property's getter (lines 3-4) and setter (lines 6-7) are both `Box.size`.
+        """
+        # Arrange
+        source = (
+            "class Box:\n    @property\n    def size(self):\n        return self._size\n"
+            "    @size.setter\n    def size(self, value):\n        self._size = value\n"
+        )
+        # Act
+        lines = driver.function_lines(source, ["Box.size"])
+        # Assert
+        assert lines == {3, 4, 6, 7}
+
 
 class TestKeepLines:
     def test_only_mutants_on_the_kept_lines_remain(self) -> None:
@@ -1740,6 +1929,26 @@ class TestRunTarget:
         assert code == 1
         assert "no mutants" in capsys.readouterr().out
 
+    @pytest.mark.parametrize("status", [None, "error", "timeout", "unscored"])
+    def test_a_run_that_did_not_score_every_mutant_writes_no_record(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str | None
+    ) -> None:
+        """When some mutant was never scored, run_target should keep the old record.
+
+        Function under test: :func:`scripts.mutation_run.run_target`
+
+        The run has one mutant with the given status, or none at all. It fails, and it does
+        not replace a good record with one that says nothing.
+        """
+        # Arrange
+        results = [_unscored("g1") if status == "unscored" else _result("g1", status or "")]
+        _fake_module_run(monkeypatch, tmp_path, results if status else [])
+        # Act
+        code = driver.run_target("songsheets.chords", [], [], record=True)
+        # Assert
+        assert code == 1
+        assert not (tmp_path / "evidence").exists()
+
     def test_a_run_failure_is_reported_and_exits_1(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -1827,3 +2036,32 @@ class TestWriteEvidence:
         # Assert
         assert records
         assert missing == []
+
+    def test_every_recorded_pardon_is_still_in_its_module(self) -> None:
+        """When a recorded pardon is removed, the write_evidence record should be made again.
+
+        Function under test: :func:`scripts.mutation_run.write_evidence`
+
+        The plugin's own parser finds the pardons, so one it would ignore does not count.
+        """
+        # Arrange
+        from pytest_gremlins.instrumentation.pragma import parse_pardoned_lines
+
+        records = [
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in driver.EVIDENCE_DIR.glob("*.json")
+        ]
+        # Act
+        lost = []
+        for record in records:
+            source = (REPO_ROOT / driver.module_path(record["target"])).read_text(encoding="utf-8")
+            lines = source.splitlines()
+            pardoned = {lines[number - 1].strip() for number in parse_pardoned_lines(source)}
+            lost += [
+                f"{record['target']}: {entry['source']}"
+                for entry in record["not_zapped"]
+                if entry["status"] == "pardoned" and entry["source"] not in pardoned
+            ]
+        # Assert
+        assert records
+        assert lost == []

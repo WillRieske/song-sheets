@@ -264,9 +264,12 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run python scripts/mutation_run.p
 - `--list` shows each module's default tests.
 
 It exits 1 unless the module produced mutants and every one was killed or pardoned. A run
-with the default tests and no `--function` writes its counts and every mutant not killed to
-`docs/mutation/<module>.json`, the record of known survivors: commit it with the change it
-reflects. Mark a survivor that no test can kill in the source with
+with the default tests and no `--function`, in which every mutant was scored, writes its
+counts and every mutant not killed to `docs/mutation/<module>.json`, the record of known
+survivors: commit it with the change it reflects. The record holds as of that run. Tests
+catch a recorded line or pardon that has gone, not new code, so run the module again after
+a real change to it. Do not edit files or switch branches during a run: the script refuses a
+run whose tests no longer pass at the end, but it misses a break that was undone by then. Mark a survivor that no test can kill in the source with
 `# gremlin: pardon[equivalent] <why>`, on its line or the line above. The reason code
 (`equivalent`, `untestable` or `out_of_scope`) and the explanation are both required, and a
 pardon covers every mutant on its line, so give the expression a line of its own.

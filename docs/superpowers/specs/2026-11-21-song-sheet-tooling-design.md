@@ -2399,6 +2399,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 | 2.3 opening paragraph | A section is a label line followed by chord and lyric lines | Every lyric line belongs to a section, so a chart's first lyric line comes after a label; an older chart that starts with words is imported with them in a `Verse` section, flagged | 2026-12-08; made 2026-12-08 |
 | 1.5 (new item 5), and 6 item 6 | Every sheet ends with a line starting `CCLI` | A public domain song with no CCLI song number ends with its credit alone, `© <label>: Public Domain` | D29; made 2026-12-17 and 2026-12-22 |
 | 2.3 chord line item 2, and 2.9 item 7 | Every lyric line has a chord line | Only a lyric line with a chord does: one with none, such as half of a cut line, has no blank line above it; a cut never falls before or inside a cue at the end of the line | user rule, 2026-12-23 (done) |
+| 3A items 4 and 9c | A reading's book name is always spelled out | Where a reading heading is too long for one line, abbreviating a book name in the reference (`2 Cor.`) is one of the ways to save a line | user rule, 2026-12-23 (done) |
 
 ## 14. Resume state and next steps
 

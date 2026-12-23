@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 
-**Status:** design written; plan not yet written
+**Status:** plan written (`2026-12-23-mutation-pr-check.md`)
 
 **Builds on:** `scripts/mutation_run.py` and `scripts/gremlins_full_pytest.py`, merged in pull
 request 8 (README, *Mutation testing*)
@@ -240,7 +240,7 @@ Code 2 covers:
 - a refused command line, a `git diff` that failed, and a changed file that is not valid Python;
 - a failed self-check or control run;
 - a missing report, or one that does not hold exactly the listed mutants;
-- a mutant that errored or was left unscored;
+- a mutant that errored, ran out of time or was left unscored;
 - a whole module or named function with no mutants.
 
 If several results apply, in one module or over several, 2 wins over 3, and 3 over 0. The
@@ -251,11 +251,11 @@ into 0, and passes on every other code. It does not use `continue-on-error`, whi
 hide code 2 and a crash. A run stopped by the 30-minute limit fails as well. The check never
 reports success for work it did not do.
 
-A mutant that never finishes is different. A mistake that makes a loop endless is an ordinary
-one, and the tests would show it. It counts as killed after two runs over the time limit
-(decision 5).
+A mutant that never finishes also gives code 2 (decision 5).
 
 ## Decisions
+
+The owner approved all six on 2026-12-23.
 
 ### Decision 1. Where does it run?
 
@@ -263,7 +263,7 @@ one, and the tests would show it. It counts as killed after two runs over the ti
 |---|---|
 | A. The commit gate | The gate stops at 300 seconds and shares them with the normal tests. Pull requests 2, 3 and 6 would not fit. It would hold the machine-wide test lock. |
 | B. A nightly run | Nothing waits for it, but a survivor shows up after the merge. |
-| **C. Each pull request, in CI (proposed)** | Survivors show before the merge. It uses none of the development machine's memory, time or test lock. |
+| **C. Each pull request, in CI (chosen)** | Survivors show before the merge. It uses none of the development machine's memory, time or test lock. |
 
 ### Decision 2. Which mutants?
 
@@ -272,14 +272,14 @@ one, and the tests would show it. It counts as killed after two runs over the ti
 | A. Those that the changed tests reach | New code with no new test is never checked, which is the case that matters most. |
 | B. Whole changed modules | Pull request 6 would try 1,034 mutants instead of 250. |
 | C. Whole changed functions | It also covers code near the change, for up to four times the mutants. |
-| **D. The mutants whose own code covers a changed line (proposed)** | The fewest mutants, and each warning is about code the pull request touched. |
+| **D. The mutants whose own code covers a changed line (chosen)** | The fewest mutants, and each warning is about code the pull request touched. |
 
 ### Decision 3. Chunks, or test names in a file?
 
 | Option | What it leads to |
 |---|---|
 | A. Keep chunks | Nothing new to test, but a mutant runs once for each chunk: 4 times in `chords`. |
-| **B. A file (proposed)** | Each mutant runs once, and the driver gets shorter. It relies on a pytest feature that the prototype showed working. |
+| **B. A file (chosen)** | Each mutant runs once, and the driver gets shorter. It relies on a pytest feature that the prototype showed working. |
 
 ### Decision 4. Does a survivor block the merge?
 
@@ -287,7 +287,7 @@ one, and the tests would show it. It counts as killed after two runs over the ti
 |---|---|
 | A. From the first day | A fault in a new check could hold up real work. |
 | B. Never | Warnings are easy to stop reading. |
-| **C. Warn first, block later (proposed)** | The check has to earn it. |
+| **C. Warn first, block later (chosen)** | The check has to earn it. |
 
 Go from warning to blocking when all of these are true:
 
@@ -312,38 +312,23 @@ that requires the job. `main` has no protection today, so a failed job alone sto
 
 | Option | What it leads to |
 |---|---|
-| A. A run that cannot be trusted, as today | An honest pull request fails because one mutant looped, and only a pardon clears it. |
-| **B. Killed, if the time limit is generous (proposed)** | An endless loop counts as noticed, which it would be. |
+| **A. A run that cannot be trusted, as today (chosen)** | Nothing new to build. An honest pull request fails if one mutant loops, and a pardon clears it. |
+| B. Killed, if the time limit is generous | It needs a computed limit, a second run after a stall, and a separate list. |
 
-The limit for one mutant is four times the first control run, and at least 60 seconds. On
-GitHub's machines that is about 104 seconds. A mutant's run uses some or all of the control
-run's tests, so an ordinary one should not come close.
+None of the 1,162 mutants has ever run out of time, so option B is not worth building yet. The
+job sets `GREMLINS_MUTANT_TIMEOUT_SECONDS` to 120, over four times the control run there. The
+default stays at 300 for the development machine.
 
-- `GREMLINS_MUTANT_TIMEOUT_SECONDS` is removed. A low value in it would turn ordinary mutants
-  into kills. The first control run gets the pre-scan's limit instead.
-- The last control run must still pass within the same limit, so a machine that slowed down
-  and stayed slow is not read as a kill. A short stall in the middle, such as a laptop that
-  went to sleep, could push an ordinary mutant past the limit. So when a mutant runs past the
-  limit, the wrapper (`scripts/gremlins_full_pytest.py`) runs it once more with the same
-  limit. It counts as killed by the limit only if both runs go over it.
-- That run gets the same second try as a mutant, so one stall does not throw away the run.
-- If the second run finishes, its result is the one that counts: killed, survived, errored or
-  unscored. There is no third run. The second run covers one stall. It does not cover two
-  stalls in a row, which would still count an ordinary mutant as killed. The driver therefore
-  lists the mutants killed by the limit separately.
-- A record of a whole module counts them as killed.
-- A probe on the development machine showed that nothing is left running after the limit. The
-  trial pull request checks this on GitHub's machine.
-- Each one costs two runs, about 104 seconds each, so about 208 seconds of the job's 30
-  minutes. The largest pull request so far takes about 12 minutes, which leaves about 18. That
-  is room for about 5 endless mutants.
+A real endless loop gets `# gremlin: pardon[untestable] <why>`. A pardon covers every mutant on
+its line, so give the expression a line of its own. If this happens more than once or twice,
+look at option B again.
 
 ### Decision 6. Which tests run?
 
 | Option | What it leads to |
 |---|---|
 | A. Each module's own list | The fastest, but the trial had 2 false alarms in 260 mutants, and the lists are kept by hand. |
-| **B. Every pure-core test file, in one run (proposed)** | No false alarm from another pure-core module's tests. It costs about 5 minutes more on the largest pull request. |
+| **B. Every pure-core test file, in one run (chosen)** | No false alarm from another pure-core module's tests. It costs about 5 minutes more on the largest pull request. |
 
 Thirteen test files of the commands (`tests/unit/test_command_*.py`) also import pure-core
 modules, directly or through the command modules they test, and are on no module's list. The
@@ -395,14 +380,7 @@ Unit tests:
 - Every pytest that the driver starts has `PYTHONUTF8=1`.
 - A test file that cannot be collected stops the run before the coverage run.
 - The summary page counts the clean records, and says so when every module has one.
-- A mutant that never finishes counts as killed and is listed, and the run is refused if the
-  last control run then fails. Cases:
-  - Both runs go over the limit: killed by the limit, listed separately, and run only twice.
-  - The first run goes over the limit and the second finishes with a failing test: killed, and
-    not listed as killed by the limit.
-  - The first run goes over the limit and the second finishes with every test passing: survived.
-    It is reported as a survivor, and not listed as killed by the limit.
-  - The second run finishes with an error or an unscored result: that result counts.
+- A mutant that runs out of time gives code 2, also next to a survivor.
 - `--changed-since` with `--function` or `--tests` is refused.
 - A `--changed-since` run that succeeds leaves `docs/mutation/` as it was.
 
@@ -411,16 +389,15 @@ Runs on real code:
 - `chords` in full without chunks gives the committed record again: 108 mutants, 107 killed
   and 1 pardoned.
 - A trial pull request with one deliberate gap gets a warning on the right line. A second push
-  that adds the missing test clears it. It also holds one endless loop, to show that the job
-  goes on afterwards and nothing is left running.
+  that adds the missing test clears it. A third push adds a loop that one mutant makes endless:
+  the job goes on after 120 seconds and fails with code 2.
 
 ## Order of work
 
 1. Test names in a file, with chunks removed. This helps on its own.
 2. The new exit codes. Today a survivor and a crash both give 1.
 3. The driver's own list, the one filter and `--changed-since`, usable by hand at once.
-4. The rule for a mutant that never finishes (decision 5).
-5. The CI job, warning only, and the README.
-6. Separately, at any time: a test or a pardon for each of the 103 old survivors, and a
+4. The CI job, warning only, and the README.
+5. Separately, at any time: a test or a pardon for each of the 103 old survivors, and a
    committed record for every pure-core module.
-7. Later, as its own decision: blocking.
+6. Later, as its own decision: blocking.

@@ -223,7 +223,8 @@ nothing is listed. A run stopped by the 30-minute limit fails
 as well. The check never reports success for work it did not do.
 
 A mutant that never finishes is different. A mistake that makes a loop endless is an ordinary
-one, and the tests would show it. It counts as killed (decision 5).
+one, and the tests would show it. It counts as killed after two runs over the time limit
+(decision 5).
 
 ## Decisions
 
@@ -293,11 +294,18 @@ run's tests, so an ordinary one should not come close.
   into kills. The first control run gets the pre-scan's limit instead.
 - The last control run must still pass within the same limit, so a machine that slowed down
   and stayed slow is not read as a kill. A short stall in the middle, such as a laptop that
-  went to sleep, can be. The driver therefore lists these mutants separately.
+  went to sleep, could push an ordinary mutant past the limit. So when a mutant runs past the
+  limit, the wrapper (`scripts/gremlins_full_pytest.py`) runs it once more with the same
+  limit. It counts as killed by the limit only if both runs go over it.
+- If the second run finishes, its result is the one that counts: killed, survived, errored or
+  unscored. There is no third run. The second run covers one stall. It does not cover two
+  stalls in a row, which would still count an ordinary mutant as killed. The driver therefore
+  lists the mutants killed by the limit separately.
 - A record of a whole module counts them as killed.
 - A probe on the development machine showed that nothing is left running after the limit.
-- Each one costs about 104 seconds of the job's 30 minutes. The largest pull request so far
-  leaves room for about 10.
+- Each one costs two runs, about 104 seconds each, so about 208 seconds of the job's 30
+  minutes. The largest pull request so far takes about 12 minutes, which leaves about 18. That
+  is room for about 5 endless mutants.
 
 ### Decision 6. Which tests run?
 
@@ -306,9 +314,19 @@ run's tests, so an ordinary one should not come close.
 | A. Each module's own list | The fastest, but the trial had 2 false alarms in 260 mutants, and the lists are kept by hand. |
 | **B. Every pure-core test file, in one run (proposed)** | No false alarm from another pure-core module's tests. It costs about 5 minutes more on the largest pull request. |
 
-Eight test files of the commands (`tests/unit/test_command_*.py`) also reach the pure core and
-are on no module's list. If one of them would kill a survivor, that is still a false alarm. Add
-the file to the module's list, or write a direct test.
+Thirteen test files of the commands (`tests/unit/test_command_*.py`) also import pure-core
+modules, directly or through the command modules they test, and are on no module's list. The
+fourteenth, `test_command_drawings.py`, reaches none. None of the thirteen starts a real
+external program or carries the `local` marker, so all could run in CI.
+
+They are left out on purpose, because they cost too much. Measured serially, with no mutants, on
+the development machine on 2026-12-23, the 44 files (3,067 tests) took 15.7 to 31.5 seconds in
+four runs. The 44 plus the thirteen (3,821 tests) took 36.5 to 56.2 seconds in three runs. The
+middle times were 21.8 and 44.9 seconds: about twice as long, for 25% more tests. The times
+varied a lot from run to run, and were not measured on GitHub's machines.
+
+If one of the thirteen would kill a survivor, that is still a false alarm. Add the file to the
+module's list, or write a direct test.
 
 ## What it will not catch
 
@@ -346,7 +364,13 @@ Unit tests:
   UTF-8.
 - The summary page counts the clean records, and says so when every module has one.
 - A mutant that never finishes counts as killed and is listed, and the run is refused if the
-  last control run then fails.
+  last control run then fails. Cases:
+  - Both runs go over the limit: killed by the limit, listed separately, and run only twice.
+  - The first run goes over the limit and the second finishes with a failing test: killed, and
+    not listed as killed by the limit.
+  - The first run goes over the limit and the second finishes with every test passing: survived.
+    It is reported as a survivor, and not listed as killed by the limit.
+  - The second run finishes with an error or an unscored result: that result counts.
 - `--changed-since` with `--function` or `--tests` is refused, and no record is written.
 
 Runs on real code:

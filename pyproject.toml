@@ -19,6 +19,9 @@ dev = [
     "ruff==0.17.6",  # pre-commit pins the same version (.pre-commit-config.yaml)
     "mypy>=1.13",
     "pre-commit>=4.0",
+    # scripts/gremlins_full_pytest.py patches this plugin's internals (its subprocess
+    # binding, build_lightweight_command, its bootstrap script); upgrade deliberately.
+    "pytest-gremlins>=1.9.0,<1.10",
 ]
 
 [build-system]

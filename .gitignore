@@ -27,6 +27,9 @@ __pycache__/
 .ruff_cache/
 .hypothesis/
 .coverage*
+# pytest-gremlins reports (scripts/mutation_run.py); the per-module record of known
+# survivors is committed under docs/mutation/ instead.
+/coverage/
 .import_linter_cache/
 .testmondata*
 

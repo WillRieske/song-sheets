@@ -1,0 +1,23 @@
+{
+  "target": "songsheets.chords",
+  "summary": {
+    "total": 108,
+    "zapped": 107,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 1,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "chords_g074",
+      "status": "pardoned",
+      "line_number": 404,
+      "source": "shifted = gap + 6",
+      "operator": "arithmetic",
+      "description": "+ to -"
+    }
+  ]
+}

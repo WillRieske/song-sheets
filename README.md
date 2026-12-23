@@ -204,6 +204,8 @@ date at 14 pt (rules document 2.6).
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
 | `scripts/check_no_song_words.py` | The pre-commit check that keeps song words out of the repository |
 | `scripts/check_no_private_terms.py` | The pre-commit check that keeps personal details out of the repository |
+| `scripts/mutation_run.py` | On-demand mutation testing of the pure core (see *Mutation testing*) |
+| `docs/mutation/` | The known mutation survivors of each pure-core module |
 | `examples/` | Untracked reference images and documents |
 | `prototype/` | Untracked session scripts the toolkit replaces (decision D17) |
 
@@ -237,6 +239,49 @@ Some values stay on this machine and are never committed:
 
 Set the environment variables with `setx` from a normal terminal, not from inside the
 Claude desktop app.
+
+### Mutation testing
+
+Mutation testing runs on demand, not in the gate. `scripts/mutation_run.py` runs
+[pytest-gremlins](https://pypi.org/project/pytest-gremlins/) on the pure core only:
+`songsheets.chords`, `songsheets.chordpro`, `songsheets.compose.*`,
+`songsheets.service.model` and `songsheets.service.description`:
+
+```powershell
+uv run python scripts/mutation_run.py songsheets.chords
+```
+
+On a machine that has the shared test lock, put the lock's wrapper in front:
+
+```powershell
+python "$HOME/.claude/hooks/run_lock.py" -- uv run python scripts/mutation_run.py songsheets.chords
+```
+
+- With no module it runs the whole pure core; `"songsheets.compose.*"` runs one package.
+- `--tests "tests/unit/test_chords*.py"` (repeatable) replaces one module's default tests.
+- `--function transpose` (repeatable, or `Class.method`) narrows the verdict to those
+  functions. The whole file is still mutated.
+- `--list` shows each module's default tests.
+
+It exits 1 unless the module produced mutants and every one was killed or pardoned. A run
+with the default tests and no `--function`, in which every mutant was scored, writes its
+counts and every mutant not killed to `docs/mutation/<module>.json`, the record of known
+survivors: commit it with the change it reflects. The record holds as of that run. Tests
+catch a recorded line or pardon that has gone, not new code, so run the module again after
+a real change to it. Do not edit files or switch branches during a run: the script refuses a
+run whose tests no longer pass at the end, but it misses a break that was undone by then. Mark a survivor that no test can kill in the source with
+`# gremlin: pardon[equivalent] <why>`, on its line or the line above. The reason code
+(`equivalent`, `untestable` or `out_of_scope`) and the explanation are both required, and a
+pardon covers every mutant on its line, so give the expression a line of its own.
+
+On Windows the script splits the test node IDs into chunks under the ~32K command-line
+limit. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`), so
+fixtures and parametrized tests really run, and it checks itself on a small known project
+first.
+
+Known gap: pytest-gremlins mutates comparisons, arithmetic, booleans, boundaries and return
+values. It does not delete statements or change string literals, so tests that miss those
+bugs go unnoticed.
 
 ### Rendering
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -128,6 +130,18 @@ class TestChord:
 
         # Assert
         assert result is expected
+
+    def test_chord_is_immutable(self) -> None:
+        """When a field of a chord is assigned, Chord should raise.
+
+        Function under test: :class:`songsheets.chords.Chord`
+        """
+        # Arrange
+        chord = Chord("A", "7", "C#")
+
+        # Act & Assert
+        with pytest.raises(dataclasses.FrozenInstanceError, match="root"):
+            chord.root = "B"  # type: ignore[misc]
 
 
 class TestParseLetters:
@@ -884,6 +898,22 @@ FLAT_PIECE = Piece(FLAT_SIGN, NORMAL, symbol_font=True)
 """A numbers chord's flat before a root or bass number: full size (rules 2.4, item 0a)."""
 FLAT_SUPERSCRIPT_PIECE = Piece(FLAT_SIGN, SUPERSCRIPT, symbol_font=True)
 """A numbers chord's flat inside a superscript extension, as in 7-flat-9."""
+
+
+class TestPiece:
+    """Tests for :class:`songsheets.chords.Piece`."""
+
+    def test_piece_is_immutable(self) -> None:
+        """When a field of a piece is assigned, Piece should raise.
+
+        Function under test: :class:`songsheets.chords.Piece`
+        """
+        # Arrange
+        piece = Piece("m7", PieceStyle.NORMAL)
+
+        # Act & Assert
+        with pytest.raises(dataclasses.FrozenInstanceError, match="text"):
+            piece.text = "7"  # type: ignore[misc]
 
 
 class TestTypeset:

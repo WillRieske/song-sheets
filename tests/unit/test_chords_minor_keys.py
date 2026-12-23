@@ -1,5 +1,7 @@
 """Unit tests for minor keys in :mod:`songsheets.chords` (service line minor keys)."""
 
+import dataclasses
+
 import pytest
 
 from songsheets.chords import (
@@ -17,6 +19,22 @@ from songsheets.chords import (
 NOT_A_KEY = (
     f"is not a key; use a major key ({', '.join(KEYS)}) or a minor one ({', '.join(MINOR_KEYS)})"
 )
+
+
+class TestKey:
+    """Tests for :class:`songsheets.chords.Key`."""
+
+    def test_key_is_immutable(self) -> None:
+        """When a field of a key is assigned, Key should raise.
+
+        Function under test: :class:`songsheets.chords.Key`
+        """
+        # Arrange
+        key = Key("Em", "G", minor=True)
+
+        # Act & Assert
+        with pytest.raises(dataclasses.FrozenInstanceError, match="major"):
+            key.major = "C"  # type: ignore[misc]
 
 
 class TestParseKey:

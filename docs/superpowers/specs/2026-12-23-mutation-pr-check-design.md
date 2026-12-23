@@ -19,13 +19,17 @@ request: no test would notice this mistake.
 
 Three pieces are built:
 
-1. The driver gets `--changed-since <ref>`, which tries only the mutants on changed lines.
+1. The driver gets `--changed-since <ref>`, which tries only the mutants on changed lines, in
+   one run over all the changed modules.
 2. The driver passes test names to pytest in a file. It then needs no chunks, and each mutant
    runs once.
 3. CI gets a `mutation` job, which runs the driver on each pull request.
 
 At first the job only warns about survivors. Making a survivor block the merge is a later
 decision, with its own conditions (decision 4).
+
+A trial on GitHub's machines timed this on the largest pull request so far: about 12 minutes.
+A typical small one should take 3 to 4.
 
 ## Key terms
 
@@ -39,10 +43,11 @@ decision, with its own conditions (decision 4).
 | **Changed line** | A line that the pull request adds or edits in a pure-core module. |
 | **Chunk** | A part of the test list, small enough for one Windows command line. |
 | **Control run** | A run of the tests with no mutant active. It must pass, or no kill is trusted. |
+| **False alarm** | A survivor reported for code that some test does check, or for a change that makes no difference. |
 
 ## What was measured first
 
-All of this was measured on 2026-12-23, on the development machine, at commit `97e2e14`.
+All of this was measured on 2026-12-23, at commit `97e2e14`.
 
 **How many mutants a pull request makes.** Counted from the changes that reached `main`:
 
@@ -58,27 +63,45 @@ All of this was measured on 2026-12-23, on the development machine, at commit `9
 
 The whole pure core has 1,162 mutants. Pull requests 1 and 5 changed no pure-core module.
 
-**Whether the two driver changes work.** A prototype kept only the mutants on chosen lines and
-passed the test names in a file:
+**Whether test names in a file work.** A prototype on the development machine kept only the
+mutants on chosen lines and passed the test names in a file:
 
 | Module | Tests | Length of all test names | Mutants tried | Time |
 |---|---|---|---|---|
 | `chords` | 778 | 73,065 characters | 5 | 61 s |
 | `chordpro` | 1,927 | 215,176 characters | 33 | 348 s |
 
-- Neither run needed chunks. Windows allows about 32,000 characters on a command line.
-- The `chords` run gave the same results for those 5 mutants as the committed record: 4 killed
-  and 1 pardoned.
-- The `chordpro` run found a real survivor on line 363: `and` changed to `or` in the test for
-  an `end_of_` directive.
-- One mutant took 3 to 7 seconds in the runs shown in the log.
+Neither run needed chunks, though Windows allows only about 32,000 characters on a command
+line. The `chords` run agreed with the committed record: 4 killed and 1 pardoned.
 
-**What follows from this.** Most pull requests should take a few minutes. One the size of
-pull request 6 should take 25 to 45 minutes. That range is an estimate from the times above.
+**How fast GitHub's machines are.** The same prototype ran there on a throwaway branch, on
+`windows-latest`. The lines were those changed since just before pull request 6, which hold 260
+mutants in today's code:
 
-**Not measured: the speed on GitHub's machines.** CI already runs on Windows there, and its
-`test` job takes about 7 minutes, but that job runs tests in parallel. Measure this before the
-plan is written (*Open point*).
+| How it ran | Time | Survivors |
+|---|---|---|
+| Each module in its own run, with its own list of test files | 6.5 min | 27 |
+| Each module in its own run, with all 44 pure-core test files | 37 min | 25 |
+| **All modules in one run, with all 44 test files** | **11.6 min** | **25** |
+| The whole pure core in one run, with all 44 test files (1,162 mutants) | 55 min | 103 |
+
+- One mutant takes about 1 second there, against 3 to 7 on the development machine.
+- The 2 extra survivors in the first row were false alarms: `joined_by` in `join.py` and
+  `holds_brackets` in `chordline.py`. Tests of other modules check both, but those tests were
+  not on the two modules' own lists.
+- Starting a run with all 44 test files costs about 2 minutes. One run pays that once.
+- No mutant timed out, errored or was left unscored in any trial.
+
+**What the survivors are.** Of the 103 in the whole pure core:
+
+| Kind | Whole pure core | On pull request 6's lines |
+|---|---|---|
+| `@dataclass(frozen=True)` changed to `False`, with no test that a field cannot be assigned | 25 | 2 |
+| `zip(..., strict=...)` turned the other way | 5 | 2 |
+| `return False` changed to `return None`, all in one function | 5 | 5 |
+| Others, to look at one by one | 68 | 16 |
+
+The middle two kinds rarely matter. The first can be closed by one test over every dataclass.
 
 ## 1. Choosing the mutants: `--changed-since`
 
@@ -89,12 +112,17 @@ uv run python scripts/mutation_run.py --changed-since origin/main
 1. For each pure-core module, the driver reads the changed lines from
    `git diff --unified=0 --merge-base <ref>`. The comparison ends at the files on disk, because
    those are the files it mutates. A new file counts once it is added to git.
-2. It widens each changed line to the whole statement around it. For an `if`, a loop, a
-   function or a class, that is the header only, not the body. This is needed because a mutant
-   is recorded on the line where its expression starts. In a condition spread over four
-   lines, a change on the last line belongs to a mutant recorded on an earlier one.
-3. It runs only the mutants on those lines, with each module's default tests. The filter is
-   applied before the first control run, so the other mutants cost nothing.
+2. It leaves out changed lines that are blank or hold only a comment.
+3. It widens each other line to the whole statement around it. For an `if`, a loop, a function
+   or a class, that is the header only, not the body. This is needed because a mutant is
+   recorded on the line where its expression starts. In a condition spread over four lines, a
+   change on the last line belongs to a mutant recorded on an earlier one.
+4. It mutates all the changed modules in one run, with every test file that any pure-core
+   module lists, and keeps only the mutants on those lines. The filter is applied before the
+   first control run, so the other mutants cost nothing.
+
+A run of whole modules, without `--changed-since`, keeps each module's own list. It is mostly
+used on the development machine, where the longer list costs more.
 
 `--changed-since` takes module names as well, to narrow it further. It cannot be combined with
 `--function` or `--tests`.
@@ -106,11 +134,15 @@ What it reports:
 | No pure-core line changed | `Nothing to check`, exit code 0 |
 | Changed lines hold no mutants (docstrings, text, imports) | Says so for each module, exit code 0 |
 | Every mutant killed or pardoned | Exit code 0 |
-| A survivor | Lists the file, line and change, exit code 1 |
+| A survivor | Lists the file, the line, and the code before and after the change, exit code 1 |
 | The run cannot be trusted (see section 4) | The reason, exit code 2 |
 
-A changed-lines run never writes `docs/mutation/<module>.json`, because it scores only part of
-a module. A run of a whole module with no mutants still fails, as it does now.
+The list shows code, not pytest-gremlins' own label. For `a < b < c` that label reads
+`< to <` when the second `<` is the one changed.
+
+If there is nothing to check, the driver stops before its self-check. A changed-lines run never
+writes `docs/mutation/<module>.json`, because it scores only part of a module. A run of a whole
+module with no mutants still fails, with code 2.
 
 ## 2. Test names in a file, instead of chunks
 
@@ -140,12 +172,13 @@ A new `mutation` job in `.github/workflows/ci.yml`:
   Ghostscript, because the pure core's tests start no external program.
 - **What it compares:** GitHub checks out the pull request already merged into `main`. The job
   fetches two commits and passes `--changed-since HEAD^1`, which is `main` at that moment.
-- **Time limit:** 60 minutes.
+- **Time limit:** 30 minutes, over twice the largest case in the trial.
 - **Access:** read-only, with no secrets, as for the other jobs.
 - **A new push** to the same pull request cancels the job's older run.
 
-Survivors show as warnings on the changed lines in the pull request, through GitHub's
-`::warning file=...,line=...` output. GitHub shows only a limited number of these for each
+Survivors show as warnings in the pull request, through GitHub's `::warning file=...,line=...`
+output. Each goes on the line that the pull request changed, which can be a few lines below
+the one where the mutant is recorded. GitHub shows only a limited number of these for each
 step, so the job's summary page lists them all.
 
 ## 4. When the run cannot be trusted
@@ -160,10 +193,13 @@ therefore split:
 | 1 | At least one survivor | Passes, with warnings |
 | 2 | The run cannot be trusted | Fails |
 
-Code 2 covers a failed self-check or control run, a missing report, a mutant that timed out,
-errored or was left unscored, and a `git diff` that failed. If a run has both a survivor and
-one of these, the code is 2, and the survivors are still listed. A run stopped by the
-60-minute limit fails as well. The check never reports success for work it did not do.
+Code 2 covers a failed self-check or control run, a missing report, a mutant that errored or
+was left unscored, and a `git diff` that failed. If a run has both a survivor and one of these,
+the code is 2, and the survivors are still listed. A run stopped by the 30-minute limit fails
+as well. The check never reports success for work it did not do.
+
+A mutant that never finishes is different. A mistake that makes a loop endless is an ordinary
+one, and the tests would show it. It counts as killed (decision 5).
 
 ## Decisions
 
@@ -182,7 +218,7 @@ one of these, the code is 2, and the survivors are still listed. A run stopped b
 | A. Those that the changed tests reach | New code with no new test is never checked, which is the case that matters most. |
 | B. Whole changed modules | Pull request 6 would try 1,034 mutants instead of 250. |
 | C. Whole changed functions | It also covers code near the change, for up to four times the mutants. |
-| **D. The changed statements (proposed)** | The fewest mutants, and each warning is about code in the pull request. |
+| **D. The changed statements (proposed)** | The fewest mutants, and each warning is about a statement the pull request touched. |
 
 ### Decision 3. Chunks, or test names in a file?
 
@@ -201,21 +237,42 @@ one of these, the code is 2, and the survivors are still listed. A run stopped b
 
 Go from warning to blocking when all of these are true:
 
+- The survivors already on `main` are killed or pardoned. There are 103 today. Until then, a
+  pull request that touches an old line is warned about a gap it did not make.
 - It has run on five pull requests that changed the pure core.
-- None of those runs reported a survivor that proved wrong, or failed for a reason unrelated
-  to the pull request.
-- The slowest finished in under 45 minutes.
+- None of those runs failed for a reason unrelated to the pull request.
+- Every survivor in them led to a new test or to a pardon with a real reason. If more pardons
+  than tests came out, the check is mostly noise and should not block.
 
 Blocking takes two changes: the job fails on code 1, and `main` gets a branch protection rule
 that requires the job. `main` has no protection today, so a failed job alone stops nothing.
+
+### Decision 5. What is a mutant that never finishes?
+
+| Option | What it leads to |
+|---|---|
+| A. A run that cannot be trusted, as today | An honest pull request fails because one mutant looped, and only a pardon clears it. |
+| **B. Killed, if the time limit is generous (proposed)** | An endless loop counts as noticed, which it would be. |
+
+The limit for one mutant is four times the first control run, and at least 60 seconds. A
+mutant's run uses some or all of the control run's tests, so an ordinary one cannot come close.
+The last control run must still pass, so a machine that slowed down or broke is not read as a
+kill. The driver lists these mutants separately.
+
+### Decision 6. Which tests run?
+
+| Option | What it leads to |
+|---|---|
+| A. Each module's own list | The fastest, but the trial had 2 false alarms in 260 mutants, and the lists are kept by hand. |
+| **B. Every pure-core test file, in one run (proposed)** | No false alarm of that kind. It costs about 5 minutes more on the largest pull request. |
 
 ## What it will not catch
 
 - **Weaker or deleted tests.** If a pull request changes only tests, no line of code changed.
   Run the module by hand after a large change to its tests.
 - **Deleted code.** A deleted line leaves nothing to mutate.
-- **Old gaps.** Only `chords` has been measured in full. The other 16 modules may hold
-  survivors, and the check finds them only when someone changes those lines.
+- **Old gaps.** The 103 survivors on `main` show up only when someone changes those lines.
+  Closing them is separate work, and blocking waits for it (decision 4).
 - **Mistakes pytest-gremlins cannot make.** It does not delete statements or change text.
 - **Modules outside the pure core,** such as `importers` and `check`.
 
@@ -226,12 +283,18 @@ Unit tests:
 - Changed lines: an added line, an edited line, a deletion alone, a new file, and a file
   outside the pure core.
 - Widening: a condition over several lines, a decorated function, a header without its body,
-  and an `elif`.
+  an `elif`, and a comment between a header and its body, which selects nothing.
+- A warning goes on the changed line, and shows the code before and after, chained comparisons
+  included.
+- Several modules in one run: each survivor is reported in its own file, and a line number
+  chosen in one module selects nothing in another.
 - The filter runs before the first control run, and the control runs name every test.
 - Test names in a file: names with spaces, brackets and non-English letters arrive unchanged,
   and the file is deleted when the run fails.
 - Exit codes: one test for each row of the tables in sections 1 and 4, and one for a survivor
-  together with a timeout.
+  together with an errored mutant.
+- A mutant that never finishes counts as killed and is listed, and the run is refused if the
+  last control run then fails.
 - `--changed-since` with `--function` or `--tests` is refused, and no record is written.
 
 Runs on real code:
@@ -244,13 +307,7 @@ Runs on real code:
 ## Order of work
 
 1. Test names in a file, with chunks removed. This helps on its own.
-2. `--changed-since` and the new exit codes.
+2. `--changed-since`, the new exit codes and the rule for a mutant that never finishes.
 3. The CI job, warning only, and the README.
-4. Later, as its own decision: blocking.
-
-## Open point
-
-**How fast is one mutant on GitHub's Windows machine?** If it is about as fast as the
-development machine, the design stands. If it is over twice as slow, a pull request the size
-of pull request 6 could pass the 60-minute limit, and the job would have to be split by
-module. A short trial run on a throwaway branch answers this before the plan is written.
+4. Separately, at any time: a test or a pardon for each of the 103 old survivors.
+5. Later, as its own decision: blocking.

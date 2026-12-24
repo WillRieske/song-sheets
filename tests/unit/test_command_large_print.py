@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,12 +11,18 @@ import pytest
 from songsheets import cli
 from songsheets.commands import CommandError
 from songsheets.commands import large_print as command
-from songsheets.commands.large_print import LAYOUT_NAME, read_layout, run_large_print
+from songsheets.commands.large_print import (
+    LAYOUT_NAME,
+    plan_large_print,
+    read_layout,
+    run_large_print,
+)
 from songsheets.compose import ColumnBreak, Layout, Spot
 from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run, read_docx, to_bytes
 
 PACKET_NAME = "1-4-26 chords.docx"
 COPY_NAME = "1-4-26 chords (large print).docx"
+EXAMPLE = Path(__file__).parents[2] / "docs" / "examples" / "large-print"
 
 
 @pytest.fixture
@@ -30,6 +37,20 @@ def packet(tmp_path: Path) -> Path:
     path = tmp_path / PACKET_NAME
     path.write_bytes(to_bytes(Document((Paragraph(lines, spacing_after=160),), PageSetup())))
     return path
+
+
+@pytest.fixture
+def no_page_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave out the page count, which would start a word processor."""
+    monkeypatch.setattr(command, "page_counts", lambda docx: "1 pages")
+
+
+def change_packet(packet: Path) -> None:
+    """Change a word of the packet, so a copy made before is an older build."""
+    document = read_docx(packet)
+    (paragraph,) = document.paragraphs
+    changed = replace(paragraph, lines=(*paragraph.lines[:-1], Line((Run("Dolor", 12),), 12)))
+    packet.write_bytes(to_bytes(replace(document, paragraphs=(changed,))))
 
 
 def run(
@@ -84,6 +105,12 @@ class TestReadLayout:
         ("text", "message"),
         [
             ("not json", "is not a JSON file"),
+            ("[" * 100_000, "is not a JSON file"),
+            ('{"column_breaks": [], "column_breaks": []}', "written twice: column_breaks"),
+            ('{"column_breaks": [{"song": 7}]}', "entry 1 needs a song"),
+            ('{"column_breaks": [{"song": " "}]}', "entry 1 needs a song"),
+            ('{"column_breaks": [{"song": "Lorem", "line": ""}]}', "line must be the start"),
+            ('{"column_breaks": [{"song": "Lorem", "line": "  "}]}', "line must be the start"),
             ("[]", "must hold a JSON object"),
             ('{"breaks": []}', "unknown name: breaks"),
             ('{"column_breaks": {}}', "column_breaks must be a list"),
@@ -109,6 +136,21 @@ class TestReadLayout:
             read_layout(path)
         assert str(caught.value).startswith(LAYOUT_NAME)
 
+    def test_a_byte_order_mark_is_read_over(self, tmp_path: Path) -> None:
+        """When a layout file starts with a byte order mark, read_layout should read it.
+
+        Function under test: :func:`songsheets.commands.large_print.read_layout`
+        """
+        # Arrange
+        path = tmp_path / LAYOUT_NAME
+        path.write_text('{"no_gap_after": [{"song": "Lorem"}]}', encoding="utf-8-sig")
+
+        # Act
+        layout = read_layout(path)
+
+        # Assert
+        assert layout == Layout(no_gap_after=(Spot("Lorem"),))
+
     def test_a_missing_layout_is_refused(self, tmp_path: Path) -> None:
         """When the layout file is not there, read_layout should say it cannot be read.
 
@@ -117,6 +159,24 @@ class TestReadLayout:
         # Act / Assert
         with pytest.raises(CommandError, match="cannot be read"):
             read_layout(tmp_path / LAYOUT_NAME)
+
+
+class TestPlanLargePrint:
+    """plan_large_print, on the example the repository publishes."""
+
+    def test_the_published_example_is_current(self) -> None:
+        """When the example is built again, plan_large_print should give the published copy.
+
+        Function under test: :func:`songsheets.commands.large_print.plan_large_print`
+        """
+        # Arrange
+        layout = read_layout(EXAMPLE / LAYOUT_NAME)
+
+        # Act
+        planned, _ = plan_large_print(EXAMPLE / PACKET_NAME, layout)
+
+        # Assert
+        assert planned.document == read_docx(EXAMPLE / COPY_NAME)
 
 
 class TestRunLargePrint:
@@ -203,6 +263,49 @@ class TestRunLargePrint:
         with pytest.raises(CommandError, match="is not a regular combined chords file"):
             run(other)
 
+    def test_a_folder_is_refused(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the path is the current folder, run_large_print should refuse it.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        monkeypatch.chdir(tmp_path)
+
+        # Act / Assert
+        with pytest.raises(CommandError):
+            run(Path())
+
+    def test_the_advice_names_the_layout_used(self, packet: Path) -> None:
+        """When a layout was given, run_large_print should name it in the advice about edits.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        packet.with_name(COPY_NAME).write_bytes(packet.read_bytes())
+        layout = packet.with_name("other.json")
+        layout.write_text("{}", encoding="utf-8")
+
+        # Act
+        _, said = run(packet, layout)
+
+        # Assert
+        assert any(f"Carry the edits into {PACKET_NAME} or other.json" in line for line in said)
+
+    def test_a_name_in_another_letter_case(self, packet: Path) -> None:
+        """When the packet is typed in other letter case, run_large_print should know its copy.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        run(packet)
+        change_packet(packet)
+
+        # Act
+        code, _ = run(packet.with_name(PACKET_NAME.replace("chords", "Chords")), overwrite=True)
+
+        # Assert
+        assert code == 0
+
     def test_a_file_it_cannot_carry_is_refused(
         self, packet: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -230,7 +333,9 @@ class TestRunLargePrint:
         layout.write_text(json.dumps(held), encoding="utf-8")
 
         # Act / Assert
-        with pytest.raises(CommandError, match="no place for the column break at Verse 9"):
+        with pytest.raises(
+            CommandError, match=r"other\.json: no place for the column break at Verse 9"
+        ):
             run(packet, layout)
         assert not packet.with_name(COPY_NAME).exists()
 
@@ -290,3 +395,91 @@ class TestCommandLine:
         assert code == 1
         assert "--discard-edits needs --overwrite" in capsys.readouterr().err
         assert not packet.with_name(COPY_NAME).exists()
+
+    @pytest.mark.parametrize(
+        ("flags", "replaced"),
+        [([], False), (["--overwrite"], False), (["--overwrite", "--discard-edits"], True)],
+        ids=["no flag", "overwrite alone", "both"],
+    )
+    def test_an_edited_copy_needs_both_flags(
+        self, packet: Path, flags: list[str], replaced: bool, no_page_count: None
+    ) -> None:
+        """When the copy was edited by hand, sheets should replace it only with both flags.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        copy = packet.with_name(COPY_NAME)
+        cli.main(["large-print", str(packet)])
+        copy.write_bytes(packet.read_bytes())
+
+        # Act
+        code = cli.main(["large-print", str(packet), *flags])
+
+        # Assert
+        assert code == (0 if replaced else 1)
+        assert (copy.read_bytes() != packet.read_bytes()) is replaced
+
+    @pytest.mark.parametrize(("flags", "replaced"), [([], False), (["--overwrite"], True)])
+    def test_an_older_copy_needs_overwrite(
+        self, packet: Path, flags: list[str], replaced: bool, no_page_count: None
+    ) -> None:
+        """When the copy is an older build, sheets should replace it only with --overwrite.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        copy = packet.with_name(COPY_NAME)
+        cli.main(["large-print", str(packet)])
+        before = copy.read_bytes()
+        change_packet(packet)
+
+        # Act
+        code = cli.main(["large-print", str(packet), *flags])
+
+        # Assert
+        assert code == (0 if replaced else 1)
+        assert (copy.read_bytes() != before) is replaced
+
+    def test_layout_option_and_streams(
+        self, packet: Path, capsys: pytest.CaptureFixture[str], no_page_count: None
+    ) -> None:
+        """When --layout is given, sheets should use it, and send notes to standard error.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        layout = packet.with_name("other.json")
+        layout.write_text('{"column_breaks": [{"song": "Lorem Ipsum"}]}', encoding="utf-8")
+        document = read_docx(packet)
+        wide = Line((Run("Lorem" * 12, 12),), 12)
+        lines = (*document.paragraphs[0].lines[:-1], wide)
+        packet.write_bytes(to_bytes(replace(document, paragraphs=(Paragraph(lines),))))
+
+        # Act
+        code = cli.main(["large-print", str(packet), "--layout", str(layout)])
+
+        # Assert
+        out, err = capsys.readouterr()
+        assert code == 0
+        assert read_docx(packet.with_name(COPY_NAME)).paragraphs[0].column_break_before
+        assert "layout: other.json" in out and f"wrote {COPY_NAME}" in out
+        assert "note: " in err and "note: " not in out
+
+    def test_a_stop_goes_to_standard_error(
+        self, packet: Path, capsys: pytest.CaptureFixture[str], no_page_count: None
+    ) -> None:
+        """When a copy edited by hand stops the run, sheets should say so on standard error.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        packet.with_name(COPY_NAME).write_bytes(packet.read_bytes())
+
+        # Act
+        cli.main(["large-print", str(packet)])
+
+        # Assert
+        out, err = capsys.readouterr()
+        assert "nothing was written" in err
+        assert "nothing was written" not in out

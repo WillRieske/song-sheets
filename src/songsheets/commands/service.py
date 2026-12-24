@@ -475,7 +475,8 @@ class Judged:
     """A planned file, its state, and why it is in that state.
 
     ``differences`` hold, for a Word file that was compared, only the lines that differ
-    (never a summary), and ``compared`` is then True. Otherwise they hold at most one
+    (never a summary), after a sentence on what the file holds that the comparison cannot see;
+    ``compared`` is then True. Otherwise they hold at most one
     sentence: where a shortcut points, why a file cannot be read, or what a file that is
     "the same" by content holds that the comparison cannot see. ``existing`` holds the bytes
     that were judged, for a file that may be replaced (STALE, EDITED, ELSEWHERE), so the
@@ -556,16 +557,16 @@ def _judge(planned: Planned) -> Judged:
             existing=existing_bytes,
         )
     difference = document_difference(existing, built)
+    held = ", ".join(f"{count} {kind}" for kind, count in sorted(existing.left_behind.items()))
+    hidden = f"it holds things this tool cannot compare ({held})"
     if difference.same:
-        if existing.left_behind:
-            held = sorted(existing.left_behind.items())
-            what = ", ".join(f"{count} {kind}" for kind, count in held)
-            hidden = f"it holds things this tool cannot compare ({what}), left as they are"
-            return Judged(planned, State.SAME, (hidden,))
-        return Judged(planned, State.SAME)
+        kept = (f"{hidden}, left as they are",) if held else ()
+        return Judged(planned, State.SAME, kept)
     recorded = files.judge_written(target) is files.Written.UNCHANGED
     state = State.STALE if recorded else State.EDITED
-    return Judged(planned, state, difference.lines, compared=True, existing=existing_bytes)
+    lost = (f"{hidden}, which a replace would lose",) if held else ()
+    lines = (*lost, *difference.lines)
+    return Judged(planned, state, lines, compared=True, existing=existing_bytes)
 
 
 def _blocked(judged: Judged, overwrite: bool, discard_edits: bool, carry_to: str) -> str | None:

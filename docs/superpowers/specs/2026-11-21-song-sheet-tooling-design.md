@@ -794,7 +794,9 @@ the place of the session scripts `build_large_print` and `lp_1220`, whose result
 with. It uses `docx_io`, `metrics`, `profile`, `placement.fill_gap` and the writing half of
 `sheets service`. It does not use `placement.layout_line`, which adds spreads and hyphens to plain
 words: a finished file's lines already have theirs. Where columns break is read from a
-`large-print.json` beside the file, until `fit` can choose. Section 5 rule 5 still holds for
+`large-print.json` beside the file, until `fit` can choose. An entry there names a title, a
+label, a note or the CCLI line, never a line of words or chords; one that finds no place stops
+the run. `docs/examples/large-print` holds a file before and after. Section 5 rule 5 still holds for
 `build --large-print`, which will lay a song out from its source.
 
 **Findings from the 2026-12-20 service, for the `fit` and large print plans.** (1) A last

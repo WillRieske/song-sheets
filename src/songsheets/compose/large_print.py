@@ -42,6 +42,12 @@ a measured line and one drawn by a word processor."""
 _SHORTEST_HALF = 35
 """The least share of a line, in percent, that a cut after punctuation may leave (rules 2.9)."""
 
+_PUNCTUATION = (",", ";", ":", ".", "!", "?", chr(0x2013), chr(0x2014))
+"""What a line is best cut after; the last two are the en dash and the em dash."""
+
+_CLOSING_QUOTES = "\"'" + chr(0x2019) + chr(0x201D)
+"""Quotation marks that may stand between punctuation and the space after it."""
+
 _SAME_PLACE = 2_000
 """A chord this many millipoints or less before a cut belongs to the word after it."""
 
@@ -56,12 +62,17 @@ _SIZES = {
 _HYMNAL_NUMBER = re.compile(r"\s*\((\d+)\)\s*$")
 
 
+class LayoutError(ComposeError):
+    """A mark of a :class:`Layout` that has no place in the file; the message names each one."""
+
+
 @dataclass(frozen=True)
 class Spot:
     """A line of the file: the first one that starts with ``line`` in ``song``.
 
     ``song`` is the title without its hymnal number, in any letter case. With no ``line`` it is
-    the title line itself.
+    the title line itself. A line of words or of chords is never meant: a break there could
+    divide a chord line from its lyric (rules 3A item 9d).
     """
 
     song: str
@@ -107,7 +118,8 @@ def large_print_copy(packet: Document, layout: Layout) -> Built:
     which lines were cut, moved or set smaller, and which are still too wide.
 
     Raises:
-        ComposeError: a mark in ``layout`` names a line that is not in the file.
+        LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
+            chords, or has no blank line above it to change.
         UnknownCharacterError: a character has no width in the house fonts.
 
     """
@@ -170,25 +182,42 @@ def _is_passage_note(line: Line) -> bool:
     return bool(colon) and is_label(head) and head.lower() != "reading"
 
 
+def _is_cue_only(line: Line) -> bool:
+    """Whether every worded run of a line is a cue: bold, italic and cue size."""
+    worded = [run for run in line.runs if run.text.strip()]
+    return bool(worded) and all(
+        run.bold and run.italic and run.size == PACKET.cue_pt for run in worded
+    )
+
+
 def _is_repeat_cue(line: Line) -> bool:
     """Whether a line is only a cue that says where to repeat to."""
-    worded = [run for run in line.runs if run.text.strip()]
-    return all(run.bold and run.italic for run in worded) and _text(line).startswith("repeat to ")
+    return _is_cue_only(line) and _text(line).startswith("repeat to ")
 
 
-def _starts_with_a_label(paragraph: Paragraph) -> bool:
-    """Whether the first line with text is a section label, a cue after it or not."""
-    line = next((line for line in paragraph.lines if _text(line)), None)
-    return line is not None and is_label("".join(r.text for r in line.runs if not r.italic))
+def _label_of(line: Line) -> str | None:
+    """Return a section label's text, its cue left out, or None for any other line."""
+    text = "".join(run.text for run in line.runs if not run.italic).strip()
+    first = _first_run(line)
+    return text if first is not None and first.bold and is_label(text) else None
 
 
 def _rejoined(paragraphs: Iterable[Paragraph]) -> list[Paragraph]:
-    """Put a section that only a column break divided from its song back onto the song."""
+    """Put a part that only a column break divided from its song back onto the song.
+
+    One spacer goes before a section; chords that go on in the middle of a section get none.
+    """
     joined: list[Paragraph] = []
     for paragraph in paragraphs:
-        if joined and paragraph.column_break_before and _starts_with_a_label(paragraph):
-            before = joined[-1]
-            joined[-1] = replace(before, lines=before.lines + paragraph.lines)
+        lines = [*paragraph.lines]
+        while lines and not _text(lines[0]):
+            lines.pop(0)
+        is_section = bool(lines) and _label_of(lines[0]) is not None
+        goes_on = is_section or (bool(lines) and is_chord_line(lines[0]))
+        if joined and paragraph.column_break_before and goes_on:
+            gap = [Line((), PACKET.spacer_pt)] if is_section else []
+            before = _without_blank_end(joined[-1].lines)
+            joined[-1] = replace(joined[-1], lines=(*before, *gap, *lines))
         else:
             joined.append(paragraph)
     return joined
@@ -251,36 +280,46 @@ def _width(runs: Iterable[Run]) -> int:
 class _Mark:
     """A chord, a bar or a cue on a chord line, at large print size.
 
-    ``at`` is its distance from the start of the line, in millipoints.
+    ``at`` is its distance from the start of the line, in millipoints, and ``spaces`` the
+    number of body-size spaces typed before it.
     """
 
     runs: tuple[Run, ...]
     at: int
     is_cue: bool
+    spaces: int
 
 
 def _marks(line: Line) -> list[_Mark]:
     """Return what a regular chord line holds, each mark where it belongs at large print size."""
-    found: list[tuple[int, bool, list[Run]]] = []
+    found: list[tuple[int, bool, int, list[Run]]] = []
     x = 0
+    spaces = 0
     open_mark = False
     for run in line.runs:
         for text in re.findall(r" +|[^ ]+", run.text):
             piece = replace(run, text=text)
             if text.startswith(" "):
                 if open_mark and run.italic and found[-1][1]:
-                    found[-1][2].append(piece)  # a space between two words of a cue
+                    found[-1][3].append(piece)  # a space between two words of a cue
                 else:
                     open_mark = False
+                    spaces += len(text) if run.size == PACKET.body_pt else 0
             elif open_mark and found[-1][1] == run.italic:
-                found[-1][2].append(piece)
+                found[-1][3].append(piece)
             else:
-                found.append((x, run.italic, [piece]))
+                found.append((x, run.italic, spaces, [piece]))
                 open_mark = True
+                spaces = 0
             x += run_width(piece)
     return [
-        _Mark(merge_runs(_large_runs(_trimmed(runs))), round(at * _BODY / PACKET.body_pt), is_cue)
-        for at, is_cue, runs in found
+        _Mark(
+            merge_runs(_large_runs(_trimmed(runs))),
+            round(at * _BODY / PACKET.body_pt),
+            is_cue,
+            spaces,
+        )
+        for at, is_cue, spaces, runs in found
     ]
 
 
@@ -304,14 +343,31 @@ def _note_if_wide(line: Line, what: str, notes: list[str]) -> None:
         notes.append(f"{first_words(_text(line))}: the {what} is {TOO_WIDE}")
 
 
+def _least_spaces(mark: _Mark) -> int:
+    """Return the fewest spaces before a mark that follows another (rules 2.3 and 2.5)."""
+    return MIN_CHORD_GAP_SPACES if mark.is_cue else TIGHT_CHORD_GAP_SPACES
+
+
+def _chord_run(marks: Sequence[_Mark], notes: list[str]) -> Line:
+    """Return a chord line with no words under it: the typed spaces, no fitting (rules 2.4)."""
+    runs: list[Run] = []
+    for number, mark in enumerate(marks):
+        if number:
+            runs.append(Run(" " * max(mark.spaces, _least_spaces(mark)), _BODY, bold=True))
+        runs.extend(mark.runs)
+    line = line_of(runs, _BODY, break_bold=True)
+    _note_if_wide(line, "chord line", notes)
+    return line
+
+
 def _chord_line(marks: Sequence[_Mark], start: int = 0) -> Line:
     """Lay out ``marks`` as a chord line that begins ``start`` millipoints into their line."""
     widths = sheet_widths(PACKET_LARGE_PRINT)
     runs: list[Run] = []
     x = 0
     for number, mark in enumerate(marks):
-        least = MIN_CHORD_GAP_SPACES if mark.is_cue else TIGHT_CHORD_GAP_SPACES
-        gap = fill_gap(max(0, mark.at - start - x), widths, min_spaces=least if number else 0)
+        least = _least_spaces(mark) if number else 0
+        gap = fill_gap(max(0, mark.at - start - x), widths, min_spaces=least)
         runs.append(Run(" " * gap.spaces, _BODY, bold=True))
         if gap.fine_pt is not None:
             runs.append(Run(" ", gap.fine_pt, bold=True))
@@ -368,10 +424,11 @@ def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
         if space.start() == 0 or "-" in (text[space.start() - 1], text[space.end()]):
             continue
         left = _width(_slice(runs, 0, space.start()))
-        right = _width(_slice(runs, space.end()))
+        right = _width(_capitalized(_slice(runs, space.end())))
         if max(left, right) > _WIDEST:
             continue
-        punctuated = text[space.start() - 1] in ",;:.!?"
+        before = text[: space.start()].rstrip(_CLOSING_QUOTES)
+        punctuated = before[-1:] in _PUNCTUATION
         long_enough = min(left, right) * 100 >= whole * _SHORTEST_HALF
         candidate = (not (punctuated and long_enough), abs(left - right), space.span())
         best = candidate if best is None else min(best, candidate)
@@ -391,10 +448,12 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
         over = [mark for mark in marks if mark.at <= edge]
         past = [mark for mark in marks if mark.at > edge]
         if past and past[0].runs[0].text == "|":  # a bar stays with the chords it closes
-            over.append(past.pop(0))
+            closed = _chord_line([*over, past[0]])
+            if _width(closed.runs) <= _WIDEST:
+                over.append(past.pop(0))
         if over and any(not mark.is_cue for mark in past):
             notes.append(f"chords moved under the line: {name}")
-            return [_chord_line(over), words, _checked_chord_line(past, notes, past[0].at)]
+            return [_checked_chord_line(over, notes), words, _chord_run(past, notes)]
     place = _cut_place(runs)
     if place is None:
         notes.append(f"{name}: the line is {TOO_WIDE}")
@@ -488,7 +547,7 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
             *cue_runs(words, size, superscript_ordinals=True),
             Run(" " * MIN_CHORD_GAP_SPACES, size, bold=True, italic=True),
         ]
-        runs = [*head, *_chord_line(marks, marks[0].at).runs]
+        runs = [*head, *_chord_run(marks, []).runs]
         if _width(runs) <= _WIDEST:
             if words != text:
                 notes.append(f"'then' dropped to fit one line: {first_words(text)}")
@@ -502,40 +561,48 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
 def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], frozenset[int]]:
     """Return a paragraph's lines at large print size, and which of them are titles.
 
-    Wide lines are cut or set to fit. A song's lines are cut from its first chords to its CCLI
-    line. Before and after that a long line is part of a reading, which wraps.
+    A song's wide lines are set to fit or named in ``notes``, from its title to its CCLI line,
+    and its lyric lines are cut from its first label or chords on. A reading wraps: the lines
+    before and after a song, and a ``Reading`` section inside one (rules 2.3 label line item 4).
     """
     large: list[Line] = []
     titles: set[int] = set()
-    in_song = False
+    in_song = in_section = in_reading = False
     index = 0
     while index < len(lines):
         line = lines[index]
         below = lines[index + 1] if index + 1 < len(lines) else None
         used = 1
+        label = _label_of(line)
+        if label is not None:
+            in_song = in_section = True
+            in_reading = label.startswith("Reading")
         if _is_title(line):
+            in_song = True
+            in_section = in_reading = False
             authors = below if below is not None and _is_authors(below) else None
             titles.add(len(large))
             large += _fitted_title(line, authors, notes)
             used = 1 if authors is None else 2
-        elif is_chord_line(line):
-            in_song = True
-            if below is not None and _is_lyric(below):
-                large += _fitted_pair(_marks(line), below, notes)
-                used = 2
-            else:
-                large.append(_checked_chord_line(_marks(line), notes))
-        elif in_song and _is_lyric(line) and not is_ccli_line(line):
-            large += _fitted_pair((), line, notes)
         elif _is_passage_note(line):
             large.append(_fitted_note(line, notes))
         elif joined := _joined_repeat(line, lines[index + 1 :], notes):
             large.append(joined)
             used = 2
+        elif is_chord_line(line) or (_is_cue_only(line) and not _is_repeat_cue(line)):
+            in_song = in_section = True
+            if below is not None and _is_lyric(below):
+                large += _fitted_pair(_marks(line), below, notes)
+                used = 2
+            else:
+                large.append(_chord_run(_marks(line), notes))
+        elif in_section and not in_reading and _is_lyric(line) and not is_ccli_line(line):
+            large += _fitted_pair((), line, notes)
         else:
-            in_song = in_song and not is_ccli_line(line)
             large.append(_with_runs(line, _large_runs(line.runs)))
-            if in_song:
+            if is_ccli_line(line):
+                in_song = in_section = False
+            if in_song and not in_reading:
                 _note_if_wide(large[-1], "line", notes)
         index += used
     return large, frozenset(titles)
@@ -559,20 +626,21 @@ class _Placer:
         self._none = list(layout.no_spacer_above)
         self._close = list(layout.no_gap_after)
         self._song = ""
+        self._refused: list[str] = []
 
     def refuse_unplaced(self) -> None:
         """Refuse the layout when a mark found no place; call it after the last paragraph.
 
         Raises:
-            ComposeError: a mark names a line that is not there, or a blank line that is not.
+            LayoutError: a mark names a line that is not there, or a blank line that is not.
 
         """
-        left = [f"column break at {mark.spot}" for mark in self._breaks]
+        left = self._refused + [f"column break at {mark.spot}" for mark in self._breaks]
         left += [f"smaller blank line above {spot}" for spot in self._small]
         left += [f"removed blank line above {spot}" for spot in self._none]
         left += [f"closed gap after {spot}" for spot in self._close]
         if left:
-            raise ComposeError("; ".join(f"no place for the {what}" for what in left))
+            raise LayoutError("; ".join(f"no place for the {what}" for what in left))
 
     def _is_at(self, spot: Spot, line: Line, *, is_title: bool) -> bool:
         """Whether ``line``, in the song now being read, is the one ``spot`` names."""
@@ -580,6 +648,9 @@ class _Placer:
             return False
         if spot.line is None:
             return is_title
+        first = _first_run(line)
+        if is_chord_line(line) or (first is not None and not first.bold and first.size == _BODY):
+            return False  # chords or words
         text = _text(line)
         return text.startswith(spot.line) and not text[len(spot.line) :][:1].isalnum()
 
@@ -602,11 +673,17 @@ class _Placer:
             is_title = index in titles
             if is_title:
                 self._song = _song_name(_text(line))
-            if lines and not _text(lines[-1]):
-                if self._take(self._small, line, is_title=is_title):
+            has_spacer = bool(lines) and not _text(lines[-1])
+            if self._take(self._small, line, is_title=is_title):
+                if has_spacer:
                     lines[-1] = replace(lines[-1], break_size=PACKET.spacer_pt)
-                elif self._take(self._none, line, is_title=is_title):
+                else:
+                    self._refused.append(f"smaller blank line above {first_words(_text(line))}")
+            if self._take(self._none, line, is_title=is_title):
+                if has_spacer:
                     lines.pop()
+                else:
+                    self._refused.append(f"removed blank line above {first_words(_text(line))}")
             for mark in self._breaks:
                 if self._is_at(mark.spot, line, is_title=is_title):
                     self._breaks.remove(mark)
@@ -630,7 +707,8 @@ def _split(
         end = start + len(part.lines)
         after = 0 if any(start <= line < end for line in closed) else part.spacing_after
         lines = tuple(_without_blank_end(part.lines))
-        parts.append(replace(part, lines=lines, spacing_after=after))
+        if lines:
+            parts.append(replace(part, lines=lines, spacing_after=after))
 
     for index, mark in breaks:
         if index > offset:

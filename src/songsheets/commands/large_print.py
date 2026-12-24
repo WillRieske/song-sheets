@@ -12,7 +12,14 @@ from typing import Any
 from songsheets.check import CheckError, Sheet, kind_from_name
 from songsheets.commands import Command, CommandError, why
 from songsheets.commands.service import Planned, page_counts, write_planned
-from songsheets.compose import ColumnBreak, ComposeError, Layout, Spot, large_print_copy
+from songsheets.compose import (
+    ColumnBreak,
+    ComposeError,
+    Layout,
+    LayoutError,
+    Spot,
+    large_print_copy,
+)
 from songsheets.docx_io import DocxError, read_docx, to_bytes
 from songsheets.metrics import UnknownCharacterError
 
@@ -25,18 +32,20 @@ _SPOT_LISTS = ("small_spacer_above", "no_spacer_above", "no_gap_after")
 def read_layout(path: Path) -> Layout:
     """Read a layout file: a JSON object of lists, each entry naming a song and a line.
 
-    ``column_breaks`` entries may also hold ``"right_column": true``. A name that is not known
-    is refused, so a misspelled one is not passed over in silence.
+    ``column_breaks`` entries may also hold ``"right_column": true``. A name that is not known,
+    or that is written twice, is refused, so no mark is passed over in silence.
 
     Raises:
         CommandError: the file cannot be read, or does not hold a layout; the message names it.
 
     """
     try:
-        loaded = json.loads(path.read_text(encoding="utf-8-sig"))
+        loaded = json.loads(
+            path.read_text(encoding="utf-8-sig"), object_pairs_hook=_without_repeats
+        )
     except OSError as error:
         raise CommandError(f"{path.name}: cannot be read: {why(error)}") from error
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise CommandError(f"{path.name}: is not a JSON file: {error}") from error
     if not isinstance(loaded, dict):
         raise CommandError(f"{path.name}: must hold a JSON object, such as {{}}")
@@ -54,6 +63,18 @@ def read_layout(path: Path) -> Layout:
         for name in _SPOT_LISTS
     }
     return Layout(column_breaks=breaks, **spots)
+
+
+def _without_repeats(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Return a JSON object's names and values, refusing a name written twice.
+
+    JSON itself keeps only the last one, which would drop the first one's marks.
+    """
+    names = [name for name, _ in pairs]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise ValueError(f"written twice: {', '.join(repeated)}")
+    return dict(pairs)
 
 
 def _entries(
@@ -98,12 +119,11 @@ def _flag(entry: dict[str, Any], name: str, where: str) -> bool:
     return value
 
 
-def plan_large_print(packet: Path, layout: Layout) -> tuple[Planned, tuple[str, ...]]:
-    """Build the large print copy of ``packet`` in memory; return it and its notes.
+def _check_kind(packet: Path) -> None:
+    """Refuse a file whose name is not a regular combined chords file's.
 
     Raises:
-        CommandError: ``packet`` is not a regular combined chords file by its name, cannot be
-            read, or holds something the copy would lose; or ``layout`` does not fit it.
+        CommandError: it is another kind of file, or a folder.
 
     """
     try:
@@ -114,6 +134,18 @@ def plan_large_print(packet: Path, layout: Layout) -> tuple[Planned, tuple[str, 
         raise CommandError(
             f"{packet.name}: is not a regular combined chords file, such as `1-4-26 chords.docx`"
         )
+
+
+def plan_large_print(
+    packet: Path, layout: Layout, layout_name: str = LAYOUT_NAME
+) -> tuple[Planned, tuple[str, ...]]:
+    """Build the large print copy of ``packet`` in memory; return it and its notes.
+
+    Raises:
+        CommandError: ``packet`` cannot be read or holds something the copy would lose, or a
+            mark of ``layout`` has no place in it; the message names the file at fault.
+
+    """
     try:
         document = read_docx(packet)
     except DocxError as error:
@@ -125,6 +157,8 @@ def plan_large_print(packet: Path, layout: Layout) -> tuple[Planned, tuple[str, 
         raise CommandError(f"{packet.name}: holds things the large print copy would lose ({held})")
     try:
         built = large_print_copy(document, layout)
+    except LayoutError as error:
+        raise CommandError(f"{layout_name}: {error}") from error
     except (ComposeError, UnknownCharacterError) as error:
         raise CommandError(f"{packet.name}: {error}") from error
     target = packet.with_name(f"{packet.stem} (large print).docx")
@@ -147,14 +181,17 @@ def run_large_print(
     The file is judged, backed up and recorded as ``sheets service`` does with its own.
 
     Raises:
-        CommandError: the copy cannot be built (:func:`read_layout`, :func:`plan_large_print`).
+        CommandError: ``packet`` is not a regular combined chords file by its name, or the copy
+            cannot be built (:func:`read_layout`, :func:`plan_large_print`).
 
     """
+    _check_kind(packet)
     if layout_file is None:
         beside = packet.with_name(LAYOUT_NAME)
         layout_file = beside if beside.exists() else None
     layout = Layout() if layout_file is None else read_layout(layout_file)
-    planned, notes = plan_large_print(packet, layout)
+    layout_name = LAYOUT_NAME if layout_file is None else layout_file.name
+    planned, notes = plan_large_print(packet, layout, layout_name)
     echo(f"layout: {layout_file.name if layout_file else f'none (no {LAYOUT_NAME} here)'}")
     for note in notes:
         warn(f"note: {note}")
@@ -165,7 +202,7 @@ def run_large_print(
         echo=echo,
         warn=warn,
         count_pages=count_pages,
-        carry_to=f"{packet.name} or {LAYOUT_NAME}",
+        carry_to=f"{packet.name} or {layout_name}",
     )
 
 

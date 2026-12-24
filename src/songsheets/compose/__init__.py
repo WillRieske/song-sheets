@@ -36,7 +36,13 @@ from songsheets.compose.combined import (
 )
 from songsheets.compose.header import ccli_line
 from songsheets.compose.join import join_notes, joined_sections
-from songsheets.compose.large_print import ColumnBreak, Layout, Spot, large_print_copy
+from songsheets.compose.large_print import (
+    ColumnBreak,
+    Layout,
+    LayoutError,
+    Spot,
+    large_print_copy,
+)
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import (
     Built,
@@ -55,6 +61,7 @@ __all__ = [
     "ComposeError",
     "FolderChart",
     "Layout",
+    "LayoutError",
     "OneKey",
     "PacketOptions",
     "SectionPart",

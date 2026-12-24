@@ -110,6 +110,8 @@ refuses pages fetched by a script.
 
 ## The large print layout file
 
+[An example](docs/examples/large-print/README.md) shows a file before and after, with its layout.
+
 Column breaks are a person's choice for one Sunday, so they live beside that Sunday's files, in
 `large-print.json`, never in the repository. Every list may be left out:
 
@@ -130,8 +132,10 @@ Column breaks are a person's choice for one Sunday, so they live beside that Sun
 `line`, the entry means the title. `right_column` skips one column, which puts a lone last column
 on the right of its page (rules document 3A item 9e). `small_spacer_above` and `no_spacer_above`
 shrink or remove the blank line above a line, and `no_gap_after` closes the gap after its
-paragraph. A song that is in the service twice is marked in order: the first entry goes to
-the first place that fits it. An entry that fits no line stops the command.
+paragraph. An entry names a title, a label, a note or a CCLI line, never a line of words or
+chords, so a break cannot part chords from their words. A song that is in the service twice
+is marked in order: the first entry goes to the first line that fits it. An entry that fits no
+line, or that names a blank line that is not there, stops the command.
 
 ## Service options added in December 2026
 
@@ -216,7 +220,7 @@ date at 14 pt (rules document 2.6).
   user's file unless `--overwrite` is given. Even then, a dated backup is made first. A file
   you edited by hand is not replaced even then unless you also give `--discard-edits`.
 - **No Word documents in git.** `*.docx`, `*.pdf` and `*.lnk` are ignored. The only
-  exception is the Lorem Ipsum fixtures under `tests/fixtures`.
+  exceptions are the Lorem Ipsum files under `tests/fixtures` and `docs/examples`.
 - `prototype/` (the session scripts, some of which contain song words) and `reviews/`
   (local review notes) are untracked.
 
@@ -226,6 +230,7 @@ date at 14 pt (rules document 2.6).
 |---|---|
 | `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D29) and the build order |
 | `docs/song-sheet-formatting-rules.md` | The rules document: the house format every sheet follows. The tests compare `profile` and `check` with it |
+| `docs/examples/` | A Lorem Ipsum example of `sheets large-print`: input, layout, output and a picture |
 | `docs/superpowers/plans/` | One plan per piece of the build order; finished plans are in `Implemented/` |
 | `src/songsheets/` | The library |
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |

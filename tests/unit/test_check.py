@@ -49,6 +49,7 @@ from songsheets.check import (
     strip_notes,
 )
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run, read_docx
+from tests import chart_helpers as house
 from tests.docx_helpers import FIXTURES, copy_sample
 
 NUMBERS = Kind(Sheet.NUMBERS_CHART)
@@ -3434,3 +3435,18 @@ class TestIsChordLine:
 
         # Assert
         assert found is expected
+
+    def test_a_repeat_count_starts_the_body(self) -> None:
+        """When chords with a repeat count follow the header, check_document should end it there.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        header = (house.title("Lorem Ipsum"), house.authors("Dolor"))
+        body = (house.chord_line("C | G x2"), house.lyric("Lorem"), house.spacer(), house.ccli())
+
+        # Act
+        findings = check_document(house.chart(*header, *body), KEYED)
+
+        # Assert
+        assert "words before the first section label" in [finding.message for finding in findings]

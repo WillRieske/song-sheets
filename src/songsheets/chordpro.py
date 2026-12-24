@@ -587,7 +587,7 @@ def _insert_line(text: str, field: str, value: str) -> str:
     lines = header_lines(text)
     place = _HOUSE_ORDER.index(field)
     earlier = [name for name in _HOUSE_ORDER[:place] if name in lines]
-    # gremlin: pardon[equivalent] names [place - 1:] adds are not after the field; earlier wins
+    # gremlin: pardon[equivalent] later is read only if no earlier name is in lines; -1 is the same
     later = [name for name in _HOUSE_ORDER[place + 1 :] if name in lines]
     pairs = _split_lines(text)
     index = lines[earlier[-1]] if earlier else (lines[later[0]] - 1 if later else 0)

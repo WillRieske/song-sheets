@@ -1302,23 +1302,37 @@ class TestParseDescriptionFaultMessages:
         # Assert
         assert problems == (f"line 3: capo takes a fret from 1 to 11, not '{capo}'",)
 
-    def test_paragraphs_are_numbered_from_one(self) -> None:
-        """When paragraphs start at 1, parse_description should keep them; at 0, refuse them.
+    def test_paragraphs_numbered_from_one_are_kept(self) -> None:
+        """When paragraphs start at 1, parse_description should keep them.
 
         Function under test: :func:`songsheets.service.description.parse_description`
         """
         # Arrange
         head = "date: 2026-01-04\nreadings-from: 2026-01-03 Lorem.docx\nsong Lorem | key G\n"
-        line = "item Ipsum | reading Psalm 1:1 ESV | paragraphs {} @3f9a\n"
+        line = "item Ipsum | reading Psalm 1:1 ESV | paragraphs 1 @3f9a\n"
 
         # Act
-        service = parse_description(head + line.format(1))
-        problems = problems_of(head + line.format(0))
+        service = parse_description(head + line)
 
         # Assert
-        reading = service.items[1].reading  # type: ignore[union-attr]
-        assert reading is not None
-        assert reading.paragraphs == Paragraphs(1, 1, "3f9a")
+        item = service.items[1]
+        assert isinstance(item, ServiceSection)
+        assert item.reading is not None
+        assert item.reading.paragraphs == Paragraphs(1, 1, "3f9a")
+
+    def test_paragraphs_numbered_from_zero_are_refused(self) -> None:
+        """When paragraphs start at 0, parse_description should refuse them.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        head = "date: 2026-01-04\nreadings-from: 2026-01-03 Lorem.docx\nsong Lorem | key G\n"
+        line = "item Ipsum | reading Psalm 1:1 ESV | paragraphs 0 @3f9a\n"
+
+        # Act
+        problems = problems_of(head + line)
+
+        # Assert
         assert problems == (
             "line 4: the reading Psalm 1:1 ESV: paragraphs are numbered from 1, not '0 @3f9a'",
         )

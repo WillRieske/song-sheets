@@ -1,7 +1,5 @@
 """Unit tests for :mod:`songsheets.compose.chordline` (spec section 5, rows of 12.2)."""
 
-from dataclasses import replace
-
 import pytest
 
 from songsheets.chordpro import Line as SourceLine
@@ -22,8 +20,8 @@ from songsheets.compose.text import SYMBOL_FONT, run_width
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import Widths
-from songsheets.profile import ALLOWANCE, CHART, SheetProfile
-from tests.compose_helpers import chord_starts, song_of, text_of
+from songsheets.profile import ALLOWANCE, CHART
+from tests.compose_helpers import chord_starts, sheet_with_column_width, song_of, text_of
 
 FLAT_SIGN = chr(0x266D)
 IN_G = Spelling("G", "G")
@@ -35,6 +33,14 @@ def source_line(text: str) -> SourceLine:
     """Return the one line of a Lorem section holding ``text``."""
     song = song_of("{start_of_verse: Verse 1}", text, "{end_of_verse}")
     return sections(song)[0].lines[0]
+
+
+def lyric_lines_in_g(line: SourceLine) -> tuple[Line, ...]:
+    """Return ``lyric_lines`` of ``line`` in G on the chart sheet, at ``Verse 1, line 1``.
+
+    The notes it would collect are dropped; tests that look at notes call ``lyric_lines``.
+    """
+    return lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
 
 
 def syllable_x(lyric: str, index: int) -> int:
@@ -67,21 +73,6 @@ def chord_line_one_cue_space_short() -> tuple[SourceLine, int]:
                 text = " ".join(f"[{token}]" if token != "|" else "|" for token in tokens)
                 return source_line(f"{text} [*cresc.]"), naive
     raise AssertionError("no chord line found")
-
-
-def sheet_with_column_width(width: int) -> SheetProfile:
-    """Return the chart sheet with a right margin and column count that make ``column_width`` exact.
-
-    A column is ``(text width - gaps) * 50 // columns`` millipoints, so not every width can be had
-    with two columns; the search tries more columns until one gives ``width`` exactly.
-    """
-    for columns in range(1, 40):
-        for twips in range(width * columns // 50 - 2, width * columns // 50 + 3):
-            if twips * 50 // columns == width:
-                gaps = (columns - 1) * CHART.column_gap
-                margin_right = CHART.page_width - CHART.margin_left - gaps - twips
-                return replace(CHART, columns=columns, margin_right=margin_right)
-    raise AssertionError(f"no sheet has a column {width} millipoints wide")
 
 
 class TestHoldsBrackets:
@@ -485,7 +476,7 @@ class TestLyricLines:
         """
         # Arrange
         words = "Lorem ipsum dolor"
-        sheet = sheet_with_column_width(run_width(Run(words, 12)))
+        sheet = sheet_with_column_width(CHART, run_width(Run(words, 12)))
         notes: list[str] = []
 
         # Act
@@ -504,7 +495,7 @@ class TestLyricLines:
         line = source_line("Lorem ipsum     [*cresc.]|")
 
         # Act
-        _, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+        _, lyric = lyric_lines_in_g(line)
 
         # Assert
         assert lyric.runs == (
@@ -521,7 +512,7 @@ class TestLyricLines:
         line = source_line("Lorem[G]")
 
         # Act
-        chords, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+        chords, lyric = lyric_lines_in_g(line)
 
         # Assert
         assert text_of(lyric) == "Lorem"
@@ -548,7 +539,7 @@ class TestLyricLines:
         line = source_line(text)
 
         # Act
-        _, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+        _, lyric = lyric_lines_in_g(line)
 
         # Assert
         assert lyric.runs == (
@@ -556,37 +547,28 @@ class TestLyricLines:
             Run("cresc.", 11, bold=True, italic=True),
         )
 
-    def test_a_bar_after_the_words_is_bold(self) -> None:
-        """When a bar follows the last word, lyric_lines should print it bold on the chord line.
+    @pytest.mark.parametrize(
+        ("source", "last"),
+        [
+            pytest.param("[C]Lorem ipsum |", " |", id="a bar after the words"),
+            pytest.param("[C]Lorem ipsum [G]", " G", id="two chords"),
+        ],
+    )
+    def test_the_spaces_on_a_chord_line_are_bold(self, source: str, last: str) -> None:
+        """When a bar or a second chord is placed, lyric_lines should print the spaces bold.
 
         Function under test: :func:`songsheets.compose.chordline.lyric_lines`
         """
         # Arrange
-        line = source_line("[C]Lorem ipsum |")
+        line = source_line(source)
 
         # Act
-        chords, _ = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+        chords, _ = lyric_lines_in_g(line)
 
         # Assert
         assert len(chords.runs) == 1
         assert chords.runs[0].bold
-        assert chords.runs[0].text.startswith("C ") and chords.runs[0].text.endswith(" |")
-
-    def test_the_spaces_between_chords_are_bold(self) -> None:
-        """When two chords are placed, lyric_lines should print the spaces between them bold.
-
-        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
-        """
-        # Arrange
-        line = source_line("[C]Lorem ipsum [G]")
-
-        # Act
-        chords, _ = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
-
-        # Assert
-        assert len(chords.runs) == 1
-        assert chords.runs[0].bold
-        assert chords.runs[0].text.startswith("C ") and chords.runs[0].text.endswith(" G")
+        assert chords.runs[0].text.startswith("C ") and chords.runs[0].text.endswith(last)
 
     def test_a_fine_space_between_chords_is_bold(self) -> None:
         """When a gap needs a fine space, lyric_lines should print that one space bold.
@@ -597,7 +579,7 @@ class TestLyricLines:
         line = source_line("[C]Lorem [G]ipsum")
 
         # Act
-        chords, _ = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+        chords, _ = lyric_lines_in_g(line)
 
         # Assert
         fine = [run for run in chords.runs if run.size < 12]
@@ -748,14 +730,14 @@ class TestChordsOnlyLine:
         assert notes == ["Intro, line 1: the chord line is wider than the column and is not cut"]
 
     def test_a_chord_line_exactly_as_wide_as_the_column_is_not_reported(self) -> None:
-        """When a chord-only line is exactly the column's width, it should add no note.
+        """When a chord line is exactly the column's width, chords_only_line should add no note.
 
         Function under test: :func:`songsheets.compose.chordline.chords_only_line`
         """
         # Arrange
         line = source_line("[G] [C] [D]")
         width = sum(run_width(run) for run in chords_only_line(line, IN_G, CHART, "x", []).runs)
-        sheet = sheet_with_column_width(width)
+        sheet = sheet_with_column_width(CHART, width)
         notes: list[str] = []
 
         # Act

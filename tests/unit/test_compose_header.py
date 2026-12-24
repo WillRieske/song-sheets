@@ -22,10 +22,8 @@ from songsheets.profile import (
     CHART,
     PACKET,
     SLIDE_LYRICS,
-    TWIPS_TO_MILLIPOINTS,
-    SheetProfile,
 )
-from tests.compose_helpers import LICENSE, song_of
+from tests.compose_helpers import LICENSE, sheet_with_column_width, song_of
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -524,22 +522,6 @@ class TestClosingLines:
         assert lines[2] == Line((Run("CCLI Song # 0000000", 6),), 6)
 
 
-def packet_with_column_of(width: int) -> SheetProfile:
-    """Return the packet profile with one column ``width`` millipoints wide.
-
-    ``width`` must be a whole number of twips (``TWIPS_TO_MILLIPOINTS`` millipoints each).
-    """
-    assert width % TWIPS_TO_MILLIPOINTS == 0
-    text_twips = width // TWIPS_TO_MILLIPOINTS
-    sheet = replace(
-        PACKET,
-        columns=1,
-        page_width=PACKET.margin_left + PACKET.margin_right + text_twips,
-    )
-    assert sheet.column_width == width
-    return sheet
-
-
 class TestWithHymnal:
     """Tests of :func:`songsheets.compose.header.with_hymnal`."""
 
@@ -659,7 +641,7 @@ class TestWithHymnal:
         # Arrange
         title = "Lorem ipsum"
         exact = text_width(title, PACKET.title_pt, Face.BOLD) + text_width("  (7)", PACKET.body_pt)
-        sheet = packet_with_column_of(exact)
+        sheet = sheet_with_column_width(PACKET, exact)
         header = title_lines(song_of(f"{{title: {title}}}"), sheet, authors_break_italic=False)
 
         # Act
@@ -679,7 +661,7 @@ class TestWithHymnal:
         """
         # Arrange
         title = "Amet"
-        sheet = packet_with_column_of(text_width(title, PACKET.title_pt, Face.BOLD))
+        sheet = sheet_with_column_width(PACKET, text_width(title, PACKET.title_pt, Face.BOLD))
         header = title_lines(song_of(f"{{title: {title}}}"), sheet, authors_break_italic=False)
 
         # Act

@@ -52,7 +52,10 @@ def _full_name(cls: type) -> str:
 
 
 def _dataclasses_of(module_name: str) -> list[type]:
-    """Return every dataclass defined in a module, frozen or not."""
+    """Return every dataclass defined in a module, frozen or not.
+
+    It finds only dataclasses defined at module level, not ones nested in a function or class.
+    """
     module = importlib.import_module(module_name)
     return [
         value
@@ -78,16 +81,19 @@ class TestFrozenDataclasses:
 
     @pytest.mark.parametrize("cls", MEANT_FROZEN, ids=_full_name)
     def test_a_field_cannot_be_assigned(self, cls: type) -> None:
-        """When a field of a pure-core dataclass is assigned, it should raise.
+        """When a field of a pure-core dataclass is assigned, the assignment should raise.
 
-        Class under test: each dataclass of the pure core that ``NOT_FROZEN`` does not name
+        Rule under test: each dataclass of the pure core that ``NOT_FROZEN`` does not name
+        is frozen.
         """
         # Act / Assert
         with pytest.raises(dataclasses.FrozenInstanceError):
             _assign_first_field(cls)
 
     def test_the_search_finds_the_known_classes(self) -> None:
-        """When the pure core is searched, it should find a class in each known module.
+        """When the pure core is searched, the search should find a class in each known module.
+
+        Rule under test: ``MEANT_FROZEN`` holds a class from every module that has one.
 
         An empty search would make the test above a skipped one, which nobody reads.
         """
@@ -99,7 +105,9 @@ class TestFrozenDataclasses:
         assert set(MODULES_WITH_FROZEN_CLASSES) <= found
 
     def test_every_exception_is_still_not_frozen(self) -> None:
-        """When a class is listed as not frozen, it should exist and take an assignment.
+        """When a class is listed as not frozen, the list should name a class that takes it.
+
+        Rule under test: each ``NOT_FROZEN`` class exists and takes an assignment.
 
         A listed class that was frozen or removed must leave the list.
         """

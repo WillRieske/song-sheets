@@ -102,14 +102,15 @@ class TestCombinedChords:
         Function under test: :func:`songsheets.compose.combined.combined_chords`
         """
         # Arrange
-        assert sheet.cue_pt is not None
-        assert sheet.cue_pt != sheet.body_pt
+        cue_pt = sheet.cue_pt
 
         # Act
         built = combined_chords(DAY, PARTS, sheet)
 
         # Assert
-        assert built.document.default_size == sheet.cue_pt
+        assert cue_pt is not None  # the fixture sheets have a cue size
+        assert cue_pt != sheet.body_pt  # the sizes must differ, or the test proves nothing
+        assert built.document.default_size == cue_pt
 
     def test_prints_the_date_then_every_part_in_order(self) -> None:
         """When a service has sections and songs, combined_chords should print them in order.

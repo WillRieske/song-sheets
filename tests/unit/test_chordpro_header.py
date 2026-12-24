@@ -448,7 +448,7 @@ class TestSetHymnal:
     def test_an_edit_that_would_change_more_than_the_hymnal_line_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, replace: Callable[[str], str]
     ) -> None:
-        """When the rewritten line would change more than the hymnal line, set_hymnal raises.
+        """When the rewritten line would change more than the hymnal line, set_hymnal should raise.
 
         Function under test: :func:`songsheets.chordpro.set_hymnal`
         """

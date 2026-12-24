@@ -448,3 +448,28 @@ class TestRepositoryFixtures:
 
         # Assert
         assert digest == LOREM_WORDS_SHA256
+
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "docs" / "examples"
+WRITTEN_BY_THE_TOOLKIT = {"january", "esv", "page"}
+"""Words of the examples that `sheets service` writes: a month, a translation, a page field."""
+
+
+class TestExamples:
+    """The example files under docs/examples, which the repository publishes."""
+
+    def test_every_word_file_holds_only_lorem(self) -> None:
+        """When the example Word files are read, foreign_words should find only toolkit words.
+
+        Function under test: :func:`tests.fitness.lorem_check.foreign_words`
+        """
+        # Arrange
+        paths = sorted(EXAMPLES.rglob("*.docx"))
+        words = load_lorem_words()
+
+        # Act
+        found = {word.lower() for path in paths for _, word in foreign_words(path, words)}
+
+        # Assert
+        assert paths
+        assert found <= WRITTEN_BY_THE_TOOLKIT

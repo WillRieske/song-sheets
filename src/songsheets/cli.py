@@ -21,6 +21,7 @@ from songsheets.commands import (
     check,
     hymnal_index,
     import_song,
+    large_print,
     meta,
     paragraphs,
     service,
@@ -33,6 +34,7 @@ COMMANDS: tuple[Command, ...] = (
     paragraphs.COMMAND,
     meta.COMMAND,
     service.COMMAND,
+    large_print.COMMAND,
     hymnal_index.COMMAND,
 )
 """Every `sheets` subcommand, in the order ``sheets --help`` lists them."""

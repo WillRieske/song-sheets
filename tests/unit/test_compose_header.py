@@ -17,7 +17,14 @@ from songsheets.compose.header import (
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, PageSetup, Run
 from songsheets.metrics import Face, text_width
-from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, SLIDE_LYRICS
+from songsheets.profile import (
+    CCLI_LICENSE_ENV,
+    CHART,
+    PACKET,
+    SLIDE_LYRICS,
+    TWIPS_TO_MILLIPOINTS,
+    SheetProfile,
+)
 from tests.compose_helpers import LICENSE, song_of
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
@@ -66,6 +73,12 @@ class TestCcliLine:
             ),
             pytest.param([], None, id="neither: no line"),
             pytest.param(["{copyright: }"], None, id="blank copyright: no line"),
+            pytest.param(["{copyright: " + COPYRIGHT_SIGN + "}"], None, id="only a sign: no line"),
+            pytest.param(
+                ["{meta: ccli 0000000}", "{copyright: " + COPYRIGHT_SIGN + "}"],
+                f"CCLI Song # 0000000 CCLI License # {LICENSE}",
+                id="only a sign is left out",
+            ),
             pytest.param(
                 ["{meta: ccli 0000000}", "{copyright:   }"],
                 f"CCLI Song # 0000000 CCLI License # {LICENSE}",
@@ -511,6 +524,22 @@ class TestClosingLines:
         assert lines[2] == Line((Run("CCLI Song # 0000000", 6),), 6)
 
 
+def packet_with_column_of(width: int) -> SheetProfile:
+    """Return the packet profile with one column ``width`` millipoints wide.
+
+    ``width`` must be a whole number of twips (``TWIPS_TO_MILLIPOINTS`` millipoints each).
+    """
+    assert width % TWIPS_TO_MILLIPOINTS == 0
+    text_twips = width // TWIPS_TO_MILLIPOINTS
+    sheet = replace(
+        PACKET,
+        columns=1,
+        page_width=PACKET.margin_left + PACKET.margin_right + text_twips,
+    )
+    assert sheet.column_width == width
+    return sheet
+
+
 class TestWithHymnal:
     """Tests of :func:`songsheets.compose.header.with_hymnal`."""
 
@@ -621,6 +650,44 @@ class TestWithHymnal:
         # Assert
         assert [(run.text, run.size, run.bold) for run in result[0].runs] == [(title, 14.0, True)]
         assert (result[0].break_size, result[0].break_bold) == (header[0].break_size, True)
+
+    def test_a_title_and_number_that_just_fill_the_column_stay_on_one_line(self) -> None:
+        """When title and number exactly fill the column, with_hymnal should keep them together.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        title = "Lorem ipsum"
+        exact = text_width(title, PACKET.title_pt, Face.BOLD) + text_width("  (7)", PACKET.body_pt)
+        sheet = packet_with_column_of(exact)
+        header = title_lines(song_of(f"{{title: {title}}}"), sheet, authors_break_italic=False)
+
+        # Act
+        result = with_hymnal(header, "7", sheet)
+
+        # Assert
+        assert [(run.text, run.size) for run in result[0].runs] == [
+            (title, 16),
+            ("  (7)", 12),
+        ]
+        assert len(result) == 1
+
+    def test_a_title_as_wide_as_the_column_keeps_its_size(self) -> None:
+        """When the title exactly fills the column, with_hymnal should not set it at 14 pt.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        title = "Amet"
+        sheet = packet_with_column_of(text_width(title, PACKET.title_pt, Face.BOLD))
+        header = title_lines(song_of(f"{{title: {title}}}"), sheet, authors_break_italic=False)
+
+        # Act
+        result = with_hymnal(header, "7", sheet)
+
+        # Assert
+        assert [(run.text, run.size, run.bold) for run in result[0].runs] == [(title, 16, True)]
+        assert [(run.text, run.size) for run in result[1].runs] == [("(7)", 12)]
 
     def test_a_title_with_a_character_outside_the_fonts_is_a_compose_error(self) -> None:
         """When the title holds a character no font has, with_hymnal should raise ComposeError.

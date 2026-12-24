@@ -1,0 +1,7 @@
+{
+  "runs": [
+    {"name": "mutation", "program": "python", "args": ["scripts/mutation_run.py"], "memory_gb": 0.25},
+    {"name": "warm-up", "program": "pytest", "args": ["--testmon-forceselect", "-n"], "memory_gb": 2, "exclusive": true},
+    {"name": "commit tests", "program": "pytest", "memory_gb": 1}
+  ]
+}

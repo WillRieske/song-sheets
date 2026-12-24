@@ -55,7 +55,7 @@ what the ChordPro program actually does with our files (probes run 2026-12-05).
 | **Stale build** | A combined file that matches the written record but differs from what the tool would write now. |
 | **Hymnal setting** | Which hymnal a service uses, by short code; hymnal numbers print only when one is chosen (section 4.4). |
 | **Large print** | The same chart or combined file at 14 pt instead of 12 pt. |
-| **Rules document** | `Songs/__About, Other/Template/Song Sheet Formatting Rules.md`, the written house format. |
+| **Rules document** | [`docs/song-sheet-formatting-rules.md`](../../song-sheet-formatting-rules.md), the written house format. Until 2026-12-23 it was a file in the user's Songs folder. |
 | **ChordPro file** | A plain text song file (`.cho`) with chords in square brackets inside the words, `[G]Amazing [C]grace`, and directives in braces, `{title: ...}`. An open standard read by many apps. |
 | **Song source** | The song's ChordPro file. All of a song's sheets are generated from it (section 4.1). |
 | **ChordPro program** | The free reference program for the format (chordpro.org). It reads ChordPro and writes PDF, text, HTML or ChordPro; it has no Word output. |

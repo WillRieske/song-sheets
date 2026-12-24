@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from songsheets.chordpro import (
@@ -31,6 +33,18 @@ class TestCheckValue:
         # Act / Assert
         with pytest.raises(ChordProError, match="the copyright"):
             check_value(what, "copyright", value)
+
+    def test_a_brace_before_a_bracket_pair_is_refused(self) -> None:
+        """When a ``}`` comes before a ``]`` that no ``[`` opened, check_value should raise.
+
+        Function under test: :func:`songsheets.chordpro.check_value`
+        """
+        # Arrange
+        value = "Lorem} ipsum] dolor"
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="the copyright"):
+            check_value("the copyright", "copyright", value)
 
     def test_a_brace_inside_square_brackets_is_accepted(self) -> None:
         """When a ``}`` sits inside square brackets, check_value should accept the value.
@@ -423,6 +437,30 @@ class TestSetHymnal:
         # Assert
         assert edit.text == text.replace("TWC 7}", "TWC 77}")
         assert (edit.changed, edit.added, edit.missing) == (("hymnal",), (), ())
+
+    @pytest.mark.parametrize(
+        "replace",
+        [
+            pytest.param(lambda directive: directive + "\n{x_lorem: ipsum}", id="an added line"),
+            pytest.param(lambda directive: directive.replace("77", "99"), id="another number"),
+        ],
+    )
+    def test_an_edit_that_would_change_more_than_the_hymnal_line_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, replace: Callable[[str], str]
+    ) -> None:
+        """When the rewritten line would change more than the hymnal line, set_hymnal raises.
+
+        Function under test: :func:`songsheets.chordpro.set_hymnal`
+        """
+        # Arrange
+        text = "{title: Lorem}\n{meta: hymnal TWC 7}\n"
+        monkeypatch.setattr(
+            "songsheets.chordpro._replace_directive", lambda _content, directive: replace(directive)
+        )
+
+        # Act / Assert
+        with pytest.raises(ChordProError, match="would change more than the hymnal line"):
+            set_hymnal(text, "TWC", "77", add_missing=True)
 
     @pytest.mark.parametrize("written", ["TWC", "twc", "Twc"])
     def test_the_line_of_that_code_is_changed_in_any_letter_case(self, written: str) -> None:

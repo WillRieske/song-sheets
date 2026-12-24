@@ -1158,6 +1158,184 @@ class TestParseDescription:
         assert problems[0].startswith("line 3: hymnal: the hymnal code")
 
 
+class TestParseDescriptionFaultMessages:
+    """Tests of the exact faults :func:`parse_description` reports for song and reading lines."""
+
+    @pytest.mark.parametrize(
+        ("length", "cut"), [(60, False), (61, True)], ids=["60 characters", "61 characters"]
+    )
+    def test_a_long_reference_is_cut_after_sixty_characters(self, length: int, cut: bool) -> None:
+        """When a reading's reference is 61 characters, parse_description should cut it at 60.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        reference = ("lorem " * 11)[: length - 1] + "x"
+        assert len(reference) == length
+        item = f"item Ipsum | reading {reference} ESV | paragraphs 2 @3f9a"
+        text = f"date: 2026-01-04\nsong Lorem | key G\n{item}\n"
+        shown = reference[:60] + "..." if cut else reference
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (
+            f"line 3: the reading {shown} ESV uses paragraphs, but there is no readings-from: line",
+        )
+
+    @pytest.mark.parametrize(
+        ("line", "problem"),
+        [
+            pytest.param("song Lorem | capo 2 | capo 3", "capo is given twice", id="given twice"),
+            pytest.param(
+                "song Lorem | repeat-chorus yes",
+                "repeat-chorus takes no value, not 'yes'",
+                id="flag with a value",
+            ),
+            pytest.param("song Lorem | key", "key has no value", id="option with no value"),
+        ],
+    )
+    def test_a_faulty_option_is_the_only_fault_reported(self, line: str, problem: str) -> None:
+        """When an option is faulty, parse_description should report it and no key fault.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(line)
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (f"line 3: {problem}",)
+
+    @pytest.mark.parametrize(
+        ("line", "problem"),
+        [
+            pytest.param(
+                "song Lorem | no-key-change",
+                "song has no key option (key D, or key D,E for a key change)",
+                id="no key",
+            ),
+            pytest.param(
+                "song Lorem | key D,E,G | no-key-change",
+                "key takes one key or two, not 'D,E,G'",
+                id="three keys",
+            ),
+            pytest.param(
+                "song Lorem | key D, | no-key-change", "key 'D,' has an empty key", id="empty key"
+            ),
+            pytest.param(
+                "song Lorem | key D,D | no-key-change",
+                "key 'D,D' names one key twice (D and D share a chart key); a key change "
+                "needs two different keys; for one key throughout write key D | no-key-change",
+                id="the same key twice",
+            ),
+        ],
+    )
+    def test_no_key_change_adds_no_fault_to_a_faulty_key(self, line: str, problem: str) -> None:
+        """When no-key-change goes with a faulty key, parse_description should report the key only.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(line)
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (f"line 3: {problem}",)
+
+    @pytest.mark.parametrize(
+        ("key", "quoted"),
+        [
+            pytest.param("Lorem  ipsum", "Lorem  ipsum", id="two words, two spaces"),
+            pytest.param("Lorem ipsum dolor", "Lorem ipsum ...", id="three words"),
+        ],
+    )
+    def test_a_key_of_words_is_quoted_by_its_first_two_words(self, key: str, quoted: str) -> None:
+        """When a key is several words, parse_description should quote at most two of them.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"song Ipsum | key {key}")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert len(problems) == 1
+        assert problems[0].startswith(f"line 3: key: '{quoted}' is not a key; use a major key")
+
+    @pytest.mark.parametrize("capo", [1, 11])
+    def test_the_lowest_and_highest_capo_frets_are_accepted(self, capo: int) -> None:
+        """When a capo is 1 or 11, parse_description should keep it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"song Ipsum | key D | capo {capo}")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.songs[1].capo == capo
+
+    @pytest.mark.parametrize("capo", [0, 12])
+    def test_a_capo_just_outside_the_frets_is_refused(self, capo: int) -> None:
+        """When a capo is 0 or 12, parse_description should report the capo fault.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"song Ipsum | key D | capo {capo}")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == (f"line 3: capo takes a fret from 1 to 11, not '{capo}'",)
+
+    def test_paragraphs_are_numbered_from_one(self) -> None:
+        """When paragraphs start at 1, parse_description should keep them; at 0, refuse them.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        head = "date: 2026-01-04\nreadings-from: 2026-01-03 Lorem.docx\nsong Lorem | key G\n"
+        line = "item Ipsum | reading Psalm 1:1 ESV | paragraphs {} @3f9a\n"
+
+        # Act
+        service = parse_description(head + line.format(1))
+        problems = problems_of(head + line.format(0))
+
+        # Assert
+        reading = service.items[1].reading  # type: ignore[union-attr]
+        assert reading is not None
+        assert reading.paragraphs == Paragraphs(1, 1, "3f9a")
+        assert problems == (
+            "line 4: the reading Psalm 1:1 ESV: paragraphs are numbered from 1, not '0 @3f9a'",
+        )
+
+    def test_a_description_with_no_lyrics_file_line_makes_the_lyrics_file(self) -> None:
+        """When there is no lyrics-file: line, parse_description should make the lyrics file.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines()
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert (service.lyrics_file, service.skip_last) == (True, 0)
+
+
 class TestServiceLineFlags:
     """Tests of the options that take no value: no-key-change, repeat-chorus, not-in-lyrics."""
 

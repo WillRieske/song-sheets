@@ -654,6 +654,20 @@ class TestKeyedChart:
         # Assert
         assert any(text.startswith("Verse 1") and "lorem solum" in text for text in printed)
 
+    def test_a_later_comment_without_brackets_prints_as_a_cue_line(self) -> None:
+        """When a later comment has no brackets, keyed_chart should print it as a cue line.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = one_section_song("[G]Lorem ipsum", "{comment: dolor amet}")
+
+        # Act
+        printed = texts(keyed_chart(song, ("G",)).document)
+
+        # Assert
+        assert "dolor amet" in printed
+
     @pytest.mark.parametrize(
         ("lines", "place"),
         [

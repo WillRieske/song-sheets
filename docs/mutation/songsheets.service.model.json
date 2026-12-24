@@ -1,0 +1,14 @@
+{
+  "target": "songsheets.service.model",
+  "summary": {
+    "total": 30,
+    "zapped": 30,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 0,
+    "unresolved": 0
+  },
+  "not_zapped": []
+}

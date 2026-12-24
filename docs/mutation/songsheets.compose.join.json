@@ -1,0 +1,14 @@
+{
+  "target": "songsheets.compose.join",
+  "summary": {
+    "total": 9,
+    "zapped": 9,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 0,
+    "unresolved": 0
+  },
+  "not_zapped": []
+}

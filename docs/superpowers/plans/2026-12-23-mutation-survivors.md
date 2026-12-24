@@ -139,7 +139,7 @@ Closes group A: 25 `@dataclass(frozen=True)` mutants.
 - Produces: `tests/unit/test_frozen_dataclasses.py`, on the test list of seven modules.
   `docs/mutation/hidden-by-pardons.md`, a table later tasks add rows to.
 
-- [ ] **Step 1: Write the test file**
+- [x] **Step 1: Write the test file**
 
 ```python
 """Every dataclass of the pure core is frozen, except the two named here.
@@ -256,13 +256,13 @@ class TestFrozenDataclasses:
             _assign_first_field(by_name[name])  # raises FrozenInstanceError if frozen
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto tests/unit/test_frozen_dataclasses.py -q`
 Expected: 30 passed (28 parametrized cases and 2 others). If the count of parametrized cases
 is not 28, stop and report it.
 
-- [ ] **Step 3: Hand check, four ways**
+- [x] **Step 3: Hand check, four ways**
 
 1. In `src/songsheets/compose/combined.py` change the first `@dataclass(frozen=True)` to
    `frozen=False`. Run the file: exactly one case fails. Undo.
@@ -277,7 +277,7 @@ is not 28, stop and report it.
 
 `git diff --stat` must then show nothing under `src/`.
 
-- [ ] **Step 4: Add the file to seven test lists**
+- [x] **Step 4: Add the file to seven test lists**
 
 In `scripts/mutation_run.py`, in `PURE_CORE`, add the line
 `"tests/unit/test_frozen_dataclasses.py",` as the last entry of the tuple of each of:
@@ -295,7 +295,7 @@ In `scripts/mutation_run.py`, in `PURE_CORE`, add the line
 Change nothing else in the file. Check: `uv run python scripts/mutation_run.py --list` shows
 the file on exactly those seven lines.
 
-- [ ] **Step 5: Create the table of hidden mutants**
+- [x] **Step 5: Create the table of hidden mutants**
 
 Create `docs/mutation/hidden-by-pardons.md`:
 
@@ -313,7 +313,7 @@ line of its own. If the test named here is weakened, mutation testing will not n
 `tests/unit/test_mutation_run.py` globs `*.json` only, so a `.md` file in `docs/mutation/`
 breaks no test. A cell that holds a `|` must write it `\|`.
 
-- [ ] **Step 6: Run the gate's quick checks and commit**
+- [x] **Step 6: Run the gate's quick checks and commit**
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run mypy
@@ -325,7 +325,7 @@ git add tests/unit/test_frozen_dataclasses.py scripts/mutation_run.py docs/mutat
 git commit -m "test: check that every pure-core dataclass is frozen"
 ```
 
-- [ ] **Step 7: Check that the driver reaches the test**
+- [x] **Step 7: Check that the driver reaches the test**
 
 Do "The whole-module run" steps 1-2 for `songsheets.compose.combined`, time limit 1800
 seconds. This run is expected to FAIL on combined's other survivors (lines 53, 122, 142,
@@ -337,6 +337,8 @@ seconds. This run is expected to FAIL on combined's other survivors (lines 53, 1
   report: later time limits are judged by it (35 mutants).
 - If either appears: delete the record the same way, then stop. Report BLOCKED: "the frozen test does not kill the dataclass
   mutants under the driver". Do not add pardons.
+
+> **As built (`8edb6df`):** diverged — step 7's probe of `songsheets.compose.combined` was not run, because free memory stayed under 3 GB; the whole-module run of `songsheets.service.model` (five frozen classes; 30 of 30 mutants zapped) showed instead that the driver reaches the test. Task 11's time limit is judged by the measured runs (about 7 to 16 seconds a mutant); reason: controller's ruling.
 
 ---
 
@@ -386,6 +388,8 @@ reason, or fix), any row of the table that turned out wrong, and the run's `merg
 | 24, 41, 59, 76, 148: `@dataclass(frozen=True)` | T→F | Closed by Task 1. Nothing to do. |
 | 163: `lyrics_file: bool = True` | T→F | Test, in `TestOptionDefaults` (the class for defaults): a `Service` built with only `date` and `items` (two `SongEntry` items) has `lyrics_file is True` and `lyrics_songs` equal to both songs. Build the entries as the class's other tests do. Hand check: change the default to `False`. |
 
+> **As built (`e3625ef`):** diverged — the whole-module run was made by the controller's queue (30 zapped, 0 survived) and the record is committed together with those of Tasks 3 to 8; the test's docstring was reworded in `0963a52` after review; reason: memory was short, so runs were queued apart from the test writing.
+
 ---
 
 ### Task 3: `songsheets.compose.model`
@@ -398,6 +402,8 @@ reason, or fix), any row of the table that turned out wrong, and the run's `merg
 | 45, 58, 71: `@dataclass(frozen=True)` | T→F | Closed by Task 1. |
 | 40: `not 1 <= int(found[1]) <= len(numbers)` | a boundary moved by one (four ways: `0 <=`, `2 <=`, `<= len-1`, `<= len+1`; also `<=`→`<`) | Test `renumbered` in `TestRenumbered`, parametrized, with `numbers=(7, 8, 9)`: `"item 1 outside the sections: lorem"` gives `"item 7 outside the sections: lorem"`; `item 3` gives `item 9`; `item 0` and `item 4` come back unchanged. Hand check each boundary change one at a time. |
 
+> **As built (`0df3ee8`):** diverged — run by the controller's queue (17 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2.
+
 ---
 
 ### Task 4: `songsheets.compose.packet`
@@ -408,6 +414,8 @@ reason, or fix), any row of the table that turned out wrong, and the run's `merg
 | Line: code | Mutation | Do |
 |---|---|---|
 | 68: `if keep <= 0:` in `_without_license` | boundary moved by one (`<= -1`, `<= 1`; `<=`→`<`) | Test through the public function that calls `_without_license` (find it with `grep -n "_without_license" src/songsheets/compose/packet.py`); if no public path lets a test choose the runs, test `_without_license` directly: it has real behavior. Two cases, each asserting the exact runs: (a) a line of two runs where the license text (`CCLI License # 123`, an invented number) starts exactly where the first run ends: the result holds the first run only, with no empty run after it; (b) a line of two runs where the text kept ends one character into the second run: that one character is kept. Hand check `<` and `<= 1`. |
+
+> **As built (`082208f`):** diverged — one new test, not two: case (a) was already covered by `test_a_cut_on_a_run_boundary_drops_the_empty_run`. Run by the controller's queue (13 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: the row was partly wrong; runs as Task 2.
 
 ---
 
@@ -420,6 +428,8 @@ record `docs/mutation/songsheets.compose.lyrics.json`. Time limit: 2400 s.
 |---|---|---|
 | 145: `if lines and is_blank(lines[-1]):` in `_add_marker` | `and`→`or` | Find every caller of `_add_marker` and decide whether a marker can be added (a) when `lines` is empty, or (b) when the last line is not blank. A road map that starts with a repeated section, or a marker straight after a line of words, would be such input: try both through the public builder the other tests of this file use. If either is reachable, test it (under the mutant (a) raises `IndexError` and (b) drops a line of words). If neither is reachable, pardon as `equivalent`: "lines always ends with a spacer: the title lines, each block and each marker end with one" (confirm each part in the code first). |
 
+> **As built (`d091114`, `0963a52`):** diverged — pardoned as `equivalent`; the first pardon comment spanned two lines and did not cover the mutant's line, which review caught and `0963a52` fixed. Run by the controller's queue (9 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 2 to 8; reason: review finding; runs as Task 2.
+
 ---
 
 ### Task 6: `songsheets.compose.text`
@@ -431,6 +441,8 @@ record `docs/mutation/songsheets.compose.lyrics.json`. Time limit: 2400 s.
 |---|---|---|
 | 46: `if code < 0x20 or 0xD800 <= code <= 0xDFFF or code in (0xFFFE, 0xFFFF):` in `check_text` | five boundary changes | Test `check_text`, parametrized, building each character with `chr(...)` (never paste the character): refused with `ComposeError`: `0x1F`, `0xD800`, `0xDFFF`; accepted: `0x20`, `0xD7FF`, `0xE000`. Before writing, check what the existing tests say about tab and line break (`0x09`, `0x0A`), which are below `0x20`, and do not contradict them. Hand check each of: `< 0x20`→`<= 0x20`, `< 0x1F`, `0xD800 <=`→`<`, `<= 0xDFFF`→`<`, and the two shifted bounds. |
 
+> **As built (`09ef74c`):** diverged — run by the controller's queue (54 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2.
+
 ---
 
 ### Task 7: `songsheets.compose.join`
@@ -441,6 +453,8 @@ record `docs/mutation/songsheets.compose.lyrics.json`. Time limit: 2400 s.
 | Line: code | Mutation | Do |
 |---|---|---|
 | 59: `return _join(song, parents)[0]` in `joined_by` | return→`None` (survives only under this module's own test list) | Test `joined_by` directly: read a Lorem song of two `{start_of_verse: Verse 1}` sections with a `{key}` between them (as the file's tests of `joined_sections` do), call `joined_by(song, rest_of(song))`, and assert the result equals `joined_sections(song)` and holds one section. Hand check: `return None`. |
+
+> **As built (`c7feba6`):** diverged — run by the controller's queue (9 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2.
 
 ---
 
@@ -454,6 +468,8 @@ record `docs/mutation/songsheets.compose.header.json`. Time limit: 2400 s.
 | 68: `return ccli, None` after `if not text:` in `_ccli_parts` | return→`None` | Test through the public function that prints the CCLI line: a song whose `{copyright}` is only a copyright sign (write it `chr(0xA9)`) prints the line as a song with no copyright does. Under the mutant the caller's unpacking raises. |
 | 231: `if title_width + number_width <= room:` | `<=`→`<` | Exact fit. In the test, measure the title and the number with `text_width` exactly as lines 227-228 do, then make a sheet whose `column_width` equals their sum. `column_width` is a property: read `src/songsheets/profile.py` to see which fields it is computed from, and use `dataclasses.replace` on one of them. Assert the number stays on the title line. If no field value gives the exact sum (the property rounds), pardon as `untestable`: "the column width cannot be set to the exact sum from a sheet's fields". |
 | 234: `if title_width > room:` | `>`→`>=` | Same method: a title exactly as wide as the column, with a number that therefore does not fit, keeps the title at its normal size (it is not set at 14 pt). Same fallback. |
+
+> **As built (`c79790a`):** diverged — no pardon was needed: a column of the exact width can be built. Run by the controller's queue (51 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2.
 
 ---
 
@@ -744,3 +760,17 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon 
 - Module tasks give, for each survivor, the input and the expected result in words, not
   finished test code. Each one needs the code read first, and a few rows may turn out wrong;
   step 2 says what to do then.
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `8edb6df` | step 7's probe of `songsheets.compose.combined` was not run, because free memory stayed under 3 GB; the whole-module run of `songsheets.service.model` (five frozen classes; 30 of 30 mutants zapped) showed instead that the driver reaches the test. Task 11's time limit is judged by the measured runs (about 7 to 16 seconds a mutant); reason: controller's ruling. |
+| 2 | `e3625ef` | the whole-module run was made by the controller's queue (30 zapped, 0 survived) and the record is committed together with those of Tasks 3 to 8; the test's docstring was reworded in `0963a52` after review; reason: memory was short, so runs were queued apart from the test writing. |
+| 3 | `0df3ee8` | run by the controller's queue (17 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
+| 4 | `082208f` | one new test, not two: case (a) was already covered by `test_a_cut_on_a_run_boundary_drops_the_empty_run`. Run by the controller's queue (13 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: the row was partly wrong; runs as Task 2. |
+| 6 | `09ef74c` | run by the controller's queue (54 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
+| 7 | `c7feba6` | run by the controller's queue (9 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
+| 8 | `c79790a` | no pardon was needed: a column of the exact width can be built. Run by the controller's queue (51 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |

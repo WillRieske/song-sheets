@@ -6,7 +6,6 @@ import pytest
 
 from songsheets.chordpro import Line, LineKind, Section, SectionKind, Song
 from songsheets.compose.arrange import (
-    Arranged,
     _in_one_key,
     _in_source_names,
     _names_in_one_key,
@@ -1006,15 +1005,17 @@ class TestInSourceNames:
         Function under test: :func:`songsheets.compose.arrange._in_source_names`
         """
         # Arrange
-        song = song_of(
-            "{title: Lorem}",
-            *chorus("[C]Dolor", label="Chorus"),
-            *chorus("[C]Amet", label="Chorus"),
-            *chorus("[C]Sit", label="Chorus#2"),
+        song = road(
+            "V1-C-V2-C",
+            chorus("[C]Dolor", label="Chorus"),
+            verse("Verse 1", "[C]Amet"),
+            verse("Verse 2", "[C]Sit"),
+            chorus("[C]Elit", label="Chorus#2"),
         )
+        section_names(song)
+        arranged = repeated_for_chart(song)
         with pytest.raises(ComposeError):
-            section_names(song)
-        arranged = Arranged(song, ())
+            section_names(arranged.song)
         notes = ("Chorus#2, line 1: other", "Chorus#2, line 1: other")
 
         # Act

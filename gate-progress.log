@@ -142,3 +142,5 @@ c966d81 task 13 (first service corrections plan): 718 passed in 8 files
 ede4780 task 12 (first service corrections plan): 16 passed in 2 files
 fix wave after the branch review (first service corrections plan): full suite passed
 held and first chord rules (the user, 2026-12-22): full suite 6009 passed, fitness 190, local 65
+468c178 tasks 1-8 (mutation survivors plan): 7 whole-module runs passed; 184 mutants, 183 zapped, 1 pardoned
+275bd0a tasks 9-13 (mutation survivors plan): 5 whole-module runs passed; 387 mutants, 371 zapped, 16 pardoned

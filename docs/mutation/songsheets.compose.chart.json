@@ -1,0 +1,31 @@
+{
+  "target": "songsheets.compose.chart",
+  "summary": {
+    "total": 85,
+    "zapped": 83,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 2,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "chart_g023",
+      "status": "pardoned",
+      "line_number": 188,
+      "source": "for target, flag in zip(targets, flags, strict=True)",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "chart_g064",
+      "status": "pardoned",
+      "line_number": 355,
+      "source": "elif item.kind is LineKind.LYRIC and item.lyric.strip(\" |\"):",
+      "operator": "boolean",
+      "description": "and to or"
+    }
+  ]
+}

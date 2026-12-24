@@ -485,6 +485,8 @@ record `docs/mutation/songsheets.compose.arrange.json`. Time limit: 3600 s.
 | 375: `return notes` after `except ComposeError:` in `_in_source_names` | return→`None` | Find input for which `section_names(arranged.song)` raises `ComposeError` (read `section_names` in `compose/sections.py`), reach it through `chart_notes`, and assert the notes come back as given. If `section_names` cannot raise for a song that `arrange` produced, pardon as `untestable` with that reason. |
 | 376: `zip(built, arranged.printed_names, strict=False)` | F→T | The lengths are equal for every `Arranged` that `_with_repeated_chorus` builds (lines 297-310). They differ only for an `Arranged` built without `printed_names` (the default `()`, line 53). Check whether any code in `src/` builds an `Arranged` without `printed_names` (`grep -rn "Arranged(" src/`). If one does, write a test of that path with unequal lengths. If none does (a search at plan time found only `arrange.py:309`), change `strict=False` to `strict=True` on line 376 (spec decision 7) and pardon the line: `# gremlin: pardon[equivalent] every Arranged src builds has one printed name per section (arrange.py 297-310)`. Run the module's tests: all pass. Say so in the commit body. |
 
+> **As built (`0583979`, `17c5ebe`):** diverged — line 375 got a test, not a pardon: a source with `Chorus` and a section labeled `Chorus#2` under the road map `V1-C-V2-C` makes `section_names(arranged.song)` raise (review moved the test from a hand-built `Arranged` to `repeated_for_chart`). Run by the controller's queue (52 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 10 to 13; reason: review finding; memory was short, so runs were queued apart from the test writing.
+
 ---
 
 ### Task 10: `songsheets.compose.chart`
@@ -497,6 +499,8 @@ record `docs/mutation/songsheets.compose.chart.json`. Time limit: 5400 s.
 | 187: `for target, flag in zip(targets, flags, strict=True)` | T→F | Line 183 asserts `len(minor) in (1, len(targets))` and line 184 builds `flags` with `len(targets)` entries. Pardon as `equivalent`: "flags is built with one entry per target two lines above". Give the `zip(...)` clause a line of its own only if the line holds another mutant. |
 | 351: `elif item.kind is LineKind.LYRIC and item.lyric.strip(" \|"):` | `and`→`or` | Equivalent. A lyric line always holds a word: a line of only chords, bars or spaces is read as a chords-only line (`chordpro.py` 230-234), and every other kind has an empty `lyric`. Try for a test first (step 3); if none, pardon: `# gremlin: pardon[equivalent] a lyric line always holds a word: a line of only chords, bars or spaces is read as chords-only, and other kinds have no lyric`. The line holds no other mutant. |
 | 428: `return [cue_line(line.text, sheet)]` | return→`None` | Test: a section whose first line is a lyric line and whose second line is `{comment: Lorem}` (no brackets) prints that cue line. (A bracketless comment that is the first line of a section becomes the label cue, lines 374-376, and never reaches line 428.) Assert the printed text is in the chart. Under the mutant the caller fails. |
+
+> **As built (`977b480`, `e1b2b23`):** diverged — the first whole-module run found four more survivors, in `_cue_keys` (lines 184 to 186), which only `test_compose_packet.py` exercised; `TestCueKeys` in `e1b2b23` tests the function directly. Second run by the controller's queue: 83 zapped, 2 pardoned, 0 survived; record committed together with those of Tasks 9 to 13; reason: survivors that show only under the module's own test list.
 
 ---
 
@@ -515,6 +519,8 @@ Task 1 measured, at least 1800 s.
 | 142: `skip_blank = False` before the loop in `lyrics_block` | F→T | Test `lyrics_block`: a document whose first line is blank keeps that line. |
 | 146: `skip_blank = False` inside `if skip_blank and not text:` | F→T | Test `lyrics_block`: a slide note (`[lorem: ipsum]`) followed by two blank lines loses the note and one blank line, and keeps the second. |
 
+> **As built (`6ab4af6`):** diverged — no `body_pt` assertion for line 122: every sheet `combined_chords` can use has a `cue_pt`. Run by the controller's queue (35 zapped, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9.
+
 ---
 
 ### Task 12: `songsheets.compose.sections`
@@ -523,14 +529,14 @@ Task 1 measured, at least 1800 s.
 `docs/mutation/hidden-by-pardons.md`; record `docs/mutation/songsheets.compose.sections.json`.
 Time limit: 5400 s.
 
-- [ ] **Extra step A (before the table's rows): the test for an unreadable key.** In
+- [x] **Extra step A (before the table's rows): the test for an unreadable key.** In
   `TestRestOf`, add a test: a Lorem song of two `{start_of_verse: Verse 1}` sections with
   different words and `{key: Bm}` between them gives `rest_of(song) == (None, None)`, and the
   same song with `{key: D}` between them gives `(None, 0)` (the song's own key must differ
   from D, for example `{key: C}`). Hand check: change line 128's `return False` to
   `return True`; the test fails. Undo.
 
-- [ ] **Extra step B: merge the two returns of the `try` block** in `_rest_of_before`. Replace
+- [x] **Extra step B: merge the two returns of the `try` block** in `_rest_of_before`. Replace
 
 ```python
     try:
@@ -554,7 +560,7 @@ with
   Run the module's tests: all pass. Hand check: `same_key = True` to `False` makes the test of
   step A fail. Undo.
 
-- [ ] **Extra step C: pardon the four `return False` lines** of `_rest_of_before` (after the
+- [x] **Extra step C: pardon the four `return False` lines** of `_rest_of_before` (after the
   first `if`, after the second, after `if not all(...)`, after `if same_key:`), each with:
 
 ```python
@@ -572,6 +578,8 @@ with
 | 94: `has_chords = line.lead_in is not None or any(not mark.annotation for mark in line.chords)` in `lyric_words` | `not x`→`x`; `or`→`and` | Tests in `TestLyricWords`: (a) a line whose only marks are annotations (`[*cresc.]`) and whose only word is a repeat count (`(x2)`) keeps its word: it has no chords; (b) a line with a lead-in chord and no other chord, whose only word is a repeat count, has no words; (c) a line with chords but no lead-in, whose only word is a repeat count, has no words. Build the lines as the class's other tests do. Hand check both mutations. |
 | 152: `follows = False` before the loop in `rest_of` | F→T | Under the mutant the first section is compared with the last. Test: a song whose first section has its own `{key: D}` (after the song's `{key: C}`), and whose last section is another `Verse 1` with different words and its own `{key: E}` before it. Assert `rest_of(song)[0] is None` (under the mutant it is `-1`). If the mutant gives the same result for every song you can build, pardon as `equivalent` with the reason you found. |
 
+> **As built (`8fd672a`):** diverged — only in how it was run: by the controller's queue (66 zapped, 8 pardoned, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9.
+
 ---
 
 ### Task 13: `songsheets.compose.roadmap`
@@ -587,6 +595,8 @@ Time limit: 5400 s.
 | 114: `return label.endswith("*") and _abbreviates(token[:-1], label[:-1])` | `and`→`or`; return→`None` | `and`→`or`: test through the resolver that a starred token (`PC*`) does not name an unstarred label (`Pre-Chorus`) as an abbreviation; assert what the real code does with it. return→`None`: the callers only ask yes or no. Put the expression on its own line so the pardon covers only the `return`: `return (  # gremlin: pardon[equivalent] the callers only ask yes or no` / the expression / `)`. Check with the mutant list that the `and` mutant is now on the inner line. |
 | 178: `if letter == "R" and index in self._readings:` | `and`→`or` | Under the mutant a reading already taken (by a plain `R`, or by an earlier `R2`) is removed a second time (`ValueError`). Test: a road map that names a numbered reading (`R2`) after a plain `R` has taken it, or names it twice; assert the real result (an error or the sections found). |
 | 345: `first[0][1] < where < first[-1][1]` | each `<`→`<=` | `where` is the place of a dropped token and the other two are places of kept tokens; one place holds one token. Pardon as `equivalent`: "a dropped token and a kept one never share a place". The line's other mutants (`<`→`>`) are killed: add them to `docs/mutation/hidden-by-pardons.md` with the test that kills them, or first move the comparison to a line of its own if the line holds unrelated mutants. |
+
+> **As built (`275bd0a`):** diverged — only in how it was run: by the controller's queue (135 zapped, 5 pardoned, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9.
 
 ---
 
@@ -774,3 +784,6 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon 
 | 6 | `09ef74c` | run by the controller's queue (54 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
 | 7 | `c7feba6` | run by the controller's queue (9 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
 | 8 | `c79790a` | no pardon was needed: a column of the exact width can be built. Run by the controller's queue (51 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
+| 11 | `6ab4af6` | no `body_pt` assertion for line 122: every sheet `combined_chords` can use has a `cue_pt`. Run by the controller's queue (35 zapped, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9. |
+| 12 | `8fd672a` | only in how it was run: by the controller's queue (66 zapped, 8 pardoned, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9. |
+| 13 | `275bd0a` | only in how it was run: by the controller's queue (135 zapped, 5 pardoned, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9. |

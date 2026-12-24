@@ -86,9 +86,8 @@ def cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> l
     """Return a cue in bold italic at ``size`` (rules 2.5).
 
     An ordinal ending (the ``st`` of ``1st``) stays on the line, as a regular chart has it
-    (the user's answer of 2026-12-08). Large print superscripts it: a large print chart
-    passes ``superscript_ordinals=True``, and ``1st`` then gives ``1`` and a superscript
-    ``st``. No wave-1 caller builds large print, so every caller here leaves it False.
+    (the user's answer of 2026-12-08). Large print superscripts it: with
+    ``superscript_ordinals=True``, ``1st`` gives ``1`` and a superscript ``st``.
     """
     if not superscript_ordinals:
         return [Run(text, size, bold=True, italic=True)] if text else []

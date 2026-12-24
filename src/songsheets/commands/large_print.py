@@ -12,7 +12,7 @@ from typing import Any
 from songsheets.check import CheckError, Sheet, kind_from_name
 from songsheets.commands import Command, CommandError, why
 from songsheets.commands.service import Planned, page_counts, write_planned
-from songsheets.compose import ColumnBreak, ComposeError, Layout, Spot, large_print
+from songsheets.compose import ColumnBreak, ComposeError, Layout, Spot, large_print_copy
 from songsheets.docx_io import DocxError, read_docx, to_bytes
 from songsheets.metrics import UnknownCharacterError
 
@@ -124,7 +124,7 @@ def plan_large_print(packet: Path, layout: Layout) -> tuple[Planned, tuple[str, 
         held = ", ".join(f"{count} {what}" for what, count in sorted(document.left_behind.items()))
         raise CommandError(f"{packet.name}: holds things the large print copy would lose ({held})")
     try:
-        built = large_print(document, layout)
+        built = large_print_copy(document, layout)
     except (ComposeError, UnknownCharacterError) as error:
         raise CommandError(f"{packet.name}: {error}") from error
     target = packet.with_name(f"{packet.stem} (large print).docx")

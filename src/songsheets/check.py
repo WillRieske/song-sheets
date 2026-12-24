@@ -529,12 +529,9 @@ def is_chord_line(line: Line) -> bool:
 
     One repeat count (``x2``) may come last, after at least one chord or bar.
     """
-    if not _is_bold_line(line):
-        return False
-    tokens = _plain_text(line).split()
-    if len(tokens) > 1 and _REPEAT_COUNT.fullmatch(tokens[-1]):
-        tokens = tokens[:-1]
-    return all(_is_chord(token) for token in tokens)
+    return _is_bold_line(line) and all(
+        _is_chord(token) for token in _without_repeat_count(_plain_text(line).split())
+    )
 
 
 def _starts_a_section(line: Line) -> bool:
@@ -688,6 +685,16 @@ def looks_like_label(text: str) -> bool:
 _REPEAT_COUNT = re.compile(r"[xX][0-9]+")
 
 
+def _without_repeat_count(tokens: list[str]) -> list[str]:
+    """Return a chord line's tokens without a repeat count (``x2``) after them.
+
+    A repeat count alone is returned as it is: it has no chords to repeat.
+    """
+    if len(tokens) > 1 and _REPEAT_COUNT.fullmatch(tokens[-1]):
+        return tokens[:-1]
+    return tokens
+
+
 def _holds_a_chord(text: str, sheet: Sheet) -> bool:
     """Whether some token of ``text`` is a chord (not a bar) in the ``sheet`` chart's spelling.
 
@@ -706,9 +713,7 @@ def is_chord_only(text: str, sheet: Sheet) -> bool:
     """
     if not text.strip() or text.startswith(" ") or "  " in text.strip():
         return False
-    tokens = text.split()
-    if len(tokens) > 1 and _REPEAT_COUNT.fullmatch(tokens[-1]):
-        tokens = tokens[:-1]
+    tokens = _without_repeat_count(text.split())
     return any(token != "|" for token in tokens) and all(
         _is_chord(token, sheet) for token in tokens
     )
@@ -792,7 +797,7 @@ def is_public_domain_line(text: str) -> bool:
 _NOT_THE_CCLI_LINE = "the last line with text is neither a CCLI line nor a public-domain credit"
 
 
-def _is_ccli(line: Line) -> bool:
+def is_ccli_line(line: Line) -> bool:
     """Whether a line is the CCLI line, or a public-domain song's credit line in its place.
 
     A public-domain song with no CCLI song number ends with its credit instead (rules 1.5
@@ -870,7 +875,7 @@ def check_runs(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
                 continue
             if (
                 kind.large_print
-                and _is_ccli(line)
+                and is_ccli_line(line)
                 and fmt == Format(run.size)
                 and run.size <= sheet.ccli_pt
             ):
@@ -1118,7 +1123,7 @@ def check_ends(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding]:
     elif first is not None and any(Format.of(run) != title for run in worded):
         findings.append(Finding("6.6", _where(first), f"the title is not {title.describe()}"))
     last = next((n for n in reversed(lines) if not _is_empty(n.line)), None)
-    if last is None or not _is_ccli(last.line):
+    if last is None or not is_ccli_line(last.line):
         where = _where(last) if last is not None else "file"
         findings.append(Finding("6.6", where, _NOT_THE_CCLI_LINE))
     return findings
@@ -1148,7 +1153,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
         line = numbered.line
         if numbered.number in header:
             continue
-        unlabeled_words = not labeled and _is_regular_line(line) and not _is_ccli(line)
+        unlabeled_words = not labeled and _is_regular_line(line) and not is_ccli_line(line)
         if unlabeled_words and words_before is None:
             words_before = numbered
         if not _is_bold_line(line) or _is_note(line):
@@ -1182,7 +1187,7 @@ def check_chart_lines(lines: Sequence[NumberedLine], kind: Kind) -> list[Finding
         if is_chord_only(text, kind.sheet):
             continue
         following = lines[position + 1].line if position + 1 < len(lines) else None
-        if following is None or _is_ccli(following) or not _is_regular_line(following):
+        if following is None or is_ccli_line(following) or not _is_regular_line(following):
             findings.append(
                 Finding("6.7", _where(numbered), "a chord line with no lyric line under it")
             )

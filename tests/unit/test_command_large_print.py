@@ -240,8 +240,37 @@ class TestRunLargePrint:
         Function under test: :func:`songsheets.commands.large_print.run_large_print`
         """
         # Act / Assert
-        with pytest.raises(CommandError, match=PACKET_NAME):
+        with pytest.raises(CommandError, match=f"{PACKET_NAME}: cannot be read"):
             run(tmp_path / PACKET_NAME)
+
+    def test_a_damaged_packet(self, packet: Path) -> None:
+        """When the packet is not a Word file, run_large_print should refuse and name it.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        packet.write_bytes(b"not a Word file")
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=PACKET_NAME):
+            run(packet)
+        assert not packet.with_name(COPY_NAME).exists()
+
+    def test_a_character_with_no_width(self, packet: Path) -> None:
+        """When a character is in no house font, run_large_print should refuse and name the file.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        lines = (
+            Line((Run("G", 12, bold=True),), 12, break_bold=True),
+            Line((Run("Lorem \U0001d11e", 12),), 12),
+        )
+        packet.write_bytes(to_bytes(Document((Paragraph(lines),), PageSetup())))
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=PACKET_NAME):
+            run(packet)
 
 
 class TestCommandLine:

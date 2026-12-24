@@ -748,7 +748,7 @@ def write_planned(
         warn("nothing was written")
         return 1
     except OSError as error:
-        warn(f"could not look for lock files in the service folder: {error}")
+        warn(f"could not look for lock files in the folder: {error}")
         warn("nothing was written")
         return 1
     written: list[str] = []

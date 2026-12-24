@@ -276,7 +276,7 @@ class TestOptionDefaults:
         assert section.in_lyrics is True
 
     def test_a_service_has_a_lyrics_file_unless_told_otherwise(self) -> None:
-        """When a service is made without lyrics_file, it should have a lyrics file of every song.
+        """When a service is made without lyrics_file, Service should list every song for lyrics.
 
         Function under test: :class:`songsheets.service.model.Service`
         """

@@ -526,6 +526,7 @@ class TestLyricLines:
         # Assert
         assert text_of(lyric) == "Lorem"
         assert text_of(chords).strip() == "G"
+        # Ten spaces at the body size are as wide as "Lorem", the words the chord sits after.
         assert len(text_of(chords)) - 1 == 10
 
     @pytest.mark.parametrize(

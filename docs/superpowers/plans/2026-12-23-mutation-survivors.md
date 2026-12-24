@@ -646,6 +646,8 @@ Use the file's helpers `with_lines` and `problems_of`.
 | 515: `return True, 0` (no `lyrics-file:` line) | T→F | Test: a description with no `lyrics-file:` line gives `service.lyrics_file is True` and `service.skip_last == 0`. |
 | 518, 524, 532: `return True, 0` after a fault | T→F | The value is never read after a fault (`_finish` raises). Pardon each as `equivalent`: "a fault is recorded, so parse_description raises and this value is never returned". Each line also has a return→`None` mutant that tests kill (`_finish` unpacks the result): add three rows to `docs/mutation/hidden-by-pardons.md`. |
 
+> **As built (`513dc9f`):** matches plan. The unused early return in `_song` is removed, the three `return True, 0` lines after a fault are pardoned with three rows in `hidden-by-pardons.md`, and the tests are in a new class `TestParseDescriptionFaultMessages`. Run by the controller's queue: 117 zapped, 6 pardoned, 0 survived. Review of Tasks 14 to 16: approved; two wording notes fixed in the record's commit.
+
 ---
 
 ### Task 16: `songsheets.chordpro`

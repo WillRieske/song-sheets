@@ -1165,7 +1165,9 @@ class TestParseDescriptionFaultMessages:
         ("length", "cut"), [(60, False), (61, True)], ids=["60 characters", "61 characters"]
     )
     def test_a_long_reference_is_cut_after_sixty_characters(self, length: int, cut: bool) -> None:
-        """When a reading's reference is 61 characters, parse_description should cut it at 60.
+        """When a reference is over 60 characters, parse_description should cut it at 60.
+
+        A reference of exactly 60 characters is shown whole.
 
         Function under test: :func:`songsheets.service.description.parse_description`
         """

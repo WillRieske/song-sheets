@@ -512,6 +512,49 @@ class TestLyricLines:
             Run("cresc.", 11, bold=True, italic=True),
         )
 
+    def test_a_chord_at_the_end_of_the_words_is_placed_past_them(self) -> None:
+        """When a chord ends the words, lyric_lines should place it past them, not over them.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line("Lorem[G]")
+
+        # Act
+        chords, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+
+        # Assert
+        assert text_of(lyric) == "Lorem"
+        assert text_of(chords).strip() == "G"
+        assert len(text_of(chords)) - 1 == 10
+
+    @pytest.mark.parametrize(
+        ("text", "typed"),
+        [
+            pytest.param("Lorem  [G]   [*cresc.]", 3, id="after a chord"),
+            pytest.param("Lorem   |     [*cresc.]", 5, id="after a bar"),
+            pytest.param("Lorem    [*cresc.]  |", 4, id="before a bar"),
+        ],
+    )
+    def test_a_cue_is_spaced_from_the_mark_before_it_not_after_it(
+        self, text: str, typed: int
+    ) -> None:
+        """When a cue follows a chord or bar past the words, lyric_lines should keep its spaces.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line(text)
+
+        # Act
+        _, lyric = lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
+
+        # Assert
+        assert lyric.runs == (
+            Run("Lorem" + " " * typed, 12),
+            Run("cresc.", 11, bold=True, italic=True),
+        )
+
     def test_a_bar_after_the_words_is_bold(self) -> None:
         """When a bar follows the last word, lyric_lines should print it bold on the chord line.
 

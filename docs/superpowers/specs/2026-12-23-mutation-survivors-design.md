@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 
-**Status:** design
+**Status:** plan written (`2026-12-23-mutation-survivors.md`)
 
 **Builds on:** `scripts/mutation_run.py`, merged in pull request 8 (README, *Mutation testing*)
 
@@ -36,7 +36,7 @@ At the end, every pure-core module has a committed record that shows no survivor
 | **Survivor** | A mutant that no test fails on. |
 | **Pardon** | A comment in the source, `# gremlin: pardon[<code>] <why>`, that accepts a mutant. It covers every mutant on its line. |
 | **Equivalent mutant** | A mutant that cannot change what the program does, so no test can kill it. |
-| **Pure core** | The modules the driver can test: `chords`, `chordpro`, all of `compose`, `service.model` and `service.description`. There are 17 on `main`. |
+| **Pure core** | The modules the driver can test: `chords`, `chordpro`, the 13 modules of `compose`, `service.model` and `service.description`: 17 on `main`. |
 | **Record** | `docs/mutation/<module>.json`: the counts of one whole-module run, and every mutant not killed. |
 | **Test list** | The test files the driver runs for one module, in `PURE_CORE` in `scripts/mutation_run.py`. |
 | **Hand check** | Making the mutant's change in the source by hand, running the new test to see it fail, and undoing the change. |
@@ -97,8 +97,8 @@ For each survivor, in this order:
    existing tests must still pass.
 3. **Can no input tell the two apart?** Then pardon it, with the true reason:
    - `equivalent`: the mutant behaves the same for every input. Example: `chordpro` 745
-     compares header line numbers with the first body line, and no header line can be the
-     first body line, so `<` and `<=` agree.
+     compares the line numbers of header and hymnal lines with the first body line. None of
+     them can be the first body line, so `<` and `<=` agree.
    - `untestable`: the line guards against a fault in this code itself, and no input reaches
      it.
    - `out_of_scope` is not used in this work.
@@ -110,9 +110,13 @@ the end of each module.
 
 Rules for pardons:
 
-- A pardon covers every mutant on its line, killed ones too. Before pardoning a line, list its
-  other mutants. If one of them can be killed, move the pardoned expression to a line of its
-  own (the README's rule), so the pardon hides nothing else.
+- A pardon covers every mutant on its line, killed ones too, and a pardoned mutant is never
+  run. Before pardoning a line, list its other mutants. If one of them is killed or can be,
+  move the pardoned expression to a line of its own (the README's rule), or to a variable of
+  its own if that is the only way. Some mutants cannot be separated, because they belong to
+  one comparison (`chordpro` 745: `<`→`<=` and `<`→`>`) or one `return`. For those, pardon the
+  line, keep the test that kills the other mutant, and list each hidden killed mutant in
+  `docs/mutation/hidden-by-pardons.md` and in the pull request, as section 4 does.
 - The reason says why no test can tell the difference, in one line a reader can check against
   the code.
 - A direct test of a private function is allowed when it tests real behavior of that
@@ -132,17 +136,20 @@ New file: `tests/unit/test_frozen_dataclasses.py`.
 - It imports each module and collects every dataclass defined in it (`cls.__module__` is the
   module). It must not select by the class's own `frozen` flag: the mutant clears that flag,
   and the class would then drop out of the test unseen.
-- Two dataclasses are meant to change, and are listed by name as exceptions:
-  `songsheets.chordpro._Parser` (line 295) and `songsheets.service.description._Reader`
-  (line 122). The names are confirmed when the test is written. A test checks that every
-  listed exception still exists and is still not frozen, so the list cannot go stale.
+- Two dataclasses are not frozen, and are listed by name as exceptions:
+  `songsheets.chordpro._Open` (line 295) and `songsheets.service.description._Reader`
+  (line 122). `_Reader.song_count` is reassigned while a description is read (line 252).
+  Nothing reassigns a field of `_Open`, but it is not frozen today, and freezing it is not
+  part of this work. A test checks that every listed exception still exists and is still not
+  frozen, so the list cannot go stale. The pure core has 30 dataclasses: 28 frozen (the 25 of
+  group A and 3 in `chords`) and these 2. None uses slots and each has a field.
 - The test is parametrized over the collected classes, with the class's full name as the id.
   For each: make an instance with `object.__new__(cls)`, which needs no constructor
   arguments, then assign to its first field. It must raise
   `dataclasses.FrozenInstanceError`.
 - A separate test fails when the collection is empty, and checks that the collection holds at
-  least one class from each of the seven modules in group A. An empty parametrized test would
-  otherwise pass as "no tests ran".
+  least one class from each of the seven modules in group A. pytest would report an empty
+  parametrized test as skipped, which no one reads as a failure.
 
 The file is added to the test list of each module in group A: `chordpro`,
 `compose.arrange`, `compose.chordline`, `compose.combined`, `compose.model`,
@@ -150,26 +157,36 @@ The file is added to the test list of each module in group A: `chordpro`,
 `chords` is left alone: its frozen mutants are already killed, and its record must
 not change for no reason.
 
-**Risk, probed first.** A `@dataclass` line runs when the module is imported. The driver picks
-the tests for a mutant from coverage, so this test only kills the mutant if the driver counts
-it as covering that line. The first task of the plan therefore writes this test and runs the
-whole of `songsheets.compose.combined` (2 frozen classes, the fewest mutants). If the two
-frozen mutants still survive, stop and report: the fallback is a pardon on each `@dataclass`
-line, which is weaker and is the user's decision.
+**How the driver reaches this test, checked first.** A `@dataclass` line runs at import,
+while pytest collects the tests, so coverage gives it no covering test. In that case
+pytest-gremlins runs every test of the chunk (`plugin.py` lines 2670-2691), and the frozen
+test is one of them. It imports every module at collection, so it does not change which lines
+count as covered. `--function` cannot select a decorator line or a class-body line, so the
+first task checks this with a whole-module run of `songsheets.compose.combined`, which has 35
+mutants and a short test list. If the two frozen mutants survive, stop and report. The
+fallback, a pardon on each `@dataclass` line, is weaker and is the user's decision. That
+first run writes a record with survivors in it: it is not committed.
 
 ### 3. Group B: the five `zip` calls
 
 For each call, decide whether its two sequences can differ in length on real input.
 
-- **They can** (expected for `compose/arrange` 376, which was written `strict=False`): write a
-  test with unequal lengths that passes today and fails under the mutant.
-- **They cannot**, because both sequences are built from the same items a few lines above
-  (expected for `chordpro` 686, `compose/chart` 187, `compose/chordline` 251 and 299): pardon
-  as `equivalent`, naming what makes the lengths equal. The `zip(...)` call gets a line of its
-  own first if the line holds other mutants.
+- **They can**: write a test with unequal lengths that passes today and fails under the
+  mutant.
+- **They cannot**: pardon as `equivalent`, naming the lines that make the lengths equal. The
+  `zip(...)` call gets a line of its own first if the line holds other mutants.
+
+What reading the code suggests: `chordpro` 686 pairs two lists that the parser appends to
+together (lines 442-443). `compose/chart` 187 follows an `assert` on the lengths (line 183).
+`compose/arrange` 376 sees equal lengths from `_with_repeated_chorus` (lines 297-310); they
+differ only for an `Arranged` built without `printed_names`, which no caller does.
+`compose/chordline` 251 depends on `layout_line` returning one placement per chord, and 299
+on `layout_chord_only` returning one gap per width.
 
 If a call written `strict=False` turns out never to see unequal lengths, that is a finding:
 change it to `strict=True` and pardon it like the others, and say so in the pull request.
+Change it only when the lengths are equal by construction, and cite the lines: a wrong proof
+turns a silent truncation into a `ValueError` that `chart_notes` does not catch.
 
 ### 4. Group C and line 128 of `compose/sections.py`
 
@@ -179,8 +196,10 @@ change it to `strict=True` and pardon it like the others, and say so in the pull
 Line 128 (`return False` after `except ChordError`) also has a real survivor, `False`→`True`:
 no test covers a section whose key cannot be read. A pardon on that line would hide it. So:
 
-1. Write a test first: a section that would be the rest of the verse before it, except that
-   its key cannot be read, is not joined. It fails under `False`→`True` (hand check).
+1. Write a test first: two `{start_of_verse: Verse 1}` sections with different words and a
+   `{key: Bm}` between them (a minor key, which `key_pitch` refuses). `rest_of` must give
+   `None` for the second. With `{key: D}` the same song gives `0`, which shows the test
+   reaches the `except` branch. It fails under `False`→`True` (hand check).
 2. Merge the two `return False` lines of the `try` block into one, so the answer for an
    unreadable key sits on a line of its own that is not pardoned:
 
@@ -202,7 +221,7 @@ today. The pardon stops the driver trying it. The tests that kill it stay, but a
 that weakens them would go unnoticed on these four lines. This follows the request, which
 asked for these pardons. The other choice, a test that asserts `_rest_of_before(...) is False`
 for each line, keeps those four mutants in play but tests only the type of a private
-function's answer. It is not chosen; the pull request names the trade so it can be reversed.
+function's answer. It is not chosen; the file and the pull request name the trade so it can be reversed.
 
 ### 5. Group D: one by one
 
@@ -210,9 +229,10 @@ Each survivor is judged by the rules of section 1. What reading the code suggest
 confirmed at each site:
 
 - **Missing behavior tests, most of the group.** Examples: `service/description` 515 and
-  `service/model` 163 (a service with no `lyrics-file:` line gets a lyrics file);
+  `service/model` 163 (see below);
   `compose/text` 46 (which characters a Word file refuses, at each edge of each range);
-  `compose/model` 40 and `compose/packet` 68 (first and last positions);
+  `compose/model` 40 (first and last line numbers); `compose/packet` 68 (a license number
+  that starts exactly where a run ends);
   `compose/chordline` 215, 252, 254 (bar lines and gaps are bold, which sets their width);
   `compose/chordline` 342 (a label that begins another label);
   `chordpro` 363, 808, 809, 812 (which directives are known).
@@ -220,17 +240,39 @@ confirmed at each site:
   `service/description` 106: the test builds a line exactly as wide (or as long) as the limit
   and checks which side it falls on. For widths, the test measures the text with the
   module's own width function and sets the limit to that number.
-- **Suspected unused code.** `service/description` 238, 241, 244 set `ok = False` after a
-  fault is recorded, and line 270 also counts the recorded faults. If `ok` decides nothing
-  the count does not, one of the two goes. `service/description` 322, 326, 329, 344, 518,
-  524, 532 return a value after recording a fault; if the caller never reads it once a fault
-  is recorded, they are pardoned as `equivalent`, else tested.
+- **The lyrics file default.** `service/description` 515: a description with no
+  `lyrics-file:` line makes a lyrics file; test it through `parse_description`.
+  `service/model` 163 is the dataclass default. Only a `Service` built without `lyrics_file`
+  uses it, and only tests build one. Test, in `test_service_model.py`, that
+  `Service(date, items)` puts every song in `lyrics_songs`. It is checked by a whole-module
+  run, because `--function` cannot reach class-body lines.
+- **Follow-on faults and unused code in `service/description`.**
+  - 238, 241, 244: `ok = False` stops a line's checks after a fault in its options, so only
+    that fault is listed and not the faults that follow from it. For example
+    `song Lorem | capo 2 | capo 3` must give one problem, not also "song has no key option".
+    Test the exact list of problems.
+  - 270: the early return after a fault in `_song` changes nothing a caller can see, because
+    `_finish` raises on any fault (lines 476-477) and drops the items and warnings. Lines 260
+    and 270-271 are unused code: remove them, and say so in the pull request. A pardon would
+    also hide the `>`→`>=` mutant, which tests kill.
+  - 322, 326, 329, 344: `_chart_flags` reads the returned keys with `len(keys)` when
+    `no-key-change` is given (line 302), so `None` would crash. Test each case with
+    `no-key-change` (no key; three keys; an empty key; one key twice), and check that only
+    the expected problem is listed.
+  - 518, 524, 532: the value is never read after a fault, so `True`→`False` is equivalent.
+    Each line also has a return→`None` mutant that tests kill. Pardon the line, and list those
+    hidden mutants in the file and the pull request.
 - **Guards.** `chordpro` 704 and 752 belong to a check that the hymnal edit changed nothing
-  else. 704 gets a direct test of `_without_hymnal` (it has real behavior). 752 is pardoned
-  as `untestable` if no input can make the edit change another line.
-- **Start values.** `chordpro` 165, `compose/combined` 142 and 146, `compose/sections` 152
-  set a flag before a loop. Each gets a test whose first item depends on the flag, or a
-  pardon if the first pass through the loop always sets it.
+  else. They get one test that makes the edit wrong: a `monkeypatch` of `_replace_directive`
+  that returns the directive plus an extra directive. If the guard cannot be reached that
+  way, 752 is pardoned as `untestable` and 704 gets a direct test of `_without_hymnal`.
+- **Equivalent on a closer look.** `compose/chart` 351: a lyric line always holds a word, so
+  `and` and `or` agree. `chordpro` 590: `set_header` never adds the first field of the house
+  order, so the slice's start does not matter.
+- **Start values.** `chordpro` 165, `compose/combined` 142 and `compose/sections` 152 set a
+  flag before a loop. Each gets a test whose first item depends on the flag, or a pardon if
+  the first pass through the loop always sets it. `compose/combined` 146 clears the flag after
+  one blank line is skipped; a slide note followed by two blank lines tells the mutant apart.
 
 The two survivors of the short lists, `compose/chordline` 134 (`holds_brackets`) and
 `compose/join` 59, get a direct test in their own module's test file. The test lists are not
@@ -249,7 +291,9 @@ whose own tests cover its own functions passes under both.
 - `README.md`, *Mutation testing*: one short paragraph. It says that every pure-core module
   has a record with no survivors, describes the hand check, and names
   `tests/unit/test_frozen_dataclasses.py` as the test of every frozen dataclass.
-- `docs/mutation/`: a record for each of the 16 modules that has none.
+- `docs/mutation/`: a record for each of the 16 modules that has none, and
+  `hidden-by-pardons.md`, the list of killed mutants that a pardon on the same line hides
+  (module, source text, hidden mutant, the test that kills it).
 
 ### 7. Records and runs
 
@@ -267,6 +311,8 @@ short list.
 - Runs go one at a time, behind the test lock (`python "$HOME/.claude/hooks/run_lock.py" --`),
   in the background, each with a time limit. No run starts when less than about 3 GB of
   memory is free. No file is edited and no branch is switched in this worktree during a run.
+- If a module changes after its record is committed, run that module again and commit the
+  new record in the same task. No test notices a record that has gone stale this way.
 - `chords` is not run again: nothing it uses changes.
 
 ### 8. Order of work
@@ -288,11 +334,12 @@ short list.
 |---|---|---|---|
 | 1 | Where does the work go? | Branch `worktree-mutation-survivors`, from `main`, in its own worktree. | The main folder is on another branch with an open pull request, and the pull request check has its own worktree. |
 | 2 | How does the frozen test find its classes? | From `PURE_CORE`, every dataclass, with two named exceptions. | Selecting by the `frozen` flag would let a mutant drop out unseen. |
-| 3 | Widen the short test lists, or write direct tests? | Direct tests. Only the frozen test file is added to lists. | A module's own tests should cover its own functions, and the driver file stays almost untouched for the other branch. |
+| 3 | Widen the short test lists, or write direct tests? | Direct tests. Only the frozen test file is added to lists. | A module's own tests should cover its own functions, and the driver file stays almost untouched for the other branch. The request offered `--tests` or a wider list; a `--tests` run writes no record, so it cannot finish the work. The pull request says so. |
 | 4 | Which modules get a record? | All 17. | The pull request check counts clean records toward blocking. |
 | 5 | How is a new test proved? | By hand check, then by the module's whole run. | A whole run per test would take hours on this machine. |
+| 8 | An early return that nothing can observe (`service/description` 270)? | Remove it. | The request says to fix unused code, and a pardon would hide a killed mutant. |
 | 6 | Line 128 of `compose/sections.py`? | Test first, merge the two returns, pardon four lines. | It keeps the real survivor visible. The cost is in section 4. |
-| 7 | A `strict=False` that never sees unequal lengths? | Change it to `strict=True` and pardon it. | The code should say what is true. |
+| 7 | A `strict=False` that never sees unequal lengths? | Change it to `strict=True` and pardon it. | The code should say what is true. Only when the lengths are equal by construction (section 3). |
 
 ## What this does not do
 

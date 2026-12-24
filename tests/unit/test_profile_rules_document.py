@@ -18,8 +18,6 @@ from songsheets.profile import (
 )
 from tests.rules_document import section, table_rows
 
-pytestmark = pytest.mark.local
-
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3}
 
 

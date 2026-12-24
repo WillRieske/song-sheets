@@ -1,32 +1,30 @@
-"""Tests of songsheets.check against the user's rules document and the samples beside it.
+"""Tests of songsheets.check against the rules document and the Lorem Ipsum samples.
 
-They read the user's own files (found through ``SONGSHEETS_RULES_DOC``), so they are
-``local``: they fail, never skip, when the files are missing, and CI does not run them. The
-rules-document helpers are shared with the profile's own local test.
+The rules-document helpers are shared with the profile's own test.
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from songsheets.check import Format, Kind, Sheet, allowed_formats, check_document, kind_from_name
 from songsheets.docx_io import read_docx
-from tests.rules_document import RULES_DOC_ENV, rules_text, table_rows
+from tests.rules_document import table_rows
 
-pytestmark = pytest.mark.local
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 LARGE_PRINT_ONLY = "large print only"
 """Marks a section 4 row for large print alone, such as a cue's superscript ordinal ending."""
 
 SAMPLES = (
-    "Lorem Ipsum Sample - #.docx",
-    "Lorem Ipsum Sample - G.docx",
-    "Lorem Ipsum Sample - lyrics.docx",
-    "Lorem Ipsum Sample - lyrics (congregation sheet).docx",
+    ("lorem-sample-numbers.docx", "Lorem Ipsum Sample - #.docx"),
+    ("lorem-sample-keyed.docx", "Lorem Ipsum Sample - G.docx"),
+    ("lorem-sample-lyrics.docx", "Lorem Ipsum Sample - lyrics.docx"),
+    ("lorem-sample-congregation.docx", "Lorem Ipsum Sample - lyrics (congregation sheet).docx"),
 )
+"""Each sample's fixture, and the file name (rules document, section 5) that gives its kind."""
 
 
 def _table_formats(
@@ -120,7 +118,7 @@ class TestAllowedFormatsAgainstTheRules:
     def test_the_large_print_only_row(self) -> None:
         """When section 4's large print only row is read, a large print chart should allow it.
 
-        The row the user is adding (2026-12-08) reads
+        The row reads
         ``| Ordinal ending in a cue, large print only | yes | yes | 12 | superscript |``.
 
         Function under test: :func:`songsheets.check.allowed_formats`
@@ -136,20 +134,17 @@ class TestAllowedFormatsAgainstTheRules:
         assert listed <= ours
 
 
-class TestTheUsersSamples:
-    """The four Lorem Ipsum samples beside the rules document (rules document, Samples)."""
+class TestTheSamples:
+    """The four Lorem Ipsum samples, one of each kind of sheet."""
 
-    @pytest.mark.parametrize("name", SAMPLES)
-    def test_sample_passes(self, name: str) -> None:
-        """When a sample in the Template folder is checked, check_document should find nothing.
+    @pytest.mark.parametrize(("fixture", "name"), SAMPLES)
+    def test_sample_passes(self, fixture: str, name: str) -> None:
+        """When a sample is checked, check_document should find nothing.
 
         Function under test: :func:`songsheets.check.check_document`
         """
         # Arrange
-        rules_text()  # fails the test with a clear message when the variable is not set
-        path = Path(os.environ[RULES_DOC_ENV]).parent / name
-        if not path.is_file():
-            pytest.fail(f"the sample {name!r} is not beside the rules document")
+        path = FIXTURES / fixture
 
         # Act
         findings = check_document(read_docx(path), kind_from_name(name))

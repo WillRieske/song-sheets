@@ -1,17 +1,16 @@
-"""Reads the user's rules document for the ``local`` tests (shared by tests/unit modules)."""
+"""Reads the formatting rules document for the tests that compare the code with it."""
 
 from __future__ import annotations
 
 import functools
-import os
 import re
 from pathlib import Path
 
 import pytest
 
-__all__ = ["RULES_DOC_ENV", "rules_text", "section", "table_rows"]
+__all__ = ["RULES_DOC", "rules_text", "section", "table_rows"]
 
-RULES_DOC_ENV = "SONGSHEETS_RULES_DOC"
+RULES_DOC = Path(__file__).parents[1] / "docs" / "song-sheet-formatting-rules.md"
 HEADING = re.compile(r"^#{2,3} (\d+A?(?:\.\d+)?)\.?\s")
 ANY_HEADING = re.compile(r"^#+\s")
 
@@ -19,16 +18,9 @@ ANY_HEADING = re.compile(r"^#+\s")
 @functools.cache
 def rules_text() -> str:
     """Return the rules document's text, failing with a clear message when it is not there."""
-    value = os.environ.get(RULES_DOC_ENV)
-    if not value:
-        pytest.fail(
-            f"{RULES_DOC_ENV} is not set. Set it to the path of "
-            "'Song Sheet Formatting Rules.md' (in Songs/__About, Other/Template)."
-        )
-    path = Path(value)
-    if not path.is_file():
-        pytest.fail(f"{RULES_DOC_ENV} points at {path}, which is not a file.")
-    return path.read_text(encoding="utf-8")
+    if not RULES_DOC.is_file():
+        pytest.fail(f"the rules document is missing: {RULES_DOC}")
+    return RULES_DOC.read_text(encoding="utf-8")
 
 
 def section(number: str) -> list[str]:

@@ -1,6 +1,6 @@
 """Sizes, page setup and placement constants: the one place they live.
 
-Every number here is copied from the house format (``Song Sheet Formatting Rules.md``) and a
+Every number here is copied from the house format (``docs/song-sheet-formatting-rules.md``) and a
 test reads both and fails when they differ. Widths are integers in millipoints (thousandths
 of a point); font sizes are in points (Word's half-point sizes are written as floats); page
 lengths are in twentieths of a point, as Word stores them.

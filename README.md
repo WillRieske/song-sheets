@@ -25,7 +25,7 @@ Design approved, building in progress.
   file to merge by hand. It prints what it found and the round trip. `<file>` may be a path
   relative to the Songs folder. See "What import changes" below.
 - **Build** (ChordPro to Word) writes sheets in the house format described in the rules
-  document (`Songs/__About, Other/Template/Song Sheet Formatting Rules.md`). Chord placement
+  document ([`docs/song-sheet-formatting-rules.md`](docs/song-sheet-formatting-rules.md)). Chord placement
   is calculated from Arial's font widths, not adjusted by eye.
   A congregation lyrics sheet sets its chorus in regular type, as the rules document says
   since 2026-12-10; a lyrics sheet's file name may carry any note but `large print`.
@@ -199,6 +199,7 @@ date at 14 pt (rules document 2.6).
 | Path | What it is |
 |---|---|
 | `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D29) and the build order |
+| `docs/song-sheet-formatting-rules.md` | The rules document: the house format every sheet follows. The tests compare `profile` and `check` with it |
 | `docs/superpowers/plans/` | One plan per piece of the build order; finished plans are in `Implemented/` |
 | `src/songsheets/` | The library |
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
@@ -233,7 +234,6 @@ Some values stay on this machine and are never committed:
 |---|---|
 | `.songwords-paths` (untracked file) | The song and service folders the song-word check compares against |
 | `.private-terms` (untracked file) | The personal terms the private-terms check looks for, one per line. `case:` before a term matches only its own capitals |
-| `SONGSHEETS_RULES_DOC` (user environment variable) | The path of the rules document. Tests marked `local` compare `profile` with it |
 | `SONGSHEETS_CCLI_LICENSE` (user environment variable) | The church's CCLI license number, read by `profile.ccli_license()` |
 | `SONGSHEETS_SONGS` (user environment variable) | The full path of the Songs folder (a relative path is refused), read by `profile.songs_root()` |
 

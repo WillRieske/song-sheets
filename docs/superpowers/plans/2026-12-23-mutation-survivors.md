@@ -620,6 +620,8 @@ Time limit: 5400 s.
 | 299: `zip(items, gaps, strict=True)` | T→F | Read `layout_chord_only`: if it returns one gap per width, pardon as `equivalent` citing its lines. |
 | 342: `sorted(set(labels), key=len, reverse=True)` in `_note_words` | T→F | Test through `note_line`: with the labels `Chorus` and `Chorus 2`, the note `Lorem Chorus 2 ipsum` has `Chorus 2` as one bold italic run. Under the mutant only `Chorus` is bold. |
 
+> **As built (`f5de030`, `b37ec80`):** diverged — the first whole-module run found five more survivors (line 99 in `_settle`, lines 205, 206 twice and 228 in the cue spacing and the marks at the end of the words); `b37ec80` closes them with two tests in `TestLyricLines`, no pardons. Second run by the controller's queue: 87 zapped, 2 pardoned, 0 survived; record committed together with that of Task 17's `compose.readings`; reason: the module's own short test list shows survivors that the trial with all 44 test files did not.
+
 ---
 
 ### Task 15: `songsheets.service.description`

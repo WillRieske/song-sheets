@@ -785,6 +785,15 @@ The column starts expected of the 2026-11-22 and 2026-12-06 files in section 12 
 measured before there was a second pass. Whether the second pass would change any of them
 is not yet known; it is measured when `fit` is planned, and those rows are corrected then.
 
+**Large print from the finished file** (built 2026-12-23). `sheets large-print <chords.docx>`
+makes the large print copy from the regular combined file, not from the song sources. It takes
+the place of the session scripts `build_large_print` and `lp_1220`, whose results it was compared
+with. It uses `docx_io`, `metrics`, `profile`, `placement.fill_gap` and the writing half of
+`sheets service`. It does not use `placement.layout_line`, which adds spreads and hyphens to plain
+words: a finished file's lines already have theirs. Where columns break is read from a
+`large-print.json` beside the file, until `fit` can choose. Section 5 rule 5 still holds for
+`build --large-print`, which will lay a song out from its source.
+
 **Findings from the 2026-12-20 service, for the `fit` and large print plans.** (1) A last
 page holding one column of text that cannot reasonably be compacted into the page before
 goes in the right-hand column, with one more column break in front of it (rules document 3A
@@ -1876,7 +1885,8 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `sheets hymnal-index` (a hymnal's index from saved hymnary.org pages) | 5 | `2026-12-17-song-sheets-service-command.md` | Built; parser checked on real TWC pages (2026-12-18) |
 | Corrections after the first real service | 2, 3, 5 | `2026-12-21-first-service-corrections.md` | Built |
 | `fit` (column fitting) | 6 | none yet | Not planned |
-| Large print | 7 | none yet | Not planned |
+| Large print of a finished combined chords file (`sheets large-print`, section 4.4) | 7 | none: ported from the session scripts on 2026-12-23 | Built |
+| Large print laid out from a song source (`build --large-print`) | 7 | none yet | Not planned |
 | The three skills | 9 | none yet | Not planned |
 | The real `sheets catalog` run | 10 | none yet | Not planned |
 
@@ -2408,7 +2418,7 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-21. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-23. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
@@ -2416,11 +2426,12 @@ library, `files`, `render`, `compose` for single-song charts and lyrics sheets, 
 `service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
 comparison (`songsheets.compare`), `sheets service`, `sheets hymnal-index`, `sheets meta`
 and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21).
-Seven commands run:
+Eight commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
 `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]`,
 `sheets hymnal-index <CODE> --from <page>... [--overwrite]`,
+`sheets large-print <chords.docx> [--layout <file.json>] [--overwrite] [--discard-edits]`,
 `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]
 [--hymnal "CODE N"]`,
 `sheets build <song> [--arrangement <name>] [--key G[,A]] [--numbers] [--lyrics]
@@ -2431,7 +2442,7 @@ Seven commands run:
 **What to do next**, in this order:
 
 1. The `song-chart` skill (section 11).
-2. Plan `fit` and large print, starting from the findings at the end of section 4.4's
+2. Plan `fit` and `build --large-print`, starting from the findings at the end of section 4.4's
    "Fitting in two passes".
 
 **Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.

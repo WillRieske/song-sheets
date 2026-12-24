@@ -34,6 +34,7 @@ from songsheets.check import (
     check_runs,
     check_spacers,
     has_ppt_lyrics_sheet,
+    is_chord_line,
     is_chord_only,
     is_label,
     is_ppt_lyrics_name,
@@ -3404,3 +3405,32 @@ class TestLinePlace:
 
         # Assert
         assert place == "line 4"
+
+
+class TestIsChordLine:
+    """is_chord_line: a bold line that holds only chords."""
+
+    @pytest.mark.parametrize(
+        ("text", "bold", "expected"),
+        [
+            ("G  D/F#", True, True),
+            ("1  5/7 | 6m", True, True),
+            ("C | G x2", True, True),
+            ("G  D", False, False),
+            ("Verse 1", True, False),
+            ("x2", True, False),
+        ],
+    )
+    def test_text(self, text: str, bold: bool, expected: bool) -> None:
+        """When a line is read, is_chord_line should be true only for bold chords and bars.
+
+        Function under test: :func:`songsheets.check.is_chord_line`
+        """
+        # Arrange
+        line = Line((Run(text, 12, bold=bold),), 12)
+
+        # Act
+        found = is_chord_line(line)
+
+        # Assert
+        assert found is expected

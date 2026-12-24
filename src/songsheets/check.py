@@ -524,12 +524,22 @@ def line_place(line: NumberedLine) -> str:
     return _where(line)
 
 
-def _starts_a_section(line: Line) -> bool:
-    """Whether a line is bold and is a label or holds only chords and bars: the body's start."""
+def is_chord_line(line: Line) -> bool:
+    """Whether a line is bold and, its cue aside, holds only chords and bars, in either spelling.
+
+    One repeat count (``x2``) may come last, after at least one chord or bar.
+    """
     if not _is_bold_line(line):
         return False
-    text = _plain_text(line)
-    return is_label(text) or all(_is_chord(token) for token in text.split())
+    tokens = _plain_text(line).split()
+    if len(tokens) > 1 and _REPEAT_COUNT.fullmatch(tokens[-1]):
+        tokens = tokens[:-1]
+    return all(_is_chord(token) for token in tokens)
+
+
+def _starts_a_section(line: Line) -> bool:
+    """Whether a line is bold and is a label or holds only chords and bars: the body's start."""
+    return is_chord_line(line) or (_is_bold_line(line) and is_label(_plain_text(line)))
 
 
 def _header_numbers(lines: Sequence[NumberedLine]) -> set[int]:

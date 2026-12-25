@@ -2475,7 +2475,10 @@ print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
   name), so a new key is checked by `check` and the page picture. And no command adds a key
   change, a road map or a tempo to a source, so the skill reports those and stops; the
   commands that would do it are listed in the design's section 8. Its trial on a real song on
-  2026-12-25 stopped, as the skill says to, because the license number variable was not set.
+  2026-12-25 first stopped, as the skill says to, because the license number variable was not
+  set. Once the variable was set, the trial built a keyed chart of a two-key song into a
+  scratch folder; `sheets check --pages` found no rule breaks, and the Songs folder was
+  unchanged.
 
 - **Settled since, 2026-12-21: corrections after the first real service.** Built by
   `2026-12-21-first-service-corrections.md` (design `2026-12-21-first-service-corrections-design.md`).

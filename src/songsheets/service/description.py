@@ -257,7 +257,6 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
     options = _options(reader, number, "song", rest, _SONG_OPTIONS)
     if options is None:
         return
-    before = len(reader.problems)
     keys = _keys(reader, number, options.get("key"))
     capo = _capo(reader, number, options.get("capo"))
     hymnal = options.get("hymnal")
@@ -267,8 +266,6 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
     if "skip" in options and len(skip) != len(options["skip"].split(",")):
         reader.fail(number, f"skip {_shown(options['skip'])!r} has an empty section name")
     _chart_flags(reader, number, options, keys)
-    if len(reader.problems) > before:
-        return
     note = options.get("note:")
     if note is not None and (match := _CAPO_WORD.search(note)) is not None:
         count = match.group("count") or "N"
@@ -515,12 +512,14 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
         return True, 0
     number, value = reader.headers["lyrics-file:"]
     if not value:
+        # gremlin: pardon[equivalent] a fault is recorded, so parse_description raises; value unused
         return True, 0  # already reported as having no value
     if value == "none":
         return False, 0
     match = _SKIP_LAST.fullmatch(value)
     if match is None:
         reader.fail(number, f"lyrics-file: takes none or skip last N songs, not {_shown(value)!r}")
+        # gremlin: pardon[equivalent] a fault is recorded, so parse_description raises; value unused
         return True, 0
     count = int(match.group("count"))
     if not 1 <= count <= reader.song_count:
@@ -529,5 +528,6 @@ def _lyrics_file(reader: _Reader) -> tuple[bool, int]:
             f"lyrics-file: skip last N songs takes N from 1 to {reader.song_count}, the number "
             f"of songs; not {count}",
         )
+        # gremlin: pardon[equivalent] a fault is recorded, so parse_description raises; value unused
         return True, 0
     return True, count

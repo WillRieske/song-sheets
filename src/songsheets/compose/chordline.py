@@ -248,6 +248,8 @@ def _lyric_lines(
     lyric_width = sum(run_width(run) for run in lyric_runs)
     _report_if_wide(max(layout.width, lyric_width), sheet, where, notes)
     runs: list[Run] = list(lead or ())
+    # layout_line returns one Placed per spot, and there is one spot per item (placement.py).
+    # gremlin: pardon[equivalent] layout.chords has one entry per item, so strict never trips
     for item, placed in zip(items, layout.chords, strict=True):
         runs.append(Run(" " * placed.gap.spaces, body, bold=True))
         if placed.gap.fine_pt is not None:
@@ -296,6 +298,8 @@ def chords_only_line(
         widths = tuple(sum(run_width(run) for run in runs) for _, runs in items)
         gaps = layout_chord_only(widths)
     runs: list[Run] = []
+    # layout_chord_only returns one Gap per width, and there is one width per item.
+    # gremlin: pardon[equivalent] gaps has one entry per item, so strict never trips
     for (is_cue, item_runs), gap in zip(items, gaps, strict=True):
         spaces = MIN_CHORD_GAP_SPACES if is_cue and runs else gap.spaces
         runs.append(Run(" " * spaces, body, bold=True))

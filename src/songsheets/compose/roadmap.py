@@ -111,7 +111,9 @@ def _abbreviates(token: str, label: str) -> bool:
     A starred token (``PC*``) names a starred label only.
     """
     if token.endswith("*"):
-        return label.endswith("*") and _abbreviates(token[:-1], label[:-1])
+        return (  # gremlin: pardon[equivalent] the callers only ask yes or no, so None is False
+            label.endswith("*") and _abbreviates(token[:-1], label[:-1])
+        )
     initials = "".join(word[0] for word in _WORD_BREAK.split(label) if word)
     return initials == token or label.startswith(token)
 
@@ -342,6 +344,7 @@ def doubled_note(song: Song, skipped: frozenset[int]) -> str | None:
     if not runs:
         return None
     first = runs[0]
+    # gremlin: pardon[equivalent] a dropped token and a kept one never share a place
     between = dict.fromkeys(name for where, name in dropped if first[0][1] < where < first[-1][1])
     times = "twice" if len(first) == 2 else f"{len(first)} times"
     where = f", in {len(runs)} places" if len(runs) > 1 else ""

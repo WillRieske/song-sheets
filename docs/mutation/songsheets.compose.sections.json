@@ -1,0 +1,79 @@
+{
+  "target": "songsheets.compose.sections",
+  "summary": {
+    "total": 74,
+    "zapped": 66,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 8,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "sections_g022",
+      "status": "pardoned",
+      "line_number": 120,
+      "source": "return False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "sections_g023",
+      "status": "pardoned",
+      "line_number": 120,
+      "source": "return False",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "sections_g026",
+      "status": "pardoned",
+      "line_number": 123,
+      "source": "return False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "sections_g027",
+      "status": "pardoned",
+      "line_number": 123,
+      "source": "return False",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "sections_g029",
+      "status": "pardoned",
+      "line_number": 126,
+      "source": "return False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "sections_g030",
+      "status": "pardoned",
+      "line_number": 126,
+      "source": "return False",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "sections_g033",
+      "status": "pardoned",
+      "line_number": 133,
+      "source": "return False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "sections_g034",
+      "status": "pardoned",
+      "line_number": 133,
+      "source": "return False",
+      "operator": "return",
+      "description": "return value to None"
+    }
+  ]
+}

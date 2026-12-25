@@ -1,0 +1,14 @@
+{
+  "target": "songsheets.compose.model",
+  "summary": {
+    "total": 17,
+    "zapped": 17,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 0,
+    "unresolved": 0
+  },
+  "not_zapped": []
+}

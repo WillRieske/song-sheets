@@ -91,20 +91,25 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
     "songsheets.chords": ("tests/unit/test_chords*.py",),
     "songsheets.chordpro": (
         "tests/unit/test_chordpro*.py",
-        "tests/unit/test_compose_*.py",
-        "tests/unit/test_importers*.py",
-        "tests/unit/test_service_hymnal.py",
+        "tests/unit/test_frozen_dataclasses.py",
     ),
-    "songsheets.compose.arrange": ("tests/unit/test_compose_arrange.py",),
+    "songsheets.compose.arrange": (
+        "tests/unit/test_compose_arrange.py",
+        "tests/unit/test_frozen_dataclasses.py",
+    ),
     "songsheets.compose.chart": (
         "tests/unit/test_compose_chart.py",
         "tests/unit/test_compose_arrange.py",
         "tests/unit/test_compose_samples.py",
     ),
-    "songsheets.compose.chordline": ("tests/unit/test_compose_chordline.py",),
+    "songsheets.compose.chordline": (
+        "tests/unit/test_compose_chordline.py",
+        "tests/unit/test_frozen_dataclasses.py",
+    ),
     "songsheets.compose.combined": (
         "tests/unit/test_compose_combined_*.py",
         "tests/unit/test_compare_documents.py",
+        "tests/unit/test_frozen_dataclasses.py",
     ),
     "songsheets.compose.header": (
         "tests/unit/test_compose_header.py",
@@ -112,12 +117,18 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
         "tests/unit/test_compose_packet.py",
     ),
     "songsheets.compose.join": ("tests/unit/test_compose_join.py",),
-    "songsheets.compose.large_print": ("tests/unit/test_compose_large_print.py",),
+    "songsheets.compose.large_print": (
+        "tests/unit/test_compose_large_print.py",
+        "tests/unit/test_frozen_dataclasses.py",
+    ),
     "songsheets.compose.lyrics": (
         "tests/unit/test_compose_lyrics.py",
         "tests/unit/test_compose_samples.py",
     ),
-    "songsheets.compose.model": ("tests/unit/test_compose_*.py",),
+    "songsheets.compose.model": (
+        "tests/unit/test_compose_*.py",
+        "tests/unit/test_frozen_dataclasses.py",
+    ),
     "songsheets.compose.packet": (
         "tests/unit/test_compose_packet.py",
         "tests/unit/test_compose_arrange.py",
@@ -127,6 +138,7 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
     "songsheets.compose.roadmap": (
         "tests/unit/test_compose_roadmap.py",
         "tests/unit/test_compose_lyrics.py",
+        "tests/unit/test_frozen_dataclasses.py",
     ),
     "songsheets.compose.sections": (
         "tests/unit/test_compose_sections.py",
@@ -144,6 +156,7 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
         "tests/unit/test_compose_combined_*.py",
         "tests/unit/test_compose_readings.py",
         "tests/unit/test_compare_documents.py",
+        "tests/unit/test_frozen_dataclasses.py",
     ),
     "songsheets.service.description": (
         "tests/unit/test_service_description.py",

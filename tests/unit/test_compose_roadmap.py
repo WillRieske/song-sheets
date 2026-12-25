@@ -140,6 +140,18 @@ class TestParseRoadmap:
         # Assert
         assert tokens == (Token("PC*", "PC*", 1),)
 
+    @pytest.mark.parametrize("text", ["C2C*", "CC*x", "C**C"])
+    def test_a_starred_part_that_is_not_letters_and_stars_stays_one_token(self, text: str) -> None:
+        """When a starred part is not only letters and stars, parse_roadmap should not split it.
+
+        Function under test: :func:`songsheets.compose.roadmap.parse_roadmap`
+        """
+        # Arrange & Act
+        tokens = parse_roadmap(text)
+
+        # Assert
+        assert tokens == (Token(text, text, 1),)
+
 
 class TestResolverResolve:
     """Tests of :meth:`songsheets.compose.roadmap.Resolver.resolve`."""
@@ -488,6 +500,49 @@ class TestResolverResolve:
         # Assert
         assert found is not None and found.section == 0
         assert resolver.notes == [f"road map token {token} is taken to mean {name}"]
+
+    def test_a_starred_abbreviation_names_the_starred_label_only(self) -> None:
+        """When a plain and a starred label share initials, resolve should give PC* the starred.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        resolver = Resolver(
+            song(
+                None,
+                section("verse", "Pre-Chorus", "Lorem ipsum"),
+                section("verse", "Pre-Chorus*", "Dolor sit"),
+            )
+        )
+
+        # Act
+        found = resolver.resolve(Token("PC*", "PC*", 1))
+
+        # Assert
+        assert found is not None and found.section == 1
+        assert resolver.notes == ["road map token PC* is taken to mean Pre-Chorus*"]
+
+    @pytest.mark.parametrize(
+        ("tokens", "expected"),
+        [(["R2", "R2"], [1, 1]), (["R", "R", "R2"], [0, 1, 1])],
+        ids=["named twice", "named after plain R took it"],
+    )
+    def test_a_reading_already_taken_is_not_taken_again(
+        self, tokens: list[str], expected: list[int]
+    ) -> None:
+        """When R2 names a reading already taken, resolve should still give its section.
+
+        Function under test: :meth:`songsheets.compose.roadmap.Resolver.resolve`
+        """
+        # Arrange
+        parts = [section("verse", f"Reading {number}", "Lorem ipsum") for number in (1, 2)]
+        resolver = Resolver(song(None, *parts))
+
+        # Act
+        found = [resolver.resolve(Token(text, text, 1)) for text in tokens]
+
+        # Assert
+        assert [item.section if item else None for item in found] == expected
 
 
 class TestResolvedTokens:

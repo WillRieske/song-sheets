@@ -1,0 +1,31 @@
+{
+  "target": "songsheets.compose.chordline",
+  "summary": {
+    "total": 89,
+    "zapped": 87,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 2,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "chordline_g054",
+      "status": "pardoned",
+      "line_number": 253,
+      "source": "for item, placed in zip(items, layout.chords, strict=True):",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "chordline_g067",
+      "status": "pardoned",
+      "line_number": 303,
+      "source": "for (is_cue, item_runs), gap in zip(items, gaps, strict=True):",
+      "operator": "boolean",
+      "description": "True to False"
+    }
+  ]
+}

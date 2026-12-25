@@ -9,6 +9,7 @@ from songsheets.compose.chordline import (
     chord_runs,
     chords_only_line,
     cue_line,
+    holds_brackets,
     lyric_lines,
     note_line,
     sheet_widths,
@@ -20,7 +21,7 @@ from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import Widths
 from songsheets.profile import ALLOWANCE, CHART
-from tests.compose_helpers import chord_starts, song_of, text_of
+from tests.compose_helpers import chord_starts, sheet_with_column_width, song_of, text_of
 
 FLAT_SIGN = chr(0x266D)
 IN_G = Spelling("G", "G")
@@ -32,6 +33,14 @@ def source_line(text: str) -> SourceLine:
     """Return the one line of a Lorem section holding ``text``."""
     song = song_of("{start_of_verse: Verse 1}", text, "{end_of_verse}")
     return sections(song)[0].lines[0]
+
+
+def lyric_lines_in_g(line: SourceLine) -> tuple[Line, ...]:
+    """Return ``lyric_lines`` of ``line`` in G on the chart sheet, at ``Verse 1, line 1``.
+
+    The notes it would collect are dropped; tests that look at notes call ``lyric_lines``.
+    """
+    return lyric_lines(line, IN_G, CHART, "Verse 1, line 1", [])
 
 
 def syllable_x(lyric: str, index: int) -> int:
@@ -64,6 +73,28 @@ def chord_line_one_cue_space_short() -> tuple[SourceLine, int]:
                 text = " ".join(f"[{token}]" if token != "|" else "|" for token in tokens)
                 return source_line(f"{text} [*cresc.]"), naive
     raise AssertionError("no chord line found")
+
+
+class TestHoldsBrackets:
+    """Tests of :func:`songsheets.compose.chordline.holds_brackets`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("Lorem [C] ipsum", True, id="a bracket"),
+            pytest.param("Lorem ipsum", False, id="no bracket"),
+        ],
+    )
+    def test_a_note_holds_brackets_when_it_has_one(self, text: str, expected: bool) -> None:
+        """When a comment has or lacks a square bracket, holds_brackets should say which.
+
+        Function under test: :func:`songsheets.compose.chordline.holds_brackets`
+        """
+        # Arrange & Act
+        found = holds_brackets(text)
+
+        # Assert
+        assert found is expected
 
 
 class TestSpelling:
@@ -438,6 +469,123 @@ class TestLyricLines:
         assert sum(run_width(run) for run in lines[-1].runs) > CHART.column_width
         assert notes == ["Verse 1, line 3: the line is wider than the column and is not cut"]
 
+    def test_a_lyric_line_exactly_as_wide_as_the_column_is_not_reported(self) -> None:
+        """When a lyric line is exactly the column's width, lyric_lines should add no note.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        words = "Lorem ipsum dolor"
+        sheet = sheet_with_column_width(CHART, run_width(Run(words, 12)))
+        notes: list[str] = []
+
+        # Act
+        lyric_lines(source_line(words), IN_G, sheet, "Verse 1, line 1", notes)
+
+        # Assert
+        assert sheet.column_width == run_width(Run(words, 12))
+        assert notes == []
+
+    def test_a_cue_typed_before_a_bar_keeps_the_spaces_typed(self) -> None:
+        """When a cue sits right before a bar, lyric_lines should keep the spaces typed before it.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line("Lorem ipsum     [*cresc.]|")
+
+        # Act
+        _, lyric = lyric_lines_in_g(line)
+
+        # Assert
+        assert lyric.runs == (
+            Run("Lorem ipsum     ", 12),
+            Run("cresc.", 11, bold=True, italic=True),
+        )
+
+    def test_a_chord_at_the_end_of_the_words_is_placed_past_them(self) -> None:
+        """When a chord ends the words, lyric_lines should place it past them, not over them.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line("Lorem[G]")
+
+        # Act
+        chords, lyric = lyric_lines_in_g(line)
+
+        # Assert
+        assert text_of(lyric) == "Lorem"
+        assert text_of(chords).strip() == "G"
+        # Ten spaces at the body size are as wide as "Lorem", the words the chord sits after.
+        assert len(text_of(chords)) - 1 == 10
+
+    @pytest.mark.parametrize(
+        ("text", "typed"),
+        [
+            pytest.param("Lorem  [G]   [*cresc.]", 3, id="after a chord"),
+            pytest.param("Lorem   |     [*cresc.]", 5, id="after a bar"),
+            pytest.param("Lorem    [*cresc.]  |", 4, id="before a bar"),
+        ],
+    )
+    def test_a_cue_is_spaced_from_the_mark_before_it_not_after_it(
+        self, text: str, typed: int
+    ) -> None:
+        """When a cue follows a chord or bar past the words, lyric_lines should keep its spaces.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line(text)
+
+        # Act
+        _, lyric = lyric_lines_in_g(line)
+
+        # Assert
+        assert lyric.runs == (
+            Run("Lorem" + " " * typed, 12),
+            Run("cresc.", 11, bold=True, italic=True),
+        )
+
+    @pytest.mark.parametrize(
+        ("source", "last"),
+        [
+            pytest.param("[C]Lorem ipsum |", " |", id="a bar after the words"),
+            pytest.param("[C]Lorem ipsum [G]", " G", id="two chords"),
+        ],
+    )
+    def test_the_spaces_on_a_chord_line_are_bold(self, source: str, last: str) -> None:
+        """When a bar or a second chord is placed, lyric_lines should print the spaces bold.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line(source)
+
+        # Act
+        chords, _ = lyric_lines_in_g(line)
+
+        # Assert
+        assert len(chords.runs) == 1
+        assert chords.runs[0].bold
+        assert chords.runs[0].text.startswith("C ") and chords.runs[0].text.endswith(last)
+
+    def test_a_fine_space_between_chords_is_bold(self) -> None:
+        """When a gap needs a fine space, lyric_lines should print that one space bold.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        line = source_line("[C]Lorem [G]ipsum")
+
+        # Act
+        chords, _ = lyric_lines_in_g(line)
+
+        # Assert
+        fine = [run for run in chords.runs if run.size < 12]
+        assert [run.text for run in fine] == [" "]
+        assert all(run.bold for run in fine)
+
     def test_a_line_that_fits_is_not_reported(self) -> None:
         """When a lyric line and its cue fit the column, lyric_lines should add no note.
 
@@ -581,6 +729,24 @@ class TestChordsOnlyLine:
         assert sum(run_width(run) for run in printed.runs) > CHART.column_width
         assert notes == ["Intro, line 1: the chord line is wider than the column and is not cut"]
 
+    def test_a_chord_line_exactly_as_wide_as_the_column_is_not_reported(self) -> None:
+        """When a chord line is exactly the column's width, chords_only_line should add no note.
+
+        Function under test: :func:`songsheets.compose.chordline.chords_only_line`
+        """
+        # Arrange
+        line = source_line("[G] [C] [D]")
+        width = sum(run_width(run) for run in chords_only_line(line, IN_G, CHART, "x", []).runs)
+        sheet = sheet_with_column_width(CHART, width)
+        notes: list[str] = []
+
+        # Act
+        chords_only_line(line, IN_G, sheet, "Intro, line 1", notes)
+
+        # Assert
+        assert sheet.column_width == width
+        assert notes == []
+
     def test_a_control_character_in_a_cue_is_refused(self) -> None:
         """When a chord-only line's cue holds a control character, it should be refused.
 
@@ -639,6 +805,21 @@ class TestNoteLine:
             Run(" ", 12, italic=True),
             Run("5", 12, bold=True),
             Run(" x2", 12, italic=True),
+        )
+
+    def test_the_longest_section_label_is_matched_first(self) -> None:
+        """When one label starts another, note_line should bold the longer label whole.
+
+        Function under test: :func:`songsheets.compose.chordline.note_line`
+        """
+        # Arrange & Act
+        line = note_line("Lorem Chorus 2 ipsum", IN_G, CHART, ("Chorus", "Chorus 2"), "a note")
+
+        # Assert
+        assert line.runs == (
+            Run("Lorem ", 12, italic=True),
+            Run("Chorus 2", 12, bold=True, italic=True),
+            Run(" ipsum", 12, italic=True),
         )
 
     def test_a_chord_that_cannot_be_read_names_the_place(self) -> None:

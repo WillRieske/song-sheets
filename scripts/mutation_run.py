@@ -91,9 +91,6 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
     "songsheets.chords": ("tests/unit/test_chords*.py",),
     "songsheets.chordpro": (
         "tests/unit/test_chordpro*.py",
-        "tests/unit/test_compose_*.py",
-        "tests/unit/test_importers*.py",
-        "tests/unit/test_service_hymnal.py",
         "tests/unit/test_frozen_dataclasses.py",
     ),
     "songsheets.compose.arrange": (

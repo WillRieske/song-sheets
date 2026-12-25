@@ -14,7 +14,7 @@
     {
       "gremlin_id": "arrange_g051",
       "status": "pardoned",
-      "line_number": 378,
+      "line_number": 382,
       "source": "pairs = tuple(zip(built, arranged.printed_names, strict=True))",
       "operator": "boolean",
       "description": "True to False"

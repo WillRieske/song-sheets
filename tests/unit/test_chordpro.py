@@ -18,6 +18,7 @@ from songsheets.chordpro import (
     Section,
     SectionKind,
     Song,
+    default_label,
     read,
     read_file,
     write,
@@ -2574,6 +2575,33 @@ class TestWriteUnreadableSongs:
 
         # Assert
         assert read(text) == song
+
+
+class TestDefaultLabel:
+    """Tests of :func:`songsheets.chordpro.default_label`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "label"),
+        [
+            (SectionKind.VERSE, "Verse"),
+            (SectionKind.CHORUS, "Chorus"),
+            (SectionKind.BRIDGE, "Bridge"),
+            (SectionKind.READING, None),
+        ],
+        ids=["verse", "chorus", "bridge", "reading"],
+    )
+    def test_each_kind_has_its_label_or_none(self, kind: SectionKind, label: str | None) -> None:
+        """When a section kind is given, default_label should return its label, or None.
+
+        A reading has no default label.
+
+        Function under test: :func:`songsheets.chordpro.default_label`
+        """
+        # Act
+        result = default_label(kind)
+
+        # Assert
+        assert result == label
 
 
 class TestReadModeMarker:

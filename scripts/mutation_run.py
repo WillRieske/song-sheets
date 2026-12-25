@@ -117,7 +117,10 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
         "tests/unit/test_compose_packet.py",
     ),
     "songsheets.compose.join": ("tests/unit/test_compose_join.py",),
-    "songsheets.compose.large_print": ("tests/unit/test_compose_large_print.py",),
+    "songsheets.compose.large_print": (
+        "tests/unit/test_compose_large_print.py",
+        "tests/unit/test_frozen_dataclasses.py",
+    ),
     "songsheets.compose.lyrics": (
         "tests/unit/test_compose_lyrics.py",
         "tests/unit/test_compose_samples.py",

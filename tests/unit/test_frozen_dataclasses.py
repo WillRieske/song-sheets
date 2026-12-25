@@ -30,6 +30,7 @@ MODULES_WITH_FROZEN_CLASSES = (
     "songsheets.compose.arrange",
     "songsheets.compose.chordline",
     "songsheets.compose.combined",
+    "songsheets.compose.large_print",
     "songsheets.compose.model",
     "songsheets.compose.roadmap",
     "songsheets.service.model",

@@ -82,12 +82,13 @@ belongs to `chart-format`; neither is written here.
 ```yaml
 ---
 name: song-chart
-description: Use when the user asks for a chord chart, numbers chart or lyrics sheet of one worship song: "make a chart of X", "a version in E", "this one modulates to A", "here are the chords for a new song", or a chart without a section or without the key change.
+description: Use when the user asks for a chord chart, numbers chart or lyrics sheet of one worship song, in words such as "make a chart of X", "a version in E", "this one modulates to A", "here are the chords for a new song", or a chart without a section or without the key change.
 ---
 ```
 
 The description says only when to use the skill, never what its steps are, as
-`superpowers:writing-skills` requires.
+`superpowers:writing-skills` requires. It holds no colon followed by a space, which would end
+the value in YAML.
 
 ### 2.2 Setup paragraph
 
@@ -329,10 +330,12 @@ being renamed while the skill still names the old one. One test closes that gap.
 **The reader.** `tests/skill_text.py` holds one pure function. Given a skill's text, it returns
 each use of `sheets` it finds in code: the command name and the options written with it. It
 reads only inline code (between backticks) and fenced code blocks, so a sentence such as "the
-sheets this source can build" is not read as a command. Within one piece of code, each
-`sheets <word>` starts a use, and each `--<name>` after it, up to the next `sheets <word>` or
-the end of that piece, belongs to it. Two forms are not uses: a placeholder in angle brackets
-(`sheets <command>`) and an ellipsis (`sheets ...`). An option written in code with no
+sheets this source can build" is not read as a command. Within one piece of code, a use
+starts at `sheets <word>` where that stands at the start of the piece or of a line, or
+directly after `uv run` and a space; so a printed message quoted in code (`X: sheets this source can
+build`) is not a use. Each `--<name>` after a use, up to the next use or the end of that
+piece, belongs to it. The word is lower case letters and hyphens, so two forms are not uses: a
+placeholder in angle brackets (`sheets <command>`) and an ellipsis (`sheets ...`). An option written in code with no
 `sheets <word>` before it (`--overwrite` alone) is returned as an option with no command.
 
 **The comparison.** A second function takes those uses and the commands of `cli.COMMANDS`, and
@@ -342,8 +345,9 @@ returns a line for each fault:
 - an option that its command does not have;
 - an option with no command that no command has.
 
-Each command's options are read by calling the command's own `add_arguments` with a parser
-that records the option names it is given, so no private name of `argparse` is used. `--help`
+Each command's options are read from the usage line that a parser prints after the command's
+own `add_arguments` has filled it, so no private name of `argparse` is used and an option in
+an either-or group is read too. `--help`
 is an option of every command. `argparse` would accept a shortened option (`--over`); the test
 reports one as a fault, and section 2.6 has the skill write options in full.
 

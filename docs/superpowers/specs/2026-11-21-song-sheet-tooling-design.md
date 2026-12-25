@@ -1013,13 +1013,14 @@ Three skills in `~/.claude/skills/`, each a checklist that ends in a verificatio
 
 | Skill | Use when | Steps in short |
 |---|---|---|
-| `song-chart` | "make a chart", "version in E", "modulates to A", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file); build; if `build` says an existing file differs, show the user the difference before going on; run `check --against` the chart it came from; report largest chord shift, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), and files written. |
+| `song-chart` | "make a chart", "version in E", "modulates to A", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file, and its words arrive as a file, never typed); ask for the key when the request names none; build; if `build` says an existing file differs, show the user the difference before going on; run `check` and look at the page; run `check --against` the chart it came from when that chart is in the same key (a chart in another key cannot be compared); report largest chord shift where a comparison was made, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), anything asked for that no command does (a key change the source lacks: the skill never edits a song source), and files written. Written 2026-12-25: `2026-12-24-song-chart-skill-design.md`. |
 | `service-files` | "build Sunday's files", "large print version" | Write or update the service description, running `sheets paragraphs` on the notes file and copying each reading's paragraph numbers and hash from its output; import any song that has no source yet; build; look at every page; fix column fitting; report page count, where each song starts, and anything left out for want of details (a missing CCLI line, road map or tempo; decision D10). |
 | `chart-format` | "make this chart follow the format", "fix this chart's format", "update the rules" | Makes a chart compliant; it writes. Run `check` on the chart; import it if the folder has no song source; build the chart again in the house format beside the old one with `build --as` (never over it); run `check` on the new chart and `check --against` the old one; report each break that was fixed, any chord that moved, and anything the build left out for want of details (decision D10). An agent can stop after the first `check` to only report whether a chart complies. For a rule change, edit the rules document and the profile together. |
 
 Each skill states the standing rules from this session: never pass `--overwrite` unless the
-user named that file, never type song words or Scripture, say what was and was not
-verified, use plain names for files.
+user named that file, never type song words or Scripture, never edit a song source by hand
+(`sheets meta` does that), never write a new script, say what was and was not verified, use
+plain names for files.
 
 **After a refusal.** A command can refuse: a lock file, an existing file that differs, a
 `service` run stopped by a file in the way, an `import` into a folder that has a source, a
@@ -1182,7 +1183,7 @@ These were worked out and confirmed during the session.
 | Check | Method | Status of the method |
 |---|---|---|
 | File opens, page count | Render to PDF, count pages; `check` prints the count | Works |
-| Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt | Works (`songsheets.compare`; `verify_pdf.py` was the prototype); 0.01 pt resolution |
+| Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt. A chart in another key cannot be compared: chords are paired by name, so each reads as one removed and one added (2026-12-24 spec, section 4.1) | Works (`songsheets.compare`; `verify_pdf.py` was the prototype); 0.01 pt resolution |
 | Follows the rules | Read runs, compare each to the profile | Not built; the rules document's section 6 lists the tests. `check` picks its rule set by the kind of sheet, taken from the file name: section 6's "exactly one paragraph" and "no column or page breaks" hold for a single chart or lyrics sheet, but not for a chart that changes key (one column break, rules 2.4 item 1b), a chart with one column break directly before a section label to keep that section together (rules 2.8 item 3, added 2026-12-17; allowed only while the chart still fits one page), or a combined file (many paragraphs, rules 3A item 2). A chart with more than one column break, or one inside a section, is reported. For a kept-together break `check` tests only the one-page condition; that column two holds everything after the break, and that no spacing elsewhere had to change (rules 2.8 item 3), are left to a person. A chord line need not have a lyric line under it: a chord-only line is allowed before a lyric line (an intro) and directly after one (chords that ran past the column, section 5 rule 6). Paragraph spacing is checked on combined files only, where 8 pt after each paragraph separates the items (rules 3A item 2); on a single sheet the one paragraph's spacing has no visible effect (decided 2026-12-08). The combined lyrics file is checked against its own page setup, 3A item 11 |
 | Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned. The second pass of section 4.4 uses the same loop: trim one step, render, read the page count |
 | Round trip | Import a chart, build it again, compare chord positions of the two rendered files | Built: `sheets import` runs it (`songsheets.commands.round_trip`) |
@@ -1766,7 +1767,9 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 - The flat sign in numbers charts uses Segoe UI Symbol, which Arial does not cover. Before a
   root or bass number it is full size, not superscript (decision D6, amended 2026-12-07).
 - The skills live in `~/.claude/skills/`, are written and tested with the
-  `superpowers:writing-skills` skill, and are committed in the `~/.claude` repository.
+  `superpowers:writing-skills` skill, and are committed in the `~/.claude` repository. The
+  `song-chart` skill's scenarios and their results are recorded there, in
+  `docs/superpowers/skill-tests/2026-12-24-song-chart/`.
 
 ### 10.1 Probes of the ChordPro program (run 2026-12-05)
 
@@ -1892,15 +1895,16 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `fit` (column fitting) | 6 | none yet | Not planned |
 | Large print of a finished combined chords file (`sheets large-print`, section 4.4) | 7 | none: ported from the session scripts on 2026-12-23 | Built |
 | Large print laid out from a song source (`build --large-print`) | 7 | none yet | Not planned |
-| The three skills | 9 | none yet | Not planned |
+| The `song-chart` skill, and the test that keeps it in step with the commands | 9 | `2026-12-24-song-chart-skill.md` | Built |
+| The `service-files` and `chart-format` skills | 9 | none yet | Not planned |
 | The real `sheets catalog` run | 10 | none yet | Not planned |
 
 **Next.** The pieces marked "Not planned" are what is left, in build-step order. Build step
 2 was planned as three pieces on 2026-12-10, since `sheets build` calls the chart
 comparison and `sheets meta` needs neither; `sheets build` and the chorus change were built
-on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21. Next comes
-the `song-chart` skill: `build` and `import` are all the skill of section 4.6 needs, so it
-can be written ahead of the other two skills. Section 14 keeps the current
+on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21. The
+`song-chart` skill was written on 2026-12-25, ahead of the other two skills, since `build`
+and `import` are all it needs. Section 14 keeps the current
 state and the next thing to do.
 
 Done means, for the whole toolkit (details in section 12.4):
@@ -1914,7 +1918,7 @@ Done means, for the whole toolkit (details in section 12.4):
    it has none, and the report shows each imported chart's round trip.
 5. The repository holds no song words or Scripture text.
 6. Chord placement is checked automatically (goal 2): the placement tests of section 12.2
-   pass, and `check --against` runs in the round trip and in the `song-chart` skill.
+   pass, and `check --against` runs in the round trip and, for a chart in the same key, in the `song-chart` skill.
 7. No user file was replaced or edited without `--overwrite` and a backup (goal 4): the
    file-safety rows of section 12.4 pass.
 8. Claude can do a chart, a Sunday's files and a format fix by following the three skills,
@@ -2380,7 +2384,10 @@ Notes on these:
   writes back; the toolkit does not use the program (decision D22), and other apps are not
   checked.
 - The three skills (section 4.6). They are checked the way `superpowers:writing-skills`
-  says, when they are written, not by rows here.
+  says, when they are written, not by rows here. The one automatic check is
+  `tests/integration/test_song_chart_skill.py`, a `local` test: it fails when the installed
+  `song-chart` skill names a command or option `sheets` does not have (2026-12-24 spec,
+  section 5).
 
 ## 13. Changes the rules document needs
 
@@ -2423,14 +2430,15 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-23. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-25. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
 `service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
 comparison (`songsheets.compare`), `sheets service`, `sheets hymnal-index`, `sheets meta`
-and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21).
+and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21); the `song-chart`
+skill (written 2026-12-25; it lives in `~/.claude/skills`).
 Eight commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
@@ -2446,9 +2454,9 @@ Eight commands run:
 
 **What to do next**, in this order:
 
-1. The `song-chart` skill (section 11).
-2. Plan `fit` and `build --large-print`, starting from the findings at the end of section 4.4's
+1. Plan `fit` and `build --large-print`, starting from the findings at the end of section 4.4's
    "Fitting in two passes".
+2. The `chart-format` skill, which waits on nothing; the `service-files` skill after `fit`.
 
 **Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.
 It added the `SONGSHEETS_SONGS` reader, `profile.songs_root()`; `sheets build` and
@@ -2457,6 +2465,15 @@ column fitting and large print (section 4.4, "Fitting in two passes"), for the `
 print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
 
 **Settled since:**
+
+- **Settled since, 2026-12-25: the `song-chart` skill.** Written by
+  `2026-12-24-song-chart-skill.md` (design `2026-12-24-song-chart-skill-design.md`). It asks
+  for the key, never edits a song source and never types words. Two limits were found. A
+  chart cannot be compared with a chart in another key (`check --against` pairs chords by
+  name), so a new key is checked by `check` and the page picture. And no command adds a key
+  change, a road map or a tempo to a source, so the skill reports those and stops; the
+  commands that would do it are listed in the design's section 8. Its trial on a real song on
+  2026-12-25 stopped, as the skill says to, because the license number variable was not set.
 
 - **Settled since, 2026-12-21: corrections after the first real service.** Built by
   `2026-12-21-first-service-corrections.md` (design `2026-12-21-first-service-corrections-design.md`).

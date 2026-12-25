@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 
-**Status:** plan written (`2026-12-24-song-chart-skill.md`)
+**Status:** implemented 2026-12-25 via `2026-12-24-song-chart-skill.md`
 
 **Approval:** approved for planning by `/one-shot` on 2026-12-24, after an independent review;
 the user has not read it yet.
@@ -526,3 +526,23 @@ Made by Claude while designing, on 2026-12-24, for the user to overrule.
 | S10 | Does the skill repeat the options of each command? | No: the request table of section 3 and `--help` | Repeated help text goes stale; the drift test covers only what the skill names. |
 | S12 | Do round trip differences stop the build after an import? | No; they lead the report | The build writes new files only. A hand-made chart always differs a little (section 4.4). |
 | S11 | A song name that only resembles a folder's | Propose the match; never use it unasked | A build into the wrong song folder writes a chart where it does not belong. |
+
+## 10. As built
+
+The skill was written on 2026-12-25. Sections 2 and 3 describe the design; the skill file is
+the last word. The scenario runs and a review of the finished file (a fresh reviewer that ran
+the skill's commands in a Lorem Ipsum folder) changed these points. The record is
+`docs/superpowers/skill-tests/2026-12-24-song-chart/results.md` in the `~/.claude`
+repository.
+
+| Section | As built |
+|---|---|
+| 2.2 | A stop does not always print `sheets <command>:`. A sheet that differs prints the difference and ends `nothing was written`. The fix for a missing variable is written for either variable. |
+| 2.3 step 2 | The key a new song's chart is written in is settled before anything is copied, since a misnamed copy may not be renamed. Both no-replace copy commands are silent when they skip, so the two files are compared after the copy. When import's list of moves ends `and N more` and the largest move is over 2.5 pt, the imported chart is built again with `--out` and compared with `check --against`, which names every move. |
+| 2.3 step 5 | Only the sheets asked for are built. The numbers chart is added unasked only for a song whose folder the agent made, not for a song it only imported. |
+| 2.3 step 6 | The difference is shown with `build`'s own legend (`added` means in the user's file only). Messages from `build` that suggest tidying names or `--overwrite` are ignored. The report comes before the question. |
+| 2.3 step 7 | `check` takes a full path: the Songs folder, the folder line `build` printed, the file name. `--pages` prints where the images are. |
+| 2.3 step 8 | The report is six fixed headings, each always present: Files written, Checked, Not checked, From the import, Left out, Not done. "Left out" is taken from the lines `build` printed, never from the page image. |
+| 2.4 | A short table of excuses and answers follows the rules, in the words the baseline agents used. |
+| 3 | `--repeat-chorus` refuses on a source that changes key unless `--no-key-change` is given too; the skill asks and never adds it. |
+| 6 | Eight scenarios, each run once without the skill and once with it; five were run again after wording changes. All passed with the skill. The trial on a real song stopped at the missing license number, as section 2.2 says it should, so no chart was built from a real song. |

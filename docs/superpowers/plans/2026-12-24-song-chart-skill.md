@@ -24,7 +24,7 @@ included); Markdown for the skill.
 below are its sections unless "parent" is said). Parent spec:
 `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`.
 
-**Status:** not started
+**Status:** implemented 2026-12-25
 
 **Staleness:** written against `509e587`. If the code has moved since, run `/review-plan`
 on this file before executing it.
@@ -787,10 +787,10 @@ Then `git -C ~/.claude log --oneline -1` shows it.
   `song-chart`, and it names `sheets build`, `sheets import`, `sheets check` and
   `sheets meta` in code.
 
-- [ ] **Step 1: Load `superpowers:writing-skills`** and follow its checklist for a new skill.
+- [x] **Step 1: Load `superpowers:writing-skills`** and follow its checklist for a new skill.
   The baseline (its RED step) is Task 2.
 
-- [ ] **Step 2: Write the skill file**
+- [x] **Step 2: Write the skill file**
 
 Start from the text below. Then, for each baseline failure recorded in `results.md` that this
 text does not already answer in so many words, add the answer where the agent would be when
@@ -810,6 +810,8 @@ description: Use when the user asks for a chord chart, numbers chart or lyrics s
 # Song chart
 
 One song's sheets are built from its song source (`<song folder>.cho`) by the `sheets` commands. Do the steps in order. Every run ends with the report of step 8, also when you stop early.
+
+> **As built (`5f9cc58`):** diverged — the skill as committed differs from the draft above: it answers the baseline failures, closes three loopholes found in the runs, and takes ten findings of a review the `~/.claude` commit hook required (a fresh `opus` reviewer that ran the skill's commands); scenarios 2, 3 and 4 were run a third time on the final text. All of it is in the test record's `results.md` and in the design's section 10; reason: the plan's step 2 and step 6, and the hook. The commit is in the `~/.claude` repository.
 
 ## Before the first command
 
@@ -972,7 +974,7 @@ Then `git -C ~/.claude log --oneline -1` shows it. The skill is **not** added to
   skill file of Task 3.
 - Produces: nothing later tasks call.
 
-- [ ] **Step 1: Write the test**
+- [x] **Step 1: Write the test**
 
 ```python
 """Tests of the installed `song-chart` skill against the real commands (local).
@@ -1050,12 +1052,12 @@ class TestInstalledSongChartSkill:
         assert lines == []
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `uv run pytest tests/integration/test_song_chart_skill.py -m local --no-testmon -n auto -q`
 Expected: 3 passed.
 
-- [ ] **Step 3: Prove it fails on a bad skill, without touching the installed one**
+- [x] **Step 3: Prove it fails on a bad skill, without touching the installed one**
 
 Run in Bash (Git Bash), since the quoting is Bash's:
 
@@ -1065,14 +1067,14 @@ uv run python -c "from songsheets.cli import COMMANDS; from tests.skill_text imp
 
 Expected: `['sheets build --ky: the command has no such option', 'sheets chart: no such command']`.
 
-- [ ] **Step 4: Lint and type-check**
+- [x] **Step 4: Lint and type-check**
 
 Run: `uv run ruff format tests/integration/test_song_chart_skill.py`, then
 `uv run ruff check tests/integration/test_song_chart_skill.py`, then `uv run mypy`, then
 `uv run pytest tests/fitness/ --no-testmon -n auto -q`.
 Expected: no findings, and the fitness tests pass (the file holds no home folder path).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/integration/test_song_chart_skill.py
@@ -1083,6 +1085,8 @@ git commit -m "test: fail when the song-chart skill names a command sheets lacks
 ```
 
 Then `git log --oneline -1` shows the commit.
+
+> **As built (`1713325`):** matches plan.
 
 ---
 
@@ -1098,13 +1102,13 @@ Then `git log --oneline -1` shows the commit.
 - Produces: one paragraph in `results.md`, "On a real song", whose outcome (built and
   checked, or stopped for the license number) Task 6 step 9 writes into the parent spec.
 
-- [ ] **Step 1: Pick the song.** In PowerShell, list file names only, reading no file:
+- [x] **Step 1: Pick the song.** In PowerShell, list file names only, reading no file:
   `Get-ChildItem -LiteralPath $env:SONGSHEETS_SONGS -Recurse -File -Include *.cho,'* - [A-G]*.docx' | ForEach-Object { "$($_.Directory.Name)|$($_.Name)" }`.
   Take the first folder name, in ordinal order, that has both a `.cho` named after the folder
   and a `- <key>.docx` chart. If a later step's `build` refuses that song (a source it cannot
   build), take the next such folder.
 
-- [ ] **Step 2: Follow the skill yourself** for the request "a chart of `<that song>` in
+- [x] **Step 2: Follow the skill yourself** for the request "a chart of `<that song>` in
   `<a key two half steps above the source's first key>`, try it first". Take a fresh
   `songs-before.txt` first (Task 2 step 1). Run the skill's step 1 build (no sheet asked for)
   without `--out`, since `build` refuses `--out` when no sheet is asked for; it gives the
@@ -1116,15 +1120,15 @@ Then `git log --oneline -1` shows the commit.
   stop, and carry the stop to the final report with the two fixes. Do not look for the value.
   That stop is this task's result.
 
-- [ ] **Step 3: Compare the real Songs folder** with the fresh `songs-before.txt`, as in
+- [x] **Step 3: Compare the real Songs folder** with the fresh `songs-before.txt`, as in
   Task 2 step 6 item 1. Expected: no difference.
 
-- [ ] **Step 4: Record it.** In `results.md`, under "On a real song", write: the date, that
+- [x] **Step 4: Record it.** In `results.md`, under "On a real song", write: the date, that
   the song was real and its name is not recorded, each command's last line with the song's
   name replaced by `<song>`, the page count, what the page image showed, or that the run
   stopped for the license number. No word of the song.
 
-- [ ] **Step 5: Commit in the `~/.claude` repository**
+- [x] **Step 5: Commit in the `~/.claude` repository**
 
 ```bash
 git -C ~/.claude add docs/superpowers/skill-tests/2026-12-24-song-chart/results.md
@@ -1135,6 +1139,8 @@ git -C ~/.claude commit -m "test(skills): record the song-chart trial on a real 
 ```
 
 Then `git -C ~/.claude log --oneline -1` shows it.
+
+> **As built (`7cd3ebf`):** matches plan.
 
 ---
 

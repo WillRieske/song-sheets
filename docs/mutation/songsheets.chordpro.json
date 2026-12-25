@@ -1,0 +1,47 @@
+{
+  "target": "songsheets.chordpro",
+  "summary": {
+    "total": 253,
+    "zapped": 249,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 4,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "chordpro_g122",
+      "status": "pardoned",
+      "line_number": 591,
+      "source": "later = [name for name in _HOUSE_ORDER[place + 1 :] if name in lines]",
+      "operator": "arithmetic",
+      "description": "+ to -"
+    },
+    {
+      "gremlin_id": "chordpro_g136",
+      "status": "pardoned",
+      "line_number": 688,
+      "source": "for extra, number in zip(parser.extras, parser.extra_lines, strict=True):",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "chordpro_g158",
+      "status": "pardoned",
+      "line_number": 748,
+      "source": "last = max((line for line in stands if line < end), default=0)",
+      "operator": "comparison",
+      "description": "< to <="
+    },
+    {
+      "gremlin_id": "chordpro_g159",
+      "status": "pardoned",
+      "line_number": 748,
+      "source": "last = max((line for line in stands if line < end), default=0)",
+      "operator": "comparison",
+      "description": "< to >"
+    }
+  ]
+}

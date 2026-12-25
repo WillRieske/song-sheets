@@ -1,0 +1,724 @@
+"""The large print copy of a combined chords file (rules document 2.6 and 3A item 10).
+
+It works from the finished regular file, not from the song sources, so what that file holds
+(a pasted chart, an edit made by hand) carries over. Each chord keeps its place over the words:
+its distance from the start of the line grows with the type, and the spaces before it are
+worked out again. A line too wide at the larger size is cut in two. Column breaks and closed-up
+gaps are a person's choice for one Sunday, so the caller hands them in as a :class:`Layout`.
+
+``placement.layout_line`` is not used: it adds spreads and spaced hyphens to plain words, and
+the lines of a finished file already have theirs.
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+
+from songsheets.check import is_ccli_line, is_chord_line, is_label
+from songsheets.compose.chordline import sheet_widths
+from songsheets.compose.model import TOO_WIDE, Built, ComposeError
+from songsheets.compose.text import cue_runs, first_words, line_of, merge_runs, run_width
+from songsheets.docx_io import (
+    Document,
+    Line,
+    Paragraph,
+    Run,
+    normalize_blank_lines,
+    split_paragraph,
+)
+from songsheets.placement import fill_gap
+from songsheets.profile import (
+    MIN_CHORD_GAP_SPACES,
+    PACKET,
+    PACKET_LARGE_PRINT,
+    TIGHT_CHORD_GAP_SPACES,
+)
+
+_BODY = PACKET_LARGE_PRINT.body_pt
+_WIDEST = PACKET_LARGE_PRINT.column_width - 1_000
+"""The widest a line may be, in millipoints. The point kept free covers the difference between
+a measured line and one drawn by a word processor."""
+
+_SHORTEST_HALF = 35
+"""The least share of a line, in percent, that a cut after punctuation may leave (rules 2.9)."""
+
+_PUNCTUATION = (",", ";", ":", ".", "!", "?", chr(0x2013), chr(0x2014))
+"""What a line is best cut after; the last two are the en dash and the em dash."""
+
+_CLOSING_QUOTES = "\"'" + chr(0x2019) + chr(0x201D)
+"""Quotation marks that may stand between punctuation and the space after it."""
+
+_SAME_PLACE = 2_000
+"""A chord this many millipoints or less before a cut belongs to the word after it."""
+
+_SIZES = {
+    PACKET.title_pt: PACKET_LARGE_PRINT.title_pt,
+    PACKET.title_break_pt: 16.0,  # also a title set at 14 pt because it was too wide at 16
+    PACKET.body_pt: PACKET_LARGE_PRINT.body_pt,
+    PACKET.cue_pt: PACKET_LARGE_PRINT.cue_pt,
+    PACKET.spacer_pt: PACKET_LARGE_PRINT.spacer_pt,
+    PACKET.ccli_pt: PACKET_LARGE_PRINT.ccli_pt,
+}
+_HYMNAL_NUMBER = re.compile(r"\s*\((\d+)\)\s*$")
+
+
+class LayoutError(ComposeError):
+    """A mark of a :class:`Layout` that has no place in the file; the message names each one."""
+
+
+@dataclass(frozen=True)
+class Spot:
+    """A line of the file: the first one that starts with ``line`` in ``song``.
+
+    ``song`` is the title without its hymnal number, in any letter case. With no ``line`` it is
+    the title line itself. A line of words or of chords is never meant: a break there could
+    divide a chord line from its lyric (rules 3A item 9d).
+    """
+
+    song: str
+    line: str | None = None
+
+    def __str__(self) -> str:
+        """Name the spot by its line, or as the title, quoting two words at most (rule 7.1)."""
+        what = "the title" if self.line is None else first_words(self.line)
+        return f"{what} of {first_words(self.song)}"
+
+
+@dataclass(frozen=True)
+class ColumnBreak:
+    """Start a new column at ``spot``, or, with ``right_column``, one column further on.
+
+    Skipping a column puts a lone last column on the right of its page (rules 3A item 9e).
+    """
+
+    spot: Spot
+    right_column: bool = False
+
+
+@dataclass(frozen=True)
+class Layout:
+    """How a person fitted one Sunday's large print file to its pages (rules 3A item 9).
+
+    ``small_spacer_above`` sets the blank line above a line at the regular 7 pt, and
+    ``no_spacer_above`` removes it. ``no_gap_after`` closes the gap after the paragraph that
+    holds the line.
+    """
+
+    column_breaks: tuple[ColumnBreak, ...] = ()
+    small_spacer_above: tuple[Spot, ...] = ()
+    no_spacer_above: tuple[Spot, ...] = ()
+    no_gap_after: tuple[Spot, ...] = ()
+
+
+def large_print_copy(packet: Document, layout: Layout) -> Built:
+    """Return the large print copy of ``packet``, a regular combined chords file.
+
+    Every size becomes the one of rules document 2.6; the page and the footer stay. The breaks
+    that fitted the regular file are dropped, and ``layout`` puts in the new ones. The notes say
+    which lines were cut, moved or set smaller, and which are still too wide.
+
+    Raises:
+        LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
+            chords, or has no blank line above it to change.
+        UnknownCharacterError: a character has no width in the house fonts.
+
+    """
+    notes: list[str] = []
+    placer = _Placer(layout)
+    placed: list[Paragraph] = []
+    for paragraph in _rejoined(packet.paragraphs):
+        lines, titles = _enlarged(_without_padding(paragraph), notes)
+        if lines:
+            large = replace(paragraph, lines=tuple(lines), column_break_before=False)
+            placed += placer.divided(large, titles)
+    placer.refuse_unplaced()
+    return Built(replace(packet, paragraphs=tuple(placed), left_behind={}), tuple(notes))
+
+
+# ---------- reading the regular file ----------
+
+
+def _text(line: Line) -> str:
+    """Return a line's text with the spaces at its ends removed."""
+    return "".join(run.text for run in line.runs).strip()
+
+
+def _first_run(line: Line) -> Run | None:
+    """Return the first run of a line that holds more than spaces."""
+    return next((run for run in line.runs if run.text.strip()), None)
+
+
+def _is_title(line: Line) -> bool:
+    """Whether a line of the regular file is a song's title: bold, not italic, 14 pt or more."""
+    first = _first_run(line)
+    return (
+        first is not None
+        and first.bold
+        and not first.italic
+        and first.size >= PACKET.title_break_pt
+    )
+
+
+def _is_authors(line: Line) -> bool:
+    """Whether a line of the regular file is a song's authors line: italic, not bold, 10 pt."""
+    first = _first_run(line)
+    return first is not None and first.italic and not first.bold and first.size == PACKET.authors_pt
+
+
+def _is_lyric(line: Line) -> bool:
+    """Whether a line starts in regular type at the regular file's body size."""
+    first = _first_run(line)
+    return (
+        first is not None and not first.bold and not first.italic and first.size == PACKET.body_pt
+    )
+
+
+def _is_passage_note(line: Line) -> bool:
+    """Whether a line is a one-line note such as ``Interlude: G | D`` (rules 2.7).
+
+    ``Reading:`` starts a reading's heading, which may wrap.
+    """
+    head, colon, _ = _text(line).partition(":")
+    return bool(colon) and is_label(head) and head.lower() != "reading"
+
+
+def _is_cue_only(line: Line) -> bool:
+    """Whether every worded run of a line is a cue: bold, italic and cue size."""
+    worded = [run for run in line.runs if run.text.strip()]
+    return bool(worded) and all(
+        run.bold and run.italic and run.size == PACKET.cue_pt for run in worded
+    )
+
+
+def _is_repeat_cue(line: Line) -> bool:
+    """Whether a line is only a cue that says where to repeat to."""
+    return _is_cue_only(line) and _text(line).startswith("repeat to ")
+
+
+def _label_of(line: Line) -> str | None:
+    """Return a section label's text, its cue left out, or None for any other line."""
+    text = "".join(run.text for run in line.runs if not run.italic).strip()
+    first = _first_run(line)
+    return text if first is not None and first.bold and is_label(text) else None
+
+
+def _rejoined(paragraphs: Iterable[Paragraph]) -> list[Paragraph]:
+    """Put a part that only a column break divided from its song back onto the song.
+
+    One spacer goes before a section; chords that go on in the middle of a section get none.
+    """
+    joined: list[Paragraph] = []
+    for paragraph in paragraphs:
+        lines = [*paragraph.lines]
+        while lines and not _text(lines[0]):
+            lines.pop(0)
+        is_section = bool(lines) and _label_of(lines[0]) is not None
+        goes_on = is_section or (bool(lines) and is_chord_line(lines[0]))
+        if joined and paragraph.column_break_before and goes_on:
+            gap = [Line((), PACKET.spacer_pt)] if is_section else []
+            before = _without_blank_end(joined[-1].lines)
+            joined[-1] = replace(joined[-1], lines=(*before, *gap, *lines))
+        else:
+            joined.append(paragraph)
+    return joined
+
+
+def _without_padding(paragraph: Paragraph) -> list[Line]:
+    """Return the lines without the blank ones that fitted the regular file to its page."""
+    return _without_blank_end(normalize_blank_lines(paragraph).lines)
+
+
+def _without_blank_end(lines: Sequence[Line]) -> list[Line]:
+    """Return ``lines`` without the blank ones at the end."""
+    kept = list(lines)
+    while kept and not _text(kept[-1]):
+        kept.pop()
+    return kept
+
+
+# ---------- sizes ----------
+
+
+def _large_size(size: float, *, bold: bool) -> float:
+    """Return the large print size for a size of the regular file (rules 2.6).
+
+    10 pt is a chord's small word (``sus``) when bold; otherwise it is the authors line or a
+    translation, which keep their size. A size the rules do not name grows with the body.
+    """
+    if size == PACKET.small_word_pt:
+        return PACKET_LARGE_PRINT.small_word_pt or size if bold else size
+    return _SIZES.get(size) or round(2 * size * _BODY / PACKET.body_pt) / 2
+
+
+def _large_runs(runs: Iterable[Run]) -> list[Run]:
+    """Return ``runs`` at their large print sizes, a cue's ordinal endings superscript (2.5)."""
+    large: list[Run] = []
+    for run in runs:
+        size = _large_size(run.size, bold=run.bold)
+        if run.bold and run.italic and run.size == PACKET.cue_pt:
+            large.extend(cue_runs(run.text, size, superscript_ordinals=True))
+        else:
+            large.append(replace(run, size=size))
+    return large
+
+
+def _with_runs(line: Line, runs: Iterable[Run]) -> Line:
+    """Return ``line`` holding ``runs``, its break at its large print size."""
+    size = _large_size(line.break_size, bold=line.break_bold)
+    return replace(line, runs=merge_runs(runs), break_size=size)
+
+
+def _width(runs: Iterable[Run]) -> int:
+    """Return the width of ``runs`` together, in millipoints."""
+    return sum(run_width(run) for run in runs)
+
+
+# ---------- chord lines ----------
+
+
+@dataclass(frozen=True)
+class _Mark:
+    """A chord, a bar or a cue on a chord line, at large print size.
+
+    ``at`` is its distance from the start of the line, in millipoints, and ``spaces`` the
+    number of body-size spaces typed before it.
+    """
+
+    runs: tuple[Run, ...]
+    at: int
+    is_cue: bool
+    spaces: int
+
+
+def _marks(line: Line) -> list[_Mark]:
+    """Return what a regular chord line holds, each mark where it belongs at large print size."""
+    found: list[tuple[int, bool, int, list[Run]]] = []
+    x = 0
+    spaces = 0
+    open_mark = False
+    for run in line.runs:
+        for text in re.findall(r" +|[^ ]+", run.text):
+            piece = replace(run, text=text)
+            if text.startswith(" "):
+                if open_mark and run.italic and found[-1][1]:
+                    found[-1][3].append(piece)  # a space between two words of a cue
+                else:
+                    open_mark = False
+                    spaces += len(text) if run.size == PACKET.body_pt else 0
+            elif open_mark and found[-1][1] == run.italic:
+                found[-1][3].append(piece)
+            else:
+                found.append((x, run.italic, spaces, [piece]))
+                open_mark = True
+                spaces = 0
+            x += run_width(piece)
+    return [
+        _Mark(
+            merge_runs(_large_runs(_trimmed(runs))),
+            round(at * _BODY / PACKET.body_pt),
+            is_cue,
+            spaces,
+        )
+        for at, is_cue, spaces, runs in found
+    ]
+
+
+def _trimmed(runs: list[Run]) -> list[Run]:
+    """Return ``runs`` without those at the end that hold only spaces."""
+    while runs and not runs[-1].text.strip():
+        runs = runs[:-1]
+    return runs
+
+
+def _checked_chord_line(marks: Sequence[_Mark], notes: list[str], start: int = 0) -> Line:
+    """Return :func:`_chord_line`, with a note when it is wider than the column."""
+    line = _chord_line(marks, start)
+    _note_if_wide(line, "chord line", notes)
+    return line
+
+
+def _note_if_wide(line: Line, what: str, notes: list[str]) -> None:
+    """Add a note that ``line``, a ``what``, is wider than the column, when it is."""
+    if _width(line.runs) > _WIDEST:
+        notes.append(f"{first_words(_text(line))}: the {what} is {TOO_WIDE}")
+
+
+def _least_spaces(mark: _Mark) -> int:
+    """Return the fewest spaces before a mark that follows another (rules 2.3 and 2.5)."""
+    return MIN_CHORD_GAP_SPACES if mark.is_cue else TIGHT_CHORD_GAP_SPACES
+
+
+def _chord_run(marks: Sequence[_Mark], notes: list[str]) -> Line:
+    """Return a chord line with no words under it: the typed spaces, no fitting (rules 2.4)."""
+    runs: list[Run] = []
+    for number, mark in enumerate(marks):
+        if number:
+            runs.append(Run(" " * max(mark.spaces, _least_spaces(mark)), _BODY, bold=True))
+        runs.extend(mark.runs)
+    line = line_of(runs, _BODY, break_bold=True)
+    _note_if_wide(line, "chord line", notes)
+    return line
+
+
+def _chord_line(marks: Sequence[_Mark], start: int = 0) -> Line:
+    """Lay out ``marks`` as a chord line that begins ``start`` millipoints into their line."""
+    widths = sheet_widths(PACKET_LARGE_PRINT)
+    runs: list[Run] = []
+    x = 0
+    for number, mark in enumerate(marks):
+        least = _least_spaces(mark) if number else 0
+        gap = fill_gap(max(0, mark.at - start - x), widths, min_spaces=least)
+        runs.append(Run(" " * gap.spaces, _BODY, bold=True))
+        if gap.fine_pt is not None:
+            runs.append(Run(" ", gap.fine_pt, bold=True))
+        runs.extend(mark.runs)
+        x += gap.width(widths) + _width(mark.runs)
+    return line_of(runs, _BODY, break_bold=True)
+
+
+# ---------- lines that are too wide ----------
+
+
+def _slice(runs: Iterable[Run], start: int, end: int | None = None) -> list[Run]:
+    """Return the runs that hold characters ``start`` to ``end``, formats kept."""
+    kept: list[Run] = []
+    position = 0
+    for run in runs:
+        low = max(start - position, 0)
+        high = len(run.text) if end is None else min(end - position, len(run.text))
+        if low < high:
+            kept.append(replace(run, text=run.text[low:high]))
+        position += len(run.text)
+    return kept
+
+
+def _capitalized(runs: Sequence[Run]) -> list[Run]:
+    """Return ``runs`` with the first letter a capital, past a quotation mark before it."""
+    found = re.search(r"\w", "".join(run.text for run in runs))
+    if found is None:
+        return list(runs)
+    at = found.start()
+    letter = _slice(runs, at, at + 1)[0]
+    capital = replace(letter, text=letter.text.upper())
+    return [*_slice(runs, 0, at), capital, *_slice(runs, at + 1)]
+
+
+def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
+    """Return where a lyric line is best cut: the ends of the space between its two halves.
+
+    After punctuation when both halves are long enough, otherwise where they are most nearly
+    equal (rules 2.9 item 7). Never at a spaced hyphen, nor before or inside a cue at the end of
+    the line. None when no cut leaves two halves that fit.
+    """
+    text = "".join(run.text for run in runs)
+    words_end = 0
+    position = 0
+    for run in runs:
+        position += len(run.text)
+        if run.text.strip() and not (run.bold and run.italic):
+            words_end = position
+    words_end = len(text[:words_end].rstrip(" "))
+    whole = _width(runs)
+    best: tuple[bool, int, tuple[int, int]] | None = None
+    for space in re.finditer(r" +", text[:words_end]):
+        if space.start() == 0 or "-" in (text[space.start() - 1], text[space.end()]):
+            continue
+        left = _width(_slice(runs, 0, space.start()))
+        right = _width(_capitalized(_slice(runs, space.end())))
+        if max(left, right) > _WIDEST:
+            continue
+        before = text[: space.start()].rstrip(_CLOSING_QUOTES)
+        punctuated = before[-1:] in _PUNCTUATION
+        long_enough = min(left, right) * 100 >= whole * _SHORTEST_HALF
+        candidate = (not (punctuated and long_enough), abs(left - right), space.span())
+        best = candidate if best is None else min(best, candidate)
+    return None if best is None else best[2]
+
+
+def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[Line]:
+    """Return a lyric line under its chords (or with none), in one pair, or two when too wide."""
+    runs = _large_runs(lyric.runs)
+    words = _with_runs(lyric, runs)
+    whole = [_chord_line(marks), words] if marks else [words]
+    if max(_width(line.runs) for line in whole) <= _WIDEST:
+        return whole
+    name = first_words(_text(lyric))
+    if _width(runs) <= _WIDEST:
+        edge = _width(runs) + run_width(Run(" ", _BODY, bold=True))
+        over = [mark for mark in marks if mark.at <= edge]
+        past = [mark for mark in marks if mark.at > edge]
+        if past and past[0].runs[0].text == "|":  # a bar stays with the chords it closes
+            closed = _chord_line([*over, past[0]])
+            if _width(closed.runs) <= _WIDEST:
+                over.append(past.pop(0))
+        if over and any(not mark.is_cue for mark in past):
+            notes.append(f"chords moved under the line: {name}")
+            return [_checked_chord_line(over, notes), words, _chord_run(past, notes)]
+    place = _cut_place(runs)
+    if place is None:
+        notes.append(f"{name}: the line is {TOO_WIDE}")
+        return whole
+    first, rest = _slice(runs, 0, place[0]), _slice(runs, place[1])
+    second = _capitalized(rest)
+    start = _width(_slice(runs, 0, place[1]))
+    grown = _width(second) - _width(rest)  # a capital is wider, so what follows it moves
+    left = [mark for mark in marks if mark.at < start - _SAME_PLACE]
+    right = [
+        replace(mark, at=mark.at + grown) if mark.at > start + _SAME_PLACE else mark
+        for mark in marks
+        if mark.at >= start - _SAME_PLACE
+    ]
+    texts = [first_words("".join(run.text for run in half)) for half in (first, second)]
+    notes.append(f"line cut in two: {' / '.join(texts)}")
+    # A half with no chords and no cue gets no chord line, not a blank one (rules 2.3).
+    return [
+        *([_checked_chord_line(left, notes)] if left else []),
+        _with_runs(lyric, first),
+        *([_checked_chord_line(right, notes, start)] if right else []),
+        _with_runs(lyric, second),
+    ]
+
+
+# ---------- header lines ----------
+
+
+def _fitted_title(title: Line, authors: Line | None, notes: list[str]) -> list[Line]:
+    """Return a title, and its authors line when it has one, changed until the title fits.
+
+    First its hymnal number moves to the start of the authors line, or to a line of its own
+    when there is none; then the title is set one point smaller at a time, down to the body size
+    (rules 3A item 6b).
+    """
+    runs = _large_runs(title.runs)
+    below = [] if authors is None else [_with_runs(authors, _large_runs(authors.runs))]
+    name = first_words(_text(title))
+    number = _HYMNAL_NUMBER.search("".join(run.text for run in runs))
+    if _width(runs) > _WIDEST and number:
+        runs = _slice(runs, 0, number.start())
+        moved = Run(f"({number[1]})", _BODY)
+        if below:
+            moved = replace(moved, text=moved.text + " ")
+            below = [replace(below[0], runs=merge_runs((moved, *below[0].runs)))]
+        else:
+            below = [Line((moved,), _BODY)]
+        notes.append(f"hymnal number moved under the title: {name}")
+    size = max(run.size for run in runs)
+    full_size = size
+    while _width(runs) > _WIDEST and size > _BODY:
+        size -= 1
+        runs = [replace(run, size=size) if run.bold else run for run in runs]
+    line = _with_runs(title, runs)
+    if size != full_size:
+        notes.append(f"title set at {size:g} pt: {name}")
+    _note_if_wide(line, "title", notes)
+    return [line, *below]
+
+
+def _fitted_note(note: Line, notes: list[str]) -> Line:
+    """Return a passage note at 14 pt, or at the regular size when that is too wide (2.7)."""
+    large = _with_runs(note, _large_runs(note.runs))
+    if _width(large.runs) <= _WIDEST:
+        return large
+    regular = _with_runs(note, note.runs)
+    notes.append(f"note set at {PACKET.body_pt:g} pt: {first_words(_text(note))}")
+    _note_if_wide(regular, "note", notes)
+    return regular
+
+
+def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line | None:
+    """Return a repeat cue and the chord-only line under it as one line, or None.
+
+    ``below`` is the lines after the cue. None when ``cue`` is not such a cue, no chord line is
+    under it, that chord line has a lyric of its own to sit over, or the joined line is too wide.
+
+    A cue shares a line wherever it can (rules 2.5 item 6). A ``then`` at the end of the cue,
+    which only led to the next line, is dropped when that makes the line fit.
+    """
+    if not (below and _is_repeat_cue(cue) and is_chord_line(below[0])):
+        return None
+    if len(below) > 1 and _is_lyric(below[1]):
+        return None
+    chords = below[0]
+    marks = _marks(chords)
+    text = _text(cue)
+    size = PACKET_LARGE_PRINT.cue_pt or _BODY
+    for words in dict.fromkeys((text, text.removesuffix(" then"))):
+        head = [
+            *cue_runs(words, size, superscript_ordinals=True),
+            Run(" " * MIN_CHORD_GAP_SPACES, size, bold=True, italic=True),
+        ]
+        runs = [*head, *_chord_run(marks, []).runs]
+        if _width(runs) <= _WIDEST:
+            if words != text:
+                notes.append(f"'then' dropped to fit one line: {first_words(text)}")
+            return _with_runs(chords, runs)
+    return None
+
+
+# ---------- the whole paragraph ----------
+
+
+def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], frozenset[int]]:
+    """Return a paragraph's lines at large print size, and which of them are titles.
+
+    A song's wide lines are set to fit or named in ``notes``, from its title to its CCLI line,
+    and its lyric lines are cut from its first label or chords on. A reading wraps: the lines
+    before and after a song, and a ``Reading`` section inside one (rules 2.3 label line item 4).
+    """
+    large: list[Line] = []
+    titles: set[int] = set()
+    in_song = in_section = in_reading = False
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        below = lines[index + 1] if index + 1 < len(lines) else None
+        used = 1
+        label = _label_of(line)
+        if label is not None:
+            in_song = in_section = True
+            in_reading = label.startswith("Reading")
+        if _is_title(line):
+            in_song = True
+            in_section = in_reading = False
+            authors = below if below is not None and _is_authors(below) else None
+            titles.add(len(large))
+            large += _fitted_title(line, authors, notes)
+            used = 1 if authors is None else 2
+        elif _is_passage_note(line):
+            large.append(_fitted_note(line, notes))
+        elif joined := _joined_repeat(line, lines[index + 1 :], notes):
+            large.append(joined)
+            used = 2
+        elif is_chord_line(line) or (_is_cue_only(line) and not _is_repeat_cue(line)):
+            in_song = in_section = True
+            if below is not None and _is_lyric(below):
+                large += _fitted_pair(_marks(line), below, notes)
+                used = 2
+            else:
+                large.append(_chord_run(_marks(line), notes))
+        elif in_section and not in_reading and _is_lyric(line) and not is_ccli_line(line):
+            large += _fitted_pair((), line, notes)
+        else:
+            large.append(_with_runs(line, _large_runs(line.runs)))
+            if is_ccli_line(line):
+                in_song = in_section = False
+            if in_song and not in_reading:
+                _note_if_wide(large[-1], "line", notes)
+        index += used
+    return large, frozenset(titles)
+
+
+# ---------- column breaks and spacing ----------
+
+
+def _song_name(title: str) -> str:
+    """Return a title as :class:`Spot` compares it: no hymnal number, no letter case."""
+    return _HYMNAL_NUMBER.sub("", title).strip().casefold()
+
+
+class _Placer:
+    """Puts a :class:`Layout`'s marks at their lines, each once, in the order of the file."""
+
+    def __init__(self, layout: Layout) -> None:
+        """Hold every mark of ``layout`` as still to be placed."""
+        self._breaks = list(layout.column_breaks)
+        self._small = list(layout.small_spacer_above)
+        self._none = list(layout.no_spacer_above)
+        self._close = list(layout.no_gap_after)
+        self._song = ""
+        self._refused: list[str] = []
+
+    def refuse_unplaced(self) -> None:
+        """Refuse the layout when a mark found no place; call it after the last paragraph.
+
+        Raises:
+            LayoutError: a mark names a line that is not there, or a blank line that is not.
+
+        """
+        left = self._refused + [f"column break at {mark.spot}" for mark in self._breaks]
+        left += [f"smaller blank line above {spot}" for spot in self._small]
+        left += [f"removed blank line above {spot}" for spot in self._none]
+        left += [f"closed gap after {spot}" for spot in self._close]
+        if left:
+            raise LayoutError("; ".join(f"no place for the {what}" for what in left))
+
+    def _is_at(self, spot: Spot, line: Line, *, is_title: bool) -> bool:
+        """Whether ``line``, in the song now being read, is the one ``spot`` names."""
+        if _song_name(spot.song) != self._song:
+            return False
+        if spot.line is None:
+            return is_title
+        first = _first_run(line)
+        if is_chord_line(line) or (first is not None and not first.bold and first.size == _BODY):
+            return False  # chords or words
+        text = _text(line)
+        return text.startswith(spot.line) and not text[len(spot.line) :][:1].isalnum()
+
+    def _take(self, spots: list[Spot], line: Line, *, is_title: bool) -> bool:
+        """Remove the first of ``spots`` that names ``line``; return whether there was one."""
+        found = next((spot for spot in spots if self._is_at(spot, line, is_title=is_title)), None)
+        if found is not None:
+            spots.remove(found)
+        return found is not None
+
+    def divided(self, paragraph: Paragraph, titles: frozenset[int]) -> list[Paragraph]:
+        """Return the next paragraph with its marks placed, divided before each column break.
+
+        ``titles`` holds the index of each of its lines that is a song's title.
+        """
+        lines: list[Line] = []
+        breaks: list[tuple[int, ColumnBreak]] = []
+        closed: list[int] = []
+        for index, line in enumerate(paragraph.lines):
+            is_title = index in titles
+            if is_title:
+                self._song = _song_name(_text(line))
+            has_spacer = bool(lines) and not _text(lines[-1])
+            if self._take(self._small, line, is_title=is_title):
+                if has_spacer:
+                    lines[-1] = replace(lines[-1], break_size=PACKET.spacer_pt)
+                else:
+                    self._refused.append(f"smaller blank line above {first_words(_text(line))}")
+            if self._take(self._none, line, is_title=is_title):
+                if has_spacer:
+                    lines.pop()
+                else:
+                    self._refused.append(f"removed blank line above {first_words(_text(line))}")
+            for mark in self._breaks:
+                if self._is_at(mark.spot, line, is_title=is_title):
+                    self._breaks.remove(mark)
+                    breaks.append((len(lines), mark))
+                    break
+            if self._take(self._close, line, is_title=is_title):
+                closed.append(len(lines))
+            lines.append(line)
+        return _split(replace(paragraph, lines=tuple(lines)), breaks, closed)
+
+
+def _split(
+    paragraph: Paragraph, breaks: Sequence[tuple[int, ColumnBreak]], closed: Sequence[int]
+) -> list[Paragraph]:
+    """Divide ``paragraph`` before each line in ``breaks``; close the gap after ``closed`` lines."""
+    parts: list[Paragraph] = []
+    rest, offset = paragraph, 0
+
+    def keep(part: Paragraph, start: int) -> None:
+        """Add ``part``, which begins at line ``start``, without the blank lines at its end."""
+        end = start + len(part.lines)
+        after = 0 if any(start <= line < end for line in closed) else part.spacing_after
+        lines = tuple(_without_blank_end(part.lines))
+        if lines:
+            parts.append(replace(part, lines=lines, spacing_after=after))
+
+    for index, mark in breaks:
+        if index > offset:
+            before, rest = split_paragraph(rest, index - offset)
+            keep(before, offset)
+        else:
+            rest = replace(rest, column_break_before=True)
+        if mark.right_column:
+            spacer = Line((), PACKET_LARGE_PRINT.spacer_pt)
+            parts.append(Paragraph((spacer,), column_break_before=True))
+        offset = index
+    keep(rest, offset)
+    return parts

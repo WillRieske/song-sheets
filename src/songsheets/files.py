@@ -846,7 +846,7 @@ def _load_record(target: Path) -> dict[str, str]:
         loaded = json.loads(_record_path(target).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     if not isinstance(loaded, dict):
         return {}
@@ -935,7 +935,9 @@ def judge_written(target: Path) -> Written:
         OSError: ``target`` cannot be read.
 
     """
-    digest = _read_record(target).get(target.name)
+    wanted = os.path.normcase(target.name)
+    record = _read_record(target)
+    digest = next((record[name] for name in record if os.path.normcase(name) == wanted), None)
     if digest is None:
         return Written.NEVER
     if hashlib.sha256(target.read_bytes()).hexdigest() == digest:

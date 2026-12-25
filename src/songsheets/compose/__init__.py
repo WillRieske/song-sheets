@@ -10,9 +10,11 @@ It also says what a source can build: ``has_chords``, ``has_words``, ``source_ke
 ``chart_keys`` (the keys a keyed chart is named after). A song is arranged before a chart is
 built: ``one_key_for_chart`` (``--no-key-change``) and ``repeated_for_chart``
 (``--repeat-chorus``) each give back the song to chart, and ``chart_notes`` puts the notes of
-that chart back in the source's names. ``join_notes`` and ``joined_sections`` are the join of a
-verse that changes key half way, which the lyrics sheets make too.
-Not here yet: large print and cutting lines wider than the column.
+that chart back in the source's names. ``large_print_copy`` makes the large print copy of a finished
+combined chords file, cutting the lines that are too wide. ``join_notes`` and
+``joined_sections`` are the join of a verse that changes key half way, which the lyrics sheets
+make too.
+Not here yet: large print laid out from a song source.
 """
 
 from songsheets.compose.arrange import (
@@ -34,6 +36,13 @@ from songsheets.compose.combined import (
 )
 from songsheets.compose.header import ccli_line
 from songsheets.compose.join import join_notes, joined_sections
+from songsheets.compose.large_print import (
+    ColumnBreak,
+    Layout,
+    LayoutError,
+    Spot,
+    large_print_copy,
+)
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import (
     Built,
@@ -48,12 +57,16 @@ from songsheets.compose.sections import has_chords, has_words, section_names, so
 __all__ = [
     "Arranged",
     "Built",
+    "ColumnBreak",
     "ComposeError",
     "FolderChart",
+    "Layout",
+    "LayoutError",
     "OneKey",
     "PacketOptions",
     "SectionPart",
     "SongPart",
+    "Spot",
     "ccli_line",
     "chart_keys",
     "chart_notes",
@@ -66,6 +79,7 @@ __all__ = [
     "join_notes",
     "joined_sections",
     "keyed_chart",
+    "large_print_copy",
     "license_footer",
     "long_date",
     "lyrics_block",

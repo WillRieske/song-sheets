@@ -362,8 +362,7 @@ being renamed while the skill still names the old one. One test closes that gap.
 
 **The reader.** `tests/skill_text.py` holds one pure function. Given a skill's text, it returns
 each use of `sheets` it finds in code: the command name and the options written with it. It
-reads only inline code (between backticks) and fenced code blocks (indented ones too, as
-under a list item, and ones fenced with tildes), so a sentence such as "the
+reads only inline code and fenced code blocks, so a sentence such as "the
 sheets this source can build" is not read as a command. Within one piece of code, a use
 starts at `sheets <word>` where that stands at the start of the piece or of a line (after any
 spaces), or
@@ -372,6 +371,11 @@ build`) is not a use. Each `--<name>` after a use, up to the next use or the end
 piece, belongs to it. The word is lower case letters and hyphens, so two forms are not uses: a
 placeholder in angle brackets (`sheets <command>`) and an ellipsis (`sheets ...`). An option written in code with no
 `sheets <word>` before it (`--overwrite` alone) is returned as an option with no command.
+
+A fenced block may be indented, as under a list item, and fenced with tildes. It ends at a
+fence of the same character and at least the opener's length; one that is never closed runs
+to the end of the text. An inline span opens and closes with the same number of backticks,
+and may run over a line end but not over a blank line.
 
 **The comparison.** A second function takes those uses and the commands of `cli.COMMANDS`, and
 returns a line for each fault:
@@ -391,7 +395,7 @@ reports one as a fault, and section 2.6 has the skill write options in full.
 
 | Test | Marker | What it checks |
 |---|---|---|
-| `tests/unit/test_skill_text.py` | none; runs in CI | The reader and the comparison, on short Lorem Ipsum skill texts written in the test. A good text gives no faults. A wrong command, a wrong option for a real command, and a lone option no command has are each reported by name. A command in a sentence outside code is not read. A fenced block is read. `sheets <command>` and `sheets ...` are not uses. Two commands in one piece of code each keep their own options. `--help` is accepted on any command. A shortened option is a fault. An indented fenced block, a block fenced with tildes, two code spans in one table cell, `--key=E` and a command after a variable is set are each read. |
+| `tests/unit/test_skill_text.py` | none; runs in CI | The reader and the comparison, on short Lorem Ipsum skill texts written in the test. A good text gives no faults. A wrong command, a wrong option for a real command, and a lone option no command has are each reported by name. A command in a sentence outside code is not read. A fenced block is read. `sheets <command>` and `sheets ...` are not uses. Two commands in one piece of code each keep their own options. `--help` is accepted on any command. A shortened option is a fault. An indented fenced block, a block fenced with tildes, two code spans in one table cell, `--key=E` and a command after a variable is set are each read. So are a block closed by a longer fence, a block never closed, a span of two backticks and a span wrapped over two lines; a stray backtick in each of two paragraphs makes no span. An option before a command in one span is returned with no command. `options_of` returns every long option of every real command, and both options of an either-or group. |
 | `tests/integration/test_song_chart_skill.py` | `local` | The installed skill file, `Path.home() / ".claude" / "skills" / "song-chart" / "SKILL.md"`: it exists, its front matter names `song-chart`, it names at least `sheets build`, `sheets import`, `sheets check` and `sheets meta`, and the comparison reports no fault. |
 
 A `local` test fails, never skips, when what it reads is missing, as the marker's definition in
@@ -545,4 +549,5 @@ repository.
 | 2.3 step 8 | The report is six fixed headings, each always present: Files written, Checked, Not checked, From the import, Left out, Not done. "Left out" is taken from the lines `build` printed, never from the page image. |
 | 2.4 | A short table of excuses and answers follows the rules, in the words the baseline agents used. |
 | 3 | `--repeat-chorus` refuses on a source that changes key unless `--no-key-change` is given too; the skill asks and never adds it. |
+| 5 | After the branch review the reader also reads a block closed by a longer fence, a block never closed, spans of two or more backticks and spans wrapped over a line end. The function that reads a command's options is public (`options_of`) and is tested against every real command in CI. The plan's Task 1 shows the code before these changes. |
 | 6 | Eight scenarios, each run once without the skill and once with it; five were run again after wording changes. All passed with the skill. The trial on a real song stopped at the missing license number, as section 2.2 says it should, so no chart was built from a real song. |

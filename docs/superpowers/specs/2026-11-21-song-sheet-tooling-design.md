@@ -1918,7 +1918,8 @@ Done means, for the whole toolkit (details in section 12.4):
    it has none, and the report shows each imported chart's round trip.
 5. The repository holds no song words or Scripture text.
 6. Chord placement is checked automatically (goal 2): the placement tests of section 12.2
-   pass, and `check --against` runs in the round trip and, for a chart in the same key, in the `song-chart` skill.
+   pass, and `check --against` runs in the round trip and, for a chart in the same key, in
+   the `song-chart` skill.
 7. No user file was replaced or edited without `--overwrite` and a backup (goal 4): the
    file-safety rows of section 12.4 pass.
 8. Claude can do a chart, a Sunday's files and a format fix by following the three skills,
@@ -2386,8 +2387,9 @@ Notes on these:
 - The three skills (section 4.6). They are checked the way `superpowers:writing-skills`
   says, when they are written, not by rows here. The one automatic check is
   `tests/integration/test_song_chart_skill.py`, a `local` test: it fails when the installed
-  `song-chart` skill names a command or option `sheets` does not have (2026-12-24 spec,
-  section 5).
+  `song-chart` skill names a command or option `sheets` does not have, when its front matter
+  does not name it, or when it no longer names the four commands it is built on
+  (2026-12-24 spec, section 5).
 
 ## 13. Changes the rules document needs
 

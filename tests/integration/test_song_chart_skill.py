@@ -30,18 +30,27 @@ def skill_text() -> str:
     return SKILL.read_text(encoding="utf-8")
 
 
+def front_matter() -> str:
+    """Return the installed skill's front matter, failing when the file has none."""
+    found = FRONT_MATTER.match(skill_text())
+    if found is None:
+        pytest.fail("the song-chart skill has no front matter")
+    return found.group(1)
+
+
 class TestInstalledSongChartSkill:
+    """Tests of the installed skill file against :mod:`songsheets.cli`'s commands."""
+
     def test_front_matter_names_the_skill(self) -> None:
         """When the skill file is read, its front matter should name `song-chart`.
 
         Function under test: none; this reads the installed skill file
         """
         # Arrange
-        front_matter = FRONT_MATTER.match(skill_text())
-        assert front_matter is not None
+        front = front_matter()
 
         # Act
-        name = NAME_LINE.search(front_matter.group(1))
+        name = NAME_LINE.search(front)
 
         # Assert
         assert name is not None

@@ -14,10 +14,16 @@ from dataclasses import dataclass
 
 from songsheets.commands import Command
 
-__all__ = ["Use", "faults", "uses"]
+__all__ = ["Use", "faults", "options_of", "uses"]
 
-_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1[ \t]*$", re.MULTILINE | re.DOTALL)
-_INLINE = re.compile(r"`([^`\n]+)`")
+# A block ends at a fence of the opener's character and at least its length, or at the end
+# of the text when it is never closed.
+_FENCE = re.compile(
+    r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)(?:^[ \t]*\1(?:(?<=`)`*|(?<=~)~*)[ \t]*$|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+# A span opens and closes with the same number of backticks and stays in one paragraph.
+_INLINE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
 _COMMAND = re.compile(r"(?:^[ \t]*|(?<=uv run ))sheets[ \t]+([a-z][a-z-]*)", re.MULTILINE)
 _OPTION = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
 _HELP = "--help"
@@ -37,7 +43,8 @@ class Use:
 def _pieces(text: str) -> list[str]:
     """Return the code in ``text``: each fenced block, then each inline span outside them."""
     blocks = [found.group(2) for found in _FENCE.finditer(text)]
-    return blocks + _INLINE.findall(_FENCE.sub("\n", text))
+    spans = [found.group(2) for found in _INLINE.finditer(_FENCE.sub("\n", text))]
+    return blocks + spans
 
 
 def _uses_in(piece: str) -> list[Use]:
@@ -55,15 +62,16 @@ def _uses_in(piece: str) -> list[Use]:
 def uses(text: str) -> list[Use]:
     """Return each use of `sheets` in the code of a skill's ``text``.
 
-    Only fenced blocks (indented ones too) and inline code are read. A use starts at
-    ``sheets <word>`` standing at the start of a piece of code or of a line, after any spaces,
-    or directly after ``uv run``; the word is lower case, so ``sheets <command>`` and
-    ``sheets ...`` are not uses.
+    Only fenced blocks (indented ones too, and one left open to the end of the text) and
+    inline code (a span of one or more backticks, which may run over a line end) are read.
+    A use starts at ``sheets <word>`` standing at the start of a piece of code or of a line,
+    after any spaces, or directly after ``uv run``; the word is lower case, so
+    ``sheets <command>`` and ``sheets ...`` are not uses.
     """
     return [use for piece in _pieces(text) for use in _uses_in(piece)]
 
 
-def _options_of(command: Command) -> frozenset[str]:
+def options_of(command: Command) -> frozenset[str]:
     """Return the options ``command`` takes, read from the usage line its parser prints."""
     parser = argparse.ArgumentParser(prog=command.name)
     command.add_arguments(parser)
@@ -76,7 +84,7 @@ def faults(found: Iterable[Use], commands: Sequence[Command]) -> list[str]:
     An option written with no command passes when any command has it. An option must be
     written in full: a shortened one is reported, though argparse would accept it.
     """
-    known = {command.name: _options_of(command) for command in commands}
+    known = {command.name: options_of(command) for command in commands}
     anywhere = frozenset({_HELP}).union(*known.values())
     lines: list[str] = []
     for use in found:

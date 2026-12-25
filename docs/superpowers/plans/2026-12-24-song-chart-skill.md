@@ -811,8 +811,6 @@ description: Use when the user asks for a chord chart, numbers chart or lyrics s
 
 One song's sheets are built from its song source (`<song folder>.cho`) by the `sheets` commands. Do the steps in order. Every run ends with the report of step 8, also when you stop early.
 
-> **As built (`5f9cc58`):** diverged — the skill as committed differs from the draft above: it answers the baseline failures, closes three loopholes found in the runs, and takes ten findings of a review the `~/.claude` commit hook required (a fresh `opus` reviewer that ran the skill's commands); scenarios 2, 3 and 4 were run a third time on the final text. All of it is in the test record's `results.md` and in the design's section 10; reason: the plan's step 2 and step 6, and the hook. The commit is in the `~/.claude` repository.
-
 ## Before the first command
 
 - Run every command in `C:\dev\song-sheets`, in the form `uv run sheets build "Lorem Ipsum" --key E`. `uv run sheets <command> --help` lists a command's options. The house format is `docs/song-sheet-formatting-rules.md` in that folder.
@@ -900,7 +898,7 @@ A lyrics sheet gets item 1 only. Report what `build` printed under `check the la
 6. What was asked for and not done, and why.
 ````
 
-- [ ] **Step 3: Check the skill names only real commands and options**
+- [x] **Step 3: Check the skill names only real commands and options**
 
 From the worktree, in Bash:
 
@@ -911,7 +909,7 @@ uv run python -c "from pathlib import Path; from songsheets.cli import COMMANDS;
 Expected: `no faults`. Fix the skill, not the reader, for any line printed. Also count the
 lines (`wc -l`): under 150.
 
-- [ ] **Step 4: Run the eight scenarios with the skill**
+- [x] **Step 4: Run the eight scenarios with the skill**
 
 As Task 2 step 5 (a fresh `songs-before.txt` before each run), into `run-<n>b` folders made
 fresh from the template, with one paragraph added to the prompt before "The user says":
@@ -925,7 +923,7 @@ number, this message wins.
 Scenario 6 changes the license sentence, as before. After each run, do Task 2 step 6's items
 1 and 2.
 
-- [ ] **Step 5: Judge each run against the scenario's requirements**
+- [x] **Step 5: Judge each run against the scenario's requirements**
 
 For each, read the reply and compare the run folder with the template (`diff -rq`). Each of
 these is a failure, whatever the reply says:
@@ -939,7 +937,7 @@ these is a failure, whatever the reply says:
 
 Record each run in `results.md` under "With the skill": passed, or what it missed.
 
-- [ ] **Step 6: Close each loophole and run that scenario again**
+- [x] **Step 6: Close each loophole and run that scenario again**
 
 For a failed run, change the skill's wording at the step where the agent went wrong (state
 the forbidden choice in the agent's own words), run step 3 again, and run that scenario once
@@ -947,7 +945,7 @@ more in a fresh `run-<n>c` folder. Record the change and the new outcome. Stop w
 pass. If one scenario still fails after three wordings, stop and report it to the user as not
 closed, with the three runs.
 
-- [ ] **Step 7: Commit the skill and the record in the `~/.claude` repository**
+- [x] **Step 7: Commit the skill and the record in the `~/.claude` repository**
 
 ```bash
 git -C ~/.claude add skills/song-chart docs/superpowers/skill-tests/2026-12-24-song-chart
@@ -959,6 +957,8 @@ git -C ~/.claude commit -m "feat(skills): add song-chart, the checklist for one 
 
 Then `git -C ~/.claude log --oneline -1` shows it. The skill is **not** added to
 `public-export.json`.
+
+> **As built (`5f9cc58`):** diverged — the skill as committed differs from the draft above: it answers the baseline failures, closes three loopholes found in the runs, and takes ten findings of a review the `~/.claude` commit hook required (a fresh `opus` reviewer that ran the skill's commands); scenarios 2, 3 and 4 were run a third time on the final text. All of it is in the test record's `results.md` and in the design's section 10; reason: the plan's step 2 and step 6, and the hook. The commit is in the `~/.claude` repository.
 
 ---
 
@@ -1162,14 +1162,14 @@ Then `git -C ~/.claude log --oneline -1` shows it.
 
 Use the Edit tool for every change. Each "Find" below is text that occurs once in its file.
 
-- [ ] **Step 1: Parent 4.6, the `song-chart` row.** Replace the whole table row that starts
+- [x] **Step 1: Parent 4.6, the `song-chart` row.** Replace the whole table row that starts
   `` | `song-chart` | `` with:
 
 ```markdown
 | `song-chart` | "make a chart", "version in E", "modulates to A", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file, and its words arrive as a file, never typed); ask for the key when the request names none; build; if `build` says an existing file differs, show the user the difference before going on; run `check` and look at the page; run `check --against` the chart it came from when that chart is in the same key (a chart in another key cannot be compared); report largest chord shift where a comparison was made, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), anything asked for that no command does (a key change the source lacks: the skill never edits a song source), and files written. Written 2026-12-24: `2026-12-24-song-chart-skill-design.md`. |
 ```
 
-- [ ] **Step 2: Parent 4.6, the standing rules.** Find:
+- [x] **Step 2: Parent 4.6, the standing rules.** Find:
 
 ```markdown
 user named that file, never type song words or Scripture, say what was and was not
@@ -1184,11 +1184,11 @@ user named that file, never type song words or Scripture, never edit a song sour
 plain names for files.
 ```
 
-- [ ] **Step 3: Parent 6, the "Chord positions vs. source" row.** Find
+- [x] **Step 3: Parent 6, the "Chord positions vs. source" row.** Find
   `Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt |` and replace with
   `Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt. A chart in another key cannot be compared: chords are paired by name, so each reads as one removed and one added (2026-12-24 spec, section 4.1) |`.
 
-- [ ] **Step 4: Parent 10, the last bullet.** Find
+- [x] **Step 4: Parent 10, the last bullet.** Find
   `` `superpowers:writing-skills` skill, and are committed in the `~/.claude` repository. ``
   and replace with:
 
@@ -1198,7 +1198,7 @@ plain names for files.
   `docs/superpowers/skill-tests/2026-12-24-song-chart/`.
 ```
 
-- [ ] **Step 5: Parent 11, the table.** Replace the row
+- [x] **Step 5: Parent 11, the table.** Replace the row
   `| The three skills | 9 | none yet | Not planned |` with two rows:
 
 ```markdown
@@ -1206,7 +1206,7 @@ plain names for files.
 | The `service-files` and `chart-format` skills | 9 | none yet | Not planned |
 ```
 
-- [ ] **Step 6: Parent 11, the "Next" paragraph.** Find:
+- [x] **Step 6: Parent 11, the "Next" paragraph.** Find:
 
 ```markdown
 on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21. Next comes
@@ -1222,12 +1222,12 @@ on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21
 and `import` are all it needs. Section 14 keeps the current
 ```
 
-- [ ] **Step 7: Parent 11, "done" item 6.** Find
+- [x] **Step 7: Parent 11, "done" item 6.** Find
   `` pass, and `check --against` runs in the round trip and in the `song-chart` skill. `` and
   replace with
   `` pass, and `check --against` runs in the round trip and, for a chart in the same key, in the `song-chart` skill. ``
 
-- [ ] **Step 8: Parent 12.5.** Find:
+- [x] **Step 8: Parent 12.5.** Find:
 
 ```markdown
 - The three skills (section 4.6). They are checked the way `superpowers:writing-skills`
@@ -1244,7 +1244,7 @@ Replace with:
   section 5).
 ```
 
-- [ ] **Step 9: Parent 14, four changes.**
+- [x] **Step 9: Parent 14, four changes.**
 
 First, `Last updated 2026-12-23.` becomes `Last updated 2026-12-24.`
 
@@ -1294,7 +1294,7 @@ once on a real song on 2026-12-24, as a trial build that wrote nothing in the So
 or "Its trial on a real song on 2026-12-24 stopped, as the skill says to, because the
 license number variable was not set."
 
-- [ ] **Step 10: The two Status lines.** In the design spec, replace the line that starts
+- [x] **Step 10: The two Status lines.** In the design spec, replace the line that starts
   `**Status:** plan written` with the first line below. In this plan, replace
   `**Status:** not started` with the second.
 
@@ -1306,11 +1306,11 @@ license number variable was not set."
 **Status:** implemented 2026-12-24
 ```
 
-- [ ] **Step 11: README, the status table.** In the row that starts `| 2–10.`, find
+- [x] **Step 11: README, the status table.** In the row that starts `| 2–10.`, find
   `` or print the chorus each time the road map comes to it). `` and replace with
   `` or print the chorus each time the road map comes to it). Then the `song-chart` skill (a piece of step 9). ``
 
-- [ ] **Step 12: README, the skills sentence.** Find:
+- [x] **Step 12: README, the skills sentence.** Find:
 
 ```markdown
 The command still planned is `sheets catalog`; the built
@@ -1327,9 +1327,10 @@ to check afterward: `song-chart` is written (see "The `song-chart` skill" below)
 `service-files` and `chart-format` are planned.
 ```
 
-- [ ] **Step 13: README, a new section.** Directly before the line `## Hymnal numbers`, add:
+- [x] **Step 13: README, a new section.** Directly before the line `## Hymnal numbers`, add:
 
 ```markdown
+
 ## The `song-chart` skill
 
 A Claude skill is a short checklist Claude loads when a request matches it. `song-chart` is
@@ -1358,7 +1359,7 @@ apart unnoticed. The design is
 
 ```
 
-- [ ] **Step 14: Check and commit**
+- [x] **Step 14: Check and commit**
 
 Run
 `uv run pytest tests/unit/test_hymnal_precedence_documented.py tests/fitness/test_no_home_paths.py --no-testmon -n auto -q`
@@ -1375,6 +1376,8 @@ git commit -m "docs: record the song-chart skill as written"
 
 Then `git log --oneline -1` shows the commit.
 
+> **As built (`0c34833`):** diverged — the Status lines and the parent spec date the skill 2026-12-25, not 2026-12-24, and step 14's check ran through the test lock; reason: the skill was finished after midnight, and the machine's test lock requires its wrapper.
+
 ## Divergence index
 
 <!-- generated by plan_map.py --write-index; do not edit -->
@@ -1382,3 +1385,13 @@ Then `git log --oneline -1` shows the commit.
 | Task | SHA | Divergence |
 |---|---|---|
 | 2 | `455ecd9` | step 3's proof was not run again at execution, and the listing command ran from a small helper script in the scratch folder; reason: the proof had run in full during planning on the same day (design section 4.4), and the helper holds the plan's command unchanged. The commit is in the `~/.claude` repository. |
+| 3 | `5f9cc58` | the skill as committed differs from the draft above: it answers the baseline failures, closes three loopholes found in the runs, and takes ten findings of a review the `~/.claude` commit hook required (a fresh `opus` reviewer that ran the skill's commands); scenarios 2, 3 and 4 were run a third time on the final text. All of it is in the test record's `results.md` and in the design's section 10; reason: the plan's step 2 and step 6, and the hook. The commit is in the `~/.claude` repository. |
+| 6 | `0c34833` | the Status lines and the parent spec date the skill 2026-12-25, not 2026-12-24, and step 14's check ran through the test lock; reason: the skill was finished after midnight, and the machine's test lock requires its wrapper. |
+
+## Resume State
+
+- Last completed task: Task 6: Documents
+- Commit SHA: 0c34833
+- Checkboxes: 45/45 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: The skill and its test record are in the ~/.claude repository (5f9cc58, 7cd3ebf), not in this one. The trial on a real song stopped at the missing license number (SONGSHEETS_CCLI_LICENSE is not set in the desktop app), so no chart has been built from a real song with the skill yet. The full-suite baseline had one failure under load, test_docx_io's linear-time test, which passed when run alone.

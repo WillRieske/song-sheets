@@ -6,8 +6,9 @@ The commands here are made up for the tests (`lorem`, `ipsum`), and so are the s
 import argparse
 from collections.abc import Callable
 
+from songsheets.cli import COMMANDS as REAL_COMMANDS
 from songsheets.commands import Command
-from tests.skill_text import Use, faults, uses
+from tests.skill_text import Use, faults, options_of, uses
 
 
 def add_lorem(parser: argparse.ArgumentParser) -> None:
@@ -249,6 +250,130 @@ class TestUses:
 
         # Assert
         assert found == [Use("lorem", ("--key",))]
+
+    def test_reads_a_block_closed_by_a_longer_fence(self) -> None:
+        """When a closing fence is longer than the opening one, uses should still end the block.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = "```\nsheets lorem Dolor --key E\n`````\n\nThen sheets ipsum --pages in prose.\n"
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == [Use("lorem", ("--key",))]
+
+    def test_reads_a_block_that_is_never_closed(self) -> None:
+        """When a fenced block is left open, uses should read it to the end of the text.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = "Text.\n\n```\nsheets lorem Dolor --key E\nsheets ipsum Dolor --pages\n"
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == [Use("lorem", ("--key",)), Use("ipsum", ("--pages",))]
+
+    def test_reads_a_span_of_two_backticks(self) -> None:
+        """When a code span is written with two backticks, uses should read it.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = "Run ``sheets lorem Dolor --key E`` first."
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == [Use("lorem", ("--key",))]
+
+    def test_reads_a_span_that_runs_over_a_line_end(self) -> None:
+        """When a code span is wrapped onto a second line, uses should read all of it.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = "Run `uv run sheets lorem Dolor\n--key E` first."
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == [Use("lorem", ("--key",))]
+
+    def test_does_not_join_backticks_of_two_paragraphs_into_a_span(self) -> None:
+        """When a stray backtick is in each of two paragraphs, uses should read no span.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = "A stray ` here.\n\nsheets lorem --key E and another ` there."
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == []
+
+    def test_returns_an_option_written_before_a_command_with_no_command(self) -> None:
+        """When an option comes before the command in one span, uses should return it alone.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = "`--dolor uv run sheets lorem Dolor --key E`"
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == [Use(None, ("--dolor",)), Use("lorem", ("--key",))]
+
+
+class TestOptionsOf:
+    """Tests of :func:`tests.skill_text.options_of`."""
+
+    def test_reads_every_long_option_of_every_real_command(self) -> None:
+        """When a real command's parser is filled, options_of should return each long option.
+
+        Function under test: :func:`tests.skill_text.options_of`
+        """
+        for real in REAL_COMMANDS:
+            # Arrange
+            parser = argparse.ArgumentParser(prog=real.name)
+            real.add_arguments(parser)
+            expected = {
+                name
+                for action in parser._actions
+                for name in action.option_strings
+                if name.startswith("--")
+            }
+
+            # Act
+            found = options_of(real)
+
+            # Assert
+            assert found == expected, real.name
+
+    def test_reads_both_options_of_an_either_or_group(self) -> None:
+        """When a command has an either-or group, options_of should return both options.
+
+        Function under test: :func:`tests.skill_text.options_of`
+        """
+        # Arrange
+        lorem = COMMANDS[0]
+
+        # Act
+        found = options_of(lorem)
+
+        # Assert
+        assert found == {"--key", "--dolor", "--amet", "--help"}
 
 
 class TestFaults:

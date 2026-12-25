@@ -32,6 +32,17 @@ class TestCorrected:
         """
         assert corrected(text, index) is None
 
+    @pytest.mark.parametrize("text", ["Lo.y", "lo'y", "lo\u2019y", "lo\u2014y", "lo...y,"])
+    def test_a_mark_before_a_last_y_is_left_alone(self, text: str) -> None:
+        """When a mark parts a last y from the vowel before it, corrected should leave the chord.
+
+        The y is a syllable of its own there, unlike the y of ``day``. A chord on the mark was
+        sent on to the y, a later place than its own.
+
+        Function under test: :func:`songsheets.importers.syllables.corrected`
+        """
+        assert corrected(text, 2) is None
+
     @pytest.mark.parametrize(("text", "index"), [("lorem", 1), ("strorem", 3), ("you", 1)])
     def test_no_vowel_before_goes_to_the_first_letter(self, text: str, index: int) -> None:
         """When the piece before the chord has no vowel, corrected should name the word start.

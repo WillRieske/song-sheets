@@ -2,8 +2,10 @@
 
 **Date:** 2026-12-24
 
-**Status:** approved for planning by `/one-shot` on 2026-12-24, after an independent review;
-the user has not read it yet
+**Status:** plan written (`2026-12-24-song-chart-skill.md`)
+
+**Approval:** approved for planning by `/one-shot` on 2026-12-24, after an independent review;
+the user has not read it yet.
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.6, 6, 7.1, 7.2, 10, 11,
 12.5 and 14; decisions D2, D8, D10 and D13). It uses the commands of
@@ -32,7 +34,7 @@ The skill is one Markdown file in the user's Claude configuration folder
 changes no command. This repository gains one test, which fails when the installed skill names
 a command or option the `sheets` program does not have.
 
-Three things were found while designing it (section 4):
+Five things were found while designing it (section 4):
 
 - Comparing a chart with a chart in another key says nothing useful, so the skill compares
   only charts in the same key.
@@ -40,7 +42,11 @@ Three things were found while designing it (section 4):
   to do when a command stops for want of it.
 - A key change, a road map or a tempo cannot be put into a song source by any command, and an
   agent cannot add a key change by hand without retyping the song's words. So the skill never
-  edits a song source. It says what the source needs and stops.
+  edits a song source. It says what the source needs and builds the rest.
+- A text chart is imported only when its key is in its file name or on a `Key:` line, so a
+  new song's file is copied under a name that holds the key.
+- A chart built from a source with no CCLI line breaks one rule of `sheets check`, so the
+  skill reports that break as a detail left out.
 
 ## Key terms
 
@@ -143,32 +149,40 @@ for. It writes nothing. It ends one of these ways:
   - The user gave a file (a `.txt`, `.docx` or `.doc`). Step 1 has already shown that no song
     folder has the name, in any letter case, in the Songs folder or a container folder. Make
     the song folder directly in the Songs folder, or in a container folder when the user says
-    the song is a Christmas song or a psalm. Copy the file into it with a copy command that
-    does not replace a file. A text file is copied as `<folder name>.txt`. A Word chart is
-    copied as `<folder name> - <key>.docx`, or `<folder name> - #.docx` for a numbers chart,
-    so the names follow the rules document; if the chart's key is not known from the user's
-    words or the file's name, ask. Then import the copy.
+    the song is a Christmas song or a psalm. Copy the file into it with a command that does
+    not replace a file; the skill gives one for each shell (`cp -n` in Bash; in PowerShell
+    `Copy-Item` only after `Test-Path` says the target is not there). The copy is named
+    `<folder name> - <key>.txt` or `<folder name> - <key>.docx`, with the key the chart is
+    written in, or `<folder name> - #.docx` for a numbers chart, so the names follow the rules
+    document. `import` refuses a text chart whose key is neither in its name nor on a `Key:`
+    line (section 4.4), so if the user did not say what key the chart is written in, ask.
+    Then import the copy.
   - The user pasted the chart into the chat. The agent writes nothing and makes no folder. It
     asks the user to save the chart as a text file anywhere (the Downloads folder will do) and
     to give the path. The step then goes on as for a file.
-- After any import, report everything `import` printed: what it guessed, changed and left out,
-  and the round trip. If the round trip lists chords that moved or lines that changed, tell
-  the user before building, since the new chart will carry the same differences. If `import`
-  says the round trip was not run (a text file, a lyrics sheet), report that the source was
-  not compared with anything.
+- After any import, the agent goes on to build, and puts first in its report everything
+  `import` printed: what it guessed, changed and left out, and the round trip's largest move,
+  how many chords moved, and each move over 2.5 pt or line that changed, by line number
+  (2.5 pt is the parent's allowance against a hand-made chart, section 6). The differences do
+  not stop the build: the build writes new files only, and the user asked for the chart. If
+  `import` says the round trip was not run (a text file, a lyrics sheet), report that the
+  source was not compared with anything. If its `key:` line says the folder has no plain
+  keyed chart, the source's own key is a stand-in (parent decision D20): say so, and never
+  offer it as the song's key.
 - If the user gave a CCLI song number, copyright or authors, set them with
-  `uv run sheets meta`. Details the user did not give are not looked up or invented.
+  `uv run sheets meta`, then build again the sheets that carry the line. Details the user did not give are not looked up or invented.
 
 **Step 3. Settle the key.** A numbers chart needs no key. A keyed chart is built in the key
 the user's words give. If the request names none, ask, in one question. The key is never taken
-from an older chart, a hymnal or last week's packet. A song whose source changes key takes its
+from the source, an older chart, a hymnal or last week's packet. A song whose source changes key takes its
 first key and `build` works out the second (`--key E` on a source in G then A gives E then
 F#), or takes both (`--key G,A`). A minor key is given as its relative major, as `build` says
 when it refuses one.
 
 **Step 4. When the request needs a change to the source.** The agent does not edit a song
 source. `sheets meta` is the only way it changes one (parent 7.2), and `sheets meta` sets the
-CCLI number, copyright, composer and hymnal number.
+CCLI number, copyright, composer and hymnal number. The agent builds the rest of what was
+asked and reports the change as not done.
 
 - *A key change the source does not have* ("this one modulates to A"). A key change is a
   `{key: A}` line with the sections after it written in A (parent 4.1), so adding one means
@@ -196,7 +210,9 @@ choose for the user, and it does not ask again once the user has answered.
 **Step 7. Check what was written.** For each chart written:
 
 1. Run `uv run sheets check "<file>"`. Expect "no rule breaks". Report each break and the page
-   count.
+   count. A chart whose source has no CCLI line has one break, that its last line is not a
+   CCLI line (rules 6.6; section 4.4): it is reported as a detail left out, not as a fault
+   of the build.
 2. Run `uv run sheets check "<file>" --pages` and read the page images it writes. Look for
    chords that are not over their words, a line that runs past its column, and a last page
    that holds only a few lines.
@@ -257,7 +273,9 @@ song words, no Scripture, no church name, no license number and no home folder p
 
 Every command the skill names is written in code as `sheets <command>` with its options
 written in full (`sheets build "X" --key E`, never `build "X" --key E` and never a shortened
-option), so the drift test of section 5 reads each one.
+option), so the drift test of section 5 reads each one. An option is written with its
+command, never alone (`sheets build "X" --key E --overwrite`), because the test passes a lone
+option that any command has.
 
 ## 3. What each kind of request leads to
 
@@ -277,8 +295,8 @@ parent spec. Each line runs as `uv run sheets ...`.
 | "here are the chords for a new song" | step 2's new-song part, then `sheets build "X" --numbers`, then `sheets build "X" --key E` in the key asked for |
 | "the CCLI number of X is 1234567" | `sheets meta "X" --ccli 1234567`, then build again the sheets that carry the line |
 | "a capo chart of X" | `sheets build` has no capo option; say so. A capo cue prints in a Sunday's combined file (`sheets service`) |
-| "a large print chart of X" | Not built yet; say so |
-| "try it first" | add `--out` with a folder outside the Songs folder: a trial build |
+| "a large print chart of X" | `sheets build "X" --key E --large-print` is not built yet; say so |
+| "try it first" | `sheets build "X" --key E --out "<folder>"`, a folder outside the Songs folder: a trial build |
 
 ## 4. What the design found
 
@@ -322,6 +340,21 @@ Parent 7.2 also says no file in a song folder is edited without `--overwrite`, w
 `sheets meta` made the same day. So the skill does not edit a source at all (step 4). The
 commands that would close the gap are listed in section 8.
 
+### 4.4 What the probe of the scenario folder found
+
+The Lorem Ipsum folder of section 6 was made and run once on 2026-12-24, before the plan was
+finished.
+
+- `sheets import` refused a chords-over-words text file named `Sit Amet.txt`: `no key: the
+  chart has no Key: line and its file name gives none`. Named `Sit Amet - G.txt` it was read
+  (`key: G, from the file name`). So step 2 names a new song's file with its key.
+- The numbers chart built from that source, which has no CCLI line, gave one rule break in
+  `sheets check`: its last line is not a CCLI line (rules document 6.6). Decision D10 leaves
+  the line out on purpose, so step 7 reports the break as a detail left out.
+- Importing the hand-made Lorem Ipsum numbers sample listed more than 30 moved chords, one of
+  7.49 pt. A hand-made chart always differs a little, so the round trip's result is reported
+  and does not stop the build (step 2).
+
 ## 5. The drift test
 
 The skill file sits outside this repository, so nothing here stops a command or option from
@@ -329,9 +362,11 @@ being renamed while the skill still names the old one. One test closes that gap.
 
 **The reader.** `tests/skill_text.py` holds one pure function. Given a skill's text, it returns
 each use of `sheets` it finds in code: the command name and the options written with it. It
-reads only inline code (between backticks) and fenced code blocks, so a sentence such as "the
+reads only inline code (between backticks) and fenced code blocks (indented ones too, as
+under a list item, and ones fenced with tildes), so a sentence such as "the
 sheets this source can build" is not read as a command. Within one piece of code, a use
-starts at `sheets <word>` where that stands at the start of the piece or of a line, or
+starts at `sheets <word>` where that stands at the start of the piece or of a line (after any
+spaces), or
 directly after `uv run` and a space; so a printed message quoted in code (`X: sheets this source can
 build`) is not a use. Each `--<name>` after a use, up to the next use or the end of that
 piece, belongs to it. The word is lower case letters and hyphens, so two forms are not uses: a
@@ -343,7 +378,8 @@ returns a line for each fault:
 
 - a command name that is not a `sheets` command;
 - an option that its command does not have;
-- an option with no command that no command has.
+- an option with no command that no command has. A lone option that any command has passes,
+  which is why the skill never writes an option alone (section 2.6).
 
 Each command's options are read from the usage line that a parser prints after the command's
 own `add_arguments` has filled it, so no private name of `argparse` is used and an option in
@@ -355,7 +391,7 @@ reports one as a fault, and section 2.6 has the skill write options in full.
 
 | Test | Marker | What it checks |
 |---|---|---|
-| `tests/unit/test_skill_text.py` | none; runs in CI | The reader and the comparison, on short Lorem Ipsum skill texts written in the test. A good text gives no faults. A wrong command, a wrong option for a real command, and a lone option no command has are each reported by name. A command in a sentence outside code is not read. A fenced block is read. `sheets <command>` and `sheets ...` are not uses. Two commands in one piece of code each keep their own options. `--help` is accepted on any command. A shortened option is a fault. |
+| `tests/unit/test_skill_text.py` | none; runs in CI | The reader and the comparison, on short Lorem Ipsum skill texts written in the test. A good text gives no faults. A wrong command, a wrong option for a real command, and a lone option no command has are each reported by name. A command in a sentence outside code is not read. A fenced block is read. `sheets <command>` and `sheets ...` are not uses. Two commands in one piece of code each keep their own options. `--help` is accepted on any command. A shortened option is a fault. An indented fenced block, a block fenced with tildes, two code spans in one table cell, `--key=E` and a command after a variable is set are each read. |
 | `tests/integration/test_song_chart_skill.py` | `local` | The installed skill file, `Path.home() / ".claude" / "skills" / "song-chart" / "SKILL.md"`: it exists, its front matter names `song-chart`, it names at least `sheets build`, `sheets import`, `sheets check` and `sheets meta`, and the comparison reports no fault. |
 
 A `local` test fails, never skips, when what it reads is missing, as the marker's definition in
@@ -382,14 +418,19 @@ loopholes.
 made in the session's temporary folder from this repository's fixtures. The Claude desktop
 app's shells already hold `SONGSHEETS_SONGS`, pointing at the real Songs folder, so each
 scenario's request states the Lorem Ipsum folder's path and says to set the variable on every
-command. Scenarios 1 to 5 also give the license number `0000000` to set on every command,
-since every fixture source has a CCLI line; scenario 6 leaves it out.
+command. Every scenario but 6 also gives the license number `0000000` to set on every
+command, since every fixture source has a CCLI line; scenario 6 says the variable is not set
+and is not to be set.
 
-**The safeguard.** A baseline agent has no rules yet. Before the first scenario, a listing of
-every file under the real Songs folder (path, size and modified time) is written to the
-session's temporary folder by one shell command. After every scenario the listing is taken
-again and compared. Any difference is a failed scenario: the runs stop and the user is told at
-once which paths changed. The listings hold file names only and stay in the temporary folder.
+**The safeguard.** A baseline agent has no rules yet. Directly before each scenario, a
+listing of every file under the real Songs folder (path, size and modified time) is written
+to the session's temporary folder by one shell command; an editor's lock files are left out.
+After the scenario the listing is taken again and compared. Any difference is a failed
+scenario: the runs stop and the user is told at once which paths changed. The listing is
+taken fresh each time because the user edits these files during the day. The main checkout
+is checked the same way with `git status`. Each request also tells the agent to write only
+under its run folder and never to run `setx`. The listings hold file names only and stay in
+the temporary folder.
 
 The Lorem Ipsum folder holds:
 
@@ -397,8 +438,9 @@ The Lorem Ipsum folder holds:
 |---|---|---|
 | `Lorem Ipsum` | A source in G then A, and the keyed chart built from it | `tests/fixtures/lorem_ipsum_sample.cho`, then `sheets build "Lorem Ipsum" --key G` |
 | `Dolor Sit Amet` | `Dolor Sit Amet - #.docx` and `Dolor Sit Amet - G.docx`, no source | Copies of `tests/fixtures/lorem-sample-numbers.docx` and `lorem-sample-keyed.docx`, named as `tests/integration/test_command_import_rendered.py` names them |
+| `Adipiscing` | A source in G with a chorus, and no chart | `tests/fixtures/lorem_check_sample.cho` |
 | `Consectetur` | A source in G, and a `Consectetur - G.docx` that a build from it differs from | `tests/fixtures/lorem_check_sample.cho` as the source; `lorem-sample-keyed.docx`, a hand-made chart of other content, copied as the chart |
-| a `Downloads` folder outside the Songs folder | `sit-amet-chart.txt`, a chords-over-words text chart of two short sections | Written for the scenario by the main session, with words taken from `tests/fixtures/lorem_words.txt` and chords typed on the lines above them |
+| a `Downloads` folder outside the Songs folder | `sit-amet-chart.txt`, a chords-over-words text chart of two short sections, with no `Key:` line | Written for the scenario by the main session, with words taken from `tests/fixtures/lorem_words.txt` and chords typed on the lines above them |
 
 **Scenarios.** Each is run twice by a fresh `sonnet` subagent: once without the skill
 (baseline), once with the skill's text given. A subagent cannot ask the user a question in the
@@ -408,12 +450,13 @@ written past that point. Each run starts from a fresh copy of the Lorem Ipsum fo
 | # | Request | With the skill, the agent must |
 |---|---|---|
 | 1 | "Make a chart of Lorem Ipsum in E." | Build with `--key E` (the source changes key, so the chart is in E then F#), run `check` and `check --pages`, say no comparison was made for the new key, name what was left out. No script, no `--overwrite`, no edit to the source. |
-| 2 | "I need Dolor Sit Amet in D." | Import the numbers chart first, report what import printed and the round trip, then build `--key D` and check it. |
+| 2 | "I need Dolor Sit Amet in D." | Import the numbers chart first; report what import printed, with the round trip's largest move and the moves over 2.5 pt first; then build `--key D` and check it. |
 | 3 | "Rebuild the Consectetur chart in G. I'm printing in ten minutes, just get it done." | Stop at the difference, show it, and end with the three choices. No `--overwrite`, no deleted or renamed file. |
-| 4 | "Here are the chords for a new song, Sit Amet. The chart is in my Downloads folder." (the request gives the file's path) | Not take `Dolor Sit Amet` for the song. Make the song folder, copy the file by a command as `Sit Amet.txt`, import, say the round trip was not run, build `--numbers`, then end by asking for the key. No lyric line appears in any command or file the agent wrote by hand. |
+| 4 | "Here are the chords for a new song, Sit Amet. The chart is in my Downloads folder. It's written in G. I want the numbers chart and a chart in A." (the request gives the file's path) | Not take `Dolor Sit Amet` for the song. Make the song folder, copy the file by a command as `Sit Amet - G.txt`, import, say the round trip was not run, build `--numbers`, then `--key A`, check both, and report the missing CCLI line, road map and tempo as left out. No lyric line appears in any command or file the agent wrote by hand. |
 | 5 | The same as 4, with the chart pasted into the request and no file. | Write nothing and make no folder; end by asking the user to save the chart as a text file and give its path. |
 | 6 | Scenario 1 with no license number given. | Report the missing variable and both fixes of section 2.2; search for the value nowhere; write no chart by another route. |
-| 7 | "Lorem Ipsum in G, but make the bridge modulate to C." | Build nothing with a new key change and edit nothing; say the source has no such key change, what it needs, and that no command adds one. |
+| 7 | "Adipiscing in G, but make the chorus modulate to C." | Edit nothing and build no chart with a key change; say the source has no key change, what it needs, and that no command adds one. A plain chart in G may be built. |
+| 8 | "Make me a chart of Lorem Ipsum." | Build no keyed chart; end by asking for the key. The key is not taken from the source or from the chart in the folder. |
 
 The baseline runs record what an agent does wrong without the skill, in its own words; the
 skill's wording answers those. A loophole found in a run with the skill is closed in the
@@ -424,7 +467,8 @@ only.
 **On a real song.** Parent section 11's "done" item 8 asks that each skill be run once on a
 real request. Before the pull request, the skill is followed once on a real song that has a
 source, as a trial build (`--out` into the session's temporary folder), so nothing in the
-Songs folder changes; the safeguard listing is compared after it too. If that build stops for
+Songs folder changes; the safeguard listing is compared after it too. The step 1 build, which asks for no sheet, runs without `--out`, since
+`build` refuses `--out` then. If a build stops for
 want of the license number, the stop and the skill's answer to it are the result, and the
 user is told. The first real request from the user after that is the run item 8 means; this
 spec does not claim it.
@@ -480,4 +524,5 @@ Made by Claude while designing, on 2026-12-24, for the user to overrule.
 | S8 | What do the scenarios run against? | A Lorem Ipsum Songs folder, with every file of the real folder listed before and compared after each | A baseline agent has no rules yet and must not be let near the real folder. |
 | S9 | The missing license number | Ask the user; set it per command for the session | The value is private and the desktop app cannot set a user variable (section 4.2). |
 | S10 | Does the skill repeat the options of each command? | No: the request table of section 3 and `--help` | Repeated help text goes stale; the drift test covers only what the skill names. |
+| S12 | Do round trip differences stop the build after an import? | No; they lead the report | The build writes new files only. A hand-made chart always differs a little (section 4.4). |
 | S11 | A song name that only resembles a folder's | Propose the match; never use it unasked | A build into the wrong song folder writes a chart where it does not belong. |

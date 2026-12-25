@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 
-**Status:** plan written (`2026-12-23-mutation-survivors.md`)
+**Status:** implemented 2026-12-25 via `2026-12-23-mutation-survivors.md`
 
 **Builds on:** `scripts/mutation_run.py`, merged in pull request 8 (README, *Mutation testing*)
 

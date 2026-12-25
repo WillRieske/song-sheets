@@ -147,3 +147,4 @@ held and first chord rules (the user, 2026-12-22): full suite 6009 passed, fitne
 b37ec80 task 14 and the readings run (mutation survivors plan): 2 whole-module runs passed; 104 mutants, 102 zapped, 2 pardoned
 513dc9f task 15 (mutation survivors plan): whole-module run passed; 123 mutants, 117 zapped, 6 pardoned
 81c40d1 task 16 (mutation survivors plan): whole-module run passed; 253 mutants, 249 zapped, 4 pardoned
+7a9c5af tasks 17-18 (mutation survivors plan): 18 records checked, 17 clean, large_print (from main) has none; whole suite 6356 passed

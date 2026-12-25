@@ -352,25 +352,25 @@ The controller pastes Global Constraints, Shared procedures and these six steps 
 brief of every module task: an implementer sees only its own task. Task 1's report gives the
 wall time of the combined run; the controller copies it into Task 11's brief.
 
-- [ ] **Step 1: Read.** Read the source functions named in the table, and the test file's
+- [x] **Step 1: Read.** Read the source functions named in the table, and the test file's
   helpers and nearest existing tests, so new tests reuse the helpers.
-- [ ] **Step 2: For each "test" row,** write the test in the test file (in the class of the
+- [x] **Step 2: For each "test" row,** write the test in the test file (in the class of the
   function under test; add the class if there is none), run it, and do the hand check with
   the mutation in the row. If the behavior the row expects is not what the code does, the row
   is wrong, not the code: write the test for what the code does and say so in your report,
   unless the code's behavior is a bug (then fix it test-first and name it in the commit).
-- [ ] **Step 3: For each "pardon" row,** first try to find input that tells the mutant apart.
+- [x] **Step 3: For each "pardon" row,** first try to find input that tells the mutant apart.
   Only if there is none, add the pardon by "The pardon format", with the row's reason
   corrected to what you found. If you find such input, write a test instead.
-- [ ] **Step 4: Check.** `uv run ruff format . && uv run ruff check . && uv run mypy`, then
+- [x] **Step 4: Check.** `uv run ruff format . && uv run ruff check . && uv run mypy`, then
   `python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest --no-testmon -n auto <files> -q`,
   where the files are the module's test list, as `uv run python scripts/mutation_run.py --list`
   shows it. All pass.
-- [ ] **Step 5: Commit** the source, tests and any new rows of
+- [x] **Step 5: Commit** the source, tests and any new rows of
   `docs/mutation/hidden-by-pardons.md`:
   `git commit -m "test(<short module name>): close the mutation survivors"` (use `fix(...)`
   with a body when the task fixed a bug or removed unused code).
-- [ ] **Step 6: Whole-module run** by "The whole-module run", then commit the record:
+- [x] **Step 6: Whole-module run** by "The whole-module run", then commit the record:
   `git commit -m "docs(mutation): record <module> with no survivors"`.
 
 Report at the end of each task: each survivor and how it was closed (test name, pardon and
@@ -428,7 +428,7 @@ record `docs/mutation/songsheets.compose.lyrics.json`. Time limit: 2400 s.
 |---|---|---|
 | 145: `if lines and is_blank(lines[-1]):` in `_add_marker` | `and`→`or` | Find every caller of `_add_marker` and decide whether a marker can be added (a) when `lines` is empty, or (b) when the last line is not blank. A road map that starts with a repeated section, or a marker straight after a line of words, would be such input: try both through the public builder the other tests of this file use. If either is reachable, test it (under the mutant (a) raises `IndexError` and (b) drops a line of words). If neither is reachable, pardon as `equivalent`: "lines always ends with a spacer: the title lines, each block and each marker end with one" (confirm each part in the code first). |
 
-> **As built (`d091114`, `0963a52`):** diverged — pardoned as `equivalent`; the first pardon comment spanned two lines and did not cover the mutant's line, which review caught and `0963a52` fixed. Run by the controller's queue (9 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 2 to 8; reason: review finding; runs as Task 2.
+> **As built (`d091114`):** diverged — (later commits: `0963a52`) pardoned as `equivalent`; the first pardon comment spanned two lines and did not cover the mutant's line, which review caught and `0963a52` fixed. Run by the controller's queue (9 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 2 to 8; reason: review finding; runs as Task 2.
 
 ---
 
@@ -485,7 +485,7 @@ record `docs/mutation/songsheets.compose.arrange.json`. Time limit: 3600 s.
 | 375: `return notes` after `except ComposeError:` in `_in_source_names` | return→`None` | Find input for which `section_names(arranged.song)` raises `ComposeError` (read `section_names` in `compose/sections.py`), reach it through `chart_notes`, and assert the notes come back as given. If `section_names` cannot raise for a song that `arrange` produced, pardon as `untestable` with that reason. |
 | 376: `zip(built, arranged.printed_names, strict=False)` | F→T | The lengths are equal for every `Arranged` that `_with_repeated_chorus` builds (lines 297-310). They differ only for an `Arranged` built without `printed_names` (the default `()`, line 53). Check whether any code in `src/` builds an `Arranged` without `printed_names` (`grep -rn "Arranged(" src/`). If one does, write a test of that path with unequal lengths. If none does (a search at plan time found only `arrange.py:309`), change `strict=False` to `strict=True` on line 376 (spec decision 7) and pardon the line: `# gremlin: pardon[equivalent] every Arranged src builds has one printed name per section (arrange.py 297-310)`. Run the module's tests: all pass. Say so in the commit body. |
 
-> **As built (`0583979`, `17c5ebe`):** diverged — line 375 got a test, not a pardon: a source with `Chorus` and a section labeled `Chorus#2` under the road map `V1-C-V2-C` makes `section_names(arranged.song)` raise (review moved the test from a hand-built `Arranged` to `repeated_for_chart`). Run by the controller's queue (52 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 10 to 13; reason: review finding; memory was short, so runs were queued apart from the test writing.
+> **As built (`0583979`):** diverged — (later commits: `17c5ebe`) line 375 got a test, not a pardon: a source with `Chorus` and a section labeled `Chorus#2` under the road map `V1-C-V2-C` makes `section_names(arranged.song)` raise (review moved the test from a hand-built `Arranged` to `repeated_for_chart`). Run by the controller's queue (52 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 10 to 13; reason: review finding; memory was short, so runs were queued apart from the test writing.
 
 ---
 
@@ -500,7 +500,7 @@ record `docs/mutation/songsheets.compose.chart.json`. Time limit: 5400 s.
 | 351: `elif item.kind is LineKind.LYRIC and item.lyric.strip(" \|"):` | `and`→`or` | Equivalent. A lyric line always holds a word: a line of only chords, bars or spaces is read as a chords-only line (`chordpro.py` 230-234), and every other kind has an empty `lyric`. Try for a test first (step 3); if none, pardon: `# gremlin: pardon[equivalent] a lyric line always holds a word: a line of only chords, bars or spaces is read as chords-only, and other kinds have no lyric`. The line holds no other mutant. |
 | 428: `return [cue_line(line.text, sheet)]` | return→`None` | Test: a section whose first line is a lyric line and whose second line is `{comment: Lorem}` (no brackets) prints that cue line. (A bracketless comment that is the first line of a section becomes the label cue, lines 374-376, and never reaches line 428.) Assert the printed text is in the chart. Under the mutant the caller fails. |
 
-> **As built (`977b480`, `e1b2b23`):** diverged — the first whole-module run found four more survivors, in `_cue_keys` (lines 184 to 186), which only `test_compose_packet.py` exercised; `TestCueKeys` in `e1b2b23` tests the function directly. Second run by the controller's queue: 83 zapped, 2 pardoned, 0 survived; record committed together with those of Tasks 9 to 13; reason: survivors that show only under the module's own test list.
+> **As built (`977b480`):** diverged — (later commits: `e1b2b23`) the first whole-module run found four more survivors, in `_cue_keys` (lines 184 to 186), which only `test_compose_packet.py` exercised; `TestCueKeys` in `e1b2b23` tests the function directly. Second run by the controller's queue: 83 zapped, 2 pardoned, 0 survived; record committed together with those of Tasks 9 to 13; reason: survivors that show only under the module's own test list.
 
 ---
 
@@ -620,7 +620,7 @@ Time limit: 5400 s.
 | 299: `zip(items, gaps, strict=True)` | T→F | Read `layout_chord_only`: if it returns one gap per width, pardon as `equivalent` citing its lines. |
 | 342: `sorted(set(labels), key=len, reverse=True)` in `_note_words` | T→F | Test through `note_line`: with the labels `Chorus` and `Chorus 2`, the note `Lorem Chorus 2 ipsum` has `Chorus 2` as one bold italic run. Under the mutant only `Chorus` is bold. |
 
-> **As built (`f5de030`, `b37ec80`):** diverged — the first whole-module run found five more survivors (line 99 in `_settle`, lines 205, 206 twice and 228 in the cue spacing and the marks at the end of the words); `b37ec80` closes them with two tests in `TestLyricLines`, no pardons. Second run by the controller's queue: 87 zapped, 2 pardoned, 0 survived; record committed together with that of Task 17's `compose.readings`; reason: the module's own short test list shows survivors that the trial with all 44 test files did not.
+> **As built (`f5de030`):** diverged — (later commits: `b37ec80`) the first whole-module run found five more survivors (line 99 in `_settle`, lines 205, 206 twice and 228 in the cue spacing and the marks at the end of the words); `b37ec80` closes them with two tests in `TestLyricLines`, no pardons. Second run by the controller's queue: 87 zapped, 2 pardoned, 0 survived; record committed together with that of Task 17's `compose.readings`; reason: the module's own short test list shows survivors that the trial with all 44 test files did not.
 
 ---
 
@@ -646,7 +646,7 @@ Use the file's helpers `with_lines` and `problems_of`.
 | 515: `return True, 0` (no `lyrics-file:` line) | T→F | Test: a description with no `lyrics-file:` line gives `service.lyrics_file is True` and `service.skip_last == 0`. |
 | 518, 524, 532: `return True, 0` after a fault | T→F | The value is never read after a fault (`_finish` raises). Pardon each as `equivalent`: "a fault is recorded, so parse_description raises and this value is never returned". Each line also has a return→`None` mutant that tests kill (`_finish` unpacks the result): add three rows to `docs/mutation/hidden-by-pardons.md`. |
 
-> **As built (`513dc9f`):** matches plan. The unused early return in `_song` is removed, the three `return True, 0` lines after a fault are pardoned with three rows in `hidden-by-pardons.md`, and the tests are in a new class `TestParseDescriptionFaultMessages`. Run by the controller's queue: 117 zapped, 6 pardoned, 0 survived. Review of Tasks 14 to 16: approved; two wording notes fixed in the record's commit.
+> **As built (`513dc9f`):** diverged — the second key test for line 334 uses a key of three words, not four; reason: three words kill the `<= 3` mutant as well. The rest matches the plan: the unused early return in `_song` is removed, the three `return True, 0` lines after a fault are pardoned with three rows in `hidden-by-pardons.md`, and the tests are in a new class `TestParseDescriptionFaultMessages`. Run by the controller's queue: 117 zapped, 6 pardoned, 0 survived. Review of Tasks 14 to 16: approved; two wording notes fixed in the record's commit.
 
 ---
 
@@ -670,7 +670,7 @@ Time limit: 14400 s.
 | 808: `if name.startswith(("start_of_", "end_of_")) and word in _DIRECTIVE_WORDS:`; 809: `return True` | `and`→`or`; T→F; return→`None` | `_is_known_directive` is used by `_check_unknown_directive` (line 816); find its public caller. Tests through it: `{start_of_verse}` and `{end_of_chorus}` are refused as known directives (kills T→F and return→`None`: the result decides whether the error is raised, so `None` is not equivalent here; if the return→`None` mutant still survives the hand check, pardon the `return True` line as `equivalent` and record the hidden T→F in `docs/mutation/hidden-by-pardons.md`); `{start_of_lorem}` is accepted as an unknown directive (kills `and`→`or`). |
 | 812: `is_meta = name == "meta" and (head == "ccli" or head.rstrip(":") == "mode")` | `and`→`or` | Test through the same public caller: an unknown directive that is not `meta` and whose value starts with `ccli` (`{x_lorem: ccli 1}`) is accepted. |
 
-> **As built (`c734179`, `8eca68d`, `81c40d1`):** diverged — (1) the module's test list in `PURE_CORE` is narrowed to `tests/unit/test_chordpro*.py` plus the frozen test, and `default_label` (line 265) got a direct test, `TestDefaultLabel`; (2) the pardon reason above `_HOUSE_ORDER[place + 1 :]` was reworded after the branch review. Run by the controller's queue on the narrowed list: 249 zapped, 4 pardoned, 0 survived, in 90 minutes; reason: with the old list of 2,024 tests the driver made 12 chunks that each ran all 253 mutants (about six hours), and one such run failed at chunk 11 on a randomized import test that has nothing to do with `chordpro` (fixed on main in pull request 13). The chunk reports of that run showed the `chordpro` tests kill every mutant but the one in `default_label`.
+> **As built (`c734179`):** diverged — (later commits: `8eca68d`, `81c40d1`) (1) the module's test list in `PURE_CORE` is narrowed to `tests/unit/test_chordpro*.py` plus the frozen test, and `default_label` (line 265) got a direct test, `TestDefaultLabel`; (2) the pardon reason above `_HOUSE_ORDER[place + 1 :]` was reworded after the branch review. Run by the controller's queue on the narrowed list: 249 zapped, 4 pardoned, 0 survived, in 90 minutes; reason: with the old list of 2,024 tests the driver made 12 chunks that each ran all 253 mutants (about six hours), and one such run failed at chunk 11 on a randomized import test that has nothing to do with `chordpro` (fixed on main in pull request 13). The chunk reports of that run showed the `chordpro` tests kill every mutant but the one in `default_label`.
 
 ---
 
@@ -678,11 +678,11 @@ Time limit: 14400 s.
 
 **Files:** record `docs/mutation/songsheets.compose.readings.json`.
 
-- [ ] **Step 1:** Do "The whole-module run" for `songsheets.compose.readings`, time limit
+- [x] **Step 1:** Do "The whole-module run" for `songsheets.compose.readings`, time limit
   2400 s. If a mutant survives, close it by the spec's section 1 in
   `tests/unit/test_compose_readings.py` and run again. Commit the record:
   `git commit -m "docs(mutation): record songsheets.compose.readings with no survivors"`.
-- [ ] **Step 2:** Check that all 17 records exist and are clean:
+- [x] **Step 2:** Check that all 17 records exist and are clean:
 
 ```bash
 uv run python - <<'EOF'
@@ -703,7 +703,7 @@ EOF
 
   Expected: `all 17 records are clean`.
 
-- [ ] **Step 3:** Check that no module changed after its record was committed: the last
+- [x] **Step 3:** Check that no module changed after its record was committed: the last
   commit of each record must not be older than the last commit of its source file:
 
 ```bash
@@ -712,13 +712,15 @@ for f in docs/mutation/songsheets.*.json; do m=$(basename "$f" .json); src="src/
 
   Expected: only `checked`. For any `STALE` module, run it again and commit its record.
 
+> **As built (`899c7d6`):** diverged — (later commits: `d2fd4a7`) after the branch review's fixes and the merge of main, `compose.arrange`, `compose.header`, `compose.chordline`, `service.description` and `compose.text` were run again (all with no survivors); the record check finds the 17 records of this plan clean and none stale. Main brought an 18th module, `songsheets.compose.large_print`, whose first run shows 28 survivors; it has no record and is left for its own work; reason: it is newer than the 105 survivors this plan covers.
+
 ---
 
 ### Task 18: README and the full gate
 
 **Files:** Modify `README.md` (the *Mutation testing* section only).
 
-- [ ] **Step 1:** In `README.md`, directly before the paragraph that starts `Known gap:`, add:
+- [x] **Step 1:** In `README.md`, directly before the paragraph that starts `Known gap:`, add:
 
 ```markdown
 Every pure-core module has a record with no survivors. To keep it that way without a long
@@ -729,7 +731,7 @@ the pure core. `docs/mutation/hidden-by-pardons.md` lists the killed mutants tha
 line with a pardon, which mutation testing therefore no longer tries.
 ```
 
-- [ ] **Step 2:** Run the full gate from `.claude/gate.json`, each line in turn:
+- [x] **Step 2:** Run the full gate from `.claude/gate.json`, each line in turn:
 
 ```bash
 uv run ruff format --check . && uv run ruff check . && uv run lint-imports && uv run mypy
@@ -741,13 +743,15 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon 
   Expected: all pass. If a line fails with WinError 6 or 50 (a dead input handle in this
   shell, not a code fault), add `--capture=sys` to that line and say so in the report.
 
-- [ ] **Step 3:** Commit: `git commit -m "docs: say how the mutation records are kept clean"`.
-- [ ] **Step 4:** Gather, from the task reports, what the pull request must say: the killed
+- [x] **Step 3:** Commit: `git commit -m "docs: say how the mutation records are kept clean"`.
+- [x] **Step 4:** Gather, from the task reports, what the pull request must say: the killed
   mutants hidden by pardons (also in `docs/mutation/hidden-by-pardons.md`); the trade in
   `_rest_of_before` (spec section 4); every bug fix or removal of unused code, with a before
   and after; the `strict=True` change in `compose/arrange.py`; and that the two survivors of
   the short test lists got direct tests because a `--tests` run writes no record. The
   controller opens the draft pull request with `/open-pr`; this plan does not.
+
+> **As built (`75677f8`):** diverged — the README sentence says which module has no record yet; the gate's `--testmon-forceselect` line selected no tests, so the whole suite was run as well (6,356 passed) before the merge of main; reason: `compose.large_print` arrived from main, and a gate line that runs nothing proves nothing.
 
 ---
 
@@ -787,9 +791,25 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run pytest -m local --no-testmon 
 | 2 | `e3625ef` | the whole-module run was made by the controller's queue (30 zapped, 0 survived) and the record is committed together with those of Tasks 3 to 8; the test's docstring was reworded in `0963a52` after review; reason: memory was short, so runs were queued apart from the test writing. |
 | 3 | `0df3ee8` | run by the controller's queue (17 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
 | 4 | `082208f` | one new test, not two: case (a) was already covered by `test_a_cut_on_a_run_boundary_drops_the_empty_run`. Run by the controller's queue (13 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: the row was partly wrong; runs as Task 2. |
+| 5 | `d091114` | (later commits: `0963a52`) pardoned as `equivalent`; the first pardon comment spanned two lines and did not cover the mutant's line, which review caught and `0963a52` fixed. Run by the controller's queue (9 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 2 to 8; reason: review finding; runs as Task 2. |
 | 6 | `09ef74c` | run by the controller's queue (54 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
 | 7 | `c7feba6` | run by the controller's queue (9 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
 | 8 | `c79790a` | no pardon was needed: a column of the exact width can be built. Run by the controller's queue (51 zapped, 0 survived), record committed together with those of Tasks 2 to 8; reason: as Task 2. |
+| 9 | `0583979` | (later commits: `17c5ebe`) line 375 got a test, not a pardon: a source with `Chorus` and a section labeled `Chorus#2` under the road map `V1-C-V2-C` makes `section_names(arranged.song)` raise (review moved the test from a hand-built `Arranged` to `repeated_for_chart`). Run by the controller's queue (52 zapped, 1 pardoned, 0 survived), record committed together with those of Tasks 10 to 13; reason: review finding; memory was short, so runs were queued apart from the test writing. |
+| 10 | `977b480` | (later commits: `e1b2b23`) the first whole-module run found four more survivors, in `_cue_keys` (lines 184 to 186), which only `test_compose_packet.py` exercised; `TestCueKeys` in `e1b2b23` tests the function directly. Second run by the controller's queue: 83 zapped, 2 pardoned, 0 survived; record committed together with those of Tasks 9 to 13; reason: survivors that show only under the module's own test list. |
 | 11 | `6ab4af6` | no `body_pt` assertion for line 122: every sheet `combined_chords` can use has a `cue_pt`. Run by the controller's queue (35 zapped, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9. |
 | 12 | `8fd672a` | only in how it was run: by the controller's queue (66 zapped, 8 pardoned, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9. |
 | 13 | `275bd0a` | only in how it was run: by the controller's queue (135 zapped, 5 pardoned, 0 survived), record committed together with those of Tasks 9 to 13; reason: as Task 9. |
+| 14 | `f5de030` | (later commits: `b37ec80`) the first whole-module run found five more survivors (line 99 in `_settle`, lines 205, 206 twice and 228 in the cue spacing and the marks at the end of the words); `b37ec80` closes them with two tests in `TestLyricLines`, no pardons. Second run by the controller's queue: 87 zapped, 2 pardoned, 0 survived; record committed together with that of Task 17's `compose.readings`; reason: the module's own short test list shows survivors that the trial with all 44 test files did not. |
+| 15 | `513dc9f` | the second key test for line 334 uses a key of three words, not four; reason: three words kill the `<= 3` mutant as well. The rest matches the plan: the unused early return in `_song` is removed, the three `return True, 0` lines after a fault are pardoned with three rows in `hidden-by-pardons.md`, and the tests are in a new class `TestParseDescriptionFaultMessages`. Run by the controller's queue: 117 zapped, 6 pardoned, 0 survived. Review of Tasks 14 to 16: approved; two wording notes fixed in the record's commit. |
+| 16 | `c734179` | (later commits: `8eca68d`, `81c40d1`) (1) the module's test list in `PURE_CORE` is narrowed to `tests/unit/test_chordpro*.py` plus the frozen test, and `default_label` (line 265) got a direct test, `TestDefaultLabel`; (2) the pardon reason above `_HOUSE_ORDER[place + 1 :]` was reworded after the branch review. Run by the controller's queue on the narrowed list: 249 zapped, 4 pardoned, 0 survived, in 90 minutes; reason: with the old list of 2,024 tests the driver made 12 chunks that each ran all 253 mutants (about six hours), and one such run failed at chunk 11 on a randomized import test that has nothing to do with `chordpro` (fixed on main in pull request 13). The chunk reports of that run showed the `chordpro` tests kill every mutant but the one in `default_label`. |
+| 17 | `899c7d6` | (later commits: `d2fd4a7`) after the branch review's fixes and the merge of main, `compose.arrange`, `compose.header`, `compose.chordline`, `service.description` and `compose.text` were run again (all with no survivors); the record check finds the 17 records of this plan clean and none stale. Main brought an 18th module, `songsheets.compose.large_print`, whose first run shows 28 survivors; it has no record and is left for its own work; reason: it is newer than the 105 survivors this plan covers. |
+| 18 | `75677f8` | the README sentence says which module has no record yet; the gate's `--testmon-forceselect` line selected no tests, so the whole suite was run as well (6,356 passed) before the merge of main; reason: `compose.large_print` arrived from main, and a gate line that runs nothing proves nothing. |
+
+## Resume State
+
+- Last completed task: Tasks 2 to 16: one module each
+- Commit SHA: 7a9c5af
+- Checkboxes: 23/23 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: `songsheets.compose.large_print` came from main during the run; it has 28 survivors and no record, and is not part of this plan. `scripts/plan_end_gate.py` does not exist in this repository; the whole suite was run by hand.

@@ -23,6 +23,7 @@ class TestCorrected:
             ("prism", 3),
             ("couldn\u2019t", 5),
             ("heav\u2019n", 3),
+            ("Lo.y", 3),
         ],
     )
     def test_a_possible_syllable_start_is_left_alone(self, text: str, index: int) -> None:

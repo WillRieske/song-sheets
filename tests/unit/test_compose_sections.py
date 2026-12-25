@@ -255,6 +255,9 @@ class TestLyricWords:
             pytest.param("[C] [G] X2", "", id="a capital X"),
             pytest.param("x2", "x2", id="a count with no chords"),
             pytest.param("[C]lorem x2", "lorem x2", id="a count after a word"),
+            pytest.param("[*cresc.](x2)", "(x2)", id="an annotation alone is no chord"),
+            pytest.param("[C] (x2)", "", id="a lead-in chord alone"),
+            pytest.param("[C](x2)", "", id="a chord alone, with no lead-in"),
         ],
     )
     def test_a_repeat_count_on_a_chord_line_is_no_word(self, chords: str, expected: str) -> None:
@@ -441,6 +444,18 @@ class TestRestOf:
                 (None, 0),
                 id="two verses labeled Chorus are not bare choruses",
             ),
+            pytest.param(
+                song_of(
+                    "{title: Lorem}",
+                    "{key: C}",
+                    "{key: D}",
+                    *verse("Verse 1", "[D]Lorem ipsum"),
+                    "{key: E}",
+                    *verse("Verse 1", "[E]Dolor sit"),
+                ),
+                (None, 0),
+                id="the first section is the rest of no section",
+            ),
         ],
     )  # fmt: skip
     def test_a_section_is_the_rest_of_the_one_before_it_by_the_rule(
@@ -451,6 +466,29 @@ class TestRestOf:
         Function under test: :func:`songsheets.compose.sections.rest_of`
         """
         # Arrange & Act
+        found = rest_of(song)
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [("Bm", (None, None)), ("D", (None, 0))],
+        ids=["a key that cannot be read changes no key", "a key that can be read"],
+    )
+    def test_a_key_that_cannot_be_read_makes_no_rest_of(
+        self, key: str, expected: tuple[int | None, ...]
+    ) -> None:
+        """When a {key} between two parts cannot be read, rest_of should not join the parts.
+
+        Function under test: :func:`songsheets.compose.sections.rest_of`
+        """
+        # Arrange
+        song = two_sections(
+            verse("Verse 1", "[C]Lorem ipsum"), verse("Verse 1", "[D]Dolor sit"), key=key
+        )
+
+        # Act
         found = rest_of(song)
 
         # Assert

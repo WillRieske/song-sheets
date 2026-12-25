@@ -106,7 +106,9 @@ class TestCheckText:
             pytest.param(chr(0x0B), "U+000B", id="vertical tab"),
             pytest.param(chr(0x00), "U+0000", id="null"),
             pytest.param(chr(0x09), "U+0009", id="tab"),
-            pytest.param(chr(0xD800), "U+D800", id="surrogate"),
+            pytest.param(chr(0x1F), "U+001F", id="last control character"),
+            pytest.param(chr(0xD800), "U+D800", id="first surrogate"),
+            pytest.param(chr(0xDFFF), "U+DFFF", id="last surrogate"),
             pytest.param(chr(0xFFFE), "U+FFFE", id="not a character"),
             pytest.param(chr(0xFFFF), "U+FFFF", id="not a character too"),
         ],
@@ -124,7 +126,18 @@ class TestCheckText:
         assert str(caught.value).startswith(f"Verse 1, line 3: {code} ")
         assert "Lorem" not in str(caught.value)
 
-    @pytest.mark.parametrize("text", ["", "Lorem ipsum", "Lorem é ♭"])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            "Lorem ipsum",
+            "Lorem é ♭",
+            f"Lorem{chr(0x20)}ipsum",
+            f"Lorem{chr(0xD7FF)}ipsum",
+            f"Lorem{chr(0xE000)}ipsum",
+        ],
+        ids=["empty", "ordinary", "accents", "space", "below the surrogates", "above them"],
+    )
     def test_ordinary_text_passes(self, text: str) -> None:
         """When text holds only characters a Word file can hold, check_text should accept it.
 

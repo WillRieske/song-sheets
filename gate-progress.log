@@ -148,3 +148,9 @@ f76be1b Task 1: 21 passed (tests/unit/test_skill_text.py)
 1713325 Task 4: 3 passed (tests/integration/test_song_chart_skill.py, local); fitness 191 passed
 7cd3ebf (~/.claude) Task 5: real-song trial stopped for the license number; no tests in this task
 0c34833 Task 6: 6 passed (test_hymnal_precedence_documented, test_no_home_paths)
+468c178 tasks 1-8 (mutation survivors plan): 7 whole-module runs passed; 184 mutants, 183 zapped, 1 pardoned
+275bd0a tasks 9-13 (mutation survivors plan): 5 whole-module runs passed; 387 mutants, 371 zapped, 16 pardoned
+b37ec80 task 14 and the readings run (mutation survivors plan): 2 whole-module runs passed; 104 mutants, 102 zapped, 2 pardoned
+513dc9f task 15 (mutation survivors plan): whole-module run passed; 123 mutants, 117 zapped, 6 pardoned
+81c40d1 task 16 (mutation survivors plan): whole-module run passed; 253 mutants, 249 zapped, 4 pardoned
+7a9c5af tasks 17-18 (mutation survivors plan): 18 records checked, 17 clean, large_print (from main) has none; whole suite 6356 passed

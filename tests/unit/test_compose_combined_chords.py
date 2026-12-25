@@ -18,7 +18,7 @@ from songsheets.compose.combined import (
 from songsheets.compose.model import ComposeError
 from songsheets.compose.packet import packet_chart
 from songsheets.docx_io import Document, Line, Paragraph, Run, from_bytes, to_bytes
-from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, PACKET_LARGE_PRINT
+from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, PACKET_LARGE_PRINT, SheetProfile
 from songsheets.service.model import Reading, ServiceSection
 from tests.compose_helpers import LICENSE, entry, song_of, text_of, texts
 
@@ -94,6 +94,23 @@ class TestLongDate:
 
 class TestCombinedChords:
     """Tests of :func:`songsheets.compose.combined.combined_chords`."""
+
+    @pytest.mark.parametrize("sheet", [PACKET, PACKET_LARGE_PRINT])
+    def test_the_default_text_size_is_the_sheets_cue_size(self, sheet: SheetProfile) -> None:
+        """When a sheet has a cue size, combined_chords should make it the default text size.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange
+        cue_pt = sheet.cue_pt
+
+        # Act
+        built = combined_chords(DAY, PARTS, sheet)
+
+        # Assert
+        assert cue_pt is not None  # the fixture sheets have a cue size
+        assert cue_pt != sheet.body_pt  # the sizes must differ, or the test proves nothing
+        assert built.document.default_size == cue_pt
 
     def test_prints_the_date_then_every_part_in_order(self) -> None:
         """When a service has sections and songs, combined_chords should print them in order.
@@ -360,3 +377,21 @@ class TestLicenseFooter:
         # Arrange & Act & Assert
         with pytest.raises(ComposeError, match="no footer sizes"):
             license_footer(CHART)
+
+    @pytest.mark.parametrize(
+        "sheet",
+        [
+            replace(PACKET, footer_license_pt=None),
+            replace(PACKET, footer_page_number_pt=None),
+        ],
+        ids=["license", "page-number"],
+    )
+    def test_a_sheet_with_one_footer_size_missing_is_refused(self, sheet: SheetProfile) -> None:
+        """When one of the two footer sizes is missing, license_footer should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.combined.license_footer`
+        """
+        # Act & Assert
+        with pytest.raises(ComposeError) as raised:
+            license_footer(sheet)
+        assert str(raised.value) == "the packet sheet has no footer sizes"

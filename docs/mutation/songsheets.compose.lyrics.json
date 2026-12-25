@@ -1,0 +1,23 @@
+{
+  "target": "songsheets.compose.lyrics",
+  "summary": {
+    "total": 10,
+    "zapped": 9,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 1,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "lyrics_g007",
+      "status": "pardoned",
+      "line_number": 148,
+      "source": "if lines and is_blank(lines[-1]):",
+      "operator": "boolean",
+      "description": "and to or"
+    }
+  ]
+}

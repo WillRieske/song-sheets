@@ -142,6 +142,9 @@ def _add_marker(lines: list[Line], marker: Marker, sheet: SheetProfile) -> None:
     """Add a repeat marker directly under the slide before it, then a spacer (rules 3.1, 5)."""
     if sheet.repeat_marker_pt is None or sheet.repeat_marker_break_pt is None:
         raise ComposeError(f"the {sheet.name} sheet has no repeat marker sizes")
+    # The title lines, each block and each marker are followed by a spacer, so `lines` always
+    # ends in a blank line here and `or` would do the same as `and`.
+    # gremlin: pardon[equivalent] lines is never empty: the title and every block end in a spacer
     if lines and is_blank(lines[-1]):
         lines.pop()
     lines.append(

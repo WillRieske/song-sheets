@@ -520,3 +520,31 @@ class TestLyricsBlock:
 
         # Assert
         assert printed == ["Lorem Ipsum", "", "Dolor sit amet", "", "CCLI Song # 0000000"]
+
+    def test_a_blank_first_line_is_kept(self) -> None:
+        """When a sheet's first line is blank, lyrics_block should keep that line.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_block`
+        """
+        # Arrange
+        document = sheet_of(SPACER, TITLE, WORDS)
+
+        # Act
+        printed = texts(lyrics_block(document))
+
+        # Assert
+        assert printed == ["", "Lorem Ipsum", "Dolor sit amet"]
+
+    def test_only_one_blank_line_goes_with_a_note(self) -> None:
+        """When a note is followed by two blank lines, lyrics_block should keep the second.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_block`
+        """
+        # Arrange
+        document = sheet_of(TITLE, SPACER, NOTE, SPACER, SPACER, WORDS)
+
+        # Act
+        printed = texts(lyrics_block(document))
+
+        # Assert
+        assert printed == ["Lorem Ipsum", "", "", "Dolor sit amet"]

@@ -9,6 +9,7 @@ from songsheets.chordpro import Song, read
 from songsheets.chords import parse_key
 from songsheets.compose.text import merge_runs, run_width
 from songsheets.docx_io import Document, Line
+from songsheets.profile import SheetProfile
 from songsheets.service.model import SongEntry
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "entry",
     "license_words_in",
     "section",
+    "sheet_with_column_width",
     "song_of",
     "split_verse",
     "text_of",
@@ -149,6 +151,22 @@ def chord_starts(line: Line) -> list[tuple[str, int]]:
                 items[-1] = ("".join(current), items[-1][1])
             x += run_width(replace(run, text=character))
     return items
+
+
+def sheet_with_column_width(base: SheetProfile, width: int) -> SheetProfile:
+    """Return ``base`` with a right margin and column count that make ``column_width`` exact.
+
+    A column is ``(text width - gaps) * 50 // columns`` millipoints, so not every width can be had
+    with two columns; the search tries more columns until one gives ``width`` exactly. A ``width``
+    that is a whole number of twips is found with one column.
+    """
+    for columns in range(1, 40):
+        for twips in range(width * columns // 50 - 2, width * columns // 50 + 3):
+            if twips * 50 // columns == width:
+                gaps = (columns - 1) * base.column_gap
+                margin_right = base.page_width - base.margin_left - gaps - twips
+                return replace(base, columns=columns, margin_right=margin_right)
+    raise AssertionError(f"no sheet has a column {width} millipoints wide")
 
 
 def entry(number: int, name: str, hymnal: str | None = None) -> SongEntry:

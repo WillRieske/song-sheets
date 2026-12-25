@@ -18,6 +18,7 @@ from songsheets.chordpro import (
     Section,
     SectionKind,
     Song,
+    default_label,
     read,
     read_file,
     write,
@@ -151,6 +152,35 @@ class TestRead:
             Extra(text="{album: Ipsum Dolor}", position=0),
             Extra(text="{x_other: 1}", position=1),
         )
+
+    def test_an_end_directive_for_no_section_kind_is_an_unknown_directive(self) -> None:
+        """When ``{end_of_...}`` names no section kind, read should keep it as an unknown directive.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = "{end_of_lorem}"
+
+        # Act
+        song = read(text)
+
+        # Assert
+        assert song.extras == (Extra(text="{end_of_lorem}", position=0),)
+
+    def test_a_header_field_given_twice_is_named_by_its_directive(self) -> None:
+        """When a title is given twice, read should say ``{title}`` appears twice, on line 2.
+
+        Function under test: :func:`songsheets.chordpro.read`
+        """
+        # Arrange
+        text = _cho("{title: Lorem}", "{title: Ipsum}")
+
+        # Act
+        with pytest.raises(ChordProError) as caught:
+            read(text)
+
+        # Assert
+        assert str(caught.value) == "line 2: {title} appears twice"
 
     def test_other_meta_names_are_unknown_directives(self) -> None:
         """When a meta directive names other than ccli or mode, read should keep it unknown.
@@ -687,6 +717,32 @@ class TestReadLines:
 
 class TestWrite:
     """Tests for writing the header, the body and the unknown directives."""
+
+    @pytest.mark.parametrize(
+        "directive",
+        [
+            pytest.param("{start_of_lorem}", id="section start of no kind"),
+            pytest.param("{end_of_lorem}", id="section end of no kind"),
+            pytest.param("{x_lorem: ccli 1}", id="a value that starts with ccli"),
+            pytest.param("{x_lorem: mode minor}", id="a value that starts with mode"),
+        ],
+    )
+    def test_an_unknown_directive_that_looks_like_a_known_one_is_written_as_it_is(
+        self, directive: str
+    ) -> None:
+        """When an unknown directive only looks like a known one, write should keep it.
+
+        Function under test: :func:`songsheets.chordpro.write`
+        """
+        # Arrange
+        song = Song(extras=(Extra(directive, 0),))
+
+        # Act
+        text = write(song)
+
+        # Assert
+        assert text == directive + "\n"
+        assert read(text) == song
 
     def test_header_in_fixed_order(self) -> None:
         """When a song has header fields, write should put them first in the house order.
@@ -2318,6 +2374,8 @@ class TestWriteUnreadableSongs:
             pytest.param(Song(extras=(Extra("{capo: 2} x", 0),)), id="extra with trailing text"),
             pytest.param(Song(extras=(Extra("capo", 0),)), id="extra that is not a directive"),
             pytest.param(Song(extras=(Extra("{meta: ccli 1}", 0),)), id="ccli extra"),
+            pytest.param(Song(extras=(Extra("{start_of_verse}", 0),)), id="section start extra"),
+            pytest.param(Song(extras=(Extra("{end_of_chorus}", 0),)), id="section end extra"),
             pytest.param(
                 Song(
                     body=(
@@ -2517,6 +2575,33 @@ class TestWriteUnreadableSongs:
 
         # Assert
         assert read(text) == song
+
+
+class TestDefaultLabel:
+    """Tests of :func:`songsheets.chordpro.default_label`."""
+
+    @pytest.mark.parametrize(
+        ("kind", "label"),
+        [
+            (SectionKind.VERSE, "Verse"),
+            (SectionKind.CHORUS, "Chorus"),
+            (SectionKind.BRIDGE, "Bridge"),
+            (SectionKind.READING, None),
+        ],
+        ids=["verse", "chorus", "bridge", "reading"],
+    )
+    def test_each_kind_has_its_label_or_none(self, kind: SectionKind, label: str | None) -> None:
+        """When a section kind is given, default_label should return its label, or None.
+
+        A reading has no default label.
+
+        Function under test: :func:`songsheets.chordpro.default_label`
+        """
+        # Act
+        result = default_label(kind)
+
+        # Assert
+        assert result == label
 
 
 class TestReadModeMarker:

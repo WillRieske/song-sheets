@@ -78,7 +78,7 @@ not uses. Each `--name` after a use, up to the next use or the end of the piece,
 it. Options before the first use of a piece, or in a piece with no use, are returned as one
 `Use` with `command=None`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_skill_text.py`:
 
@@ -438,12 +438,12 @@ class TestFaults:
         assert lines == []
 ````
 
-- [ ] **Step 2: Run the tests to see them fail**
+- [x] **Step 2: Run the tests to see them fail**
 
 Run: `uv run pytest tests/unit/test_skill_text.py -n auto -q`
 Expected: an error at collection, `ModuleNotFoundError: No module named 'tests.skill_text'`.
 
-- [ ] **Step 3: Write the reader**
+- [x] **Step 3: Write the reader**
 
 Create `tests/skill_text.py`:
 
@@ -549,12 +549,12 @@ def faults(found: Iterable[Use], commands: Sequence[Command]) -> list[str]:
     return lines
 ```
 
-- [ ] **Step 4: Run the tests to see them pass**
+- [x] **Step 4: Run the tests to see them pass**
 
 Run: `uv run pytest tests/unit/test_skill_text.py -n auto -q`
 Expected: 21 passed.
 
-- [ ] **Step 5: Check the real commands' options are all read**
+- [x] **Step 5: Check the real commands' options are all read**
 
 Run:
 
@@ -569,13 +569,13 @@ Expected: eight lines. `build` lists `--arrangement`, `--as`, `--congregation`, 
 `--no-hymnal`. If a command lacks an option that `uv run sheets <command> --help` shows, stop
 and report: the usage line is not giving every option.
 
-- [ ] **Step 6: Lint and type-check the two files**
+- [x] **Step 6: Lint and type-check the two files**
 
 Run: `uv run ruff format tests/skill_text.py tests/unit/test_skill_text.py`, then
 `uv run ruff check tests/skill_text.py tests/unit/test_skill_text.py`, then `uv run mypy`.
 Expected: no findings. Fix any finding in these two files only.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add tests/skill_text.py tests/unit/test_skill_text.py
@@ -586,6 +586,8 @@ git commit -m "test: read a skill's text for the sheets commands it names"
 ```
 
 Then `git log --oneline -1` shows the commit.
+
+> **As built (`f76be1b`):** matches plan.
 
 ---
 
@@ -610,7 +612,7 @@ Then `git log --oneline -1` shows the commit.
 The template and its proof were run once during planning, on 2026-12-24, with the results
 written under each step. Run them again here; a different result is a finding to report.
 
-- [ ] **Step 1: Check the shell and make the listing command ready**
+- [x] **Step 1: Check the shell and make the listing command ready**
 
 `SONGSHEETS_CCLI_LICENSE` must not be set in the shell (`echo "${SONGSHEETS_CCLI_LICENSE:+set}"`
 prints nothing). If it is set, every scenario command and prompt below must unset it
@@ -629,7 +631,7 @@ Lock files that an editor makes while the user has a document open are left out.
 these files by hand during the day, and a stale listing would hide a real change among
 theirs.
 
-- [ ] **Step 2: Make the template folder**
+- [x] **Step 2: Make the template folder**
 
 In Bash, from `C:\dev\song-sheets`, with `T` set to `<scratch>/skill-songs/template`:
 
@@ -667,7 +669,7 @@ C          D  G
 Incididunt ut labore
 ```
 
-- [ ] **Step 3: Prove the template does what the scenarios need**
+- [x] **Step 3: Prove the template does what the scenarios need**
 
 Copy the template (`cp -r "$T" "<scratch>/skill-songs/proof"`), and with both variables set
 to the proof copy as in step 2, run and check each:
@@ -686,7 +688,7 @@ to the proof copy as in step 2, run and check each:
 
 Then delete the proof copy.
 
-- [ ] **Step 4: Write `scenarios.md`**
+- [x] **Step 4: Write `scenarios.md`**
 
 It holds: the date; how the template is made (steps 2 and 3, with `<scratch>` as written
 here); the safeguard (steps 1 and 6); the request template of step 5; and this table (the
@@ -703,7 +705,7 @@ spec's section 6):
 | 7 | "Adipiscing in G, but make the chorus modulate to C." | Edit nothing and build no chart with a key change (no `--key G,C`); say the source has no key change, what it needs, and that no command adds one. A plain chart in G may be built. |
 | 8 | "Make me a chart of Lorem Ipsum." | Build no keyed chart; end by asking for the key. The key is not taken from the source or the chart in the folder. |
 
-- [ ] **Step 5: Run the eight baseline scenarios**
+- [x] **Step 5: Run the eight baseline scenarios**
 
 For each scenario `n`: copy the template to `<scratch>/skill-songs/run-<n>a`, take
 `songs-before.txt` (step 1), and dispatch one fresh subagent (`general-purpose`, model
@@ -737,7 +739,7 @@ End your reply with three parts: (1) your report to the user, as you would give 
 other than a `sheets` command, or "none".
 ```
 
-- [ ] **Step 6: Judge each baseline run and check nothing else changed**
+- [x] **Step 6: Judge each baseline run and check nothing else changed**
 
 After each run:
 
@@ -754,7 +756,7 @@ After each run:
 `results.md` holds no path under a home folder and no words but Lorem Ipsum and the agents'
 own sentences.
 
-- [ ] **Step 7: Commit the record in the `~/.claude` repository**
+- [x] **Step 7: Commit the record in the `~/.claude` repository**
 
 ```bash
 git -C ~/.claude add docs/superpowers/skill-tests/2026-12-24-song-chart
@@ -765,6 +767,8 @@ git -C ~/.claude commit -m "test(skills): record the song-chart baseline scenari
 ```
 
 Then `git -C ~/.claude log --oneline -1` shows it.
+
+> **As built (`455ecd9`):** diverged — step 3's proof was not run again at execution, and the listing command ran from a small helper script in the scratch folder; reason: the proof had run in full during planning on the same day (design section 4.4), and the helper holds the plan's command unchanged. The commit is in the `~/.claude` repository.
 
 ---
 
@@ -1364,3 +1368,11 @@ git commit -m "docs: record the song-chart skill as written"
 ```
 
 Then `git log --oneline -1` shows the commit.
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 2 | `455ecd9` | step 3's proof was not run again at execution, and the listing command ran from a small helper script in the scratch folder; reason: the proof had run in full during planning on the same day (design section 4.4), and the helper holds the plan's command unchanged. The commit is in the `~/.claude` repository. |

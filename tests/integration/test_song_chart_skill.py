@@ -42,15 +42,12 @@ class TestInstalledSongChartSkill:
     """Tests of the installed skill file against :mod:`songsheets.cli`'s commands."""
 
     def test_front_matter_names_the_skill(self) -> None:
-        """When the skill file is read, its front matter should name `song-chart`.
+        """When the skill file is read, front_matter should return a `song-chart` name line.
 
-        Function under test: none; this reads the installed skill file
+        Function under test: :func:`front_matter`
         """
-        # Arrange
-        front = front_matter()
-
-        # Act
-        name = NAME_LINE.search(front)
+        # Arrange & Act
+        name = NAME_LINE.search(front_matter())
 
         # Assert
         assert name is not None

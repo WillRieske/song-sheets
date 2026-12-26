@@ -6,6 +6,8 @@ The commands here are made up for the tests (`lorem`, `ipsum`), and so are the s
 import argparse
 from collections.abc import Callable
 
+import pytest
+
 from songsheets.cli import COMMANDS as REAL_COMMANDS
 from songsheets.commands import Command
 from tests.skill_text import Use, faults, options_of, uses
@@ -62,19 +64,93 @@ class TestUses:
         # Assert
         assert found == [Use("lorem", ("--key", "--dolor"))]
 
-    def test_reads_a_command_at_the_start_of_a_code_span(self) -> None:
-        """When a code span starts with the command, uses should read it without `uv run`.
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param('| a chart | `sheets lorem "Dolor" --key E` |', id="start-of-a-span"),
+            pytest.param("`sheets lorem Dolor --key=E`", id="equals-sign"),
+            pytest.param("Run ``sheets lorem Dolor --key E`` first.", id="two-backticks"),
+            pytest.param("Run `uv run sheets lorem Dolor\n--key E` first.", id="wrapped-option"),
+            pytest.param("Run `uv run sheets\nlorem Dolor --key E` first.", id="wrapped-command"),
+            pytest.param(
+                "1. Run this:\n\n   ```bash\n   sheets lorem Dolor --key E\n   ```\n",
+                id="indented-fence",
+            ),
+            pytest.param("~~~\nuv run sheets lorem Dolor --key E\n~~~\n", id="tilde-fence"),
+            pytest.param(
+                "```\nsheets lorem Dolor --key E\n`````\n\nThen sheets ipsum --pages in prose.\n",
+                id="longer-closing-fence",
+            ),
+        ],
+    )
+    def test_reads_a_command_in_each_form_of_code(self, text: str) -> None:
+        """When a command is in any form of Markdown code, uses should read it and its option.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange & Act
+        found = uses(text)
+
+        # Assert
+        assert found == [Use("lorem", ("--key",))]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            pytest.param(
+                "$env:LOREM = 'x'; uv run sheets lorem Dolor --key E", id="variable-uv-run"
+            ),
+            pytest.param("$env:LOREM = 'x'; sheets lorem Dolor --key E", id="semicolon"),
+            pytest.param("cd Dolor && sheets lorem Dolor --key E", id="double-ampersand"),
+            pytest.param("echo y | sheets lorem Dolor --key E", id="pipe"),
+            pytest.param("LOREM='x y' AMET=z sheets lorem Dolor --key E", id="bash-variables"),
+            pytest.param("uv run -q sheets lorem Dolor --key E", id="uv-flag"),
+            pytest.param(
+                'uv run --project "a b" -q sheets lorem Dolor --key E', id="uv-flag-value"
+            ),
+            pytest.param('uv run --project="a b" sheets lorem Dolor --key E', id="uv-flag-equals"),
+            pytest.param("uv  run  sheets lorem Dolor --key E", id="two-spaces"),
+        ],
+    )
+    def test_reads_a_command_after_other_shell_words(self, line: str) -> None:
+        """When other shell words come before a command, uses should still read the command.
 
         Function under test: :func:`tests.skill_text.uses`
         """
         # Arrange
-        text = '| a chart | `sheets lorem "Dolor" --key E` |'
+        text = f"Run `{line}` first."
 
         # Act
         found = uses(text)
 
         # Assert
         assert found == [Use("lorem", ("--key",))]
+
+    @pytest.mark.parametrize(
+        ("code", "expected"),
+        [
+            pytest.param("sheets lorem2 Dolor", Use("lorem2", ()), id="command-digit"),
+            pytest.param("sheets lorem_x Dolor", Use("lorem_x", ()), id="command-underscore"),
+            pytest.param("sheets lorem --key2 E", Use("lorem", ("--key2",)), id="option-digit"),
+            pytest.param(
+                "sheets lorem --key_x E", Use("lorem", ("--key_x",)), id="option-underscore"
+            ),
+            pytest.param("sheets lorem --Key E", Use("lorem", ("--Key",)), id="option-capital"),
+        ],
+    )
+    def test_reads_a_name_whole(self, code: str, expected: Use) -> None:
+        """When a wrong name begins like a real one, uses should return all of the name.
+
+        Function under test: :func:`tests.skill_text.uses`
+        """
+        # Arrange
+        text = f"`{code}`"
+
+        # Act
+        found = uses(text)
+
+        # Assert
+        assert found == [expected]
 
     def test_ignores_a_command_in_a_sentence(self) -> None:
         """When a command is written outside code, uses should not read it.
@@ -181,34 +257,6 @@ class TestUses:
         # Assert
         assert found == [Use("lorem", ())]
 
-    def test_reads_a_fenced_block_indented_under_a_list_item(self) -> None:
-        """When a fenced block is indented under a list item, uses should read its command.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "1. Run this:\n\n   ```bash\n   sheets lorem Dolor --key E\n   ```\n"
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
-
-    def test_reads_a_block_fenced_with_tildes(self) -> None:
-        """When a block is fenced with tildes, uses should read its command.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "~~~\nuv run sheets lorem Dolor --key E\n~~~\n"
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
-
     def test_reads_two_code_spans_in_one_table_cell(self) -> None:
         """When a table cell holds two code spans, uses should read each as its own use.
 
@@ -223,48 +271,6 @@ class TestUses:
         # Assert
         assert found == [Use("lorem", ("--dolor",)), Use("lorem", ("--amet",))]
 
-    def test_reads_an_option_written_with_an_equals_sign(self) -> None:
-        """When an option is written as `--key=E`, uses should return the option's name alone.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "`sheets lorem Dolor --key=E`"
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
-
-    def test_reads_a_command_after_a_variable_is_set(self) -> None:
-        """When a span sets a variable and then runs a command, uses should read the command.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "`$env:LOREM = 'x'; uv run sheets lorem Dolor --key E`"
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
-
-    def test_reads_a_block_closed_by_a_longer_fence(self) -> None:
-        """When a closing fence is longer than the opening one, uses should still end the block.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "```\nsheets lorem Dolor --key E\n`````\n\nThen sheets ipsum --pages in prose.\n"
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
-
     def test_reads_a_block_that_is_never_closed(self) -> None:
         """When a fenced block is left open, uses should read it to the end of the text.
 
@@ -278,34 +284,6 @@ class TestUses:
 
         # Assert
         assert found == [Use("lorem", ("--key",)), Use("ipsum", ("--pages",))]
-
-    def test_reads_a_span_of_two_backticks(self) -> None:
-        """When a code span is written with two backticks, uses should read it.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "Run ``sheets lorem Dolor --key E`` first."
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
-
-    def test_reads_a_span_that_runs_over_a_line_end(self) -> None:
-        """When a code span is wrapped onto a second line, uses should read all of it.
-
-        Function under test: :func:`tests.skill_text.uses`
-        """
-        # Arrange
-        text = "Run `uv run sheets lorem Dolor\n--key E` first."
-
-        # Act
-        found = uses(text)
-
-        # Assert
-        assert found == [Use("lorem", ("--key",))]
 
     def test_does_not_join_backticks_of_two_paragraphs_into_a_span(self) -> None:
         """When a stray backtick is in each of two paragraphs, uses should read no span.
@@ -339,27 +317,27 @@ class TestUses:
 class TestOptionsOf:
     """Tests of :func:`tests.skill_text.options_of`."""
 
-    def test_reads_every_long_option_of_every_real_command(self) -> None:
+    @pytest.mark.parametrize("real", REAL_COMMANDS, ids=lambda real: real.name)
+    def test_reads_every_long_option_of_a_real_command(self, real: Command) -> None:
         """When a real command's parser is filled, options_of should return each long option.
 
         Function under test: :func:`tests.skill_text.options_of`
         """
-        for real in REAL_COMMANDS:
-            # Arrange
-            parser = argparse.ArgumentParser(prog=real.name)
-            real.add_arguments(parser)
-            expected = {
-                name
-                for action in parser._actions
-                for name in action.option_strings
-                if name.startswith("--")
-            }
+        # Arrange
+        parser = argparse.ArgumentParser(prog=real.name)
+        real.add_arguments(parser)
+        expected = {
+            name
+            for action in parser._actions
+            for name in action.option_strings
+            if name.startswith("--")
+        }
 
-            # Act
-            found = options_of(real)
+        # Act
+        found = options_of(real)
 
-            # Assert
-            assert found == expected, real.name
+        # Assert
+        assert found == expected
 
     def test_reads_both_options_of_an_either_or_group(self) -> None:
         """When a command has an either-or group, options_of should return both options.

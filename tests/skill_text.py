@@ -24,8 +24,17 @@ _FENCE = re.compile(
 )
 # A span opens and closes with the same number of backticks and stays in one paragraph.
 _INLINE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
-_COMMAND = re.compile(r"(?:^[ \t]*|(?<=uv run ))sheets[ \t]+([a-z][a-z-]*)", re.MULTILINE)
-_OPTION = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+_VALUE = r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]+)"""
+_UV_FLAG = rf"-[\w-]+(?:={_VALUE})?[ \t]+(?:(?!sheets\b|-){_VALUE}[ \t]+)?"
+# `sheets <word>` starts a shell command, after any `NAME=value`, or follows `uv run` and
+# its flags. Names are read whole, so that `build2` is not taken for `build`.
+_COMMAND = re.compile(
+    rf"(?:(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*={_VALUE}[ \t]+)*"
+    rf"|(?<![\w-])uv[ \t]+run[ \t]+(?:{_UV_FLAG})*)"
+    r"sheets[ \t]+([a-z][\w-]*)",
+    re.MULTILINE,
+)
+_OPTION = re.compile(r"(?<![\w-])--[A-Za-z][\w-]*")
 _HELP = "--help"
 
 
@@ -41,9 +50,14 @@ class Use:
 
 
 def _pieces(text: str) -> list[str]:
-    """Return the code in ``text``: each fenced block, then each inline span outside them."""
+    """Return the code in ``text``: each fenced block, then each inline span outside them.
+
+    A line end inside a span is a space, as Markdown shows it.
+    """
     blocks = [found.group(2) for found in _FENCE.finditer(text)]
-    spans = [found.group(2) for found in _INLINE.finditer(_FENCE.sub("\n", text))]
+    spans = [
+        found.group(2).replace("\n", " ") for found in _INLINE.finditer(_FENCE.sub("\n", text))
+    ]
     return blocks + spans
 
 
@@ -64,9 +78,10 @@ def uses(text: str) -> list[Use]:
 
     Only fenced blocks (indented ones too, and one left open to the end of the text) and
     inline code (a span of one or more backticks, which may run over a line end) are read.
-    A use starts at ``sheets <word>`` standing at the start of a piece of code or of a line,
-    after any spaces, or directly after ``uv run``; the word is lower case, so
-    ``sheets <command>`` and ``sheets ...`` are not uses.
+    A use starts at ``sheets <word>`` where that starts a shell command (at the start of a
+    piece of code or of a line, or after ``;``, ``&`` or ``|``, with any ``NAME=value``
+    before it) or follows ``uv run`` and its flags. The word starts with a lower case
+    letter, so ``sheets <command>`` and ``sheets ...`` are not uses.
     """
     return [use for piece in _pieces(text) for use in _uses_in(piece)]
 

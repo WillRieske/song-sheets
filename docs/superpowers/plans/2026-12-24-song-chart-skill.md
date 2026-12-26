@@ -587,7 +587,7 @@ git commit -m "test: read a skill's text for the sheets commands it names"
 
 Then `git log --oneline -1` shows the commit.
 
-> **As built (`f76be1b`):** matches plan.
+> **As built (`f76be1b`):** diverged — `22511a7` rewrote the fence and span patterns, made `options_of` public and added tests; a later commit (2026-12-26) made the reader find a command after other shell words, read names whole, and merged tests that differ only by values; reason: the branch review and the pull request review found forms the reader missed (design section 10).
 
 ---
 
@@ -1086,7 +1086,7 @@ git commit -m "test: fail when the song-chart skill names a command sheets lacks
 
 Then `git log --oneline -1` shows the commit.
 
-> **As built (`1713325`):** matches plan.
+> **As built (`1713325`):** diverged — `22511a7` added the `front_matter()` helper, and a later commit (2026-12-26) made it the named subject of its test; reason: the branch review and the pull request review.
 
 ---
 
@@ -1384,8 +1384,10 @@ Then `git log --oneline -1` shows the commit.
 
 | Task | SHA | Divergence |
 |---|---|---|
+| 1 | `f76be1b` | `22511a7` rewrote the fence and span patterns, made `options_of` public and added tests; a later commit (2026-12-26) made the reader find a command after other shell words, read names whole, and merged tests that differ only by values; reason: the branch review and the pull request review found forms the reader missed (design section 10). |
 | 2 | `455ecd9` | step 3's proof was not run again at execution, and the listing command ran from a small helper script in the scratch folder; reason: the proof had run in full during planning on the same day (design section 4.4), and the helper holds the plan's command unchanged. The commit is in the `~/.claude` repository. |
 | 3 | `5f9cc58` | the skill as committed differs from the draft above: it answers the baseline failures, closes three loopholes found in the runs, and takes ten findings of a review the `~/.claude` commit hook required (a fresh `opus` reviewer that ran the skill's commands); scenarios 2, 3 and 4 were run a third time on the final text. All of it is in the test record's `results.md` and in the design's section 10; reason: the plan's step 2 and step 6, and the hook. The commit is in the `~/.claude` repository. |
+| 4 | `1713325` | `22511a7` added the `front_matter()` helper, and a later commit (2026-12-26) made it the named subject of its test; reason: the branch review and the pull request review. |
 | 6 | `0c34833` | the Status lines and the parent spec date the skill 2026-12-25, not 2026-12-24, and step 14's check ran through the test lock; reason: the skill was finished after midnight, and the machine's test lock requires its wrapper. |
 
 ## Resume State
@@ -1394,4 +1396,4 @@ Then `git log --oneline -1` shows the commit.
 - Commit SHA: 0c34833
 - Checkboxes: 45/45 ticked
 - Next task: none (plan complete)
-- Known-failing tests / caveats: The skill and its test record are in the ~/.claude repository (5f9cc58, 7cd3ebf), not in this one. The trial on a real song stopped at the missing license number (SONGSHEETS_CCLI_LICENSE is not set in the desktop app), so no chart has been built from a real song with the skill yet. The full-suite baseline had one failure under load, test_docx_io's linear-time test, which passed when run alone.
+- Known-failing tests / caveats: The skill and its test record are in the ~/.claude repository (5f9cc58, 7cd3ebf), not in this one. The trial on a real song first stopped at the missing license number (SONGSHEETS_CCLI_LICENSE). Once the variable was set, the trial built a keyed chart of a two-key song into a scratch folder, and `sheets check --pages` found no rule breaks (design section 10). The full-suite baseline had one failure under load, test_docx_io's linear-time test, which passed when run alone.

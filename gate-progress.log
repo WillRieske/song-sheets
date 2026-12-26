@@ -142,6 +142,12 @@ c966d81 task 13 (first service corrections plan): 718 passed in 8 files
 ede4780 task 12 (first service corrections plan): 16 passed in 2 files
 fix wave after the branch review (first service corrections plan): full suite passed
 held and first chord rules (the user, 2026-12-22): full suite 6009 passed, fitness 190, local 65
+f76be1b Task 1: 21 passed (tests/unit/test_skill_text.py)
+455ecd9 (~/.claude) Task 2: eight baseline scenarios recorded; no tests in this task
+5f9cc58 (~/.claude) Task 3: skill written; 8 scenarios pass with it, 5 re-runs; reader reports no faults
+1713325 Task 4: 3 passed (tests/integration/test_song_chart_skill.py, local); fitness 191 passed
+7cd3ebf (~/.claude) Task 5: real-song trial stopped for the license number; no tests in this task
+0c34833 Task 6: 6 passed (test_hymnal_precedence_documented, test_no_home_paths)
 468c178 tasks 1-8 (mutation survivors plan): 7 whole-module runs passed; 184 mutants, 183 zapped, 1 pardoned
 275bd0a tasks 9-13 (mutation survivors plan): 5 whole-module runs passed; 387 mutants, 371 zapped, 16 pardoned
 b37ec80 task 14 and the readings run (mutation survivors plan): 2 whole-module runs passed; 104 mutants, 102 zapped, 2 pardoned

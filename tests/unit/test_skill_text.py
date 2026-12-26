@@ -16,7 +16,7 @@ from tests.skill_text import Use, faults, options_of, uses
 def add_lorem(parser: argparse.ArgumentParser) -> None:
     """Give the made-up `lorem` command a word, ``--key``, and one of ``--dolor`` or ``--amet``."""
     parser.add_argument("word")
-    parser.add_argument("--key")
+    parser.add_argument("--key", help="was --sit once")
     either = parser.add_mutually_exclusive_group()
     either.add_argument("--dolor", action="store_true")
     either.add_argument("--amet", action="store_true")
@@ -73,13 +73,52 @@ class TestUses:
             pytest.param("Run `uv run sheets lorem Dolor\n--key E` first.", id="wrapped-option"),
             pytest.param("Run `uv run sheets\nlorem Dolor --key E` first.", id="wrapped-command"),
             pytest.param(
-                "1. Run this:\n\n   ```bash\n   sheets lorem Dolor --key E\n   ```\n",
+                "1. Run this:\n\n   ```bash\n   sheets lorem Dolor --key E\n   ```\n"
+                "\nThen sheets ipsum --pages in prose.\n",
                 id="indented-fence",
             ),
             pytest.param("~~~\nuv run sheets lorem Dolor --key E\n~~~\n", id="tilde-fence"),
             pytest.param(
                 "```\nsheets lorem Dolor --key E\n`````\n\nThen sheets ipsum --pages in prose.\n",
                 id="longer-closing-fence",
+            ),
+            pytest.param(
+                "```\nsheets lorem Dolor --key E\n``` \n\nThen sheets ipsum --pages in prose.\n",
+                id="blank-after-closing-fence",
+            ),
+            pytest.param(
+                "````\n```\nsheets lorem Dolor --key E\n```\n````\n", id="fence-in-longer-fence"
+            ),
+            pytest.param(
+                "~~~~\n~~~\nsheets lorem Dolor --key E\n~~~\n~~~~\n", id="tildes-in-longer-tildes"
+            ),
+            pytest.param(
+                "~~~\n```\nsheets lorem Dolor --key E\n```\n~~~\n", id="backticks-in-tildes"
+            ),
+            pytest.param(
+                "```\necho ```\nsheets lorem Dolor --key E\n```\n", id="fence-after-other-text"
+            ),
+            pytest.param(
+                "```\n```bash\nsheets lorem Dolor --key E\n```\n", id="fence-before-other-text"
+            ),
+            pytest.param(
+                "- ```bash\n  sheets lorem Dolor --key E\n  ```\n"
+                "\nThen sheets ipsum --pages in prose.\n",
+                id="fence-on-a-list-marker-line",
+            ),
+            pytest.param(
+                "> ```\n> sheets lorem Dolor --key E\n> ````\n"
+                "\nThen sheets ipsum --pages in prose.\n",
+                id="quoted-fence",
+            ),
+            pytest.param(
+                "```ls``` lists.\n\nRun `sheets lorem Dolor --key E`.\n"
+                "\nThen sheets ipsum --pages in prose.\n",
+                id="one-line-span-of-three-backticks",
+            ),
+            pytest.param(
+                "~~Old.~~\n\nThen sheets ipsum --pages.\n\nRun `sheets lorem Dolor --key E`.\n",
+                id="struck-through-line",
             ),
         ],
     )
@@ -104,6 +143,15 @@ class TestUses:
             pytest.param("cd Dolor && sheets lorem Dolor --key E", id="double-ampersand"),
             pytest.param("echo y | sheets lorem Dolor --key E", id="pipe"),
             pytest.param("LOREM='x y' AMET=z sheets lorem Dolor --key E", id="bash-variables"),
+            pytest.param("$(sheets lorem Dolor --key E)", id="dollar-parentheses"),
+            pytest.param("(sheets lorem Dolor --key E)", id="parentheses"),
+            pytest.param("if ($x) { sheets lorem Dolor --key E }", id="braces"),
+            pytest.param("$r = sheets lorem Dolor --key E", id="assignment"),
+            pytest.param("$ sheets lorem Dolor --key E", id="bash-prompt"),
+            pytest.param("PS C:\\> sheets lorem Dolor --key E", id="powershell-prompt"),
+            pytest.param("for f in *; do sheets lorem Dolor --key E; done", id="loop"),
+            pytest.param("<NAME>='x' sheets lorem Dolor --key E", id="placeholder-variable"),
+            pytest.param(".venv/Scripts/sheets lorem Dolor --key E", id="path"),
             pytest.param("uv run -q sheets lorem Dolor --key E", id="uv-flag"),
             pytest.param(
                 'uv run --project "a b" -q sheets lorem Dolor --key E', id="uv-flag-value"
@@ -130,6 +178,7 @@ class TestUses:
         ("code", "expected"),
         [
             pytest.param("sheets lorem2 Dolor", Use("lorem2", ()), id="command-digit"),
+            pytest.param("sheets lorem-x Dolor", Use("lorem-x", ()), id="command-hyphen"),
             pytest.param("sheets lorem_x Dolor", Use("lorem_x", ()), id="command-underscore"),
             pytest.param("sheets lorem --key2 E", Use("lorem", ("--key2",)), id="option-digit"),
             pytest.param(
@@ -285,13 +334,16 @@ class TestUses:
         # Assert
         assert found == [Use("lorem", ("--key",)), Use("ipsum", ("--pages",))]
 
-    def test_does_not_join_backticks_of_two_paragraphs_into_a_span(self) -> None:
+    @pytest.mark.parametrize(
+        "gap", [pytest.param("\n\n", id="empty-line"), pytest.param("\n  \n", id="line-of-spaces")]
+    )
+    def test_does_not_join_backticks_of_two_paragraphs_into_a_span(self, gap: str) -> None:
         """When a stray backtick is in each of two paragraphs, uses should read no span.
 
         Function under test: :func:`tests.skill_text.uses`
         """
         # Arrange
-        text = "A stray ` here.\n\nsheets lorem --key E and another ` there."
+        text = f"A stray ` here.{gap}sheets lorem --key E and another ` there."
 
         # Act
         found = uses(text)
@@ -440,6 +492,34 @@ class TestFaults:
 
         # Assert
         assert lines == ["--sit: no sheets command has this option"]
+
+    def test_reports_every_fault_in_order(self) -> None:
+        """When several uses are wrong, faults should report all of them, in the order found.
+
+        Function under test: :func:`tests.skill_text.faults`
+        """
+        # Arrange
+        found = [
+            Use("lorem", ("--sit", "--elit")),
+            Use(None, ("--sit", "--elit")),
+            Use("dolor", ()),
+            Use(None, ("--elit",)),
+            Use("ipsum", ("--sit",)),
+        ]
+
+        # Act
+        lines = faults(found, COMMANDS)
+
+        # Assert
+        assert lines == [
+            "sheets lorem --sit: the command has no such option",
+            "sheets lorem --elit: the command has no such option",
+            "--sit: no sheets command has this option",
+            "--elit: no sheets command has this option",
+            "sheets dolor: no such command",
+            "--elit: no sheets command has this option",
+            "sheets ipsum --sit: the command has no such option",
+        ]
 
     def test_accepts_help_on_any_command_and_alone(self) -> None:
         """When `--help` is written with a command or alone, faults should pass it.

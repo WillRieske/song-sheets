@@ -587,7 +587,7 @@ git commit -m "test: read a skill's text for the sheets commands it names"
 
 Then `git log --oneline -1` shows the commit.
 
-> **As built (`f76be1b`):** diverged — `22511a7` rewrote the fence and span patterns, made `options_of` public and added tests; a later commit (2026-12-26) made the reader find a command after other shell words, read names whole, and merged tests that differ only by values; reason: the branch review and the pull request review found forms the reader missed (design section 10).
+> **As built (`f76be1b`):** diverged — `22511a7` rewrote the fence and span patterns, made `options_of` public and added tests; `0560e37` and the commit after it made the reader find a command after any shell words and a fence on a list or quote marker line, read names whole, and merged tests that differ only by values; reason: the branch review and the pull request's two reviews found forms the reader and its tests missed (design section 10).
 
 ---
 
@@ -1086,7 +1086,7 @@ git commit -m "test: fail when the song-chart skill names a command sheets lacks
 
 Then `git log --oneline -1` shows the commit.
 
-> **As built (`1713325`):** diverged — `22511a7` added the `front_matter()` helper, and a later commit (2026-12-26) made it the named subject of its test; reason: the branch review and the pull request review.
+> **As built (`1713325`):** diverged — the front matter test reports a skill with no front matter with its own message; reason: the branch review.
 
 ---
 
@@ -1384,10 +1384,10 @@ Then `git log --oneline -1` shows the commit.
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `f76be1b` | `22511a7` rewrote the fence and span patterns, made `options_of` public and added tests; a later commit (2026-12-26) made the reader find a command after other shell words, read names whole, and merged tests that differ only by values; reason: the branch review and the pull request review found forms the reader missed (design section 10). |
+| 1 | `f76be1b` | `22511a7` rewrote the fence and span patterns, made `options_of` public and added tests; `0560e37` and the commit after it made the reader find a command after any shell words and a fence on a list or quote marker line, read names whole, and merged tests that differ only by values; reason: the branch review and the pull request's two reviews found forms the reader and its tests missed (design section 10). |
 | 2 | `455ecd9` | step 3's proof was not run again at execution, and the listing command ran from a small helper script in the scratch folder; reason: the proof had run in full during planning on the same day (design section 4.4), and the helper holds the plan's command unchanged. The commit is in the `~/.claude` repository. |
 | 3 | `5f9cc58` | the skill as committed differs from the draft above: it answers the baseline failures, closes three loopholes found in the runs, and takes ten findings of a review the `~/.claude` commit hook required (a fresh `opus` reviewer that ran the skill's commands); scenarios 2, 3 and 4 were run a third time on the final text. All of it is in the test record's `results.md` and in the design's section 10; reason: the plan's step 2 and step 6, and the hook. The commit is in the `~/.claude` repository. |
-| 4 | `1713325` | `22511a7` added the `front_matter()` helper, and a later commit (2026-12-26) made it the named subject of its test; reason: the branch review and the pull request review. |
+| 4 | `1713325` | the front matter test reports a skill with no front matter with its own message; reason: the branch review. |
 | 6 | `0c34833` | the Status lines and the parent spec date the skill 2026-12-25, not 2026-12-24, and step 14's check ran through the test lock; reason: the skill was finished after midnight, and the machine's test lock requires its wrapper. |
 
 ## Resume State

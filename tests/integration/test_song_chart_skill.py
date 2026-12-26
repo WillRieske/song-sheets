@@ -30,28 +30,20 @@ def skill_text() -> str:
     return SKILL.read_text(encoding="utf-8")
 
 
-def front_matter() -> str:
-    """Return the installed skill's front matter, failing when the file has none."""
-    found = FRONT_MATTER.match(skill_text())
-    if found is None:
-        pytest.fail("the song-chart skill has no front matter")
-    return found.group(1)
-
-
 class TestInstalledSongChartSkill:
     """Tests of the installed skill file against :mod:`songsheets.cli`'s commands."""
 
     def test_front_matter_names_the_skill(self) -> None:
-        """When the skill file is read, front_matter should return a `song-chart` name line.
+        """When the skill file is read, skill_text should give front matter that names `song-chart`.
 
-        Function under test: :func:`front_matter`
+        Function under test: :func:`skill_text`
         """
         # Arrange & Act
-        name = NAME_LINE.search(front_matter())
+        front = FRONT_MATTER.match(skill_text())
 
         # Assert
-        assert name is not None
-        assert name.group(1) == "song-chart"
+        assert front is not None, "the song-chart skill has no front matter"
+        assert NAME_LINE.findall(front.group(1)) == ["song-chart"]
 
     def test_names_the_four_commands_it_is_built_on(self) -> None:
         """When the skill's code is read, uses should find build, import, check and meta.

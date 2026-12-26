@@ -15,7 +15,9 @@ in a file. A new CI job runs the driver with `--changed-since HEAD^1`.
 
 **Spec:** `2026-12-23-mutation-pr-check-design.md` (section numbers below are its sections).
 
-**Staleness:** written against main at `26d6776`. If the code has moved since, run
+**Staleness:** written against main at `26d6776`, and corrected on 2026-12-26 against main at
+`f276c70` (after pull requests 15 and 16). Merge main into this branch before Task 1: the line
+numbers and test files below are main's. If the code has moved since `f276c70`, run
 `/review-plan` on this file before executing it.
 Reviewed 2026-12-23 with /review-plan; fixes applied.
 
@@ -59,6 +61,7 @@ Reviewed 2026-12-23 with /review-plan; fixes applied.
 | `tests/mutation_helpers.py` | New: the fake `run_mutants` that both test files use |
 | `tests/unit/test_mutation_run.py` | Old chunk tests go; tests of the driver and the wrapper |
 | `tests/unit/test_mutation_changes.py` | New: tests of the changed-lines run |
+| `tests/unit/test_frozen_dataclasses.py` | Loads the driver by import, not by path |
 | `.github/workflows/ci.yml` | New `mutation` job |
 | `README.md` | *Mutation testing* |
 
@@ -648,6 +651,7 @@ replace the merge.
 **Files:**
 
 - Modify: `scripts/mutation_run.py`
+- Modify: `tests/unit/test_frozen_dataclasses.py` (`_pure_core_modules`, imports, constants)
 - Create: `tests/mutation_helpers.py`
 - Test: `tests/unit/test_mutation_run.py`
 
@@ -680,8 +684,23 @@ such a module fails to load (`'NoneType' object has no attribute '__dict__'`). I
 driver: ModuleType = importlib.import_module("mutation_run")
 ```
 
-`pythonpath` in `pyproject.toml` already holds `scripts`. Run the test file with the command of
-step 4: all still pass.
+`pythonpath` in `pyproject.toml` already holds `scripts`.
+
+`tests/unit/test_frozen_dataclasses.py` loads the driver by path too, while its tests are
+collected. If it is left as it is, step 5 breaks every test in it. The file is also on the test
+list of eight modules, so every changed-lines run with a mutant to try would end with code 2.
+Replace `_pure_core_modules` with the version below. Then delete `REPO_ROOT`, `DRIVER_PATH`,
+`import importlib.util` and `from pathlib import Path`, which nothing else there uses. Keep
+`import importlib`.
+
+```python
+def _pure_core_modules() -> tuple[str, ...]:
+    """Return the module names the mutation driver calls the pure core."""
+    driver = importlib.import_module("mutation_run")
+    return tuple(driver.PURE_CORE)
+```
+
+Run both test files with the command of step 4: all still pass.
 
 - [ ] **Step 2: Delete and change the old tests**
 
@@ -1159,10 +1178,10 @@ wrapper was done in Task 2. Four hits are left in the test file today: the modul
 Run:
 
 ```bash
-python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_mutation_run.py -q -n 4 --testmon-noselect
+python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_mutation_run.py tests/unit/test_frozen_dataclasses.py -q -n 4 --testmon-noselect
 ```
 
-Expected: the new tests fail on missing names.
+Expected: the new tests fail on missing names, and `test_frozen_dataclasses.py` passes.
 
 - [ ] **Step 5: The driver**
 
@@ -1194,7 +1213,7 @@ from typing import Any
 from pytest_gremlins.instrumentation.transformer import transform_source
 ```
 
-Replace lines 153 to 161 (the comment above `STATUS_RANK`, and the dict) with:
+Replace lines 167 to 175 (the comment above `STATUS_RANK`, and the dict) with:
 
 ```python
 #: pytest-gremlins' full status vocabulary (GremlinResultStatus in its reporting/results.py),
@@ -1535,7 +1554,7 @@ not a new record to commit.
 - [ ] **Step 8: Commit**
 
 ```bash
-git add scripts tests/mutation_helpers.py tests/unit/test_mutation_run.py
+git add scripts tests/mutation_helpers.py tests/unit/test_mutation_run.py tests/unit/test_frozen_dataclasses.py
 ```
 
 ```bash
@@ -2150,19 +2169,21 @@ Three runs, which took 2.5 to 6.5 minutes each on the development machine. Run e
 background, with a limit of 15 minutes (`timeout 900`), and wait for it. Edit the files in
 place, do not commit those edits, and undo each one with `git restore` afterward.
 
-**a. A change on a known survivor.** Add the comment `# touched` at the end of line 745 of
-`src/songsheets/chordpro.py`. That line holds `line < end`, whose mutant `<=` survived in the
-trial run. Then run:
+**a. A change on a known survivor.** No survivor is left on main, so bring one back: in
+`src/songsheets/chordpro.py`, delete the comment on line 747, which starts
+`# gremlin: pardon[equivalent] no header or hymnal line`. The line under it, now line 747, holds
+`line < end`. Add the comment `# touched` at its end. Without the pardon, its mutant `<=`
+survives and its mutant `>` is killed. Then run:
 
 ```bash
 python3 "$HOME/.claude/hooks/run_lock.py" -- timeout 900 uv run python scripts/mutation_run.py --changed-since HEAD
 ```
 
 Expected: `2 mutants: 1 zapped, 0 unscored, 1 survived, ...`, the line
-`SURVIVED src/songsheets/chordpro.py:745  line < end  ->  line <= end`, and exit code 3. If the
-run gives code 0, that mutant is now killed: pick another changed line whose mutant survived in
-the trial run, or one from the file `docs/mutation/songsheets.chords.json`. Then take the
-comment out with `git restore src/songsheets/chordpro.py`, and run the command once more.
+`SURVIVED src/songsheets/chordpro.py:747  line < end  ->  line <= end`, and exit code 3. If the
+run gives code 0, that mutant is now killed: do the same with another line that has an
+`equivalent` pardon (`git grep -n "gremlin: pardon" src`). Then undo both edits with
+`git restore src/songsheets/chordpro.py`, and run the command once more.
 Expected: `Nothing to check`, exit code 0.
 
 **b. A mutant that never finishes, and the report output.** The first run of the time-out path
@@ -2304,6 +2325,9 @@ changes only YAML and the README.
           exit $LASTEXITCODE
 ```
 
+The times in these comments were measured on GitHub with 44 pure-core test files. There are 30
+now, which take less time, so the limits still fit.
+
 - [ ] **Step 2: Check the exit code step**
 
 Step 2 checks the logic only: that 0, 1, 2 and 3 map to 0, 1, 2 and 0. The wrapper, and the
@@ -2415,13 +2439,15 @@ Check that the subject is the one above.
 4. In `~/.claude/development-methodology.md`, *Mutation testing* under *Python projects*: point
    the Windows advice to `@<file>` instead of chunks. That is a separate repository and commit.
 
-The 103 old survivors and blocking are separate work (spec, *Order of work*, 5 and 6).
+The old survivors are closed (pull requests 15 and 16). Blocking is separate work (spec,
+*Order of work*, 6).
 
 ## What the trial run showed
 
 Run on the development machine on 2026-12-23, with the code of an earlier draft of this plan.
 Rows marked (rerun) were run again on 2026-12-24 with the code of this plan. The other rows
-come from the earlier run.
+come from the earlier run. All of them ran before pull requests 15 and 16, with 44 pure-core test
+files. Line 745 of `chordpro.py` is now line 748 (main at `f276c70`), and its mutant is pardoned.
 
 | Run | Result | Time |
 |---|---|---|
@@ -2435,6 +2461,13 @@ come from the earlier run.
 | A test file that does not import | Stopped before the coverage run, code 2 | 26 s |
 | A test file that does not import (rerun) | pytest's summary named the file, the wrapper wrote its one line, no mutant was tried, an `::error::` line gave the reason, code 2 | 154 s |
 | All of `songsheets.chords`, without chunks | 108 mutants: 107 zapped, 1 pardoned; the record came out identical | about 5 minutes |
+
+Checked on 2026-12-26 on main at `f276c70`, in a scratch copy, without the rest of this plan:
+
+- With a dataclass in the driver, `test_frozen_dataclasses.py` fails while it is collected. With
+  the change in Task 3, step 1, its 34 tests pass, and so do ruff and mypy.
+- With all 30 test files, the mutant `line <= end` of Task 4, step 5a passes every test, and
+  `line > end` fails 9.
 
 The job itself first runs in the pull request (this plan's own, then the trial one).
 

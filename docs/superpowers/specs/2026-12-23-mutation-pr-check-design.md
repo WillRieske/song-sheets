@@ -4,6 +4,9 @@
 
 **Status:** plan written (`2026-12-23-mutation-pr-check.md`)
 
+**Updated:** 2026-12-26, against main at `f276c70`. Pull requests 15 and 16 closed the old
+survivors and changed the test lists. No decision changed.
+
 **Builds on:** `scripts/mutation_run.py` and `scripts/gremlins_full_pytest.py`, merged in pull
 request 8 (README, *Mutation testing*)
 
@@ -47,7 +50,20 @@ A typical small one should take 3 to 4.
 
 ## What was measured first
 
-All of this was measured on 2026-12-23, at commit `97e2e14`.
+All of this was measured on 2026-12-23, at commit `97e2e14`. The figures in this section are left
+as measured. These have changed since:
+
+| Figure | 2026-12-23 | 2026-12-26, main at `f276c70` |
+|---|---|---|
+| Pure-core modules | 17 | 18 (`compose.large_print` is new) |
+| Mutants in the pure core | 1,162 | 1,396 |
+| Survivors in the pure core | 103 | 0 |
+| Modules whose record has no survivors | 1 | 18 |
+| Pure-core test files | 44 (3,067 tests) | 30 (2,467 tests) |
+
+There are fewer test files because `chordpro` now runs on its own tests, without the 16
+`test_importers*.py` files. On the development machine, one after the other on 2026-12-26, the 30
+files took 34 seconds, and 41 seconds with those 16 added. GitHub's machines were not timed again.
 
 **How many mutants a pull request makes.** Counted from the changes that reached `main`:
 
@@ -61,7 +77,7 @@ All of this was measured on 2026-12-23, at commit `97e2e14`.
 | Pull request 2 (`sheets service`) | 12 | 187 | 733 |
 | Pull request 6 (first-service corrections) | 15 | 250 | 1,034 |
 
-The whole pure core has 1,162 mutants. Pull requests 1 and 5 changed no pure-core module.
+The whole pure core had 1,162 mutants. Pull requests 1 and 5 changed no pure-core module.
 
 **Whether test names in a file work.** A prototype on the development machine kept only the
 mutants on chosen lines and passed the test names in a file:
@@ -106,7 +122,8 @@ mutants in today's code:
 | `return False` changed to `return None`, all in one function | 5 | 5 |
 | Others, to look at one by one | 68 | 16 |
 
-The middle two kinds rarely matter. The first can be closed by one test over every dataclass.
+The middle two kinds rarely matter. One test over every dataclass closed the first kind
+(`tests/unit/test_frozen_dataclasses.py`), and pull request 15 closed the rest.
 
 ## 1. Choosing the mutants: `--changed-since`
 
@@ -291,8 +308,8 @@ The owner approved all six on 2026-12-23.
 
 Go from warning to blocking when all of these are true:
 
-- The survivors already on `main` are killed or pardoned. There are 103 today. Until then, a
-  pull request that touches an old line is warned about a gap it did not make.
+- The survivors already on `main` are killed or pardoned. This is met since pull request 16: every
+  pure-core module has a record with no survivors.
 - It has run on five pull requests that changed the pure core.
 - None of those runs failed for a reason unrelated to the pull request.
 - Every survivor in them led to a new test or to a pardon with a real reason. If more pardons
@@ -301,7 +318,8 @@ Go from warning to blocking when all of these are true:
 Two things keep option C from turning into option B:
 
 - The job's summary page says how many pure-core modules have a committed record with no
-  survivors. It is 1 of 17 today. At 17, the page says that the first condition is met.
+  survivors. It is 18 of 18 today, so the page says from the first run that the first condition
+  is met. The other three conditions still decide.
 - A job that warns still shows green. The README therefore says to read the job's summary
   before merging.
 
@@ -315,7 +333,7 @@ that requires the job. `main` has no protection today, so a failed job alone sto
 | **A. A run that cannot be trusted, as today (chosen)** | Nothing new to build. An honest pull request fails if one mutant loops, and a pardon clears it. |
 | B. Killed, if the time limit is generous | It needs a computed limit, a second run after a stall, and a separate list. |
 
-None of the 1,162 mutants has ever run out of time, so option B is not worth building yet. The
+None of the 1,396 mutants has ever run out of time, so option B is not worth building yet. The
 job sets `GREMLINS_MUTANT_TIMEOUT_SECONDS` to 120, over four times the control run there. The
 default stays at 300 for the development machine.
 
@@ -330,18 +348,22 @@ look at option B again.
 | A. Each module's own list | The fastest, but the trial had 2 false alarms in 260 mutants, and the lists are kept by hand. |
 | **B. Every pure-core test file, in one run (chosen)** | No false alarm from another pure-core module's tests. It costs about 5 minutes more on the largest pull request. |
 
-Thirteen test files of the commands (`tests/unit/test_command_*.py`) also import pure-core
+Fourteen test files of the commands (`tests/unit/test_command_*.py`) also import pure-core
 modules, directly or through the command modules they test, and are on no module's list. The
-fourteenth, `test_command_drawings.py`, reaches none. None of the thirteen starts a real
+fifteenth, `test_command_drawings.py`, reaches none. None of the fourteen starts a real
 external program or carries the `local` marker, so all could run in CI.
 
-They are left out on purpose, because they cost too much. Measured serially, with no mutants, on
-the development machine on 2026-12-23, the 44 files (3,067 tests) took 15.7 to 31.5 seconds in
-four runs. The 44 plus the thirteen (3,821 tests) took 36.5 to 56.2 seconds in three runs. The
-middle times were 21.8 and 44.9 seconds: about twice as long, for 25% more tests. The times
-varied a lot from run to run, and were not measured on GitHub's machines.
+They are left out on purpose, because they cost too much. Measured serially, with no mutants,
+on the development machine on 2026-12-23, the 44 files of that day (3,067 tests) took 15.7 to
+31.5 seconds in four runs. The 44 plus the thirteen command files of that day (3,821 tests)
+took 36.5 to 56.2 seconds in three runs. The middle times were 21.8 and 44.9 seconds: about
+twice as long, for 25% more tests. The times varied a lot from run to run, and were not
+measured on GitHub's machines.
 
-If one of the thirteen would kill a survivor, that is still a false alarm. Write a direct test.
+The 16 `test_importers*.py` files are on no list either, since pull request 15. The importers are
+not in the pure core, so a mutant that only their tests kill shows as a survivor.
+
+If one of these files would kill a survivor, that is still a false alarm. Write a direct test.
 Adding the file to a module's list also works, but then every later pull request runs it.
 
 ## What it will not catch
@@ -349,13 +371,12 @@ Adding the file to a module's list also works, but then every later pull request
 - **Weaker or deleted tests.** If a pull request changes only tests, no line of code changed.
   Run the module by hand after a large change to its tests.
 - **Deleted code.** A deleted line leaves nothing to mutate.
-- **Old gaps.** The 103 survivors on `main` show up only when someone changes those lines.
-  Closing them is separate work, and blocking waits for it (decision 4).
 - **Mistakes pytest-gremlins cannot make.** It does not delete statements or change text.
 - **Modules outside the pure core,** such as `importers` and `check`.
 
 A pull request with much untested code can run out of time instead: each mutant that no test
-reaches costs about 26 seconds, so about 60 of them fill the 30 minutes. The job then fails.
+reaches costs about 26 seconds (measured with 44 test files), so about 60 of them fill the 30
+minutes. The job then fails.
 
 ## Testing
 
@@ -398,6 +419,6 @@ Runs on real code:
 2. The new exit codes. Today a survivor and a crash both give 1.
 3. The driver's own list, the one filter and `--changed-since`, usable by hand at once.
 4. The CI job, warning only, and the README.
-5. Separately, at any time: a test or a pardon for each of the 103 old survivors, and a
-   committed record for every pure-core module.
+5. Done, in pull requests 15 and 16: a test or a pardon for each old survivor, and a committed
+   record for every pure-core module.
 6. Later, as its own decision: blocking.

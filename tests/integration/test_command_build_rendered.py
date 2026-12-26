@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -43,6 +43,10 @@ printed in (``TestOwnSyllableInOnlyOffice``). LibreOffice draws each chord-line 
 millipoints narrower than the font's advance, so a chord after many spaces drifts left: measured
 2026-12-26, the sample charts' worst chord is 0.97 pt off in LibreOffice and 0.70 pt off in
 OnlyOffice (parent spec 12.4, samples row)."""
+
+LIBREOFFICE_OVER_ALLOWANCE: dict[str, int] = {"keyed": 10, "numbers": 2}
+"""How many chords of each sample chart LibreOffice draws more than ``ALLOWANCE`` off, measured
+2026-12-26. A cap, with no chord named: more than this many is a new miss."""
 
 SAMPLE_COMPARED = 91
 """The chords over words in each chart of the sample source."""
@@ -125,14 +129,25 @@ def shared() -> Iterator[LibreOfficeProfile]:
         yield found
 
 
+def in_libreoffice(profile: LibreOfficeProfile) -> Callable[[Path, Path], Path]:
+    """Return a function that draws a Word file as a PDF with LibreOffice and ``profile``."""
+    return lambda path, out_dir: convert(path, out_dir, "pdf", profile=profile)
+
+
 def draw_document(
-    document: Document, folder: Path, profile: LibreOfficeProfile
+    document: Document, folder: Path, to_pdf: Callable[[Path, Path], Path]
 ) -> tuple[Document, tuple[Page, ...]]:
-    """Write ``document``, read it back as a file is read, and draw it."""
+    """Write ``document``, read it back as a file is read, and draw it.
+
+    ``to_pdf`` takes the Word file and an empty folder and returns the PDF it wrote there:
+    ``in_libreoffice(profile)`` or ``onlyoffice_to_pdf``.
+    """
     data = to_bytes(document)
     path = folder / "built.docx"
     path.write_bytes(data)
-    pages = characters(convert(path, folder, "pdf", profile=profile))
+    out_dir = folder / "drawn"
+    out_dir.mkdir()
+    pages = characters(to_pdf(path, out_dir))
     return from_bytes(data, "built.docx", tab_text=" "), pages
 
 
@@ -146,10 +161,8 @@ def own_syllable_misses(
     document: Document,
     pages: tuple[Page, ...],
     names: list[str] | None = None,
-    *,
-    allowance: int = ALLOWANCE,
 ) -> tuple[list[tuple[str, str, int, int]], int]:
-    """Return each chord drawn more than ``allowance`` from its own syllable, and the count.
+    """Return each chord drawn more than ``ALLOWANCE`` from its own syllable, and the count.
 
     The first result is a list of ``(row place, chord, chord's place on the line from 0,
     offset)``, the offset in millipoints; the second is how many chords were compared, so a
@@ -188,7 +201,7 @@ def own_syllable_misses(
         ]
         if not wanted:
             continue
-        first, last = row.letters[0] - allowance, row.letters[-1] + allowance
+        first, last = row.letters[0] - ALLOWANCE, row.letters[-1] + ALLOWANCE
         marks = [
             mark
             for mark in row.marks
@@ -204,7 +217,7 @@ def own_syllable_misses(
             names.extend(mark.name for mark in marks)
         for number, ((name, letter), mark) in enumerate(zip(wanted, marks, strict=True)):
             off = mark.left - row.letters[letter]
-            if abs(off) > allowance:
+            if abs(off) > ALLOWANCE:
                 misses.append((row.place, name, number, off))
     return misses, compared
 
@@ -216,7 +229,7 @@ def sample_chart(song: Song, chart: str) -> compose.Built:
     says to assert none, so no chord is left out of the comparison.
     """
     built = compose.keyed_chart(song, ("G",)) if chart == "keyed" else compose.numbers_chart(song)
-    assert built.notes == ()
+    assert built.notes == (), "a build note means a crowded chord left out of the comparison"
     return built
 
 
@@ -234,7 +247,8 @@ class TestOwnSyllable:
     ) -> None:
         """When the sample source is built and drawn, each chord should sit on its syllable.
 
-        Within ``LIBREOFFICE_BOUND``: LibreOffice draws a space narrower than the font does.
+        Within ``LIBREOFFICE_BOUND``, and no more chords than ``LIBREOFFICE_OVER_ALLOWANCE``
+        past 0.8 pt: LibreOffice draws a space narrower than the font does.
 
         Function under test: :func:`songsheets.compose.keyed_chart`
 
@@ -245,11 +259,12 @@ class TestOwnSyllable:
         built = sample_chart(song, chart)
 
         # Act
-        document, pages = draw_document(built.document, tmp_path, shared)
-        misses, compared = own_syllable_misses(song, document, pages, allowance=LIBREOFFICE_BOUND)
+        document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
+        misses, compared = own_syllable_misses(song, document, pages)
 
         # Assert
-        assert misses == []
+        assert [miss for miss in misses if abs(miss[3]) > LIBREOFFICE_BOUND] == []
+        assert len(misses) <= LIBREOFFICE_OVER_ALLOWANCE[chart], misses
         assert compared == SAMPLE_COMPARED
 
     def test_the_key_change_chart(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
@@ -265,7 +280,7 @@ class TestOwnSyllable:
         assert built.notes == ()
 
         # Act
-        document, pages = draw_document(built.document, tmp_path, shared)
+        document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
 
         # Assert
         assert len(pages) == 1
@@ -292,15 +307,10 @@ class TestOwnSyllableInOnlyOffice:
         """
         # Arrange
         song = chordpro.read_file(SOURCE)
-        data = to_bytes(sample_chart(song, chart).document)
-        path = tmp_path / "built.docx"
-        path.write_bytes(data)
-        out_dir = tmp_path / "out"
-        out_dir.mkdir()
+        built = sample_chart(song, chart)
 
         # Act
-        pages = characters(onlyoffice_to_pdf(path, out_dir))
-        document = from_bytes(data, "built.docx", tab_text=" ")
+        document, pages = draw_document(built.document, tmp_path, onlyoffice_to_pdf)
         misses, compared = own_syllable_misses(song, document, pages)
 
         # Assert
@@ -394,7 +404,7 @@ class TestArrangedCharts:
         names: list[str] = []
 
         # Act
-        document, pages = draw_document(read_docx(chart), tmp_path, shared)
+        document, pages = draw_document(read_docx(chart), tmp_path, in_libreoffice(shared))
         misses, compared = own_syllable_misses(song, document, pages, names)
 
         # Assert
@@ -426,7 +436,7 @@ class TestArrangedCharts:
         names: list[str] = []
 
         # Act
-        document, pages = draw_document(read_docx(chart), tmp_path, shared)
+        document, pages = draw_document(read_docx(chart), tmp_path, in_libreoffice(shared))
         misses, compared = own_syllable_misses(song, document, pages, names)
 
         # Assert

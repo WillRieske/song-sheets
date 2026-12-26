@@ -444,7 +444,9 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
         return whole
     name = first_words(_text(lyric))
     if _width(runs) <= _WIDEST:
-        edge = _width(runs) + run_width(Run(" ", _BODY, bold=True))
+        # gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
+        space = run_width(Run(" ", _BODY, bold=True))
+        edge = _width(runs) + space
         over = [mark for mark in marks if mark.at <= edge]
         past = [mark for mark in marks if mark.at > edge]
         if past and past[0].runs[0].text == "|":  # a bar stays with the chords it closes
@@ -645,12 +647,15 @@ class _Placer:
     def _is_at(self, spot: Spot, line: Line, *, is_title: bool) -> bool:
         """Whether ``line``, in the song now being read, is the one ``spot`` names."""
         if _song_name(spot.song) != self._song:
+            # gremlin: pardon[equivalent] both callers only ask yes or no, so None is False
             return False
         if spot.line is None:
             return is_title
         first = _first_run(line)
         if is_chord_line(line) or (first is not None and not first.bold and first.size == _BODY):
-            return False  # chords or words
+            # Chords or words.
+            # gremlin: pardon[equivalent] both callers only ask yes or no, so None is False
+            return False
         text = _text(line)
         return text.startswith(spot.line) and not text[len(spot.line) :][:1].isalnum()
 

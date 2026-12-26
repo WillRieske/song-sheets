@@ -310,8 +310,7 @@ limit. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`)
 fixtures and parametrized tests really run, and it checks itself on a small known project
 first.
 
-Every pure-core module but `songsheets.compose.large_print`, which has no record yet, has
-a record with no survivors. To keep it that way without a long
+Every pure-core module has a record with no survivors. To keep it that way without a long
 run for each new test, check the test by hand first: make the mutant's change in the source,
 see the new test fail, and undo the change. Then run the module once, at the end.
 `tests/unit/test_frozen_dataclasses.py` is the one test of every `@dataclass(frozen=True)` in

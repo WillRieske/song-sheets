@@ -13,7 +13,7 @@ writes its record.
 
 **Tech Stack:** Python 3.12, uv, pytest, pytest-gremlins through `scripts/mutation_run.py`.
 
-**Spec:** `docs/superpowers/specs/2026-12-23-mutation-survivors-design.md`
+**Spec:** `docs/superpowers/specs/Done/2026-12-23-mutation-survivors-design.md`
 
 > **This plan may be stale.** It was written against `main` at `26d6776`. Before executing,
 > run `/review-plan` on it if `src/songsheets/` has changed since.

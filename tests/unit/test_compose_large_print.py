@@ -641,17 +641,18 @@ class TestLargePrintCopy:
         starts = [text_of(paragraph.lines[0]) for paragraph in result.document.paragraphs]
         assert starts == ["Lorem Ipsum", "", "Lorem Ipsum"]
 
-    def test_a_break_never_parts_chords_from_words(self) -> None:
-        """When a break names a line of words, large_print_copy should refuse it (3A 9d).
+    @pytest.mark.parametrize("named", ["Lorem ipsum", "G"], ids=["words", "chords"])
+    def test_a_break_never_parts_chords_from_words(self, named: str) -> None:
+        """When a break names a line of words or chords, large_print_copy should refuse it (3A 9d).
 
         Function under test: :func:`songsheets.compose.large_print.large_print_copy`
         """
         # Arrange
         body = (label("Verse 1"), chord_line("G"), lyric("Lorem ipsum"))
-        layout = Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum", "Lorem ipsum")),))
+        layout = Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum", named)),))
 
         # Act / Assert
-        with pytest.raises(LayoutError, match="no place for the column break at Lorem ipsum"):
+        with pytest.raises(LayoutError, match=f"no place for the column break at {named}"):
             large_print_copy(file_of(song(*body)), layout)
 
     def test_a_mark_passes_over_words_to_its_label(self) -> None:
@@ -1250,6 +1251,35 @@ class TestLargePrintCopy:
         assert not any("moved under" in text for text in notes)
         assert len(lines) == 5
 
+    def test_a_cue_that_starts_past_the_words_is_not_moved_under(self) -> None:
+        """When only a cue starts past the words, large_print_copy should cut the words instead.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = cued_chords("G" + " " * 43, "repeat to Chorus")
+
+        # Act
+        lines, _ = built(label("Verse 1"), chord, lyric("Lorem ipsum dolor sit amet"))
+
+        # Assert
+        stripped = [line.strip() for line in lines[1:]]
+        assert stripped == ["G", "Lorem ipsum", "repeat to Chorus", "Dolor sit amet"]
+
+    def test_chords_that_all_start_past_the_words(self) -> None:
+        """When no chord is over the words, large_print_copy should cut them, with no blank line.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = chord_line(" " * 30 + "G#m7 | F#m7 | C#m7 | B")
+
+        # Act
+        lines, _ = built(label("Verse 1"), chord, lyric("Lorem ipsum"))
+
+        # Assert
+        assert [line.strip() for line in lines[1:]] == ["Lorem", "G#m7 | F#m7 | C#m7 | B", "Ipsum"]
+
     def test_a_repeat_cue_at_the_end_of_a_song(self) -> None:
         """When a repeat cue's chords end the file, large_print_copy should join the two.
 
@@ -1353,6 +1383,38 @@ class TestLargePrintCopy:
         # Assert
         assert lines[2:] == [first, "Ut incididunt tempor adipiscing"]
 
+    def test_a_short_half_just_under_the_least_share(self) -> None:
+        """When punctuation leaves under 35% of a line, large_print_copy should cut elsewhere.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        words = "Sed adipiscing, sit lorem consectetur tempor"
+        share = run_width(Run("Sed adipiscing,", LARGE)) / run_width(Run(words, LARGE))
+        assert 0.34 < share < 0.35
+
+        # Act
+        lines, _ = built(label("Verse 1"), lyric(words))
+
+        # Assert
+        assert lines[1:] == ["Sed adipiscing, sit lorem", "Consectetur tempor"]
+
+    def test_a_line_in_the_last_point_of_the_column_is_cut(self) -> None:
+        """When a line leaves less than 1 pt of the column free, large_print_copy should cut it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        words = "Magna elit adipiscing aliqua adipiscing amet"
+        free = PACKET_LARGE_PRINT.column_width - run_width(Run(words, LARGE))
+        assert 0 < free < 1_000
+
+        # Act
+        lines, _ = built(label("Verse 1"), lyric(words))
+
+        # Assert
+        assert lines[1:] == ["Magna elit adipiscing", "Aliqua adipiscing amet"]
+
     def test_a_chord_one_space_past_the_words_stays_above(self) -> None:
         """When a chord is exactly one space past the words, large_print_copy should keep it there.
 
@@ -1371,6 +1433,24 @@ class TestLargePrintCopy:
         # Assert
         assert [line.split() for line in lines[1:3]] == [["Am", "C"], words.split()]
         assert lines[3:] == [under]
+
+    def test_a_chord_two_spaces_past_the_words_moves_under(self) -> None:
+        """When a chord is two spaces past the words, large_print_copy should move it under them.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        words = "Ipsum do ut ad"
+        before = "Am" + " " * 20
+        place = round(run_width(Run(before, BODY, bold=True)) * LARGE / BODY)
+        assert place == run_width(Run(f"{words}  ", LARGE))
+        under = "C  G#m7 | F#m7 | C#m7 | B | E"
+
+        # Act
+        lines, _ = built(label("Verse 1"), chord_line(f"{before}{under}"), lyric(words))
+
+        # Assert
+        assert lines[1:] == ["Am", words, under]
 
     @pytest.mark.parametrize(
         ("spaces", "is_after"),
@@ -1402,6 +1482,39 @@ class TestLargePrintCopy:
         second = "Tempor incididunt ut labore"
         assert [text_of(line).strip() for line in lines] == ["G", FIRST, "C", second]
         assert abs(dict(chord_starts(lines[2]))["C"] - max(0, after_cut)) <= ALLOWANCE
+
+    @pytest.mark.parametrize(
+        ("spaces", "is_near"),
+        [(41, True), (42, False)],
+        ids=["1.5 pt before the cut", "2.4 pt after the cut"],
+    )
+    def test_only_a_chord_within_2_pt_of_a_cut_belongs_to_it(
+        self, spaces: int, is_near: bool
+    ) -> None:
+        """When a chord is within 2 pt of a cut, large_print_copy should start a half with it.
+
+        A chord farther past the cut stays over its own letter, which the wider capital moves.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        first, second = "Elit dolor eiusmod sit dolor,", "tempor labore ipsum adipiscing"
+        place = round(run_width(Run("G" + " " * spaces, BODY, bold=True)) * LARGE / BODY)
+        after_cut = place - run_width(Run(f"{first} ", LARGE))
+        assert 1_000 < abs(after_cut) < 3_000
+        assert (abs(after_cut) <= 2_000) == is_near
+        grown = run_width(Run("T", LARGE)) - run_width(Run("t", LARGE))
+        chord = chord_line("G" + " " * spaces + "C")
+        packet = file_of(song(label("Verse 1"), chord, lyric(f"{first} {second}")))
+
+        # Act
+        lines = large_print_copy(packet, Layout()).document.paragraphs[0].lines[5:9]
+
+        # Assert
+        capital = "Tempor labore ipsum adipiscing"
+        assert [text_of(line).strip() for line in lines] == ["G", first, "C", capital]
+        expected = 0 if is_near else after_cut + grown
+        assert abs(dict(chord_starts(lines[2]))["C"] - expected) <= ALLOWANCE
 
     # ---------- where a cut may go, and what a cut keeps ----------
 

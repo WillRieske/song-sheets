@@ -302,6 +302,8 @@ class TestRunService:
         assert code == 1
         assert (description.parent / CHORDS).read_bytes() == edited
         assert any("edited by hand" in line and "--discard-edits" in line for line in said)
+        advice = "Carry the edits into the service description or the songs, then rerun with"
+        assert any(advice in line for line in said)
 
     def test_a_hand_edit_stops_the_other_files_too(self, tmp_path: Path) -> None:
         """When one file is hand-edited, run_service should write nothing else, shortcuts included.
@@ -1179,6 +1181,31 @@ class TestJudge:
         assert judged.state is State.STALE
         assert judged.compared
         assert judged.differences
+
+    def test_what_the_comparison_cannot_see_is_named(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a file that differs holds a page header, judge should name it first.
+
+        Function under test: :func:`songsheets.commands.service.judge`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        run(description, tmp_path)
+        change_the_inputs(description)
+        planned = plan_service(description, tmp_path / "Songs").files[0]
+        monkeypatch.setattr(
+            service_module,
+            "from_bytes",
+            lambda data, name: replace(from_bytes(data, name), left_behind={"headers": 1}),
+        )
+
+        # Act
+        judged = judge(planned)
+
+        # Assert
+        assert "(1 headers), which a replace would lose" in judged.differences[0]
+        assert len(judged.differences) > 1
 
     def test_a_stale_read_only_file_says_why_a_replace_would_be_refused(
         self, tmp_path: Path

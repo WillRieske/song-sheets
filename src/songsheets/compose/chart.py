@@ -184,6 +184,7 @@ def _cue_keys(targets: tuple[str | None, ...], minor: tuple[bool, ...]) -> tuple
     flags = minor if len(minor) == len(targets) else (minor[0],) * len(targets)
     return tuple(
         relative_minor(target) if flag and target is not None else target
+        # gremlin: pardon[equivalent] flags is built with one entry per target above
         for target, flag in zip(targets, flags, strict=True)
     )
 
@@ -348,6 +349,9 @@ def _body(
                 if item.kind is LineKind.LYRIC and item.lyric.strip(" |") and not words_noted:
                     notes.append(WORDS_BEFORE_LABEL)
                     words_noted = True
+            # A lyric line always holds a word: a line of only chords, bars or spaces is read as
+            # chords-only (chordpro.py _content_line), and every other kind has an empty lyric.
+            # gremlin: pardon[equivalent] a lyric line holds a word; other kinds have no lyric
             elif item.kind is LineKind.LYRIC and item.lyric.strip(" |"):
                 between = True
     if between:

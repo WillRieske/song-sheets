@@ -3,8 +3,8 @@
 import pytest
 
 from songsheets.chordpro import Song
-from songsheets.compose.join import join_notes, joined_for_lyrics, joined_sections
-from songsheets.compose.sections import sections
+from songsheets.compose.join import join_notes, joined_by, joined_for_lyrics, joined_sections
+from songsheets.compose.sections import rest_of, sections
 from tests.compose_helpers import CHORUS_AFTER, JOIN_NOTE, THIRD_PART, split_verse
 
 
@@ -46,6 +46,25 @@ class TestJoinedSections:
 
         # Assert
         assert len(sections(joined)) == 2
+
+
+class TestJoinedBy:
+    """Tests for :func:`songsheets.compose.join.joined_by`."""
+
+    def test_the_parents_given_decide_what_is_joined(self) -> None:
+        """When given the rest_of parents of a song, joined_by should join as joined_sections does.
+
+        Function under test: :func:`songsheets.compose.join.joined_by`
+        """
+        # Arrange
+        song = split_verse()
+
+        # Act
+        joined = joined_by(song, rest_of(song))
+
+        # Assert
+        assert joined == joined_sections(song)
+        assert len(sections(joined)) == 1
 
 
 class TestJoinedForLyrics:

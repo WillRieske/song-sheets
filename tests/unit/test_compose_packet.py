@@ -638,3 +638,20 @@ class TestPastedChart:
         # Act & Assert
         with pytest.raises(ComposeError, match="has no text"):
             pasted_chart(empty, CHART_NAME)
+
+    def test_keeps_one_character_of_the_run_the_license_follows(self) -> None:
+        """When one character of a second run stays, pasted_chart should keep that character.
+
+        Function under test: :func:`songsheets.compose.packet.pasted_chart`
+        """
+        # Arrange
+        chart = chart_with(Run("Lorem", 6), Run("iCCLI License # 123", 6, bold=True))
+
+        # Act
+        built = pasted_chart(chart, CHART_NAME)
+
+        # Assert
+        assert built.document.paragraphs[0].lines[3].runs == (
+            Run("Lorem", 6),
+            Run("i", 6, bold=True),
+        )

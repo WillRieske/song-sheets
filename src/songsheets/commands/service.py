@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import enum
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -475,7 +475,8 @@ class Judged:
     """A planned file, its state, and why it is in that state.
 
     ``differences`` hold, for a Word file that was compared, only the lines that differ
-    (never a summary), and ``compared`` is then True. Otherwise they hold at most one
+    (never a summary), after a sentence on what the file holds that the comparison cannot see;
+    ``compared`` is then True. Otherwise they hold at most one
     sentence: where a shortcut points, why a file cannot be read, or what a file that is
     "the same" by content holds that the comparison cannot see. ``existing`` holds the bytes
     that were judged, for a file that may be replaced (STALE, EDITED, ELSEWHERE), so the
@@ -556,22 +557,23 @@ def _judge(planned: Planned) -> Judged:
             existing=existing_bytes,
         )
     difference = document_difference(existing, built)
+    held = ", ".join(f"{count} {kind}" for kind, count in sorted(existing.left_behind.items()))
+    hidden = f"it holds things this tool cannot compare ({held})"
     if difference.same:
-        if existing.left_behind:
-            held = sorted(existing.left_behind.items())
-            what = ", ".join(f"{count} {kind}" for kind, count in held)
-            hidden = f"it holds things this tool cannot compare ({what}), left as they are"
-            return Judged(planned, State.SAME, (hidden,))
-        return Judged(planned, State.SAME)
+        kept = (f"{hidden}, left as they are",) if held else ()
+        return Judged(planned, State.SAME, kept)
     recorded = files.judge_written(target) is files.Written.UNCHANGED
     state = State.STALE if recorded else State.EDITED
-    return Judged(planned, state, difference.lines, compared=True, existing=existing_bytes)
+    lost = (f"{hidden}, which a replace would lose",) if held else ()
+    lines = (*lost, *difference.lines)
+    return Judged(planned, state, lines, compared=True, existing=existing_bytes)
 
 
-def _blocked(judged: Judged, overwrite: bool, discard_edits: bool) -> str | None:
+def _blocked(judged: Judged, overwrite: bool, discard_edits: bool, carry_to: str) -> str | None:
     """Return why this file stops the run, or None when it does not.
 
-    One message covers a file edited since it was written and a file no command wrote.
+    One message covers a file edited since it was written and a file no command wrote;
+    ``carry_to`` says where the edits belong.
     A file that cannot be read stops the run whatever the flags: it cannot be compared or
     backed up, so writing around it would break "a stop writes nothing". So does a file that
     the flags allow replacing but that would be refused (Read-only): found here, it stops the
@@ -596,7 +598,7 @@ def _blocked(judged: Judged, overwrite: bool, discard_edits: bool) -> str | None
     if judged.state is State.EDITED and not (overwrite and discard_edits):
         return (
             f"{name}: this file was edited by hand since it was built, or was not built by "
-            "this command. Carry the edits into the service description or the songs, then "
+            f"this command. Carry the edits into {carry_to}, then "
             "rerun with --overwrite --discard-edits to back it up and replace it."
         )
     if judged.refused is not None:
@@ -698,9 +700,39 @@ def run_service(
         warn("check the layout:")
         for note in layout:
             warn(f"  {note}")
-    judged = [judge(planned) for planned in plan.files]
+    return write_planned(
+        plan.files,
+        overwrite=overwrite,
+        discard_edits=discard_edits,
+        echo=echo,
+        warn=warn,
+        count_pages=count_pages,
+        carry_to="the service description or the songs",
+    )
+
+
+def write_planned(
+    planned: Sequence[Planned],
+    *,
+    overwrite: bool,
+    discard_edits: bool,
+    echo: Callable[[str], None],
+    warn: Callable[[str], None],
+    count_pages: Callable[[Path], str | None],
+    carry_to: str,
+) -> int:
+    """Judge every planned file, then write the ones that are missing or may be replaced.
+
+    This is the second half of :func:`run_service`, which says when it stops and what it
+    prints; ``sheets large-print`` writes its file with it too. ``carry_to`` ends the advice
+    about a file edited by hand: where the edits belong. Returns 0 when every file was written
+    or was already the same, 1 on a stop.
+    """
+    judged = [judge(item) for item in planned]
     stops = [
-        (item, reason) for item in judged if (reason := _blocked(item, overwrite, discard_edits))
+        (item, reason)
+        for item in judged
+        if (reason := _blocked(item, overwrite, discard_edits, carry_to))
     ]
     if stops:
         for item, reason in stops:
@@ -717,7 +749,7 @@ def run_service(
         warn("nothing was written")
         return 1
     except OSError as error:
-        warn(f"could not look for lock files in the service folder: {error}")
+        warn(f"could not look for lock files in the folder: {error}")
         warn("nothing was written")
         return 1
     written: list[str] = []

@@ -279,6 +279,38 @@ class TestJudgeWritten:
         assert judged is Written.NEVER
         assert any("lorem held" in record.getMessage() for record in caplog.records)
 
+    def test_the_letter_case_of_a_name_does_not_matter(self, tmp_path: Path) -> None:
+        """When a file is named in other letter case, judge_written should find its record.
+
+        Function under test: :func:`songsheets.files.judge_written`
+        """
+        # Arrange
+        target = written_file(tmp_path)
+        record_written(target, DATA)
+
+        # Act
+        found = judge_written(target.with_name(target.name.upper()))
+
+        # Assert
+        assert found is Written.UNCHANGED
+
+    def test_a_record_nested_too_deep_counts_as_no_record(self, tmp_path: Path) -> None:
+        """When the record is nested past what can be read, judge_written should say NEVER.
+
+        Function under test: :func:`songsheets.files.judge_written`
+        """
+        # Arrange
+        target = written_file(tmp_path)
+        folder = tmp_path / "_backups"
+        folder.mkdir(exist_ok=True)
+        (folder / "written.json").write_text("[" * 200_000, encoding="utf-8")
+
+        # Act
+        found = judge_written(target)
+
+        # Assert
+        assert found is Written.NEVER
+
     def test_a_missing_file_raises_oserror(self, tmp_path: Path) -> None:
         """When a recorded file is gone, judge_written should raise OSError.
 

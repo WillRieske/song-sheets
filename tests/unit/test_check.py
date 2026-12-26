@@ -34,6 +34,7 @@ from songsheets.check import (
     check_runs,
     check_spacers,
     has_ppt_lyrics_sheet,
+    is_chord_line,
     is_chord_only,
     is_label,
     is_ppt_lyrics_name,
@@ -48,6 +49,7 @@ from songsheets.check import (
     strip_notes,
 )
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run, read_docx
+from tests import chart_helpers as house
 from tests.docx_helpers import FIXTURES, copy_sample
 
 NUMBERS = Kind(Sheet.NUMBERS_CHART)
@@ -3404,3 +3406,47 @@ class TestLinePlace:
 
         # Assert
         assert place == "line 4"
+
+
+class TestIsChordLine:
+    """is_chord_line: a bold line that holds only chords."""
+
+    @pytest.mark.parametrize(
+        ("text", "bold", "expected"),
+        [
+            ("G  D/F#", True, True),
+            ("1  5/7 | 6m", True, True),
+            ("C | G x2", True, True),
+            ("G  D", False, False),
+            ("Verse 1", True, False),
+            ("x2", True, False),
+        ],
+    )
+    def test_text(self, text: str, bold: bool, expected: bool) -> None:
+        """When a line is read, is_chord_line should be true only for bold chords and bars.
+
+        Function under test: :func:`songsheets.check.is_chord_line`
+        """
+        # Arrange
+        line = Line((Run(text, 12, bold=bold),), 12)
+
+        # Act
+        found = is_chord_line(line)
+
+        # Assert
+        assert found is expected
+
+    def test_a_repeat_count_starts_the_body(self) -> None:
+        """When chords with a repeat count follow the header, check_document should end it there.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        header = (house.title("Lorem Ipsum"), house.authors("Dolor"))
+        body = (house.chord_line("C | G x2"), house.lyric("Lorem"), house.spacer(), house.ccli())
+
+        # Act
+        findings = check_document(house.chart(*header, *body), KEYED)
+
+        # Assert
+        assert "words before the first section label" in [finding.message for finding in findings]

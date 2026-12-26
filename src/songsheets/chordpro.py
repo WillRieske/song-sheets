@@ -587,6 +587,7 @@ def _insert_line(text: str, field: str, value: str) -> str:
     lines = header_lines(text)
     place = _HOUSE_ORDER.index(field)
     earlier = [name for name in _HOUSE_ORDER[:place] if name in lines]
+    # gremlin: pardon[equivalent] later is read only if no earlier name is in lines; -1 is the same
     later = [name for name in _HOUSE_ORDER[place + 1 :] if name in lines]
     pairs = _split_lines(text)
     index = lines[earlier[-1]] if earlier else (lines[later[0]] - 1 if later else 0)
@@ -683,6 +684,7 @@ def _hymnal_lines(text: str) -> list[tuple[int, str, str]]:
     parser = _parse(text)
     parser.finish()  # called for its checks only
     found: list[tuple[int, str, str]] = []
+    # gremlin: pardon[equivalent] the parser appends to extras and extra_lines together
     for extra, number in zip(parser.extras, parser.extra_lines, strict=True):
         try:
             entry = parse_hymnal_line(extra.text)
@@ -742,6 +744,7 @@ def set_hymnal(text: str, code: str, number: str, *, add_missing: bool) -> Heade
     elif add_missing:
         end = _parse(text).first_body or len(pairs) + 1
         stands = [*header_lines(text).values(), *(line for line, _, _ in lines)]
+        # gremlin: pardon[equivalent] no header or hymnal line is the first body line, so < is <=
         last = max((line for line in stands if line < end), default=0)
         new_text = _put_line(pairs, last, directive)
         added = True

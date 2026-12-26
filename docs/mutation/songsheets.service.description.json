@@ -1,0 +1,63 @@
+{
+  "target": "songsheets.service.description",
+  "summary": {
+    "total": 123,
+    "zapped": 117,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 6,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "description_g106",
+      "status": "pardoned",
+      "line_number": 516,
+      "source": "return True, 0  # already reported as having no value",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "description_g107",
+      "status": "pardoned",
+      "line_number": 516,
+      "source": "return True, 0  # already reported as having no value",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "description_g111",
+      "status": "pardoned",
+      "line_number": 523,
+      "source": "return True, 0",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "description_g112",
+      "status": "pardoned",
+      "line_number": 523,
+      "source": "return True, 0",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "description_g120",
+      "status": "pardoned",
+      "line_number": 532,
+      "source": "return True, 0",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "description_g121",
+      "status": "pardoned",
+      "line_number": 532,
+      "source": "return True, 0",
+      "operator": "return",
+      "description": "return value to None"
+    }
+  ]
+}

@@ -382,7 +382,7 @@ exists).
 | `placement` | Turn "chord at this syllable" into spaces, with fine spaces and a minimum gap | `build_nbtb.gap_runs`, `songkit.chord_line` |
 | `profile` | The sizes and page setup for regular, large print, lyrics, combined files, and the CCLI license number | hard-coded constants today |
 | `docx_io` | Read a .docx into paragraphs, lines and formatted runs, resolving text with no size of its own from `styles.xml`; write one back | `build_large_print.read`, `run_xml`, `build_1206.source_lines`, `default_size` |
-| `compose` | Chart, lyrics sheet, combined chords, combined lyrics, large print, from a song source | `songkit`, `build_songs.packet`, `build_large_print`, `build_1206.chart_segments` |
+| `compose` | Chart, lyrics sheet, combined chords, combined lyrics, from a song source; the large print copy of a finished combined chords file | `songkit`, `build_songs.packet`, `build_large_print`, `build_1206.chart_segments` |
 | `importers` | House chart (numbers or letters), loosely spaced Word chart, lyrics sheet, chords-over-words text; each produces a song source | `build_1206.parse` (charts in the rules' line order only), `build_1206.LABEL`, `build_songs.spaced`, `songkit.mono`, `build_1206.emmanuel_segments` (idea only; song-specific paths) |
 | `fit` | Split lines too wide for the column; plan which column each song starts in; close up a column that is a line or two too long, then trim space when that saves a page (the two passes of section 4.4); keep a title with a hymnal number on one line (section 4.4) | `build_large_print.split_wide`, `apply_breaks` |
 | `check` | Compare a file with the rules; compare chord positions between two files | `verify_pdf.py` (PDF positions only); the rules checks have no code yet, and section 6 of the rules lists them |
@@ -429,14 +429,17 @@ importer (`songkit.mono` today) is needed for all of that anyway.
 `sheets build` lives in `songsheets.commands.build`, with the drawing helper it shares with
 `check` in `songsheets.commands.drawings`; `sheets import` lives in
 `songsheets.commands.import_song`, with the round trip it shares with `sheets catalog` in
-`songsheets.commands.round_trip`; commands are registered in `cli.COMMANDS`.
+`songsheets.commands.round_trip`; `sheets large-print` lives in
+`songsheets.commands.large_print` and writes with `write_planned` of `songsheets.commands.service`.
+Commands are registered in `cli.COMMANDS`.
 
 | Command | What it does |
 |---|---|
 | `sheets import <file> [--words <lyrics.docx>] [--as <file name>]` | Make a song source (`.cho`) from a house chart, a loose Word chart, a lyrics sheet, or a chords-over-words text file. With `--words`, the words come from that sheet and the chords from the file (the Emmanuel case). Prints anything it guessed and a count of anything it left behind (section 4.1). Where the folder already has a source (a file named `<folder name>.cho`; words only, say), import refuses unless `--as` names a second `.cho` to write, for a person to merge by hand; that file is not a source or an arrangement until it is renamed or marked. `--as` takes a bare file name ending in `.cho`, written in the folder of `<file>`; a name with a path or another ending, a name that already exists, and `--as` in a folder that has no source yet are each refused. A `<file>` that is not inside a song folder is an error. With `--words`, lines whose words do not match are reported by section and line number, without printing the words. `<file>` is a path to a `.docx`, `.doc` (converted to a `.docx` copy by LibreOffice) or `.txt` file. The source is named after the song folder as the Songs folder lists it; a folder named `<folder name>.cho`, or a `--words` that names a folder, is refused, and an existing source is found whatever its letter case. A numbers chart takes its reference key from the folder's newest plain keyed chart (decision D20); a lyrics sheet's kind comes from its name where the name settles it (2026-12-20 spec, decision B13); a chart is compared with the folder's lyrics sheet for lines the sheet divides in two; a large print or partial chart is imported with a warning. A chart read from a Word file is built again and compared with the original (the round trip), which is printed and never stops the import. A file in a version subfolder is refused. `<file>` and `--words` may be relative to the Songs folder: a relative path is looked for where the command runs, then in the Songs folder. A chord inside a word that sits where no syllable can start moves to the nearest syllable start, with a note a line; a key change written as a distance, authors beside the tempo, a starred road map token, a numbered verse line, `5^7`, trailing dots and the credits at the foot of a text file are read (2026-12-21 corrections spec, sections 1 to 4). Needs `SONGSHEETS_SONGS` and the CCLI license number. Exit status 0 when the source was written, 1 when refused. Details: `2026-12-21-sheets-import-design.md`. |
 | `sheets build <song> [--arrangement blues] [--key G,A] [--numbers] [--lyrics] [--congregation] [--large-print] [--skip Bridge] [--as <file name>] [--no-key-change] [--repeat-chorus] [--out <folder>] [--overwrite]` | Write the requested Word sheets next to the source. `--key` takes one key, or two for a song that changes key. `--arrangement` picks the `.cho` of that song that holds `{x_arrangement: blues}`, in the song folder or a version subfolder; without it the song's own source is used. `--lyrics` is the slide lyrics sheet (rules document 3.1); `--congregation` is the congregation lyrics sheet (3.2): every section once, in the order each is first sung, the chorus in regular type, no slide-sized blocks and no repeat markers (section 4.1). `--skip` drops sections and adds the variant note to the name: `- G (no bridge).docx`. `--as` names the file to write when the usual name is taken (below). `--no-key-change` builds the charts in the song's first key throughout, with no cue and one column (the file name gains `no key change`); `--repeat-chorus` prints the chorus each time the road map comes to it (`chorus repeated`); both change the charts only, and are refused when no chart is asked for (`--no-key-change` and `--out` also when no sheet is). `--out <folder>` writes the sheets in another existing folder outside the Songs folder, for a trial. In a folder with no source it says "no song source; import one first". With none of `--key`, `--numbers`, `--lyrics` or `--congregation` it lists the sheets it could build and writes nothing. A `--skip` that leaves no section is an error. A chart build from a words-only source stops and says the source has no chords. `--large-print` is refused until large print is built (build step 7). |
 | `sheets catalog [--dry-run] [--report <file>]` | Catalog conversion (section 4.5): give every song folder that has something importable a song source, write an arrangement for each version subfolder and each variant chart whose chords differ, and write a report. |
-| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Build the combined chords file, the combined lyrics file and the shortcuts. (The large print file joins when large print is built, section 11 step 7.) It never imports: a song with no source stops it, and the `service-files` skill imports that song first. The one exception is a `chart:` song (section 4.4), which needs no source unless the lyrics file must print its words. It needs `SONGSHEETS_SONGS`, which must be a full path (section 10). `--overwrite` replaces an older build of a file, and a shortcut that points elsewhere, after a backup; a file edited by hand since it was built is replaced only with `--overwrite --discard-edits` (section 7.2); `--discard-edits` without `--overwrite` is refused. A file that would be refused at write time (Read-only) stops the run before anything is written, with every flag. `--hymnal <code>` or `--no-hymnal` overrides the hymnal setting (section 4.4). It prints each Word file's page count as OnlyOffice draws it, and warns when no program gives one. |
+| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Build the combined chords file, the combined lyrics file and the shortcuts. (The large print file is made from the finished one by `sheets large-print`.) It never imports: a song with no source stops it, and the `service-files` skill imports that song first. The one exception is a `chart:` song (section 4.4), which needs no source unless the lyrics file must print its words. It needs `SONGSHEETS_SONGS`, which must be a full path (section 10). `--overwrite` replaces an older build of a file, and a shortcut that points elsewhere, after a backup; a file edited by hand since it was built is replaced only with `--overwrite --discard-edits` (section 7.2); `--discard-edits` without `--overwrite` is refused. A file that would be refused at write time (Read-only) stops the run before anything is written, with every flag. `--hymnal <code>` or `--no-hymnal` overrides the hymnal setting (section 4.4). It prints each Word file's page count as OnlyOffice draws it, and warns when no program gives one. |
+| `sheets large-print <chords.docx> [--layout <file.json>] [--overwrite] [--discard-edits]` | Make the large print copy of a finished combined chords file, beside it (section 4.4, "Large print from the finished file"). Column breaks come from `large-print.json` beside the file, or from `--layout`. A copy already there is judged, backed up and replaced as `sheets service` does with its own files (section 7.2). |
 | `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Make a hymnal's index from listing pages saved from hymnary.org in a browser (`https://hymnary.org/hymnal/<CODE>`, then each `?page=N`). Never goes on line itself. `<CODE>` is a short word, the same rule as a hymnal code in a service (section 4.4): a letter, then letters or digits, up to 12 in all, and not `none`; any other code is refused and nothing is written. A saved page must be UTF-8, or the run stops and names the page. Writes `<Songs>/__About, Other/Hymnals/<CODE>.tsv`, sorted by number; replaces an index that differs only with `--overwrite`, after a backup. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped); hymnary.org's robots.txt allows these pages (5 seconds apart), and its security check refuses pages fetched by a script, so they are saved from a browser. |
 | `sheets paragraphs <notes file>` | List the paragraphs of a service's notes file for the `service-files` skill to copy from: each paragraph's number, its first two words and its hash, and nothing more of its text (rule 7.1). With a range, `sheets paragraphs <notes file> 4-6`, it prints the one hash for those paragraphs together, in the form a service description takes, `paragraphs 4-6 @3f9a` (section 4.4). It reads the file and writes nothing. |
 | `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]` | Report rule breaks and the page count; with `--against`, list each chord that moved more than 0.8 pt, give the largest move, list a cue's words that moved and count them apart from chords, and count the smaller ones (`--all` lists those too); with `--pages`, also write page images for a look, into a new temporary folder whose path it prints, never into a song or service folder. The rule set depends on the kind of sheet, which is taken from the file name (section 6), except that a plain `- lyrics` beside a `- PPT lyrics` sheet is a congregation sheet (2026-12-20 spec, decision B13); the output says which kind was assumed, and why. A page header added by hand, and any footer beyond the one default footer (first-page, even-page or a second default one), are counted as things the file holds that the toolkit cannot carry, and break rules document 1.2 item 3. Exit status: 0 the sheet passes and, with `--against`, is the same as the other file; 1 rule breaks were found or, with `--against`, the two files differ, so a script can test "is it the same" from the status alone; 2 the file could not be checked or compared (decided 2026-12-08; the `--against` part decided 2026-12-11). |
@@ -785,6 +788,17 @@ The column starts expected of the 2026-11-22 and 2026-12-06 files in section 12 
 measured before there was a second pass. Whether the second pass would change any of them
 is not yet known; it is measured when `fit` is planned, and those rows are corrected then.
 
+**Large print from the finished file** (built 2026-12-23). `sheets large-print <chords.docx>`
+makes the large print copy from the regular combined file, not from the song sources. It takes
+the place of the session scripts `build_large_print` and `lp_1220`, whose results it was compared
+with. It uses `docx_io`, `metrics`, `profile`, `placement.fill_gap` and the writing half of
+`sheets service`. It does not use `placement.layout_line`, which adds spreads and hyphens to plain
+words: a finished file's lines already have theirs. Where columns break is read from a
+`large-print.json` beside the file, until `fit` can choose. An entry there names a title, a
+label, a note or the CCLI line, never a line of words or chords; one that finds no place stops
+the run. `docs/examples/large-print` holds a file before and after. Section 5 rule 5 still holds for
+`build --large-print`, which will lay a song out from its source.
+
 **Findings from the 2026-12-20 service, for the `fit` and large print plans.** (1) A last
 page holding one column of text that cannot reasonably be compacted into the page before
 goes in the right-hand column, with one more column break in front of it (rules document 3A
@@ -999,13 +1013,14 @@ Three skills in `~/.claude/skills/`, each a checklist that ends in a verificatio
 
 | Skill | Use when | Steps in short |
 |---|---|---|
-| `song-chart` | "make a chart", "version in E", "modulates to A", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file); build; if `build` says an existing file differs, show the user the difference before going on; run `check --against` the chart it came from; report largest chord shift, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), and files written. |
+| `song-chart` | "make a chart", "version in E", "modulates to A", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file, and its words arrive as a file, never typed); ask for the key when the request names none; build; if `build` says an existing file differs, show the user the difference before going on; run `check` and look at the page; run `check --against` the chart it came from when that chart is in the same key (a chart in another key cannot be compared); report largest chord shift where a comparison was made, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), anything asked for that no command does (a key change the source lacks: the skill never edits a song source), and files written. Written 2026-12-25: `2026-12-24-song-chart-skill-design.md`. |
 | `service-files` | "build Sunday's files", "large print version" | Write or update the service description, running `sheets paragraphs` on the notes file and copying each reading's paragraph numbers and hash from its output; import any song that has no source yet; build; look at every page; fix column fitting; report page count, where each song starts, and anything left out for want of details (a missing CCLI line, road map or tempo; decision D10). |
 | `chart-format` | "make this chart follow the format", "fix this chart's format", "update the rules" | Makes a chart compliant; it writes. Run `check` on the chart; import it if the folder has no song source; build the chart again in the house format beside the old one with `build --as` (never over it); run `check` on the new chart and `check --against` the old one; report each break that was fixed, any chord that moved, and anything the build left out for want of details (decision D10). An agent can stop after the first `check` to only report whether a chart complies. For a rule change, edit the rules document and the profile together. |
 
 Each skill states the standing rules from this session: never pass `--overwrite` unless the
-user named that file, never type song words or Scripture, say what was and was not
-verified, use plain names for files.
+user named that file, never type song words or Scripture, never edit a song source by hand
+(`sheets meta` does that), never write a new script, say what was and was not verified, use
+plain names for files.
 
 **After a refusal.** A command can refuse: a lock file, an existing file that differs, a
 `service` run stopped by a file in the way, an `import` into a folder that has a source, a
@@ -1168,7 +1183,7 @@ These were worked out and confirmed during the session.
 | Check | Method | Status of the method |
 |---|---|---|
 | File opens, page count | Render to PDF, count pages; `check` prints the count | Works |
-| Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt | Works (`songsheets.compare`; `verify_pdf.py` was the prototype); 0.01 pt resolution |
+| Chord positions vs. source | Render both in LibreOffice, the reference renderer (section 5, rule 7), read character positions from the PDF, compare. A chord against its own syllable: 0.8 pt. Against a hand-made chart: 2.5 pt, listing everything over 0.8 pt. A chart in another key cannot be compared: chords are paired by name, so each reads as one removed and one added (2026-12-24 spec, section 4.1) | Works (`songsheets.compare`; `verify_pdf.py` was the prototype); 0.01 pt resolution |
 | Follows the rules | Read runs, compare each to the profile | Not built; the rules document's section 6 lists the tests. `check` picks its rule set by the kind of sheet, taken from the file name: section 6's "exactly one paragraph" and "no column or page breaks" hold for a single chart or lyrics sheet, but not for a chart that changes key (one column break, rules 2.4 item 1b), a chart with one column break directly before a section label to keep that section together (rules 2.8 item 3, added 2026-12-17; allowed only while the chart still fits one page), or a combined file (many paragraphs, rules 3A item 2). A chart with more than one column break, or one inside a section, is reported. For a kept-together break `check` tests only the one-page condition; that column two holds everything after the break, and that no spacing elsewhere had to change (rules 2.8 item 3), are left to a person. A chord line need not have a lyric line under it: a chord-only line is allowed before a lyric line (an intro) and directly after one (chords that ran past the column, section 5 rule 6). Paragraph spacing is checked on combined files only, where 8 pt after each paragraph separates the items (rules 3A item 2); on a single sheet the one paragraph's spacing has no visible effect (decided 2026-12-08). The combined lyrics file is checked against its own page setup, 3A item 11 |
 | Column fitting | Page images, looked at | Manual today. `fit` should not try to predict line heights; it should render, read where each song's title landed from the PDF, move a break, and repeat until every song starts where planned. The second pass of section 4.4 uses the same loop: trim one step, render, read the page count |
 | Round trip | Import a chart, build it again, compare chord positions of the two rendered files | Built: `sheets import` runs it (`songsheets.commands.round_trip`) |
@@ -1752,7 +1767,9 @@ the record. "By Claude" marks smaller points the user left to the recommendation
 - The flat sign in numbers charts uses Segoe UI Symbol, which Arial does not cover. Before a
   root or bass number it is full size, not superscript (decision D6, amended 2026-12-07).
 - The skills live in `~/.claude/skills/`, are written and tested with the
-  `superpowers:writing-skills` skill, and are committed in the `~/.claude` repository.
+  `superpowers:writing-skills` skill, and are committed in the `~/.claude` repository. The
+  `song-chart` skill's scenarios and their results are recorded there, in
+  `docs/superpowers/skill-tests/2026-12-24-song-chart/`.
 
 ### 10.1 Probes of the ChordPro program (run 2026-12-05)
 
@@ -1876,16 +1893,18 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `sheets hymnal-index` (a hymnal's index from saved hymnary.org pages) | 5 | `2026-12-17-song-sheets-service-command.md` | Built; parser checked on real TWC pages (2026-12-18) |
 | Corrections after the first real service | 2, 3, 5 | `2026-12-21-first-service-corrections.md` | Built |
 | `fit` (column fitting) | 6 | none yet | Not planned |
-| Large print | 7 | none yet | Not planned |
-| The three skills | 9 | none yet | Not planned |
+| Large print of a finished combined chords file (`sheets large-print`, section 4.4) | 7 | none: ported from the session scripts on 2026-12-23 | Built |
+| Large print laid out from a song source (`build --large-print`) | 7 | none yet | Not planned |
+| The `song-chart` skill, and the test that keeps it in step with the commands | 9 | `2026-12-24-song-chart-skill.md` | Built |
+| The `service-files` and `chart-format` skills | 9 | none yet | Not planned |
 | The real `sheets catalog` run | 10 | none yet | Not planned |
 
 **Next.** The pieces marked "Not planned" are what is left, in build-step order. Build step
 2 was planned as three pieces on 2026-12-10, since `sheets build` calls the chart
 comparison and `sheets meta` needs neither; `sheets build` and the chorus change were built
-on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21. Next comes
-the `song-chart` skill: `build` and `import` are all the skill of section 4.6 needs, so it
-can be written ahead of the other two skills. Section 14 keeps the current
+on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21. The
+`song-chart` skill was written on 2026-12-25, ahead of the other two skills, since `build`
+and `import` are all it needs. Section 14 keeps the current
 state and the next thing to do.
 
 Done means, for the whole toolkit (details in section 12.4):
@@ -1899,7 +1918,8 @@ Done means, for the whole toolkit (details in section 12.4):
    it has none, and the report shows each imported chart's round trip.
 5. The repository holds no song words or Scripture text.
 6. Chord placement is checked automatically (goal 2): the placement tests of section 12.2
-   pass, and `check --against` runs in the round trip and in the `song-chart` skill.
+   pass, and `check --against` runs in the round trip and, for a chart in the same key, in
+   the `song-chart` skill.
 7. No user file was replaced or edited without `--overwrite` and a backup (goal 4): the
    file-safety rows of section 12.4 pass.
 8. Claude can do a chart, a Sunday's files and a format fix by following the three skills,
@@ -2365,7 +2385,11 @@ Notes on these:
   writes back; the toolkit does not use the program (decision D22), and other apps are not
   checked.
 - The three skills (section 4.6). They are checked the way `superpowers:writing-skills`
-  says, when they are written, not by rows here.
+  says, when they are written, not by rows here. The one automatic check is
+  `tests/integration/test_song_chart_skill.py`, a `local` test: it fails when the installed
+  `song-chart` skill names a command or option `sheets` does not have, when its front matter
+  does not name it, or when it no longer names the four commands it is built on
+  (2026-12-24 spec, section 5).
 
 ## 13. Changes the rules document needs
 
@@ -2408,19 +2432,21 @@ initials were taken from a survey of the catalog's charts on 2026-12-05 (section
 
 ## 14. Resume state and next steps
 
-Last updated 2026-12-21. Update this section whenever a plan is written or built, so a new
+Last updated 2026-12-25. Update this section whenever a plan is written or built, so a new
 session can start from here without reading the plans.
 
 **Built and merged** (section 11's table, state "Built"): the repository setup and core
 library, `files`, `render`, `compose` for single-song charts and lyrics sheets, `importers`,
 `service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
 comparison (`songsheets.compare`), `sheets service`, `sheets hymnal-index`, `sheets meta`
-and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21).
-Seven commands run:
+and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21); the `song-chart`
+skill (written 2026-12-25; it lives in `~/.claude/skills`).
+Eight commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
 `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> | --no-hymnal]`,
 `sheets hymnal-index <CODE> --from <page>... [--overwrite]`,
+`sheets large-print <chords.docx> [--layout <file.json>] [--overwrite] [--discard-edits]`,
 `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT]
 [--hymnal "CODE N"]`,
 `sheets build <song> [--arrangement <name>] [--key G[,A]] [--numbers] [--lyrics]
@@ -2430,9 +2456,9 @@ Seven commands run:
 
 **What to do next**, in this order:
 
-1. The `song-chart` skill (section 11).
-2. Plan `fit` and large print, starting from the findings at the end of section 4.4's
+1. Plan `fit` and `build --large-print`, starting from the findings at the end of section 4.4's
    "Fitting in two passes".
+2. The `chart-format` skill, which waits on nothing; the `service-files` skill after `fit`.
 
 **Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.
 It added the `SONGSHEETS_SONGS` reader, `profile.songs_root()`; `sheets build` and
@@ -2441,6 +2467,18 @@ column fitting and large print (section 4.4, "Fitting in two passes"), for the `
 print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
 
 **Settled since:**
+
+- **Settled since, 2026-12-25: the `song-chart` skill.** Written by
+  `2026-12-24-song-chart-skill.md` (design `2026-12-24-song-chart-skill-design.md`). It asks
+  for the key, never edits a song source and never types words. Two limits were found. A
+  chart cannot be compared with a chart in another key (`check --against` pairs chords by
+  name), so a new key is checked by `check` and the page picture. And no command adds a key
+  change, a road map or a tempo to a source, so the skill reports those and stops; the
+  commands that would do it are listed in the design's section 8. Its trial on a real song on
+  2026-12-25 first stopped, as the skill says to, because the license number variable was not
+  set. Once the variable was set, the trial built a keyed chart of a two-key song into a
+  scratch folder; `sheets check --pages` found no rule breaks, and the Songs folder was
+  unchanged.
 
 - **Settled since, 2026-12-21: corrections after the first real service.** Built by
   `2026-12-21-first-service-corrections.md` (design `2026-12-21-first-service-corrections-design.md`).

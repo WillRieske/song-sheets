@@ -62,3 +62,39 @@ class TestRenumbered:
 
         # Assert
         assert turned == expected
+
+    @pytest.mark.parametrize(
+        ("note", "expected"),
+        [
+            pytest.param(
+                "item 0 outside the sections: lorem",
+                "item 0 outside the sections: lorem",
+                id="zero is no line",
+            ),
+            pytest.param(
+                "item 1 outside the sections: lorem",
+                "item 7 outside the sections: lorem",
+                id="first line",
+            ),
+            pytest.param(
+                "item 3 outside the sections: lorem",
+                "item 9 outside the sections: lorem",
+                id="last line",
+            ),
+            pytest.param(
+                "item 4 outside the sections: lorem",
+                "item 4 outside the sections: lorem",
+                id="one past the last line",
+            ),
+        ],
+    )
+    def test_only_the_lines_the_numbers_hold_are_replaced(self, note: str, expected: str) -> None:
+        """When a note names the edge of the numbers, renumbered should change only held lines.
+
+        Function under test: :func:`songsheets.compose.model.renumbered`
+        """
+        # Arrange & Act
+        turned = renumbered(note, (7, 8, 9))
+
+        # Assert
+        assert turned == expected

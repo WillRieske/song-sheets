@@ -5,7 +5,7 @@ import re
 import pytest
 
 from songsheets.chordpro import Song
-from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart
+from songsheets.compose.chart import _cue_keys, chart_keys, keyed_chart, numbers_chart
 from songsheets.compose.model import ComposeError, is_layout_note
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
@@ -654,6 +654,20 @@ class TestKeyedChart:
         # Assert
         assert any(text.startswith("Verse 1") and "lorem solum" in text for text in printed)
 
+    def test_a_later_comment_without_brackets_prints_as_a_cue_line(self) -> None:
+        """When a later comment has no brackets, keyed_chart should print it as a cue line.
+
+        Function under test: :func:`songsheets.compose.chart.keyed_chart`
+        """
+        # Arrange
+        song = one_section_song("[G]Lorem ipsum", "{comment: dolor amet}")
+
+        # Act
+        printed = texts(keyed_chart(song, ("G",)).document)
+
+        # Assert
+        assert "dolor amet" in printed
+
     @pytest.mark.parametrize(
         ("lines", "place"),
         [
@@ -1147,6 +1161,47 @@ class TestChartKeys:
         # Assert
         assert keys == ("G", "A")
         assert any("modulate to A" in text for text in texts(built.document))
+
+
+class TestCueKeys:
+    """Tests of :func:`songsheets.compose.chart._cue_keys`."""
+
+    @pytest.mark.parametrize(
+        ("targets", "minor", "expected"),
+        [
+            (("G", "A"), (), ("G", "A")),
+            (("G", "A"), (False,), ("G", "A")),
+            (("G", "A"), (True,), ("Em", "F#m")),
+            (("G", "A"), (False, True), ("G", "F#m")),
+            (("G", "A"), (True, False), ("Em", "A")),
+            ((None, "A"), (True, True), (None, "F#m")),
+            ((None,), (True,), (None,)),
+        ],
+        ids=[
+            "no flags",
+            "one false flag",
+            "one flag applies to both",
+            "two flags",
+            "two flags, first only",
+            "no target stays none",
+            "single no target",
+        ],
+    )
+    def test_the_key_each_cue_names(
+        self,
+        targets: tuple[str | None, ...],
+        minor: tuple[bool, ...],
+        expected: tuple[str | None, ...],
+    ) -> None:
+        """When given targets and minor flags, _cue_keys should name the key of each cue.
+
+        Function under test: :func:`songsheets.compose.chart._cue_keys`
+        """
+        # Arrange & Act
+        named = _cue_keys(targets, minor)
+
+        # Assert
+        assert named == expected
 
 
 class TestIsLayoutNote:

@@ -82,7 +82,7 @@ def _ends_word(word: str, cut: int) -> bool:
         return False
     if _SUNG.fullmatch(piece):
         return True
-    if piece == "e" or (piece == "y" and cut > 0 and word[cut - 1] in _VOWELS):
+    if piece == "e" or (piece == "y" and word[word.index("y", cut) - 1] in _VOWELS):
         return False
     return any(_is_vowel(word, index) for index in range(cut, len(word)))
 

@@ -1,0 +1,55 @@
+{
+  "target": "songsheets.compose.large_print",
+  "summary": {
+    "total": 237,
+    "zapped": 232,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 5,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "large_print_g127",
+      "status": "pardoned",
+      "line_number": 448,
+      "source": "space = run_width(Run(\" \", _BODY, bold=True))",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "large_print_g211",
+      "status": "pardoned",
+      "line_number": 651,
+      "source": "return False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "large_print_g212",
+      "status": "pardoned",
+      "line_number": 651,
+      "source": "return False",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "large_print_g218",
+      "status": "pardoned",
+      "line_number": 658,
+      "source": "return False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "large_print_g219",
+      "status": "pardoned",
+      "line_number": 658,
+      "source": "return False",
+      "operator": "return",
+      "description": "return value to None"
+    }
+  ]
+}

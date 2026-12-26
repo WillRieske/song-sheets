@@ -343,7 +343,7 @@ their words stay evenly spaced and their lines follow the phrases.
    space, then one space, never less (2.3, chord line item 5). Hyphenate inside a word (item 4)
    only as the last resort, and only if the line has room.
 7. **A line too wide for the column.** Space the line first, spreads included, then cut it
-   at a natural place: after punctuation if both halves are at least 35% of the line,
+   at a natural place: after punctuation (a closing quote or a dash counts) if both halves are at least 35% of the line,
    otherwise at the most even gap between words. Capitalize the second half, and place
    each half's chords over their syllables again. A half with no chords and no
    chord-line cue gets no chord line (2.3, chord line item 2). A cue at the end of

@@ -8,6 +8,8 @@
 *.lnk
 # ...except Lorem Ipsum fixtures, which tests/fitness/test_fixtures_lorem_only.py checks.
 !/tests/fixtures/**/*.docx
+# ...and the Lorem Ipsum examples, which the same test checks.
+!/docs/examples/**/*.docx
 
 # Local scratch: example files the user dropped in, and the list of the user's own song
 # folders that scripts/check_no_song_words.py reads (it holds paths on this machine).

@@ -122,9 +122,10 @@ decided on the line as typed, each piece of a hyphenated word is a word of its o
 **Which pieces cannot be a syllable.** A piece with no vowel, a piece that is only punctuation, and
 a last piece that is one silent `e` (`com[G]e`). The vowels are a, e, i, o, u and y, in either case,
 with or without an accent. `y` is not a vowel at the start of a word before a vowel (`y[G]ou`), nor
-as the whole last piece after a vowel (`da[G]y`). A digit counts as a vowel, since it is sung as a
-word. A last piece of `n't`, `sm`, `thm`, or `v'n` and its like (`heav'n`) is sung as a syllable
-with no vowel, so a chord at its start stays.
+as the whole last piece directly after a vowel (`da[G]y`). With a punctuation mark between the two
+(`Lo.y`) the `y` is a syllable of its own, so a chord on the mark or on the `y` stays. A digit counts
+as a vowel, since it is sung as a word. A last piece of `n't`, `sm`, `thm`, or `v'n` and its like
+(`heav'n`) is sung as a syllable with no vowel, so a chord at its start stays.
 
 **Where the last syllable starts**: at the consonant before the word's last run of vowels (both
 letters of `ch`, `gh`, `ph`, `qu`, `sh`, `th`, `wh`), a silent final `e` not counted; at that run

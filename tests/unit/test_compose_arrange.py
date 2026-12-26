@@ -92,6 +92,28 @@ class TestInOneKey:
         assert chords_of(first) == ["D", "A/C#"]
         assert chords_of(second) == ["D", "D/F#", "A7"]
 
+    def test_a_directive_line_in_a_section_after_the_change_is_kept_as_it_is(self) -> None:
+        """When a section after the change holds an unknown directive, _in_one_key should keep it.
+
+        Function under test: :func:`songsheets.compose.arrange._in_one_key`
+        """
+        # Arrange
+        song = song_of(
+            "{title: Lorem}",
+            "{key: D}",
+            *verse("Verse 1", "[D]Lorem"),
+            "{key: E}",
+            *chorus("[E]Dolor", "{x_lorem: ipsum}", label="Chorus"),
+        )
+
+        # Act
+        moved = _in_one_key(song)
+
+        # Assert
+        lines = sections(moved)[1].lines
+        assert [line.kind for line in lines] == [LineKind.LYRIC, LineKind.DIRECTIVE]
+        assert lines[1].text == "{x_lorem: ipsum}"
+
     def test_chord_only_lines_keep_bars_and_annotations(self) -> None:
         """When a chord-only line is moved, its chords should change and its marks not.
 
@@ -976,6 +998,31 @@ class TestInSourceNames:
             "item 3 outside the sections: other",
             "no {tempo}: the tempo is left out",
         )
+
+    def test_a_name_clash_in_the_arranged_song_leaves_the_notes_as_given(self) -> None:
+        """When the arranged song has two sections of one name, _in_source_names should keep notes.
+
+        Function under test: :func:`songsheets.compose.arrange._in_source_names`
+        """
+        # Arrange
+        song = road(
+            "V1-C-V2-C",
+            chorus("[C]Dolor", label="Chorus"),
+            verse("Verse 1", "[C]Amet"),
+            verse("Verse 2", "[C]Sit"),
+            chorus("[C]Elit", label="Chorus#2"),
+        )
+        section_names(song)
+        arranged = repeated_for_chart(song)
+        with pytest.raises(ComposeError):
+            section_names(arranged.song)
+        notes = ("Chorus#2, line 1: other", "Chorus#2, line 1: other")
+
+        # Act
+        turned = _in_source_names(arranged, notes)
+
+        # Assert
+        assert turned == notes
 
 
 class TestChartNotes:

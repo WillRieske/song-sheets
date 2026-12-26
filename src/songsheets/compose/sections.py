@@ -116,15 +116,20 @@ def words_key(section: Section) -> str:
 def _rest_of_before(found: Section, earlier: tuple[Section, ...], key: str | None) -> bool:
     """Whether ``found`` is the rest of the verse ``earlier`` holds, which ends in ``key``."""
     if found.key is None or key is None or found.label != earlier[0].label:
+        # gremlin: pardon[equivalent] the one caller only asks yes or no, so None is False
         return False
     if found.kind is not earlier[0].kind or found.label == default_label(found.kind):
+        # gremlin: pardon[equivalent] the one caller only asks yes or no, so None is False
         return False
     if not all(word_lines(part) for part in (*earlier, found)):
+        # gremlin: pardon[equivalent] the one caller only asks yes or no, so None is False
         return False
     try:
-        if key_pitch(found.key) == key_pitch(key):
-            return False
+        same_key = key_pitch(found.key) == key_pitch(key)
     except ChordError:
+        same_key = True  # a key that cannot be read changes no key
+    if same_key:
+        # gremlin: pardon[equivalent] the one caller only asks yes or no, so None is False
         return False
     used = {words for part in earlier for words in _line_keys(part)}
     return used.isdisjoint(_line_keys(found))

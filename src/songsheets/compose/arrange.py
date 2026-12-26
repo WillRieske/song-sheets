@@ -46,7 +46,11 @@ from songsheets.compose.text import BRACKET
 
 @dataclass(frozen=True)
 class Arranged:
-    """A song arranged for one build, and the notes the arranging makes."""
+    """A song arranged for one build, and the notes the arranging makes.
+
+    ``printed_names`` must hold one name per section of ``song`` for ``chart_notes``, which raises
+    ``ValueError`` otherwise (unless the sections cannot be named: then the notes stay as given).
+    """
 
     song: Song
     notes: tuple[str, ...]
@@ -373,7 +377,9 @@ def _in_source_names(arranged: Arranged, notes: tuple[str, ...]) -> tuple[str, .
         built = section_names(arranged.song)
     except ComposeError:
         return notes
-    pairs = tuple(zip(built, arranged.printed_names, strict=False))
+    # Every Arranged src builds has one printed name per section (see _with_repeated_chorus).
+    # gremlin: pardon[equivalent] every Arranged src builds has one printed name per section
+    pairs = tuple(zip(built, arranged.printed_names, strict=True))
     turned: list[str] = []
     for note in notes:
         note = _turned_back(note, pairs, arranged.loose)

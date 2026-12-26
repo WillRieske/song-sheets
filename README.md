@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). Then the corrections after the first real service (import puts chords on syllables and reads more of a chart; `build` and `service` can play a song in one key or print the chorus each time the road map comes to it). The design document's section 11 table lists each piece |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets large-print` (a piece of step 7: the large print copy of a finished combined chords file), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). Then the corrections after the first real service (import puts chords on syllables and reads more of a chart; `build` and `service` can play a song in one key or print the chorus each time the road map comes to it). Then the `song-chart` skill (a piece of step 9). The design document's section 11 table lists each piece |
 
 ## How it works
 
@@ -53,8 +53,9 @@ Design approved, building in progress.
   (`not-in-lyrics`); see "Service options added in December 2026" below.
 
 The command still planned is `sheets catalog`; the built
-ones are in the table below. Three Claude skills (`song-chart`, `service-files`,
-`chart-format`) will tell Claude which command to run and what to check afterward.
+ones are in the table below. Three Claude skills tell Claude which command to run and what
+to check afterward: `song-chart` is written (see "The `song-chart` skill" below), and
+`service-files` and `chart-format` are planned.
 
 ## Commands built so far
 
@@ -68,7 +69,34 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 | `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
 | `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT] [--hymnal "CODE N"]` | Sets a song source's CCLI number, copyright, composer or hymnal number (`--hymnal "TWC 77"` changes that hymnal's `{meta: hymnal}` line, or adds one) after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
 | `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`), and take `no-key-change` and `repeat-chorus`. Layout warnings print after every other note, under `check the layout:`. |
+| `sheets large-print <chords.docx> [--layout <file.json>] [--overwrite] [--discard-edits]` | Makes the large print copy of a regular combined chords file, beside it, as `<file> (large print).docx`. It works from the finished file, so a pasted chart or an edit made there carries over. Sizes follow the rules document (2.6); each chord is placed again over its syllable, and a line too wide for its column is cut in two. A `large-print.json` beside the file says where columns break and which gaps close (see "The large print layout file"). Prints which lines it cut, moved or set smaller, then the page count as OnlyOffice draws it. A copy already there is handled as `sheets service` handles its files: replaced only with `--overwrite`, after a backup, and one edited by hand only with `--discard-edits` too. Refuses a file that holds what the copy would lose, such as a bulleted list. Exit status 0 when it wrote the copy or found it the same, 1 when it stopped |
 | `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. Needs `SONGSHEETS_SONGS`. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
+
+## The `song-chart` skill
+
+A Claude skill is a short checklist Claude loads when a request matches it. `song-chart` is
+the one for a single song's sheets: "make a chart of this song in E", "the numbers chart",
+"here are the chords for a new song". It tells Claude to:
+
+1. find the song's source, or import one from a chart in the folder (a new song's words must
+   arrive as a file; Claude never types them);
+2. ask for the key when the request names none;
+3. run `sheets build`, and when a sheet is already there and differs, show the difference
+   and ask before anything is replaced;
+4. run `sheets check` on the new chart and look at a picture of the page;
+5. report the files written, what was and was not checked, and what was left out for want
+   of details (a missing CCLI line, road map or tempo).
+
+It never passes `--overwrite` unasked, never edits a song source by hand and never writes a
+script. Two things it cannot do yet, because no command does them: add a key change, road
+map or tempo to a source, and compare a chart with a chart in another key.
+
+The skill is not in this repository. It lives in the user's Claude configuration folder,
+`~/.claude/skills/song-chart/SKILL.md`. `tests/integration/test_song_chart_skill.py` (a
+`local` test, run at every commit on the user's machine and not in CI) reads it and fails
+when it names a `sheets` command or option that does not exist, so the two cannot drift
+apart unnoticed. The design is
+[`2026-12-24-song-chart-skill-design.md`](docs/superpowers/specs/Done/2026-12-24-song-chart-skill-design.md).
 
 ## Hymnal numbers
 
@@ -106,6 +134,35 @@ one that only starts a hymn's first line, and a number in the index that is not 
 (`133a`) is not printed at all. The index parser was checked on 2026-12-18 against real TWC
 pages saved from hymnary.org. Save the pages from a browser: the site's security check
 refuses pages fetched by a script.
+
+## The large print layout file
+
+[An example](docs/examples/large-print/README.md) shows a file before and after, with its layout.
+
+Column breaks are a person's choice for one Sunday, so they live beside that Sunday's files, in
+`large-print.json`, never in the repository. Every list may be left out:
+
+```json
+{
+  "column_breaks": [
+    {"song": "Lorem Ipsum"},
+    {"song": "Lorem Ipsum", "line": "Verse 3"},
+    {"song": "Dolor Sit", "line": "Verse 2", "right_column": true}
+  ],
+  "small_spacer_above": [{"song": "Dolor Sit", "line": "Verse 4"}],
+  "no_spacer_above": [{"song": "Dolor Sit", "line": "CCLI"}],
+  "no_gap_after": [{"song": "Dolor Sit", "line": "Verse 4"}]
+}
+```
+
+`song` is the title without its hymnal number, and `line` is how the line starts; with no
+`line`, the entry means the title. `right_column` skips one column, which puts a lone last column
+on the right of its page (rules document 3A item 9e). `small_spacer_above` and `no_spacer_above`
+shrink or remove the blank line above a line, and `no_gap_after` closes the gap after its
+paragraph. An entry names a title, a label, a note or a CCLI line, never a line of words or
+chords, so a break cannot part chords from their words. A song that is in the service twice
+is marked in order: the first entry goes to the first line that fits it. An entry that fits no
+line, or that names a blank line that is not there, stops the command.
 
 ## Service options added in December 2026
 
@@ -190,7 +247,7 @@ date at 14 pt (rules document 2.6).
   user's file unless `--overwrite` is given. Even then, a dated backup is made first. A file
   you edited by hand is not replaced even then unless you also give `--discard-edits`.
 - **No Word documents in git.** `*.docx`, `*.pdf` and `*.lnk` are ignored. The only
-  exception is the Lorem Ipsum fixtures under `tests/fixtures`.
+  exceptions are the Lorem Ipsum files under `tests/fixtures` and `docs/examples`.
 - `prototype/` (the session scripts, some of which contain song words) and `reviews/`
   (local review notes) are untracked.
 
@@ -200,6 +257,7 @@ date at 14 pt (rules document 2.6).
 |---|---|
 | `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md` | The design spec. Start here: it has a summary, key terms, every decision (D1–D29) and the build order |
 | `docs/song-sheet-formatting-rules.md` | The rules document: the house format every sheet follows. The tests compare `profile` and `check` with it |
+| `docs/examples/` | A Lorem Ipsum example of `sheets large-print`: input, layout, output and a picture |
 | `docs/superpowers/plans/` | One plan per piece of the build order; finished plans are in `Implemented/` |
 | `src/songsheets/` | The library |
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
@@ -278,6 +336,13 @@ On Windows the script splits the test node IDs into chunks under the ~32K comman
 limit. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`), so
 fixtures and parametrized tests really run, and it checks itself on a small known project
 first.
+
+Every pure-core module has a record with no survivors. To keep it that way without a long
+run for each new test, check the test by hand first: make the mutant's change in the source,
+see the new test fail, and undo the change. Then run the module once, at the end.
+`tests/unit/test_frozen_dataclasses.py` is the one test of every `@dataclass(frozen=True)` in
+the pure core. `docs/mutation/hidden-by-pardons.md` lists the killed mutants that share a
+line with a pardon, which mutation testing therefore no longer tries.
 
 Known gap: pytest-gremlins mutates comparisons, arithmetic, booleans, boundaries and return
 values. It does not delete statements or change string literals, so tests that miss those

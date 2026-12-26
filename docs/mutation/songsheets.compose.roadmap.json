@@ -1,0 +1,55 @@
+{
+  "target": "songsheets.compose.roadmap",
+  "summary": {
+    "total": 140,
+    "zapped": 135,
+    "unscored": 0,
+    "survived": 0,
+    "error": 0,
+    "timeout": 0,
+    "pardoned": 5,
+    "unresolved": 0
+  },
+  "not_zapped": [
+    {
+      "gremlin_id": "roadmap_g029",
+      "status": "pardoned",
+      "line_number": 114,
+      "source": "return (  # gremlin: pardon[equivalent] the callers only ask yes or no, so None is False",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "roadmap_g082",
+      "status": "pardoned",
+      "line_number": 348,
+      "source": "between = dict.fromkeys(name for where, name in dropped if first[0][1] < where < first[-1][1])",
+      "operator": "comparison",
+      "description": "< to <="
+    },
+    {
+      "gremlin_id": "roadmap_g083",
+      "status": "pardoned",
+      "line_number": 348,
+      "source": "between = dict.fromkeys(name for where, name in dropped if first[0][1] < where < first[-1][1])",
+      "operator": "comparison",
+      "description": "< to >"
+    },
+    {
+      "gremlin_id": "roadmap_g084",
+      "status": "pardoned",
+      "line_number": 348,
+      "source": "between = dict.fromkeys(name for where, name in dropped if first[0][1] < where < first[-1][1])",
+      "operator": "comparison",
+      "description": "< to <"
+    },
+    {
+      "gremlin_id": "roadmap_g085",
+      "status": "pardoned",
+      "line_number": 348,
+      "source": "between = dict.fromkeys(name for where, name in dropped if first[0][1] < where < first[-1][1])",
+      "operator": "comparison",
+      "description": "< to <"
+    }
+  ]
+}

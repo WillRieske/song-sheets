@@ -1372,9 +1372,13 @@ class TestLargePrintCopy:
         assert [line.split() for line in lines[1:3]] == [["Am", "C"], words.split()]
         assert lines[3:] == [under]
 
-    @pytest.mark.parametrize("spaces", [42, 43], ids=["just before the cut", "just after the cut"])
+    @pytest.mark.parametrize(
+        ("spaces", "is_after"),
+        [(42, False), (43, True)],
+        ids=["just before the cut", "just after the cut"],
+    )
     def test_a_chord_exactly_at_the_same_place_limit(
-        self, spaces: int, monkeypatch: pytest.MonkeyPatch
+        self, spaces: int, is_after: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """When a chord is just near enough to a cut, large_print_copy should start a half with it.
 
@@ -1386,6 +1390,8 @@ class TestLargePrintCopy:
         words = f"{FIRST} tempor incididunt ut labore"
         place = round(run_width(Run("G" + " " * spaces, BODY, bold=True)) * LARGE / BODY)
         after_cut = place - run_width(Run(f"{FIRST} ", LARGE))
+        assert after_cut != 0
+        assert (after_cut > 0) == is_after
         set_limit(monkeypatch, "_SAME_PLACE", abs(after_cut))
         packet = file_of(song(label("Verse 1"), chord_line("G" + " " * spaces + "C"), lyric(words)))
 

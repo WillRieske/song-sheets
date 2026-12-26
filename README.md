@@ -96,7 +96,7 @@ The skill is not in this repository. It lives in the user's Claude configuration
 `local` test, run at every commit on the user's machine and not in CI) reads it and fails
 when it names a `sheets` command or option that does not exist, so the two cannot drift
 apart unnoticed. The design is
-[`2026-12-24-song-chart-skill-design.md`](docs/superpowers/specs/2026-12-24-song-chart-skill-design.md).
+[`2026-12-24-song-chart-skill-design.md`](docs/superpowers/specs/Done/2026-12-24-song-chart-skill-design.md).
 
 ## Hymnal numbers
 

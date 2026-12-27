@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -38,12 +40,6 @@ def packet(tmp_path: Path) -> Path:
     path = tmp_path / PACKET_NAME
     path.write_bytes(to_bytes(Document((Paragraph(lines, spacing_after=160),), PageSetup())))
     return path
-
-
-@pytest.fixture(autouse=True)
-def no_real_fitting(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the command line from drawing pages with a word processor, unless a test says so."""
-    monkeypatch.setattr(command, "chosen_measure", lambda warn: (None, None))
 
 
 @pytest.fixture
@@ -632,7 +628,12 @@ class TestColumnFitting:
         Function under test: :func:`songsheets.cli.main`
         """
         # Arrange
-        monkeypatch.setattr(command, "chosen_measure", lambda warn: (SimMeasure(rows=200), None))
+
+        @contextmanager
+        def chosen(warn: object) -> Iterator[tuple[SimMeasure, None]]:
+            yield SimMeasure(rows=200), None
+
+        monkeypatch.setattr(command, "chosen_measure", chosen)
 
         # Act
         code = cli.main(["large-print", str(packet)])

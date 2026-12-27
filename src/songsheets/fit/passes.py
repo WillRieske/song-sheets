@@ -229,7 +229,7 @@ def crossings_by_block(
         if block.kind is not BlockKind.SONG:
             continue
         # A lyrics song is never divided, so no crossing of it is allowed by a division point.
-        points = set() if stanzas else set(division_points(block, stanzas=False))
+        points = set() if stanzas else set(division_points(block))
         earlier: Landing | None = None
         other = 0
         for pi, paragraph in enumerate(block.paragraphs):
@@ -357,7 +357,7 @@ def _divide_song(
     offset = _spans(outline)[index].start
     here = (spill[0] - offset, spill[1])
     first = (group.start - offset, 0)
-    usable = [spot for spot in division_points(block, stanzas=False)[1:] if first < spot <= here]
+    usable = [spot for spot in division_points(block)[1:] if first < spot <= here]
     if usable:
         spot = usable[-1]
         line = block.paragraphs[spot[0]].lines[spot[1]]
@@ -560,7 +560,7 @@ def _divide_loose_song(outline: Outline, measured: Measured, index: int) -> Outl
     if later is None:
         return None
     here = (later[0] - span.start, later[1])
-    usable = [spot for spot in division_points(block, stanzas=False)[1:] if spot <= here]
+    usable = [spot for spot in division_points(block)[1:] if spot <= here]
     if not usable:
         return None
     return _replaced(outline, index, divided(block, usable[-1]))
@@ -625,7 +625,7 @@ def _second_pass(
 
 
 def _lone_column(
-    outline: Outline, measured: Measured, meter: _Meter, state: _State, *, stanzas: bool = False
+    outline: Outline, measured: Measured, meter: _Meter, state: _State
 ) -> tuple[Outline, Measured]:
     """Move the left column of a last page that has only one to the right (spec 5).
 
@@ -649,7 +649,7 @@ def _lone_column(
     index = _block_index(spans, first[0])
     block = outline.blocks[index]
     spot = (first[0] - spans[index].start, first[1])
-    points = division_points(block, stanzas=stanzas)
+    points = division_points(block)
     if spot[1] != 0 and spot not in points:
         state.notes.append(f"the last page holds one column; {CHECK_THE_LAYOUT}")
         return outline, measured

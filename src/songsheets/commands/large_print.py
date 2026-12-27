@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -284,18 +285,18 @@ def _run(args: argparse.Namespace) -> int:
         print(text, file=sys.stderr)
 
     fitting = not args.no_fit and layout_beside(args.packet, args.layout) is None
-    measure, fit_note = chosen_measure(warn) if fitting else (None, None)
-    return run_large_print(
-        args.packet,
-        args.layout,
-        overwrite=args.overwrite,
-        discard_edits=args.discard_edits,
-        echo=print,
-        warn=warn,
-        count_pages=page_counts,
-        measure=measure,
-        fit_note=fit_note,
-    )
+    with chosen_measure(warn) if fitting else nullcontext((None, None)) as (measure, fit_note):
+        return run_large_print(
+            args.packet,
+            args.layout,
+            overwrite=args.overwrite,
+            discard_edits=args.discard_edits,
+            echo=print,
+            warn=warn,
+            count_pages=page_counts,
+            measure=measure,
+            fit_note=fit_note,
+        )
 
 
 COMMAND = Command(

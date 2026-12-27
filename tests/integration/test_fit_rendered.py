@@ -17,7 +17,7 @@ from songsheets.compose.combined import (
 from songsheets.compose.model import Outline
 from songsheets.compose.packet import packet_chart
 from songsheets.docx_io import Document
-from songsheets.fit import Measured, fit_chords, render_measure
+from songsheets.fit import Measured, fit_chords, measuring
 from songsheets.fit.passes import parted_pairs
 from songsheets.profile import CCLI_LICENSE_ENV
 from songsheets.service.model import Reading, ServiceSection
@@ -96,9 +96,9 @@ def _long_outline() -> Outline:
 
 def _fit_and_check(engine: render.Engine) -> tuple[Measured, list[str], int]:
     """Fit the long song with ``engine`` and return a fresh measurement, the notes and renders."""
-    measure = render_measure(engine)
-    fitted = fit_chords(_long_outline(), measure)
-    again = measure(fitted.document)
+    with measuring(engine) as measure:
+        fitted = fit_chords(_long_outline(), measure)
+        again = measure(fitted.document)
     assert parted_pairs(fitted.document, again) == []
     return again, list(fitted.notes), fitted.renders
 
@@ -109,16 +109,17 @@ class TestRenderMeasureWithLibreOffice:
     def test_every_line_of_a_chords_file_has_a_landing_and_the_songs_are_in_their_columns(
         self,
     ) -> None:
-        """When a chords file is drawn, render_measure should land every line, song 2 in column 1.
+        """When a chords file is drawn, measuring should land every line, song 2 in column 1.
 
-        Function under test: :func:`songsheets.fit.rendering.render_measure`
+        Function under test: :func:`songsheets.fit.rendering.measuring`
         """
         # Arrange
         outline = chords_outline(DAY, _parts())
         document = outline.document()
 
         # Act
-        found = render_measure(render.Engine.LIBREOFFICE)(document)
+        with measuring(render.Engine.LIBREOFFICE) as measure:
+            found = measure(document)
 
         # Assert
         assert all(spot in found.landings for spot in _text_lines(document))
@@ -128,16 +129,17 @@ class TestRenderMeasureWithLibreOffice:
         assert (date_line.first.page, date_line.first.column) == (1, 0)
 
     def test_every_line_of_a_lyrics_file_has_a_landing(self) -> None:
-        """When a lyrics file is drawn, render_measure should land every line with text.
+        """When a lyrics file is drawn, measuring should land every line with text.
 
-        Function under test: :func:`songsheets.fit.rendering.render_measure`
+        Function under test: :func:`songsheets.fit.rendering.measuring`
         """
         # Arrange
         outline = lyrics_outline(DAY, _parts())
         document = outline.document()
 
         # Act
-        found = render_measure(render.Engine.LIBREOFFICE)(document)
+        with measuring(render.Engine.LIBREOFFICE) as measure:
+            found = measure(document)
 
         # Assert
         assert all(spot in found.landings for spot in _text_lines(document))

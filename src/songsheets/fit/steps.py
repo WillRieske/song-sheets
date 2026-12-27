@@ -102,7 +102,7 @@ def _first_with_text(block: OutlineBlock) -> Spot | None:
     return None
 
 
-def division_points(block: OutlineBlock, *, stanzas: bool) -> tuple[Spot, ...]:
+def division_points(block: OutlineBlock) -> tuple[Spot, ...]:
     """Return the lines a song may be divided before, in order (never its first line)."""
     if block.kind is not BlockKind.SONG:
         return ()
@@ -114,15 +114,7 @@ def division_points(block: OutlineBlock, *, stanzas: bool) -> tuple[Spot, ...]:
                 continue
             if pi > 0 and li > 0 and all(_is_blank(above) for above in paragraph.lines[:li]):
                 continue
-            if stanzas:
-                is_point = (
-                    li > 0
-                    and not _is_blank(line)
-                    and _is_blank(paragraph.lines[li - 1])
-                    and not is_ccli_line(line)
-                )
-            else:
-                is_point = label_of(line) is not None
+            is_point = label_of(line) is not None
             if is_point:
                 points.append((pi, li))
     return tuple(points)

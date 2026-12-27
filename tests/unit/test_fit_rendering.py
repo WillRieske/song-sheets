@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ import pytest
 from songsheets import render
 from songsheets.docx_io import Document, DocxError, to_bytes
 from songsheets.fit import FitError, rendering
-from songsheets.fit.rendering import pick_engine, render_measure
+from songsheets.fit.rendering import measuring, pick_engine, render_measure
 from songsheets.render import Engine, ProgramMissingError, RenderFailedError, Rendering
 from tests.fit_helpers import date_block, outline_of, simulate, song_block
 
@@ -44,15 +45,19 @@ def _document() -> Document:
 class _Folders:
     """A stand-in for `render.render` that records the folder it was given."""
 
-    def __init__(self, *, fail: Exception | None = None) -> None:
+    def __init__(self, *, fail: BaseException | None = None) -> None:
         """Remember the error to raise, if any."""
         self.fail = fail
         self.folder: Path | None = None
         self.engine: Engine | None = None
         self.written: bytes | None = None
+        self.profile: object = None
 
-    def __call__(self, docx: Path, out_dir: Path, *, engine: Engine) -> Rendering:
-        """Record the folder and the file, then draw as the simulator does or raise."""
+    def __call__(
+        self, docx: Path, out_dir: Path, *, engine: Engine, profile: object = None
+    ) -> Rendering:
+        """Record the folder, the profile and the file, then draw as the simulator or raise."""
+        self.profile = profile
         self.folder = out_dir
         self.engine = engine
         self.written = docx.read_bytes()
@@ -221,6 +226,23 @@ class TestRenderMeasure:
         assert stand_in.folder is not None
         assert not stand_in.folder.exists()
 
+    def test_an_interrupt_comes_out_unchanged_and_the_folder_is_removed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the user interrupts a render, measure should let it out and remove its folder.
+
+        Function under test: :func:`songsheets.fit.rendering.render_measure`
+        """
+        # Arrange
+        stand_in = _Folders(fail=KeyboardInterrupt())
+        monkeypatch.setattr(render, "render", stand_in)
+
+        # Act & Assert
+        with pytest.raises(KeyboardInterrupt):
+            render_measure(Engine.LIBREOFFICE)(_document())
+        assert stand_in.folder is not None
+        assert not stand_in.folder.exists()
+
     def test_pages_that_are_not_the_documents_text_raise_fit_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -229,9 +251,96 @@ class TestRenderMeasure:
         Function under test: :func:`songsheets.fit.rendering.render_measure`
         """
         # Arrange
-        monkeypatch.setattr(render, "render", _Folders())
+        stand_in = _Folders()
+        monkeypatch.setattr(render, "render", stand_in)
         other = outline_of([date_block()]).document()
 
         # Act & Assert
         with pytest.raises(FitError):
             render_measure(Engine.LIBREOFFICE)(other)
+        assert stand_in.folder is not None
+        assert not stand_in.folder.exists()
+
+
+class _Profiles:
+    """A stand-in for `render.libreoffice_profile` that records when it opens and closes."""
+
+    def __init__(self) -> None:
+        """Start with the profile unopened."""
+        self.opened = 0
+        self.closed = 0
+        self.profile = object()
+
+    @contextmanager
+    def __call__(self) -> Iterator[object]:
+        """Open the profile, hand it over, and note when the block ends, whatever the end."""
+        self.opened += 1
+        try:
+            yield self.profile
+        finally:
+            self.closed += 1
+
+
+class TestMeasuring:
+    """Tests of measuring, the measure whose drawings share one LibreOffice profile."""
+
+    def test_libreoffice_draws_every_document_with_one_profile_closed_after_a_success(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When LibreOffice measures twice, measuring should open one profile and close it after.
+
+        Function under test: :func:`songsheets.fit.rendering.measuring`
+        """
+        # Arrange
+        profiles = _Profiles()
+        stand_in = _Folders()
+        monkeypatch.setattr(render, "libreoffice_profile", profiles)
+        monkeypatch.setattr(render, "render", stand_in)
+
+        # Act
+        with measuring(Engine.LIBREOFFICE) as measure:
+            measure(_document())
+            first_profile = stand_in.profile
+            measure(_document())
+            closed_inside = profiles.closed
+
+        # Assert
+        assert profiles.opened == 1
+        assert closed_inside == 0
+        assert profiles.closed == 1
+        assert first_profile is profiles.profile
+        assert stand_in.profile is profiles.profile
+
+    def test_the_profile_is_closed_after_a_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When a render fails inside the block, measuring should still close the profile.
+
+        Function under test: :func:`songsheets.fit.rendering.measuring`
+        """
+        # Arrange
+        profiles = _Profiles()
+        monkeypatch.setattr(render, "libreoffice_profile", profiles)
+        monkeypatch.setattr(render, "render", _Folders(fail=RenderFailedError("soffice", 1, "bad")))
+
+        # Act & Assert
+        with pytest.raises(FitError), measuring(Engine.LIBREOFFICE) as measure:
+            measure(_document())
+        assert (profiles.opened, profiles.closed) == (1, 1)
+
+    def test_onlyoffice_opens_no_profile(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When OnlyOffice measures, measuring should open no profile and pass none on.
+
+        Function under test: :func:`songsheets.fit.rendering.measuring`
+        """
+        # Arrange
+        profiles = _Profiles()
+        stand_in = _Folders()
+        monkeypatch.setattr(render, "libreoffice_profile", profiles)
+        monkeypatch.setattr(render, "render", stand_in)
+
+        # Act
+        with measuring(Engine.ONLYOFFICE) as measure:
+            measure(_document())
+
+        # Assert
+        assert profiles.opened == 0
+        assert stand_in.profile is None

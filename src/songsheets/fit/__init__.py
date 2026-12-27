@@ -2,7 +2,7 @@
 
 from songsheets.fit.landing import FitError, Measured
 from songsheets.fit.passes import Fitted, Measure, fit_chords, fit_lyrics
-from songsheets.fit.rendering import pick_engine, render_measure
+from songsheets.fit.rendering import measuring, pick_engine, render_measure
 
 __all__ = [
     "FitError",
@@ -11,6 +11,7 @@ __all__ = [
     "Measured",
     "fit_chords",
     "fit_lyrics",
+    "measuring",
     "pick_engine",
     "render_measure",
 ]

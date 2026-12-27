@@ -6,15 +6,20 @@ Every test builds a combined file, so the module sets the Lorem CCLI license
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from songsheets import render
 from songsheets.cli import main
 from songsheets.commands import service as service_module
 from songsheets.commands.service import Plan, plan_service, run_service
-from songsheets.fit import FitError
+from songsheets.fit import FitError, rendering
 from songsheets.profile import CCLI_LICENSE_ENV, SONGS_ENV
+from songsheets.render import Engine
 from songsheets.service import hymnal as hymnal_module
 from tests.compose_helpers import LICENSE
 from tests.fit_helpers import SimMeasure
@@ -274,7 +279,7 @@ class TestCommandLine:
             raise AssertionError("fitting was started")
 
         monkeypatch.setattr(service_module, "pick_engine", refuse)
-        monkeypatch.setattr(service_module, "render_measure", refuse)
+        monkeypatch.setattr(service_module, "measuring", refuse)
 
         # Act
         code = main(["service", str(description), "--no-fit"])
@@ -289,6 +294,7 @@ class TestCommandLine:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
+        real_chosen_measure: object,
     ) -> None:
         """When no program is found, main should write the files and warn once.
 
@@ -315,3 +321,91 @@ class TestCommandLine:
         assert "column fitting was not done: neither OnlyOffice nor LibreOffice was found" in err
         assert (description.parent / CHORDS).is_file()
         assert (description.parent / LYRICS).is_file()
+
+
+class TestChosenMeasure:
+    """Tests of chosen_measure, the choice of program the commands make."""
+
+    def test_a_program_found_gives_its_measure_and_note_inside_the_block(
+        self, monkeypatch: pytest.MonkeyPatch, real_chosen_measure: Callable[..., Any]
+    ) -> None:
+        """When a program is found, chosen_measure should yield its measure while measuring is open.
+
+        Function under test: :func:`songsheets.commands.service.chosen_measure`
+        """
+        # Arrange
+        events: list[str] = []
+        stand_in = SimMeasure(rows=20)
+
+        @contextmanager
+        def measuring(engine: Engine) -> Iterator[SimMeasure]:
+            events.append(f"open {engine.value}")
+            yield stand_in
+            events.append("close")
+
+        monkeypatch.setattr(service_module, "pick_engine", lambda: (Engine.LIBREOFFICE, "note"))
+        monkeypatch.setattr(service_module, "measuring", measuring)
+
+        # Act
+        with real_chosen_measure(lambda text: None) as (measure, note):
+            events.append("inside")
+
+        # Assert
+        assert measure is stand_in
+        assert note == "note"
+        assert events == ["open LibreOffice", "inside", "close"]
+
+    def test_no_program_found_yields_no_measure_and_warns_once(
+        self, monkeypatch: pytest.MonkeyPatch, real_chosen_measure: Callable[..., Any]
+    ) -> None:
+        """When no program is found, chosen_measure should yield no measure and warn.
+
+        Function under test: :func:`songsheets.commands.service.chosen_measure`
+        """
+        # Arrange
+        warned: list[str] = []
+
+        def missing() -> None:
+            raise FitError("neither OnlyOffice nor LibreOffice was found")
+
+        monkeypatch.setattr(service_module, "pick_engine", missing)
+
+        # Act
+        with real_chosen_measure(warned.append) as (measure, note):
+            pass
+
+        # Assert
+        assert (measure, note) == (None, None)
+        assert warned == [
+            "column fitting was not done: neither OnlyOffice nor LibreOffice was found"
+        ]
+
+
+class TestUnitTestsStayOffTheRenderer:
+    """The unit tests' guard against starting a real renderer."""
+
+    def test_a_service_run_never_draws_a_page(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When main builds a service with fitting on, no render function should be called.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        monkeypatch.setenv(SONGS_ENV, str(tmp_path / "Songs"))
+        monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
+        monkeypatch.setattr(service_module, "page_counts", lambda docx: None)
+
+        def refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("a renderer was started")
+
+        monkeypatch.setattr(rendering, "render_measure", refuse)
+        monkeypatch.setattr(render, "render", refuse)
+
+        # Act
+        code = main(["service", str(description)])
+
+        # Assert
+        assert code == 0
+        assert (description.parent / CHORDS).is_file()

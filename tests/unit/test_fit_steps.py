@@ -55,7 +55,7 @@ class TestDivisionPoints:
         block = song_block("Lorem", [("Verse 1", 1), ("Chorus", 1), ("Verse 2", 1)])
 
         # Act
-        points = division_points(block, stanzas=False)
+        points = division_points(block)
 
         # Assert
         assert points == ((0, 3), (0, 7), (0, 11))
@@ -70,24 +70,10 @@ class TestDivisionPoints:
         block = OutlineBlock(BlockKind.SONG, "Lorem", (Paragraph((label, label)),))
 
         # Act
-        points = division_points(block, stanzas=False)
+        points = division_points(block)
 
         # Assert
         assert points == ((0, 1),)
-
-    def test_a_lyrics_song_gives_its_stanzas_but_not_its_ccli_line(self) -> None:
-        """When a lyrics song has three stanzas, division_points should give their starts only.
-
-        Function under test: :func:`songsheets.fit.steps.division_points`
-        """
-        # Arrange
-        block = lyrics_song_block("Lorem", [2, 2, 2])
-
-        # Act
-        points = division_points(block, stanzas=True)
-
-        # Assert
-        assert points == ((0, 3), (0, 6), (0, 9))
 
     def test_a_section_gives_none(self) -> None:
         """When a block is a section, division_points should give no point.
@@ -98,10 +84,10 @@ class TestDivisionPoints:
         block = section_block("Prayer", text=("lorem", "ipsum"))
 
         # Act
-        found = (division_points(block, stanzas=False), division_points(block, stanzas=True))
+        found = division_points(block)
 
         # Assert
-        assert found == ((), ())
+        assert found == ()
 
     def test_points_name_the_paragraph_of_a_divided_block(self) -> None:
         """When a song is divided in two, division_points should name the right paragraph.
@@ -112,7 +98,7 @@ class TestDivisionPoints:
         block = divided(song_block("Lorem", [("Verse 1", 1), ("Chorus", 1)]), (0, 7))
 
         # Act
-        points = division_points(block, stanzas=False)
+        points = division_points(block)
 
         # Assert
         assert points == ((0, 3), (1, 0))
@@ -138,7 +124,7 @@ class TestDivisionPointsAfterTheFirstParagraph:
         )
 
         # Act
-        points = division_points(block, stanzas=False)
+        points = division_points(block)
 
         # Assert: the label at (0, 1) counts; the label at (1, 2) has only blank lines above it
         assert points == ((0, 1),)

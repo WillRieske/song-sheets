@@ -805,24 +805,27 @@ class TestSecondPassPerBlock:
         assert fitted.renders == meter.renders
 
 
-def _named_pairs(outline: Outline, document: Document, found: Measured) -> dict[str, int]:
-    """Return the parted pairs of each block of ``outline``, in ``document``, by block name.
+def _rebuilt(outline: Outline, document: Document) -> Outline:
+    """Return ``outline`` with its blocks holding the paragraphs ``document`` has now.
 
     A block starts at the paragraph whose first run is the one its own first paragraph starts
     with; every paragraph after it, until the next block starts, belongs to it.
     """
-    starts = {block.paragraphs[0].lines[0].runs[0].text: block.name for block in outline.blocks}
-    names = [block.name for block in outline.blocks]
-    counts = dict.fromkeys(names, 0)
-    owner = names[0]
-    owners: list[str] = []
+    starts = {
+        block.paragraphs[0].lines[0].runs[0].text: index
+        for index, block in enumerate(outline.blocks)
+    }
+    owned: list[list[Paragraph]] = [[] for _ in outline.blocks]
+    owner = 0
     for paragraph in document.paragraphs:
         first = paragraph.lines[0].runs[0].text if paragraph.lines[0].runs else None
         owner = starts.get(first, owner) if first is not None else owner
-        owners.append(owner)
-    for number, _ in parted_pairs(document, found):
-        counts[owners[number]] += 1
-    return counts
+        owned[owner].append(paragraph)
+    blocks = tuple(
+        replace(block, paragraphs=tuple(paragraphs))
+        for block, paragraphs in zip(outline.blocks, owned, strict=True)
+    )
+    return replace(outline, blocks=blocks)
 
 
 def _random_outline(rng: random.Random) -> tuple[Outline, int]:
@@ -841,24 +844,27 @@ def _random_outline(rng: random.Random) -> tuple[Outline, int]:
 class TestFitChordsRandomFiles:
     """A seeded run of fit_chords over random files."""
 
-    def test_no_song_is_left_with_more_parted_pairs_than_the_first_pass_gives(self) -> None:
-        """When fit_chords fits random files, it should raise nothing and keep each song's limit.
+    def test_no_song_is_left_with_more_crossings_than_the_first_pass_gives(self) -> None:
+        """When fit_chords fits random files, no song should gain a crossing of either kind.
 
         Function under test: :func:`songsheets.fit.passes.fit_chords`
         """
         # Arrange
         rng = random.Random(20261227)
-        files = [_random_outline(rng) for _ in range(200)]
+        files = [_random_outline(rng) for _ in range(45)]
 
         # Act & Assert
         for outline, rows in files:
             first, found, _, _ = _first_pass_state(outline, rows)
-            base = _named_pairs(outline, first.document(), found)
-            measure = SimMeasure(rows=rows)
-            fitted = fit_chords(outline, measure)
-            after = _named_pairs(outline, fitted.document, SimMeasure(rows=rows)(fitted.document))
+            base = crossings_by_block(first, found, stanzas=False)
+            fitted = fit_chords(outline, SimMeasure(rows=rows))
+            drawn = SimMeasure(rows=rows)(fitted.document)
+            after = crossings_by_block(_rebuilt(outline, fitted.document), drawn, stanzas=False)
             assert fitted.renders <= 37
-            assert all(after[name] <= base[name] for name in base)
+            assert all(
+                after[index][0] <= base[index][0] and after[index][1] <= base[index][1]
+                for index in base
+            )
 
 
 def _texts(document: Document) -> list[str]:

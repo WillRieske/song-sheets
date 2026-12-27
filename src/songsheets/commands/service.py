@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import enum
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -36,8 +37,8 @@ from songsheets.fit import (
     Measure,
     fit_chords,
     fit_lyrics,
+    measuring,
     pick_engine,
-    render_measure,
 )
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service.description import read_description
@@ -431,18 +432,24 @@ def split_layout_notes(notes: Sequence[str]) -> tuple[tuple[str, ...], tuple[str
     return report, tuple(note for note in notes if is_layout_note(note))
 
 
-def chosen_measure(warn: Callable[[str], None]) -> tuple[Measure | None, str | None]:
-    """Return the ``measure`` and the note of the program fitting draws with.
+@contextmanager
+def chosen_measure(
+    warn: Callable[[str], None],
+) -> Iterator[tuple[Measure | None, str | None]]:
+    """Yield the ``measure`` and the note of the program fitting draws with.
 
-    When no program is found there is no measure: ``warn`` gets one line, and the files are
-    built unfitted.
+    The program's resources (a LibreOffice profile) last as long as the block. When no
+    program is found there is no measure: ``warn`` gets one line, and the files are built
+    unfitted.
     """
     try:
         engine, note = pick_engine()
     except FitError as error:
         warn(f"column fitting was not done: {error}")
-        return None, None
-    return render_measure(engine), note
+        yield None, None
+        return
+    with measuring(engine) as measure:
+        yield measure, note
 
 
 def say_fitting(planned: Sequence[Planned], warn: Callable[[str], None]) -> None:
@@ -977,20 +984,20 @@ def _run(args: argparse.Namespace) -> int:
     def warn(text: str) -> None:
         print(text, file=sys.stderr)
 
-    measure, fit_note = (None, None) if args.no_fit else chosen_measure(warn)
-    return run_service(
-        args.description,
-        root,
-        overwrite=args.overwrite,
-        discard_edits=args.discard_edits,
-        echo=print,
-        warn=warn,
-        count_pages=page_counts,
-        hymnal=args.hymnal,
-        no_hymnal=args.no_hymnal,
-        measure=measure,
-        fit_note=fit_note,
-    )
+    with nullcontext((None, None)) if args.no_fit else chosen_measure(warn) as (measure, fit_note):
+        return run_service(
+            args.description,
+            root,
+            overwrite=args.overwrite,
+            discard_edits=args.discard_edits,
+            echo=print,
+            warn=warn,
+            count_pages=page_counts,
+            hymnal=args.hymnal,
+            no_hymnal=args.no_hymnal,
+            measure=measure,
+            fit_note=fit_note,
+        )
 
 
 COMMAND = Command(

@@ -11,18 +11,39 @@ from tests.fitness.import_rules import SRC
 
 _PURE = ("landing.py", "steps.py", "passes.py")
 _FORBIDDEN = {"subprocess", "tempfile", "pathlib", "os", "shutil"}
-_ALLOWED_RENDER = {"songsheets.render.positions"}
+_ALLOWED_RENDER = "songsheets.render.positions"
+
+
+_OWN_PACKAGE = "songsheets.fit"
 
 
 def _imported(source: str) -> set[str]:
-    """Return the dotted name of every module the source imports."""
+    """Return the full dotted name of every module the source imports.
+
+    ``from a import b`` gives ``a.b`` (``b`` may be a module, so the name is the longest one
+    the line can mean; ``a`` alone only for ``*``), and a relative import is resolved against
+    the package ``songsheets.fit`` the pure modules are in.
+    """
     names: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            names.add(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                parts = _OWN_PACKAGE.split(".")
+                base = ".".join(parts[: len(parts) - (node.level - 1)])
+                module = f"{base}.{node.module}" if node.module else base
+            else:
+                module = node.module or ""
+            names.update(
+                module if alias.name == "*" else f"{module}.{alias.name}" for alias in node.names
+            )
     return names
+
+
+def _in_positions(name: str) -> bool:
+    """Return whether ``name`` is the one module of ``render`` that ``fit`` may import, or in it."""
+    return name == _ALLOWED_RENDER or name.startswith(_ALLOWED_RENDER + ".")
 
 
 def _offending(names: set[str]) -> set[str]:
@@ -31,7 +52,7 @@ def _offending(names: set[str]) -> set[str]:
     for name in names:
         top = name.split(".")[0]
         render = name == "songsheets.render" or name.startswith("songsheets.render.")
-        if top in _FORBIDDEN or (render and name not in _ALLOWED_RENDER):
+        if top in _FORBIDDEN or (render and not _in_positions(name)):
             bad.add(name)
     return bad
 
@@ -50,6 +71,10 @@ class TestOffending:
             "from songsheets.render import render\n",
             "from songsheets.render.process import work_folder\n",
             "import songsheets.render\n",
+            "from songsheets import render\n",
+            "from .. import render\n",
+            "from ..render.process import work_folder\n",
+            "from ..render import render_measure\n",
         ],
     )
     def test_a_forbidden_import_is_reported(self, source: str) -> None:
@@ -67,6 +92,8 @@ class TestOffending:
         "source",
         [
             "from songsheets.render.positions import Char, Page\n",
+            "from songsheets.render import positions\n",
+            "from ..render.positions import Char\n",
             "import time\nfrom dataclasses import dataclass\n",
             "from songsheets.docx_io import Document\n",
         ],

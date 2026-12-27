@@ -30,22 +30,35 @@ from songsheets.compose.sections import (
     skipped_sections,
     source_keys,
 )
-from songsheets.compose.text import check_text, cue_runs, is_blank, line_of, present, spacer
+from songsheets.compose.text import (
+    check_text,
+    cue_runs,
+    is_blank,
+    is_large_print,
+    line_of,
+    present,
+    spacer,
+)
 from songsheets.docx_io import Document, Line, Paragraph, Run
-from songsheets.profile import CHART, MIN_CHORD_GAP_SPACES, SheetProfile
+from songsheets.profile import CHART, CHART_LARGE_PRINT, MIN_CHORD_GAP_SPACES, SheetProfile
 
 _LINE_SPACING = 240
 """Single line spacing, 0 pt after the paragraph (rules section 2)."""
 
 
 def numbers_chart(
-    song: Song, *, skip: tuple[str, ...] = (), key_change_columns: bool = True
+    song: Song,
+    *,
+    skip: tuple[str, ...] = (),
+    key_change_columns: bool = True,
+    large_print: bool = False,
 ) -> Built:
     """Build the numbers chart of ``song`` (rules section 2).
 
     Each section's chords are counted from the ``{key}`` above it. ``skip`` names sections to
     leave out (D27). A song that changes key prints the sections after the change in column
-    two, unless ``key_change_columns`` is False (D12).
+    two, unless ``key_change_columns`` is False (D12). ``large_print`` builds it at the large
+    print sizes.
 
     Raises:
         ComposeError: the source has no chords, no ``{key}``, a key that is not a major key,
@@ -53,7 +66,7 @@ def numbers_chart(
             ``skip`` name that matches nothing, or no title.
 
     """
-    return _chart(song, None, skip, key_change_columns, CHART)
+    return _chart(song, None, skip, key_change_columns, CHART_LARGE_PRINT if large_print else CHART)
 
 
 def keyed_chart(
@@ -62,12 +75,13 @@ def keyed_chart(
     *,
     skip: tuple[str, ...] = (),
     key_change_columns: bool = True,
+    large_print: bool = False,
 ) -> Built:
     """Build the keyed chart of ``song`` in ``keys`` (rules section 2; spec 4.1 key change).
 
     One key moves every ``{key}`` of the source by the same distance; two keys need a source
     with two ``{key}`` directives, the first for the sections before the change and the second
-    for those after it.
+    for those after it. ``large_print`` builds it at the large print sizes.
 
     Raises:
         ComposeError: as :func:`numbers_chart`, and for a ``keys`` of no key or more than two,
@@ -75,7 +89,7 @@ def keyed_chart(
 
     """
     _check_key_count(keys)
-    return _chart(song, keys, skip, key_change_columns, CHART)
+    return _chart(song, keys, skip, key_change_columns, CHART_LARGE_PRINT if large_print else CHART)
 
 
 def _check_key_count(keys: tuple[str, ...]) -> None:
@@ -381,7 +395,11 @@ def _section(
     label = [Run(section.label, body, bold=True)]
     if cues:
         label.append(Run(" " * MIN_CHORD_GAP_SPACES, body, bold=True))
-        label.extend(cue_runs("; ".join(cues), sheet.cue_pt or body))
+        label.extend(
+            cue_runs(
+                "; ".join(cues), sheet.cue_pt or body, superscript_ordinals=is_large_print(sheet)
+            )
+        )
     printed = [line_of(label, body, break_bold=True)]
     for number, line in enumerate(lines, start=1):
         where = f"{name}, line {number + (len(section.lines) - len(lines))}"
@@ -408,7 +426,7 @@ def _loose(
     """
     where = outside_the_sections(number)
     if line.kind is LineKind.COMMENT:
-        return [note_line(line.text, spelling, sheet, labels, where)]
+        return [note_line(line.text, spelling, sheet, labels, where, notes)]
     return _line(line, spelling, sheet, labels, where, notes)
 
 
@@ -427,7 +445,7 @@ def _line(
         return [chords_only_line(line, spelling, sheet, where, notes)]
     if line.kind is LineKind.COMMENT:
         if holds_brackets(line.text):
-            return [note_line(line.text, spelling, sheet, labels, where)]
+            return [note_line(line.text, spelling, sheet, labels, where, notes)]
         check_text(line.text, where)
         return [cue_line(line.text, sheet)]
     notes.append(f"{where}: {line.text} is not printed")

@@ -13,11 +13,20 @@ from dataclasses import dataclass
 from songsheets import chordpro
 from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
 from songsheets.compose.model import TOO_WIDE, ComposeError
-from songsheets.compose.text import BRACKET, SYMBOL_FONT, check_text, cue_runs, line_of, run_width
+from songsheets.compose.text import (
+    BRACKET,
+    SYMBOL_FONT,
+    check_text,
+    cue_runs,
+    is_large_print,
+    line_of,
+    run_width,
+)
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import ChordSpot, LineSpec, Widths, layout_chord_only, layout_line
 from songsheets.profile import (
+    CHART,
     FINE_SPACE_SIZES_PT,
     MIN_CHORD_GAP_SPACES,
     SPACED_HYPHEN,
@@ -190,6 +199,7 @@ def _lyric_lines(
 ) -> tuple[Line, ...]:
     """Do the work of :func:`lyric_lines`; errors are named by the caller."""
     body = sheet.body_pt
+    large = is_large_print(sheet)
     lyric = line.lyric
     words = lyric.rstrip(" |")
     items: list[_Item] = []
@@ -208,7 +218,7 @@ def _lyric_lines(
             cues.append((mark.index - start, mark.text))
             continue
         if mark.annotation:
-            mark_runs = tuple(cue_runs(mark.text, _cue_size(sheet)))
+            mark_runs = tuple(cue_runs(mark.text, _cue_size(sheet), superscript_ordinals=large))
         else:
             mark_runs = chord_runs(mark.text, spelling, sheet)
         items.append(_Item(_settle(words, mark.index), mark_runs))
@@ -263,7 +273,7 @@ def _lyric_runs(text: str, cues: list[tuple[int, str]], sheet: SheetProfile) -> 
     runs = [Run(text, sheet.body_pt)]
     for typed, cue in cues:
         runs.append(Run(" " * max(MIN_CHORD_GAP_SPACES, typed), sheet.body_pt))
-        runs.extend(cue_runs(cue, _cue_size(sheet)))
+        runs.extend(cue_runs(cue, _cue_size(sheet), superscript_ordinals=is_large_print(sheet)))
     return runs
 
 
@@ -284,6 +294,7 @@ def chords_only_line(
 
     """
     body = sheet.body_pt
+    large = is_large_print(sheet)
     with _named(where):
         for token in line.tokens:
             check_text(token, where)
@@ -292,7 +303,12 @@ def chords_only_line(
             if token == "|":
                 items.append((False, (Run("|", body, bold=True),)))
             elif token.startswith("*"):
-                items.append((True, tuple(cue_runs(token[1:], _cue_size(sheet)))))
+                items.append(
+                    (
+                        True,
+                        tuple(cue_runs(token[1:], _cue_size(sheet), superscript_ordinals=large)),
+                    )
+                )
             else:
                 items.append((False, chord_runs(token, spelling, sheet)))
         widths = tuple(sum(run_width(run) for run in runs) for _, runs in items)
@@ -310,21 +326,52 @@ def chords_only_line(
 
 
 def note_line(
-    text: str, spelling: Spelling, sheet: SheetProfile, labels: tuple[str, ...], where: str
+    text: str,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    labels: tuple[str, ...],
+    where: str,
+    notes: list[str] | None = None,
 ) -> Line:
     """Return an intro, instrumental or outro note at the body size (rules 2.7).
 
     The label up to the first colon is bold italic; the rest italic, with any section label of
     the song bold italic; each bracketed chord is bold, not italic, spelled for the sheet.
 
+    On a large print sheet a note wider than the column is built again at the regular chart's
+    sizes (12 pt) and ``notes`` says so; one still too wide is left whole and reported.
+    ``notes`` is optional; None throws the notes away.
+
     Raises:
-        ComposeError: a chord cannot be spelled, or the text holds a character a Word file cannot
-            hold; the message starts with ``where``.
+        ComposeError: a chord cannot be spelled or measured, or the text holds a character a Word
+            file cannot hold; the message starts with ``where``.
 
     """
+    kept: list[str] = [] if notes is None else notes
+    check_text(text, where)
+    line = _note_built(text, spelling, sheet, labels, where)
+    if not is_large_print(sheet):
+        return line
+    with _named(where):
+        if _line_width(line) > sheet.column_width:
+            line = _note_built(text, spelling, CHART, labels, where)
+            kept.append(f"{where}: note set at 12 pt to stay on one line")
+            if _line_width(line) > sheet.column_width:
+                kept.append(f"{where}: the note is {TOO_WIDE}")
+    return line
+
+
+def _line_width(line: Line) -> int:
+    """Return the width of a line's runs in millipoints."""
+    return sum(run_width(run) for run in line.runs)
+
+
+def _note_built(
+    text: str, spelling: Spelling, sheet: SheetProfile, labels: tuple[str, ...], where: str
+) -> Line:
+    """Build a note's line at ``sheet``'s sizes."""
     size = sheet.body_pt
     runs: list[Run] = []
-    check_text(text, where)
     head, colon, rest = text.partition(":")
     if colon and "[" not in head:
         runs.append(Run(head + colon, size, bold=True, italic=True))
@@ -357,4 +404,5 @@ def _note_words(text: str, size: float, labels: tuple[str, ...]) -> list[Run]:
 
 def cue_line(text: str, sheet: SheetProfile) -> Line:
     """Return a cue on a line of its own: bold italic at the cue size (rules 2.5)."""
-    return line_of(cue_runs(text, _cue_size(sheet)), sheet.body_pt)
+    runs = cue_runs(text, _cue_size(sheet), superscript_ordinals=is_large_print(sheet))
+    return line_of(runs, sheet.body_pt)

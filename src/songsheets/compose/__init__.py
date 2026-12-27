@@ -14,7 +14,8 @@ that chart back in the source's names. ``large_print_copy`` makes the large prin
 combined chords file, cutting the lines that are too wide. ``join_notes`` and
 ``joined_sections`` are the join of a verse that changes key half way, which the lyrics sheets
 make too.
-Not here yet: large print laid out from a song source.
+``keyed_chart`` and ``numbers_chart`` take ``large_print=True`` to lay the chart out at the large
+print sizes.
 """
 
 from songsheets.compose.arrange import (
@@ -59,7 +60,7 @@ from songsheets.compose.model import (
 )
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.sections import has_chords, has_words, section_names, source_keys
-from songsheets.compose.text import label_of
+from songsheets.compose.text import is_large_print, label_of
 
 __all__ = [
     "Arranged",
@@ -86,6 +87,7 @@ __all__ = [
     "congregation_lyrics",
     "has_chords",
     "has_words",
+    "is_large_print",
     "is_layout_note",
     "join_notes",
     "joined_sections",

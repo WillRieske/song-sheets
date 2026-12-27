@@ -245,7 +245,7 @@ class TestChordsOutline:
 `tests/fit_helpers.py`, `tests/unit/test_fit_landing.py`, `tests/unit/test_fit_helpers.py`,
 `tests/fitness/test_pure_imports.py` (step 1).
 
-- [ ] **Step 1: The layer.** In `pyproject.toml`'s layers contract add the line
+- [x] **Step 1: The layer.** In `pyproject.toml`'s layers contract add the line
   `"songsheets.fit",` between `"songsheets.commands",` and
   `"songsheets.compose | songsheets.compare",`. Run
   `uv run pytest tests/fitness -n auto -q --no-testmon` through the lock. It fails until
@@ -257,7 +257,7 @@ class TestChordsOutline:
   the commit body.
   `fit/__init__.py` must exist in this task, or the test of a module with no file fails.
 
-- [ ] **Step 2: `fit/landing.py`.** Spec section 2.
+- [x] **Step 2: `fit/landing.py`.** Spec section 2.
 
 ```python
 class FitError(Exception):
@@ -334,7 +334,7 @@ def measured(document: Document, pages: Sequence[Page]) -> Measured: ...
     a row of its own). A line with no character that is not white space gets no landing.
 - `page_count = len(pages)`.
 
-- [ ] **Step 3: `tests/fit_helpers.py`**, the simulated renderer (spec section 11).
+- [x] **Step 3: `tests/fit_helpers.py`**, the simulated renderer (spec section 11).
 
 ```python
 def simulate(
@@ -405,7 +405,7 @@ def outline_of(blocks: Sequence[OutlineBlock], sheet: SheetProfile = PACKET) -> 
   line of `width + 1` characters takes two rows; the third column's worth of lines is on
   page 2; the footer's characters are first on each page with `footer_first`.
 
-- [ ] **Step 4: `tests/unit/test_fit_landing.py`.** One written out:
+- [x] **Step 4: `tests/unit/test_fit_landing.py`.** One written out:
 
 ```python
 class TestMeasured:
@@ -438,10 +438,12 @@ class TestMeasured:
   row; `slot` of page 2 column 1 with two columns is 3; `text_area` with and without a
   footer.
 
-- [ ] **Step 5: Run** `tests/unit/test_fit_landing.py tests/unit/test_fit_helpers.py` and
+- [x] **Step 5: Run** `tests/unit/test_fit_landing.py tests/unit/test_fit_helpers.py` and
   `tests/fitness`; lint, mypy, lint-imports.
 
-- [ ] **Step 6: Commit** `feat(fit): read where each line of a drawn file landed`.
+- [x] **Step 6: Commit** `feat(fit): read where each line of a drawn file landed`.
+
+> **As built (`d972883`):** diverged — the tests were not seen failing before `landing.py` existed; `tests/fitness/test_pure_imports.py` gained the `fit` layer in its expected sets; `simulate` moves to the next column for a column break even at row 0; reason: implementer's reading of the task text.
 
 ---
 
@@ -1211,3 +1213,4 @@ this plan.
 | Task | SHA | Divergence |
 |---|---|---|
 | 1 | `4ed056e` | the tests were written after the code, and `test_compose_outline.py` builds its own small parts instead of sharing the combined tests' fixtures; reason: implementer's choice, behavior as planned. |
+| 2 | `d972883` | the tests were not seen failing before `landing.py` existed; `tests/fitness/test_pure_imports.py` gained the `fit` layer in its expected sets; `simulate` moves to the next column for a column break even at row 0; reason: implementer's reading of the task text. |

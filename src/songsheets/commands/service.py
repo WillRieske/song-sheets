@@ -6,7 +6,7 @@ import argparse
 import enum
 import sys
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -398,6 +398,16 @@ def _parts(
     return parts
 
 
+def not_done(error: Exception) -> str:
+    """Return the note that column fitting was not done, and why.
+
+    A ``FitError`` speaks for itself; any other error is named by its type.
+    """
+    if isinstance(error, FitError):
+        return f"column fitting was not done: {error}"
+    return f"column fitting was not done: unexpected {type(error).__name__}: {error}"
+
+
 Fit = Callable[[Outline, Measure], Fitted]
 """``fit_chords`` or ``fit_lyrics``."""
 
@@ -408,8 +418,10 @@ def fitted_document(
     """Return a file's document, the notes of fitting it, and the renders it took.
 
     With no ``measure`` the document is the outline's, as today, and there are no notes. A
-    ``FitError`` never stops a build: the outline's own document comes back, with one note
-    that fitting was not done and no render count. ``fit_note`` (the program it was fitted
+    error in fitting never stops a build (a ``FitError``, or any other ``Exception``: a bug in
+    a pass, a font that cannot be read, a character with no width): the outline's own document
+    comes back, with one note that fitting was not done and no render count. A
+    ``KeyboardInterrupt`` is not caught. ``fit_note`` (the program it was fitted
     with, when it is not OnlyOffice) goes first among the notes of a fitted file.
 
     Raises:
@@ -420,8 +432,8 @@ def fitted_document(
         return outline.document(), (), None
     try:
         fitted = fit(outline, measure)
-    except FitError as error:
-        return outline.document(), (f"column fitting was not done: {error}",), None
+    except Exception as error:
+        return outline.document(), (not_done(error),), None
     notes = fitted.notes if fit_note is None else (fit_note, *fitted.notes)
     return fitted.document, notes, fitted.renders
 
@@ -439,16 +451,22 @@ def chosen_measure(
     """Yield the ``measure`` and the note of the program fitting draws with.
 
     The program's resources (a LibreOffice profile) last as long as the block. When no
-    program is found there is no measure: ``warn`` gets one line, and the files are built
-    unfitted.
+    program is found, or choosing one or opening its profile fails in any way, there is no
+    measure: ``warn`` gets one line, and the files are built unfitted. An error raised in the
+    block itself is not caught here.
     """
     try:
         engine, note = pick_engine()
-    except FitError as error:
-        warn(f"column fitting was not done: {error}")
+    except Exception as error:
+        warn(not_done(error))
         yield None, None
         return
-    with measuring(engine) as measure:
+    with ExitStack() as stack:
+        try:
+            measure = stack.enter_context(measuring(engine))
+        except Exception as error:
+            warn(not_done(error))
+            measure, note = None, None
         yield measure, note
 
 

@@ -16,13 +16,21 @@ import pytest
 from songsheets import render
 from songsheets.cli import main
 from songsheets.commands import service as service_module
-from songsheets.commands.service import Plan, plan_service, run_service
-from songsheets.fit import FitError, rendering
+from songsheets.commands.service import Plan, fitted_document, plan_service, run_service
+from songsheets.compose import Outline
+from songsheets.compose.combined import (
+    chords_outline,
+    combined_chords,
+    combined_lyrics,
+    lyrics_outline,
+)
+from songsheets.docx_io import to_bytes
+from songsheets.fit import FitError, Fitted, Measure, rendering
 from songsheets.profile import CCLI_LICENSE_ENV, SONGS_ENV
 from songsheets.render import Engine
 from songsheets.service import hymnal as hymnal_module
 from tests.compose_helpers import LICENSE
-from tests.fit_helpers import SimMeasure
+from tests.fit_helpers import SimMeasure, date_block, outline_of
 from tests.service_folder import make_service
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
@@ -71,20 +79,39 @@ def run_of(tmp_path: Path, measure: SimMeasure | None) -> list[str]:
 class TestPlanService:
     """Tests of plan_service with and without a measure."""
 
-    def test_with_no_measure_nothing_is_fitted(self, tmp_path: Path) -> None:
-        """When plan_service gets no measure, it should fit nothing and report nothing.
+    def test_with_no_measure_the_files_keep_the_bytes_of_the_combined_builders(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When plan_service gets no measure, it should write what combined_chords and lyrics build.
+
+        The parts the command built are taken from its calls of the public outline builders (a
+        spy that calls the real ones), so no private helper is used.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
+        # Arrange
+        seen: dict[str, tuple[Any, Any]] = {}
+
+        def spy(key: str, real: Callable[..., Any]) -> Callable[..., Any]:
+            def wrapper(day: Any, parts: Any, *rest: Any) -> Any:
+                seen[key] = (day, parts)
+                return real(day, parts, *rest)
+
+            return wrapper
+
+        monkeypatch.setattr(service_module, "chords_outline", spy("chords", chords_outline))
+        monkeypatch.setattr(service_module, "lyrics_outline", spy("lyrics", lyrics_outline))
+
         # Act
-        plan = plan_of(tmp_path / "a")
-        again = plan_of(tmp_path / "b")
+        plan = plan_of(tmp_path)
 
         # Assert
-        for planned in plan.files[:2]:
+        chords, lyrics = plan.files[:2]
+        assert chords.data == to_bytes(combined_chords(*seen["chords"]).document)
+        assert lyrics.data == to_bytes(combined_lyrics(*seen["lyrics"]).document)
+        for planned in (chords, lyrics):
             assert planned.renders is None
             assert planned.fit_notes == ()
-        assert [item.data for item in plan.files[:2]] == [item.data for item in again.files[:2]]
 
     def test_a_chords_file_with_room_keeps_its_bytes_in_one_render(self, tmp_path: Path) -> None:
         """When the chords file fits as it is, plan_service should keep its bytes.
@@ -189,6 +216,92 @@ class TestPlanService:
         assert all(note.endswith("check the layout") for note in named)
         assert not any(note.endswith("check the layout") for note in fitted.files[0].fit_notes)
 
+    def test_a_lyrics_layout_note_joins_the_plans_notes_with_the_lyrics_name(
+        self, tmp_path: Path
+    ) -> None:
+        """When the lyrics file asks for a look at the layout, plan_service should name that file.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Act
+        fitted = plan_of(tmp_path, SimMeasure(rows=3))
+
+        # Assert
+        named = [note for note in fitted.notes if note.startswith(f"{LYRICS}: ")]
+        assert named
+        assert all(note.endswith("check the layout") for note in named)
+        assert any("runs on into the next column" in note for note in named)
+
+    @pytest.mark.parametrize(("name", "call"), [(CHORDS, 1), (LYRICS, 2)])
+    def test_an_error_other_than_a_fit_error_leaves_the_file_unfitted(
+        self, tmp_path: Path, name: str, call: int
+    ) -> None:
+        """When fitting raises any error, plan_service should keep the unfitted bytes and say so.
+
+        The chords file takes the first render when it has room; the lyrics file's come after.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = plan_of(tmp_path / "a")
+        index = 0 if name == CHORDS else 1
+
+        class Breaks(SimMeasure):
+            def __call__(self, document: Any) -> Any:
+                if self.calls + 1 == call:
+                    self.calls += 1
+                    raise ValueError("lorem")
+                return super().__call__(document)
+
+        # Act
+        fitted = plan_of(tmp_path / "b", Breaks(rows=200))
+
+        # Assert
+        assert fitted.files[index].target.name == name
+        assert fitted.files[index].data == plain.files[index].data
+        assert fitted.files[index].fit_notes == (
+            "column fitting was not done: unexpected ValueError: lorem",
+        )
+        assert fitted.files[index].renders is None
+
+
+class TestFittedDocument:
+    """Tests of fitted_document, the guard around fitting one file."""
+
+    def test_a_keyboard_interrupt_is_not_caught(self) -> None:
+        """When fitting is interrupted, fitted_document should let the interrupt through.
+
+        Function under test: :func:`songsheets.commands.service.fitted_document`
+        """
+        # Arrange
+        outline = outline_of([date_block()])
+
+        def interrupted(outline: Outline, measure: Measure) -> Fitted:
+            raise KeyboardInterrupt
+
+        # Act / Assert
+        with pytest.raises(KeyboardInterrupt):
+            fitted_document(outline, interrupted, SimMeasure(rows=10), None)
+
+    def test_a_fit_error_keeps_its_plain_note(self) -> None:
+        """When fitting raises a FitError, fitted_document should note it without a type name.
+
+        Function under test: :func:`songsheets.commands.service.fitted_document`
+        """
+        # Arrange
+        outline = outline_of([date_block()])
+
+        def failing(outline: Outline, measure: Measure) -> Fitted:
+            raise FitError("lorem")
+
+        # Act
+        document, notes, renders = fitted_document(outline, failing, SimMeasure(rows=10), None)
+
+        # Assert
+        assert document == outline.document()
+        assert notes == ("column fitting was not done: lorem",)
+        assert renders is None
+
 
 class TestRunService:
     """Tests of what run_service prints about column fitting."""
@@ -231,6 +344,19 @@ class TestRunService:
         at = warned.index("check the layout:")
         assert any(line.startswith(f"  {CHORDS}: ") for line in warned[at:])
         assert not any("check the layout" in line for line in warned[:at])
+
+    def test_a_lyrics_layout_note_is_printed_under_check_the_layout(self, tmp_path: Path) -> None:
+        """When fitting the lyrics file asks for a look, run_service should list it by name.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Act
+        warned = run_of(tmp_path, SimMeasure(rows=3))
+
+        # Assert
+        at = warned.index("check the layout:")
+        assert any(line.startswith(f"  {LYRICS}: ") for line in warned[at:])
+        assert not any(LYRICS in line and "check the layout" in line for line in warned[:at])
 
     def test_an_unfitted_file_is_reported_by_name(self, tmp_path: Path) -> None:
         """When a render fails, run_service should print the file's heading and the note.
@@ -322,6 +448,39 @@ class TestCommandLine:
         assert (description.parent / CHORDS).is_file()
         assert (description.parent / LYRICS).is_file()
 
+    def test_any_error_choosing_the_program_still_writes_the_files(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        real_chosen_measure: object,
+    ) -> None:
+        """When choosing the program raises any error, main should write the files and warn once.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        monkeypatch.setenv(SONGS_ENV, str(tmp_path / "Songs"))
+        monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
+        monkeypatch.setattr(service_module, "page_counts", lambda docx: None)
+
+        def broken() -> None:
+            raise OSError("lorem")
+
+        monkeypatch.setattr(service_module, "pick_engine", broken)
+
+        # Act
+        code = main(["service", str(description)])
+
+        # Assert
+        assert code == 0
+        err = capsys.readouterr().err
+        assert err.count("column fitting") == 1
+        assert "column fitting was not done: unexpected OSError: lorem" in err
+        assert (description.parent / CHORDS).is_file()
+        assert (description.parent / LYRICS).is_file()
+
 
 class TestChosenMeasure:
     """Tests of chosen_measure, the choice of program the commands make."""
@@ -379,6 +538,85 @@ class TestChosenMeasure:
         assert warned == [
             "column fitting was not done: neither OnlyOffice nor LibreOffice was found"
         ]
+
+    def test_any_error_choosing_the_program_yields_no_measure_and_warns_once(
+        self, monkeypatch: pytest.MonkeyPatch, real_chosen_measure: Callable[..., Any]
+    ) -> None:
+        """When choosing the program raises any error, chosen_measure should warn and yield none.
+
+        Function under test: :func:`songsheets.commands.service.chosen_measure`
+        """
+        # Arrange
+        warned: list[str] = []
+
+        def broken() -> None:
+            raise OSError("lorem")
+
+        monkeypatch.setattr(service_module, "pick_engine", broken)
+
+        # Act
+        with real_chosen_measure(warned.append) as (measure, note):
+            pass
+
+        # Assert
+        assert (measure, note) == (None, None)
+        assert warned == ["column fitting was not done: unexpected OSError: lorem"]
+
+    def test_an_error_opening_the_profile_yields_no_measure_and_warns_once(
+        self, monkeypatch: pytest.MonkeyPatch, real_chosen_measure: Callable[..., Any]
+    ) -> None:
+        """When opening the program's profile raises, chosen_measure should warn and yield none.
+
+        Function under test: :func:`songsheets.commands.service.chosen_measure`
+        """
+        # Arrange
+        warned: list[str] = []
+
+        @contextmanager
+        def measuring(engine: Engine) -> Iterator[SimMeasure]:
+            raise RuntimeError("lorem")
+            yield SimMeasure(rows=1)
+
+        monkeypatch.setattr(service_module, "pick_engine", lambda: (Engine.LIBREOFFICE, "note"))
+        monkeypatch.setattr(service_module, "measuring", measuring)
+
+        # Act
+        with real_chosen_measure(warned.append) as (measure, note):
+            pass
+
+        # Assert
+        assert (measure, note) == (None, None)
+        assert warned == ["column fitting was not done: unexpected RuntimeError: lorem"]
+
+    def test_an_error_in_the_block_still_closes_the_profile_and_is_not_swallowed(
+        self, monkeypatch: pytest.MonkeyPatch, real_chosen_measure: Callable[..., Any]
+    ) -> None:
+        """When the block raises, chosen_measure should close the profile and let the error out.
+
+        Function under test: :func:`songsheets.commands.service.chosen_measure`
+        """
+        # Arrange
+        events: list[str] = []
+        warned: list[str] = []
+
+        @contextmanager
+        def measuring(engine: Engine) -> Iterator[SimMeasure]:
+            events.append("open")
+            try:
+                yield SimMeasure(rows=1)
+            finally:
+                events.append("close")
+
+        monkeypatch.setattr(service_module, "pick_engine", lambda: (Engine.LIBREOFFICE, None))
+        monkeypatch.setattr(service_module, "measuring", measuring)
+
+        # Act
+        with pytest.raises(ValueError, match="lorem"), real_chosen_measure(warned.append):
+            raise ValueError("lorem")
+
+        # Assert
+        assert events == ["open", "close"]
+        assert warned == []
 
 
 class TestUnitTestsStayOffTheRenderer:

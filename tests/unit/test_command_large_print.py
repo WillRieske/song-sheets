@@ -13,6 +13,7 @@ import pytest
 from songsheets import cli
 from songsheets.commands import CommandError
 from songsheets.commands import large_print as command
+from songsheets.commands import service as service_module
 from songsheets.commands.large_print import (
     LAYOUT_NAME,
     plan_large_print,
@@ -21,6 +22,8 @@ from songsheets.commands.large_print import (
 )
 from songsheets.compose import ColumnBreak, Layout, Spot
 from songsheets.docx_io import Document, Line, PageSetup, Paragraph, Run, read_docx, to_bytes
+from songsheets.fit.landing import Measured
+from songsheets.metrics import UnknownCharacterError
 from tests.fit_helpers import SimMeasure
 
 PACKET_NAME = "1-4-26 chords.docx"
@@ -568,6 +571,82 @@ class TestColumnFitting:
         assert packet.with_name(COPY_NAME).read_bytes() == unfitted
         at = said.index(f"column fitting, {COPY_NAME}:")
         assert said[at + 1] == "  column fitting was not done: simulated failure"
+
+    def test_an_unknown_character_at_fit_time_leaves_the_unfitted_copy(self, packet: Path) -> None:
+        """When fitting meets a character with no width, run_large_print should still write.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        run(packet)
+        unfitted = packet.with_name(COPY_NAME).read_bytes()
+        packet.with_name(COPY_NAME).unlink()
+
+        class Unmeasurable(SimMeasure):
+            def __call__(self, document: Document) -> Measured:
+                raise UnknownCharacterError("\U0001d11e")
+
+        # Act
+        code, said = run(packet, measure=Unmeasurable(rows=200))
+
+        # Assert
+        assert code == 0
+        assert packet.with_name(COPY_NAME).read_bytes() == unfitted
+        at = said.index(f"column fitting, {COPY_NAME}:")
+        assert said[at + 1].startswith("  column fitting was not done: unexpected ")
+        assert "UnknownCharacterError" in said[at + 1]
+
+    def test_a_packet_the_copy_cannot_be_built_from_still_stops_with_a_measure(
+        self, packet: Path
+    ) -> None:
+        """When the copy cannot be built, run_large_print should still refuse, fitting or not.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        lines = (
+            Line((Run("G", 12, bold=True),), 12, break_bold=True),
+            Line((Run("Lorem \U0001d11e", 12),), 12),
+        )
+        packet.write_bytes(to_bytes(Document((Paragraph(lines),), PageSetup())))
+        measure = SimMeasure(rows=200)
+
+        # Act / Assert
+        with pytest.raises(CommandError, match=PACKET_NAME):
+            run(packet, measure=measure)
+        assert measure.calls == 0
+        assert not packet.with_name(COPY_NAME).exists()
+
+    @pytest.mark.parametrize("error", [OSError("lorem"), RuntimeError("lorem")])
+    def test_any_error_choosing_the_program_still_writes_the_copy(
+        self,
+        packet: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        no_page_count: None,
+        real_chosen_measure: object,
+        error: Exception,
+    ) -> None:
+        """When choosing the program raises any error, main should write the copy and warn once.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+
+        # Arrange
+        def broken() -> None:
+            raise error
+
+        monkeypatch.setattr(service_module, "pick_engine", broken)
+
+        # Act
+        code = cli.main(["large-print", str(packet)])
+
+        # Assert
+        assert code == 0
+        err = capsys.readouterr().err
+        assert err.count("column fitting") == 1
+        assert f"column fitting was not done: unexpected {type(error).__name__}: lorem" in err
+        assert packet.with_name(COPY_NAME).is_file()
 
     def test_no_fit_builds_the_unfitted_copy_without_choosing_a_program(
         self,

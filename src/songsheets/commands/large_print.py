@@ -187,10 +187,13 @@ def plan_large_print(
         raise CommandError(f"{packet.name}: holds things the large print copy would lose ({held})")
     try:
         outline, notes = large_print_outline(document, layout)
-        fitted, found, renders = fitted_document(outline, fit_chords, measure, fit_note)
     except LayoutError as error:
         raise CommandError(f"{layout_name}: {error}") from error
     except (ComposeError, UnknownCharacterError) as error:
+        raise CommandError(f"{packet.name}: {error}") from error
+    try:
+        fitted, found, renders = fitted_document(outline, fit_chords, measure, fit_note)
+    except DocxError as error:
         raise CommandError(f"{packet.name}: {error}") from error
     target = packet.with_name(f"{packet.stem} (large print).docx")
     report, layout_notes = split_layout_notes(found)

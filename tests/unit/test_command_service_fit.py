@@ -1,0 +1,317 @@
+"""Tests for column fitting in `sheets service`: the plan, the printed reports and `--no-fit`.
+
+Every test builds a combined file, so the module sets the Lorem CCLI license
+(``lorem_license``). The renderer is ``SimMeasure``; no word processor is started.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from songsheets.cli import main
+from songsheets.commands import service as service_module
+from songsheets.commands.service import Plan, plan_service, run_service
+from songsheets.fit import FitError
+from songsheets.profile import CCLI_LICENSE_ENV, SONGS_ENV
+from songsheets.service import hymnal as hymnal_module
+from tests.compose_helpers import LICENSE
+from tests.fit_helpers import SimMeasure
+from tests.service_folder import make_service
+
+pytestmark = pytest.mark.usefixtures("lorem_license")
+
+CHORDS = "1-4-26 chords.docx"
+LYRICS = "1-4-26 lyrics.docx"
+
+
+@pytest.fixture(autouse=True)
+def defaults_only_inside_the_temp_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Ignore a ``service-defaults.txt`` found outside ``tmp_path``; keep the ones inside it."""
+    real = hymnal_module.find_defaults
+    inside = tmp_path.resolve()
+
+    def find(folder: Path) -> Path | None:
+        found = real(folder)
+        return found if found is not None and inside in found.resolve().parents else None
+
+    monkeypatch.setattr(hymnal_module, "find_defaults", find)
+
+
+def plan_of(tmp_path: Path, measure: SimMeasure | None = None, fit_note: str | None = None) -> Plan:
+    """Make a Lorem service under ``tmp_path`` and plan it with ``measure``."""
+    description = make_service(tmp_path)
+    return plan_service(description, tmp_path / "Songs", measure=measure, fit_note=fit_note)
+
+
+def run_of(tmp_path: Path, measure: SimMeasure | None) -> list[str]:
+    """Run the service with ``measure``; return what the command warned, in order."""
+    description = make_service(tmp_path)
+    warned: list[str] = []
+    code = run_service(
+        description,
+        tmp_path / "Songs",
+        overwrite=False,
+        discard_edits=False,
+        echo=lambda text: None,
+        warn=warned.append,
+        count_pages=lambda docx: None,
+        measure=measure,
+    )
+    assert code == 0
+    return warned
+
+
+class TestPlanService:
+    """Tests of plan_service with and without a measure."""
+
+    def test_with_no_measure_nothing_is_fitted(self, tmp_path: Path) -> None:
+        """When plan_service gets no measure, it should fit nothing and report nothing.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Act
+        plan = plan_of(tmp_path / "a")
+        again = plan_of(tmp_path / "b")
+
+        # Assert
+        for planned in plan.files[:2]:
+            assert planned.renders is None
+            assert planned.fit_notes == ()
+        assert [item.data for item in plan.files[:2]] == [item.data for item in again.files[:2]]
+
+    def test_a_chords_file_with_room_keeps_its_bytes_in_one_render(self, tmp_path: Path) -> None:
+        """When the chords file fits as it is, plan_service should keep its bytes.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = plan_of(tmp_path / "a")
+
+        # Act
+        fitted = plan_of(tmp_path / "b", SimMeasure(rows=200))
+
+        # Assert
+        assert fitted.files[0].data == plain.files[0].data
+        assert fitted.files[0].renders == 1
+        assert fitted.files[0].fit_notes == ()
+        assert fitted.notes == plain.notes
+
+    def test_the_lyrics_file_gains_blank_lines_when_it_has_candidates(self, tmp_path: Path) -> None:
+        """When the lyrics file has readings and hymns to space out, plan_service should do so.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = plan_of(tmp_path / "a")
+
+        # Act
+        fitted = plan_of(tmp_path / "b", SimMeasure(rows=200))
+
+        # Assert
+        lyrics = fitted.files[1]
+        assert lyrics.target.name == LYRICS
+        assert lyrics.data != plain.files[1].data
+        assert lyrics.renders == 2
+        assert len(lyrics.fit_notes) == 1
+        assert lyrics.fit_notes[0].startswith("added ")
+        assert lyrics.fit_notes[0].endswith("to spread the page")
+
+    def test_a_song_too_long_for_its_column_changes_the_chords_file(self, tmp_path: Path) -> None:
+        """When a chart is longer than a column, plan_service should fit it and say how.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = plan_of(tmp_path / "a")
+
+        # Act
+        fitted = plan_of(tmp_path / "b", SimMeasure(rows=6))
+
+        # Assert
+        chords = fitted.files[0]
+        assert chords.data != plain.files[0].data
+        assert chords.renders is not None
+        assert chords.fit_notes
+
+    def test_a_failed_render_leaves_the_file_unfitted_with_a_note(self, tmp_path: Path) -> None:
+        """When the first render fails, plan_service should keep the unfitted file and say so.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = plan_of(tmp_path / "a")
+
+        # Act
+        fitted = plan_of(tmp_path / "b", SimMeasure(rows=200, fail_at=1))
+
+        # Assert
+        chords = fitted.files[0]
+        assert chords.data == plain.files[0].data
+        assert chords.fit_notes == ("column fitting was not done: simulated failure",)
+        assert chords.renders is None
+
+    def test_the_program_note_comes_first_in_a_fitted_files_notes(self, tmp_path: Path) -> None:
+        """When fitting used another program, plan_service should put its note first.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        note = "fitted with LibreOffice, because OnlyOffice was not found"
+
+        # Act
+        fitted = plan_of(tmp_path, SimMeasure(rows=200), note)
+
+        # Assert
+        assert fitted.files[0].fit_notes == (note,)
+        assert fitted.files[1].fit_notes[0] == note
+
+    def test_a_layout_note_joins_the_plans_notes_with_the_files_name(self, tmp_path: Path) -> None:
+        """When fitting asks for a look at the layout, plan_service should add the note.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        measure = SimMeasure(rows=3)
+
+        # Act
+        fitted = plan_of(tmp_path, measure)
+
+        # Assert
+        named = [note for note in fitted.notes if note.startswith(f"{CHORDS}: ")]
+        assert named
+        assert all(note.endswith("check the layout") for note in named)
+        assert not any(note.endswith("check the layout") for note in fitted.files[0].fit_notes)
+
+
+class TestRunService:
+    """Tests of what run_service prints about column fitting."""
+
+    def test_a_file_with_nothing_to_change_gets_one_line(self, tmp_path: Path) -> None:
+        """When fitting changes nothing, run_service should say so on one line.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Act
+        warned = run_of(tmp_path, SimMeasure(rows=200))
+
+        # Assert
+        assert f"column fitting, {CHORDS} (1 render): nothing to change" in warned
+
+    def test_the_notes_are_printed_indented_under_the_heading(self, tmp_path: Path) -> None:
+        """When fitting changes a file, run_service should list its notes under a heading.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Act
+        warned = run_of(tmp_path, SimMeasure(rows=200))
+
+        # Assert
+        at = next(
+            i for i, line in enumerate(warned) if line.startswith(f"column fitting, {LYRICS}")
+        )
+        assert warned[at] == f"column fitting, {LYRICS} (2 renders):"
+        assert warned[at + 1].startswith("  added ")
+
+    def test_a_layout_note_is_printed_under_check_the_layout(self, tmp_path: Path) -> None:
+        """When fitting asks for a look, run_service should list it with the file's name.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Act
+        warned = run_of(tmp_path, SimMeasure(rows=3))
+
+        # Assert
+        at = warned.index("check the layout:")
+        assert any(line.startswith(f"  {CHORDS}: ") for line in warned[at:])
+        assert not any("check the layout" in line for line in warned[:at])
+
+    def test_an_unfitted_file_is_reported_by_name(self, tmp_path: Path) -> None:
+        """When a render fails, run_service should print the file's heading and the note.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Act
+        warned = run_of(tmp_path, SimMeasure(rows=200, fail_at=1))
+
+        # Assert
+        at = warned.index(f"column fitting, {CHORDS}:")
+        assert warned[at + 1] == "  column fitting was not done: simulated failure"
+
+    def test_with_no_measure_nothing_about_fitting_is_printed(self, tmp_path: Path) -> None:
+        """When no measure is given, run_service should print no column fitting line.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Act
+        warned = run_of(tmp_path, None)
+
+        # Assert
+        assert not any("column fitting" in line for line in warned)
+
+
+class TestCommandLine:
+    """Tests of the service command's --no-fit flag and its choice of program."""
+
+    def test_no_fit_draws_nothing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When --no-fit is given, main should never look for a program or draw a page.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        monkeypatch.setenv(SONGS_ENV, str(tmp_path / "Songs"))
+        monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
+        monkeypatch.setattr(service_module, "page_counts", lambda docx: None)
+
+        def refuse(*args: object) -> None:
+            raise AssertionError("fitting was started")
+
+        monkeypatch.setattr(service_module, "pick_engine", refuse)
+        monkeypatch.setattr(service_module, "render_measure", refuse)
+
+        # Act
+        code = main(["service", str(description), "--no-fit"])
+
+        # Assert
+        assert code == 0
+        assert "column fitting" not in capsys.readouterr().err
+        assert (description.parent / CHORDS).is_file()
+
+    def test_no_program_found_still_writes_the_files_with_one_warning(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When no program is found, main should write the files and warn once.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        monkeypatch.setenv(SONGS_ENV, str(tmp_path / "Songs"))
+        monkeypatch.setenv(CCLI_LICENSE_ENV, LICENSE)
+        monkeypatch.setattr(service_module, "page_counts", lambda docx: None)
+
+        def missing() -> None:
+            raise FitError("neither OnlyOffice nor LibreOffice was found")
+
+        monkeypatch.setattr(service_module, "pick_engine", missing)
+
+        # Act
+        code = main(["service", str(description)])
+
+        # Assert
+        assert code == 0
+        err = capsys.readouterr().err
+        assert err.count("column fitting") == 1
+        assert "column fitting was not done: neither OnlyOffice nor LibreOffice was found" in err
+        assert (description.parent / CHORDS).is_file()
+        assert (description.parent / LYRICS).is_file()

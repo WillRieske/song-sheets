@@ -417,15 +417,12 @@ def fitted_document(
 ) -> tuple[Document, tuple[str, ...], int | None]:
     """Return a file's document, the notes of fitting it, and the renders it took.
 
-    With no ``measure`` the document is the outline's, as today, and there are no notes. A
+    With no ``measure`` the document is the outline's, as today, and there are no notes. An
     error in fitting never stops a build (a ``FitError``, or any other ``Exception``: a bug in
     a pass, a font that cannot be read, a character with no width): the outline's own document
     comes back, with one note that fitting was not done and no render count. A
     ``KeyboardInterrupt`` is not caught. ``fit_note`` (the program it was fitted
     with, when it is not OnlyOffice) goes first among the notes of a fitted file.
-
-    Raises:
-        DocxError: The outline holds text a Word file cannot hold.
 
     """
     if measure is None:

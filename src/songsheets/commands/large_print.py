@@ -191,13 +191,14 @@ def plan_large_print(
         raise CommandError(f"{layout_name}: {error}") from error
     except (ComposeError, UnknownCharacterError) as error:
         raise CommandError(f"{packet.name}: {error}") from error
-    try:
-        fitted, found, renders = fitted_document(outline, fit_chords, measure, fit_note)
-    except DocxError as error:
-        raise CommandError(f"{packet.name}: {error}") from error
+    fitted, found, renders = fitted_document(outline, fit_chords, measure, fit_note)
     target = packet.with_name(f"{packet.stem} (large print).docx")
     report, layout_notes = split_layout_notes(found)
-    planned = Planned(target, to_bytes(fitted), fitted, fit_notes=report, renders=renders)
+    try:
+        data = to_bytes(fitted)
+    except DocxError as error:
+        raise CommandError(f"{packet.name}: {error}") from error
+    planned = Planned(target, data, fitted, fit_notes=report, renders=renders)
     return planned, (*notes, *layout_notes)
 
 

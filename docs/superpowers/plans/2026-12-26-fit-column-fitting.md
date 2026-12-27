@@ -455,7 +455,7 @@ Every function is pure and returns a new `OutlineBlock`, or `None` when it has n
 Line predicates: `check.is_chord_line`, `check.is_ccli_line`, `compose.label_of`; a line is
 blank when its runs hold no text but spaces.
 
-- [ ] **Step 1: Write the tests first** (cases under each function), then implement.
+- [x] **Step 1: Write the tests first** (cases under each function), then implement.
 
 ```python
 Spot = tuple[int, int]  # (paragraph index in the block, line index)
@@ -562,9 +562,11 @@ def right_column(block: OutlineBlock, spot: Spot, spacer_pt: float) -> OutlineBl
   Cases: three paragraphs come out of one (first part, spacer with a break, second part with
   a break); at line 0 of a block's only paragraph two come out.
 
-- [ ] **Step 2: Run** `tests/unit/test_fit_steps.py`; lint, mypy, lint-imports.
+- [x] **Step 2: Run** `tests/unit/test_fit_steps.py`; lint, mypy, lint-imports.
 
-- [ ] **Step 3: Commit** `feat(fit): add the layout changes a pass can make to a block`.
+- [x] **Step 3: Commit** `feat(fit): add the layout changes a pass can make to a block`.
+
+> **As built (`73110d7`):** diverged — `abbreviated` acts only on a heading whose line 0 has three runs or more (bold label, reference, smaller translation); `close_heading` and `run_together` leave a line with no words alone; `BOOKS` holds the spec's table only (no entry for Joel, Amos, Jonah, Titus, Jude); reason: implementer's reading of the spec, same behavior on the files the composers build.
 
 ---
 
@@ -1214,3 +1216,4 @@ this plan.
 |---|---|---|
 | 1 | `4ed056e` | the tests were written after the code, and `test_compose_outline.py` builds its own small parts instead of sharing the combined tests' fixtures; reason: implementer's choice, behavior as planned. |
 | 2 | `d972883` | the tests were not seen failing before `landing.py` existed; `tests/fitness/test_pure_imports.py` gained the `fit` layer in its expected sets; `simulate` moves to the next column for a column break even at row 0; reason: implementer's reading of the task text. |
+| 3 | `73110d7` | `abbreviated` acts only on a heading whose line 0 has three runs or more (bold label, reference, smaller translation); `close_heading` and `run_together` leave a line with no words alone; `BOOKS` holds the spec's table only (no entry for Joel, Amos, Jonah, Titus, Jude); reason: implementer's reading of the spec, same behavior on the files the composers build. |

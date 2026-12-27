@@ -1595,7 +1595,7 @@ Spec sections 1, 3 and 4, and decision 4 (the clean-records line).
   `report_failure(message: str) -> None`;
   `run_changed(modules: Sequence[str], ref: str) -> int`; the option `--changed-since REF`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `tests/unit/test_mutation_changes.py`. First its head, the fixture and the helpers:
 
@@ -1967,7 +1967,7 @@ More cases, in the same file unless another is named:
         assert calls == [(expected, "main")]
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run:
 
@@ -1977,7 +1977,7 @@ python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_mutat
 
 Expected: the new tests fail on missing names.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 After `run_target`:
 
@@ -2164,12 +2164,12 @@ Add a usage line to the module docstring, after the `--function` line in the usa
     uv run python scripts/mutation_run.py --changed-since origin/main  # only changed lines
 ```
 
-- [ ] **Step 4: Run the tests, ruff and mypy**
+- [x] **Step 4: Run the tests, ruff and mypy**
 
 Run the command of step 2 again. Then run `uv run ruff check .`, `uv run ruff format --check .`
 and `uv run mypy`. Expected: all pass.
 
-- [ ] **Step 5: Try it on real code**
+- [x] **Step 5: Try it on real code**
 
 Three runs, which took 2.5 to 6.5 minutes each on the development machine. Run each in the
 background, with a limit of 15 minutes (`timeout 900`), and wait for it. Edit the files in
@@ -2256,7 +2256,7 @@ the pytest output above)`; no mutant is tried (no `Gremlin n/m` line); exit code
 Delete the test file and run `git restore src/songsheets/chords.py`. Put each result and its
 time in *What the trial run showed*.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add scripts/mutation_run.py tests/unit/test_mutation_changes.py tests/unit/test_mutation_run.py
@@ -2271,6 +2271,8 @@ git log -1 --oneline
 ```
 
 Check that the subject is the one above.
+
+> **As built (`b7b1828`):** diverged — trial run c (step 5) changed a line that has a mutant (`shifted = gap + 6`), not "any line": a line without a mutant gives `Nothing to check` before the broken test file is reached; the not-valid-Python case is a parameter of the failure test, not a test of its own; reason: implementer, confirmed by the task review.
 
 ---
 
@@ -2511,3 +2513,4 @@ The job itself first runs in the pull request (this plan's own, then the trial o
 | Task | SHA | Divergence |
 |---|---|---|
 | 3 | `5a17ecc` | two `match=` patterns in the tests are raw strings; reason: ruff RUF043 rejects the plan's plain strings (implementer, no behavior change). |
+| 4 | `b7b1828` | trial run c (step 5) changed a line that has a mutant (`shifted = gap + 6`), not "any line": a line without a mutant gives `Nothing to check` before the broken test file is reached; the not-valid-Python case is a parameter of the failure test, not a test of its own; reason: implementer, confirmed by the task review. |

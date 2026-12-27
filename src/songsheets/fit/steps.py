@@ -10,7 +10,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 
-from songsheets.check import is_ccli_line
+from songsheets.check import is_ccli_line, is_chord_line
 from songsheets.compose.model import BlockKind, OutlineBlock
 from songsheets.compose.text import first_run, label_of, line_of, run_width
 from songsheets.docx_io import Line, Paragraph, Run, split_paragraph
@@ -71,7 +71,7 @@ BOOKS: Mapping[str, str] = {
 """Each book name the fitting abbreviates, and its traditional abbreviation (spec 4)."""
 
 _BOOK = re.compile(
-    "(?<![\\w.])("
+    "(?:^ *|; )("
     + "|".join(re.escape(name) for name in sorted(BOOKS, key=len, reverse=True))
     + ")(?!\\w)"
 )
@@ -111,6 +111,8 @@ def division_points(block: OutlineBlock, *, stanzas: bool) -> tuple[Spot, ...]:
     for pi, paragraph in enumerate(block.paragraphs):
         for li, line in enumerate(paragraph.lines):
             if (pi, li) == first:
+                continue
+            if pi > 0 and li > 0 and all(_is_blank(above) for above in paragraph.lines[:li]):
                 continue
             if stanzas:
                 is_point = (
@@ -158,20 +160,44 @@ def close_heading(block: OutlineBlock) -> OutlineBlock | None:
     return _with_first_paragraph(block, replace(paragraph, lines=lines))
 
 
+def _is_regular(line: Line) -> bool:
+    """Whether a line starts with a run that is neither bold nor italic."""
+    first = first_run(line)
+    return first is not None and not first.bold and not first.italic
+
+
+def _header_blank(block: OutlineBlock) -> int | None:
+    """Return the index of a song's header blank line in its first paragraph, or None.
+
+    It is the first blank line, and only when the lines above it are a header: no section
+    label and no chord line, and not two or more regular lines (those are a stanza). A block
+    of two paragraphs or more is lined up across its columns and keeps it.
+    """
+    if len(block.paragraphs) != 1:
+        return None
+    lines = block.paragraphs[0].lines
+    index = next((i for i, line in enumerate(lines) if _is_blank(line)), None)
+    if index is None or all(_is_blank(later) for later in lines[index + 1 :]):
+        return None
+    above = lines[:index]
+    if any(label_of(line) is not None or is_chord_line(line) for line in above):
+        return None
+    if sum(_is_regular(line) for line in above) >= 2:
+        return None
+    return index
+
+
 def without_edge_blanks(block: OutlineBlock) -> OutlineBlock | None:
     """Remove a song's header blank line and its CCLI blank line (spec 3, fix b)."""
     if block.kind is not BlockKind.SONG or not block.paragraphs:
         return None
     paragraphs = list(block.paragraphs)
     changed = False
-    first = paragraphs[0]
-    for index, line in enumerate(first.lines):
-        if _is_blank(line):
-            if any(not _is_blank(later) for later in first.lines[index + 1 :]):
-                lines = first.lines[:index] + first.lines[index + 1 :]
-                paragraphs[0] = replace(first, lines=lines)
-                changed = True
-            break
+    index = _header_blank(block)
+    if index is not None:
+        first = paragraphs[0]
+        paragraphs[0] = replace(first, lines=first.lines[:index] + first.lines[index + 1 :])
+        changed = True
     last = paragraphs[-1]
     texted = [i for i, line in enumerate(last.lines) if not _is_blank(line)]
     if texted and is_ccli_line(last.lines[texted[-1]]):
@@ -196,7 +222,9 @@ def divided(block: OutlineBlock, spot: Spot) -> OutlineBlock:
 
 
 def with_break(block: OutlineBlock) -> OutlineBlock:
-    """Return ``block`` with a column break before its first paragraph."""
+    """Return ``block`` with a column break before its first paragraph (it may have none)."""
+    if not block.paragraphs:
+        return block
     return _with_first_paragraph(block, replace(block.paragraphs[0], column_break_before=True))
 
 
@@ -246,11 +274,13 @@ def abbreviated(block: OutlineBlock, column_width: int) -> OutlineBlock | None:
     reference = runs[1]
     changed = False
     try:
-        while _width(replace(heading, runs=runs)) > column_width:
+        while _width(replace(heading, runs=runs[:3])) > column_width:
             found = _BOOK.search(reference.text)
             if found is None:
                 break
-            text = reference.text[: found.start()] + BOOKS[found[1]] + reference.text[found.end() :]
+            text = (
+                reference.text[: found.start(1)] + BOOKS[found[1]] + reference.text[found.end(1) :]
+            )
             reference = replace(reference, text=text)
             runs = (runs[0], reference, *runs[2:])
             changed = True

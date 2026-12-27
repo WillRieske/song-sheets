@@ -2010,6 +2010,58 @@ class TestMain:
     @pytest.mark.parametrize(
         "option", [["--tests", "tests/unit/test_chords.py"], ["--function", "f"]]
     )
+    def test_changed_since_takes_neither_tests_nor_function(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        option: list[str],
+    ) -> None:
+        """When --changed-since comes with --tests or --function, main should refuse.
+
+        Function under test: :func:`scripts.mutation_run.main`
+
+        It exits 2 before the run starts, and stderr says that neither option is allowed.
+        """
+        # Arrange
+        monkeypatch.setattr(driver, "run_changed", lambda *_: pytest.fail("it started"))
+        # Act
+        code = driver.main(["--changed-since", "main", "songsheets.chords", *option])
+        # Assert
+        assert code == driver.UNTRUSTED
+        assert "takes neither --tests nor --function" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("named", "expected"),
+        [(["songsheets.chords"], ["songsheets.chords"]), ([], list(driver.PURE_CORE))],
+        ids=["a module name", "no name"],
+    )
+    def test_changed_since_checks_the_named_modules_or_all_of_them(
+        self, monkeypatch: pytest.MonkeyPatch, named: list[str], expected: list[str]
+    ) -> None:
+        """When --changed-since is given, main should hand the modules and the ref to run_changed.
+
+        Function under test: :func:`scripts.mutation_run.main`
+
+        A module name limits the check to that module; with none, every pure-core module is
+        checked. The exit code is the one that run_changed returns.
+        """
+        # Arrange
+        calls: list[tuple[list[str], str]] = []
+
+        def fake_run_changed(modules: list[str], ref: str) -> int:
+            calls.append((list(modules), ref))
+            return 3
+
+        monkeypatch.setattr(driver, "run_changed", fake_run_changed)
+        # Act
+        code = driver.main(["--changed-since", "main", *named])
+        # Assert
+        assert code == 3
+        assert calls == [(expected, "main")]
+
+    @pytest.mark.parametrize(
+        "option", [["--tests", "tests/unit/test_chords.py"], ["--function", "f"]]
+    )
     def test_tests_and_function_need_exactly_one_module(
         self, capsys: pytest.CaptureFixture[str], option: list[str]
     ) -> None:

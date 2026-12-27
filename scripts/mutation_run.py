@@ -7,6 +7,7 @@ Usage (wrap it in run_lock, like any pytest run in this repository)::
     uv run python scripts/mutation_run.py "songsheets.compose.*" # a package's modules
     uv run python scripts/mutation_run.py songsheets.chords --tests "tests/unit/test_chords*.py"
     uv run python scripts/mutation_run.py songsheets.chords --function transpose
+    uv run python scripts/mutation_run.py --changed-since origin/main  # only changed lines
     uv run python scripts/mutation_run.py --list
 
 Only the pure core (PURE_CORE) can be named: modules with no I/O, whose tests are fast and
@@ -651,6 +652,159 @@ def run_target(module: str, subset: list[str], functions: Sequence[str], *, reco
         return UNTRUSTED
 
 
+_HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def changed_lines(diff: str) -> set[int]:
+    """The new file's line numbers that a `git diff --unified=0` of one file adds or edits."""
+    lines: set[int] = set()
+    for start, count in _HUNK_RE.findall(diff):
+        lines.update(range(int(start), int(start) + int(count or 1)))
+    return lines
+
+
+def _git(*args: str) -> str:
+    """The output of a git command in the repository, refused if git fails."""
+    result = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        cwd=REPO_ROOT,
+    )
+    if result.returncode != 0:
+        raise MutationRunError(f"git {args[0]} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def module_changes(module: str, ref: str) -> set[int]:
+    """The lines of `module` changed since it left `ref`, without blank and comment lines.
+
+    A file that is new, renamed or not yet added to git counts as changed on every line.
+    """
+    path = module_path(module)
+    source = (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
+    if _git("ls-files", "--others", "--exclude-standard", "--", path):
+        lines = set(range(1, len(source) + 1))
+    else:
+        options = ["--unified=0", "--no-renames", "--no-ext-diff", "--no-color"]
+        lines = changed_lines(_git("diff", *options, "--merge-base", ref, "--", path))
+    return {
+        n for n in lines if source[n - 1].strip() and not source[n - 1].lstrip().startswith("#")
+    }
+
+
+@dataclass(frozen=True)
+class Survivor:
+    """A survivor of a changed-lines run, and the changed line to show it on."""
+
+    mutant: Mutant
+    line: int
+
+
+def clean_records() -> int:
+    """How many pure-core modules have a committed record in which no mutant is unresolved."""
+    records = [EVIDENCE_DIR / f"{module}.json" for module in PURE_CORE]
+    return sum(
+        json.loads(path.read_text(encoding="utf-8"))["summary"]["unresolved"] == 0
+        for path in records
+        if path.exists()
+    )
+
+
+def _escaped(text: str) -> str:
+    """`text` as the data of a GitHub workflow command, where `%` and line breaks are escaped."""
+    for character, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+        text = text.replace(character, escaped)
+    return text
+
+
+def _annotation(survivor: Survivor) -> str:
+    """The GitHub workflow command that shows a survivor on its line of the pull request."""
+    mutant = survivor.mutant
+    message = _escaped(f"No test notices this change: {mutant.before}  ->  {mutant.after}")
+    return f"::warning file={module_path(mutant.module)},line={survivor.line}::{message}"
+
+
+def report_to_github(headline: str, survivors: Sequence[Survivor]) -> None:
+    """In a GitHub job, print each survivor as a warning and write the job's summary page."""
+    page = os.environ.get("GITHUB_STEP_SUMMARY")
+    if page is None:
+        return
+    for survivor in survivors:
+        print(_annotation(survivor))
+    clean = clean_records()
+    lines = ["## Mutation check", "", headline, ""]
+    lines += [
+        f"- `{module_path(s.mutant.module)}:{s.line}`: `{s.mutant.before}` -> `{s.mutant.after}`"
+        for s in survivors
+    ]
+    lines += ["", f"{clean} of {len(PURE_CORE)} pure-core modules have a record with no survivors."]
+    if clean == len(PURE_CORE):
+        lines.append("The first condition for blocking a merge on a survivor is met.")
+    with Path(page).open("a", encoding="utf-8", newline="\n") as summary:
+        summary.write("\n".join(lines) + "\n")
+
+
+def report_failure(message: str) -> None:
+    """Show why the check could not run: an error line, and the summary page in a GitHub job.
+
+    The error line is printed in every case, because `report_to_github` returns at once when
+    there is no summary page.
+    """
+    print(f"::error::{_escaped(message)}")
+    page = os.environ.get("GITHUB_STEP_SUMMARY")
+    if page is not None:
+        with Path(page).open("a", encoding="utf-8", newline="\n") as summary:
+            summary.write(f"## Mutation check\n\nThe check could not run: {message}\n")
+
+
+def _changed_run(modules: Sequence[str], ref: str) -> int:
+    """Try the mutants on the lines changed since `ref` and return the exit code."""
+    changes = {m: lines for m in modules if (lines := module_changes(m, ref))}
+    chosen: list[Mutant] = []
+    for module, lines in changes.items():
+        on_changed = on_lines(list_mutants(module), lines)
+        print(f"{module}: {len(on_changed)} mutants on {len(lines)} changed lines")
+        chosen += on_changed
+    if not chosen:
+        headline = "Nothing to check: no mutant on a changed line of the pure core."
+        print(headline)
+        report_to_github(headline, [])
+        return PASSED
+    run_sanity_check()
+    every_test = expand_subset([p for patterns in PURE_CORE.values() for p in patterns], REPO_ROOT)
+    scored = run_mutants(chosen, every_test, COVERAGE_DIR / "changed")
+    print_scored(scored, chosen)
+    survived = {_site(r) for r in scored["results"] if r["status"] == "survived"}
+    survivors = [
+        Survivor(m, min(n for n in changes[m.module] if m.first_line <= n <= m.last_line))
+        for m in chosen
+        if (module_path(m.module), m.number) in survived
+    ]
+    code = run_verdict(scored["summary"])
+    headline = f"{len(chosen)} mutants on changed lines, {len(survivors)} survived."
+    if code == UNTRUSTED:
+        headline += " Some mutants were never scored, so this run cannot be trusted."
+    report_to_github(headline, survivors)
+    return code
+
+
+def run_changed(modules: Sequence[str], ref: str) -> int:
+    """Try the mutants on the lines changed since `ref`, in one run, and return the exit code.
+
+    A `MutationRunError` is shown with `report_failure` and then raised again, so that `main`
+    ends the run with its own message and exit code.
+    """
+    try:
+        return _changed_run(modules, ref)
+    except MutationRunError as e:
+        report_failure(str(e))
+        raise
+
+
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """Read the command line."""
     parser = argparse.ArgumentParser(
@@ -668,6 +822,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         default=[],
         help="narrow the verdict to this function (`name` or `Class.method`); repeatable",
     )
+    parser.add_argument(
+        "--changed-since",
+        metavar="REF",
+        help="try only the mutants on lines changed since REF, for example origin/main",
+    )
     parser.add_argument("--list", action="store_true", help="list the pure core and exit")
     return parser.parse_args(argv)
 
@@ -681,6 +840,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return PASSED
     try:
         modules = resolve_modules(args.modules)
+        if args.changed_since is not None:
+            if args.tests or args.function:
+                raise MutationRunError("--changed-since takes neither --tests nor --function")
+            return run_changed(modules, args.changed_since)
         if (args.tests or args.function) and len(modules) != 1:
             raise MutationRunError("--tests and --function need exactly one module")
         subsets = {

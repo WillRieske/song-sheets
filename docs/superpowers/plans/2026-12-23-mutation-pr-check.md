@@ -2516,3 +2516,11 @@ The job itself first runs in the pull request (this plan's own, then the trial o
 |---|---|---|
 | 3 | `5a17ecc` | two `match=` patterns in the tests are raw strings; reason: ruff RUF043 rejects the plan's plain strings (implementer, no behavior change). |
 | 4 | `b7b1828` | trial run c (step 5) changed a line that has a mutant (`shifted = gap + 6`), not "any line": a line without a mutant gives `Nothing to check` before the broken test file is reached; the not-valid-Python case is a parameter of the failure test, not a test of its own; reason: implementer, confirmed by the task review. |
+
+## Resume State
+
+- Last completed task: Task 5: The CI job and the README
+- Commit SHA: 9d46e55
+- Checkboxes: 30/30 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: All five tasks are done and reviewed; the reviews' Minor notes were fixed in 2dbf7a6 and 9d46e55. Full gate at 9d46e55: 6684 passed, ruff and mypy clean. The CI mutation job has not run on GitHub yet; it first runs in this plan's own pull request. Still owed, each needing the owner's yes (After the last task): the trial pull request (item 3) and the methodology file edit in ~/.claude (item 4).

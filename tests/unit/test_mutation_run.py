@@ -1,7 +1,7 @@
 """Tests of scripts/mutation_run.py and scripts/gremlins_full_pytest.py.
 
 Ported with the scripts from notes-manager's mutation gate, where the driver once returned
-success on a survivor, on a subset that collected nothing, and on a chunk whose pytest
+success on a survivor, on a subset that collected nothing, and on a run whose pytest
 subprocess died without writing a report - three ways for a "zero survivors" verdict to
 mean nothing at all. Each of those paths is held down here by a test that fails if the
 path stops failing.
@@ -23,26 +23,11 @@ from typing import Any
 
 import pytest
 
+from tests.mutation_helpers import fake_run_mutants
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DRIVER_PATH = REPO_ROOT / "scripts" / "mutation_run.py"
 
-
-def _driver() -> ModuleType:
-    """Load the driver script by path, under the name `mutation_run`."""
-    spec = importlib.util.spec_from_file_location("mutation_run", DRIVER_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-driver = _driver()
-
-COLLECT_OUTPUT = """tests/unit/test_chords.py::test_a
-tests/unit/test_chords.py::test_b
-
-2 tests collected in 0.11s
-"""
+driver: ModuleType = importlib.import_module("mutation_run")
 
 
 def _result(gremlin_id: str, status: str) -> dict[str, Any]:
@@ -57,146 +42,42 @@ def _result(gremlin_id: str, status: str) -> dict[str, Any]:
     }
 
 
-class TestChunkNodeIds:
-    def test_chunks_stay_under_the_character_budget(self) -> None:
-        """When the node ids exceed the budget, chunk_node_ids should keep each chunk within it.
-
-        Function under test: :func:`scripts.mutation_run.chunk_node_ids`
-
-        Two hundred node ids chunked at a 500-character budget give at least one chunk, and every
-        chunk, joined with spaces, is at most 500 characters long.
-        """
-        # Arrange
-        node_ids = [f"tests/unit/test_x.py::test_{n}" for n in range(200)]
-        # Act
-        chunks = driver.chunk_node_ids(node_ids, 500)
-        # Assert
-        assert chunks
-        for chunk in chunks:
-            assert len(" ".join(chunk)) <= 500
-
-    def test_chunking_loses_no_node_id_and_preserves_order(self) -> None:
-        """When node ids are chunked, chunk_node_ids should lose none and keep their order.
-
-        Function under test: :func:`scripts.mutation_run.chunk_node_ids`
-
-        Flattening the chunks of 200 node ids chunked at a 500-character budget gives back the input
-        list exactly.
-        """
-        # Arrange
-        node_ids = [f"tests/unit/test_x.py::test_{n}" for n in range(200)]
-        # Act
-        chunks = driver.chunk_node_ids(node_ids, 500)
-        # Assert
-        assert [node_id for chunk in chunks for node_id in chunk] == node_ids
-
-    def test_a_node_id_longer_than_the_budget_still_gets_a_chunk(self) -> None:
-        """When one node id is longer than the budget, chunk_node_ids should still give it a chunk.
-
-        Function under test: :func:`scripts.mutation_run.chunk_node_ids`
-
-        It cannot be split, and dropping it would silently shrink the test subset.
-
-        A node id with a 100-character tail against a budget of 10 comes back as a one-element chunk
-        of its own.
-        """
-        # Arrange
-        long_id = "tests/unit/test_x.py::test_" + "a" * 100
-        # Act & Assert
-        assert driver.chunk_node_ids([long_id], 10) == [[long_id]]
-
-    def test_no_tests_means_no_chunks(self) -> None:
-        """When there are no node ids, chunk_node_ids should return no chunks.
-
-        Function under test: :func:`scripts.mutation_run.chunk_node_ids`
-        """
-        assert driver.chunk_node_ids([], 500) == []
+def _mutant(number: int, first: int = 1, last: int = 1, module: str = "songsheets.chords") -> Any:
+    """A mutant of the given module, number and lines."""
+    return driver.Mutant(module, number, first, last, "a < b", "a <= b")
 
 
-class TestParseCollected:
-    def test_node_ids_come_from_the_collect_output(self) -> None:
-        """When pytest's collect output lists node ids, parse_collected should return them.
-
-        Function under test: :func:`scripts.mutation_run.parse_collected`
-
-        The output is two node-id lines, a blank line and `2 tests collected in 0.11s`, with exit
-        code 0; the result is the two node ids in order.
-        """
-        assert driver.parse_collected(COLLECT_OUTPUT, 0) == [
-            "tests/unit/test_chords.py::test_a",
-            "tests/unit/test_chords.py::test_b",
+def _report(*results: dict[str, Any]) -> dict[str, Any]:
+    """A report as pytest-gremlins writes it: mutants numbered from 1, by absolute path."""
+    path = str(driver.REPO_ROOT / "src" / "songsheets" / "chords.py")
+    return {
+        "results": [
+            {**result, "gremlin_id": f"chords_b714_g{n:03d}", "file_path": path}
+            for n, result in enumerate(results, start=1)
         ]
-
-    def test_a_subset_that_collected_nothing_is_refused(self) -> None:
-        """When the subset collected no tests, parse_collected should raise MutationRunError.
-
-        Function under test: :func:`scripts.mutation_run.parse_collected`
-
-        Rename a pinned test file and the target silently became a no-op reporting zero
-        survivors - indistinguishable, at exit code 0, from a target that swept clean.
-
-        The output is `no tests ran in 0.01s` with exit code 0.
-        """
-        with pytest.raises(driver.MutationRunError, match="collected no tests"):
-            driver.parse_collected("\nno tests ran in 0.01s\n", 0)
-
-    def test_a_failed_collect_run_is_refused(self) -> None:
-        """When the collect run exited non-zero, parse_collected should raise MutationRunError.
-
-        Function under test: :func:`scripts.mutation_run.parse_collected`
-
-        Otherwise valid collect output with exit code 4 is refused, and the error says the run
-        exited 4.
-        """
-        with pytest.raises(driver.MutationRunError, match="exited 4"):
-            driver.parse_collected(COLLECT_OUTPUT, 4)
-
-    def test_a_parse_that_disagrees_with_pytests_own_count_is_refused(self) -> None:
-        """When the parse disagrees with pytest's own count, parse_collected should raise.
-
-        Function under test: :func:`scripts.mutation_run.parse_collected`
-
-        The node-ID parse keys on `::`, which is not a stable pytest contract. Checking it
-        against pytest's own reported total turns a format change into a loud failure rather
-        than a quietly shrunk subset.
-
-        Two node ids are listed but the reported total is changed to `3 tests`; the error is a
-        MutationRunError saying the output format has changed.
-        """
-        with pytest.raises(driver.MutationRunError, match="output format has changed"):
-            driver.parse_collected(COLLECT_OUTPUT.replace("2 tests", "3 tests"), 0)
-
-    def test_output_without_pytests_own_count_is_refused(self) -> None:
-        """When the output has no count line, parse_collected should refuse it.
-
-        Function under test: :func:`scripts.mutation_run.parse_collected`
-
-        The node IDs are there, but nothing shows that they are all of them.
-        """
-        # Act & Assert
-        with pytest.raises(driver.MutationRunError, match="N tests collected"):
-            driver.parse_collected("tests/unit/test_chords.py::test_a\n", 0)
+    }
 
 
-class TestReadChunkReport:
-    def test_a_chunk_that_wrote_no_report_is_refused(self, tmp_path: Path) -> None:
-        """When a chunk wrote no report, read_chunk_report should raise MutationRunError.
+class TestReadReport:
+    def test_a_run_that_wrote_no_report_is_refused(self, tmp_path: Path) -> None:
+        """When a run wrote no report, read_report should raise MutationRunError.
 
-        Function under test: :func:`scripts.mutation_run.read_chunk_report`
+        Function under test: :func:`scripts.mutation_run.read_report`
 
-        A dead pytest subprocess and a chunk with nothing to report were the same value:
-        both returned an empty result set, so a target whose every chunk died reported
+        A dead pytest subprocess and a run with nothing to report were the same value:
+        both returned an empty result set, so a target whose run died reported
         0 gremlins, 0 zapped, 0 survived - and passed.
 
-        The report file does not exist and pytest exited 1; the error says the chunk did not run.
+        The report file does not exist and pytest exited 1; the error says the run did not
+        finish, or that a test failed with no mutant active.
         """
-        with pytest.raises(driver.MutationRunError, match="did not run"):
-            driver.read_chunk_report(tmp_path / "gremlins.json", 1)
+        with pytest.raises(driver.MutationRunError, match=r"did not finish.*no mutant active"):
+            driver.read_report(tmp_path / "gremlins.json", 1)
 
     def test_a_written_report_is_read_back(self, tmp_path: Path) -> None:
-        """When a chunk wrote a report, read_chunk_report should return its contents.
+        """When a run wrote a report, read_report should return its contents.
 
-        Function under test: :func:`scripts.mutation_run.read_chunk_report`
+        Function under test: :func:`scripts.mutation_run.read_report`
 
         A report holding one zapped result `g001` is written and read with exit code 0; the first
         result's gremlin id is `g001`.
@@ -205,15 +86,16 @@ class TestReadChunkReport:
         path = tmp_path / "gremlins.json"
         path.write_text(json.dumps({"results": [_result("g001", "zapped")]}), encoding="utf-8")
         # Act & Assert
-        assert driver.read_chunk_report(path, 0)["results"][0]["gremlin_id"] == "g001"
+        assert driver.read_report(path, 0)["results"][0]["gremlin_id"] == "g001"
 
-    def test_a_chunk_whose_tests_fail_before_mutation_is_refused(self, tmp_path: Path) -> None:
-        """When a chunk's tests fail before mutation, read_chunk_report should refuse it.
+    def test_a_run_whose_tests_fail_before_mutation_is_refused(self, tmp_path: Path) -> None:
+        """When a run's tests fail before mutation, read_report should refuse it.
 
-        Function under test: :func:`scripts.mutation_run.read_chunk_report`
+        Function under test: :func:`scripts.mutation_run.read_report`
 
         A test failing with no mutant active fails every mutant run too, so each mutant
-        reads as zapped and the target passes - including mutants nothing can kill.
+        reads as zapped and the target passes - including mutants nothing can kill. This
+        second branch stays because a report next to a failing exit must stay refused.
 
         A valid report with one zapped result is read with exit code 1; the error says the tests
         fail without any mutation.
@@ -223,7 +105,7 @@ class TestReadChunkReport:
         path.write_text(json.dumps({"results": [_result("g001", "zapped")]}), encoding="utf-8")
         # Act & Assert
         with pytest.raises(driver.MutationRunError, match="fails without any mutation"):
-            driver.read_chunk_report(path, 1)
+            driver.read_report(path, 1)
 
 
 def _no_report_written(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -235,28 +117,69 @@ def _no_report_written(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(driver.subprocess, "run", fake_run)
 
 
-class TestRunChunk:
-    def test_a_chunk_never_reads_the_report_an_earlier_chunk_left(
+class TestRunMutants:
+    def test_a_finished_run_returns_the_scored_report(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """When a chunk dies, run_chunk should not read the report an earlier chunk left.
+        """When a run finishes, run_mutants should return the scored report and keep a copy.
 
-        Function under test: :func:`scripts.mutation_run.run_chunk`
+        Function under test: :func:`scripts.mutation_run.run_mutants`
 
-        Every chunk and target share one report path. A chunk that dies must not pick up
-        the last one's report: that is a dead chunk passing as a clean one.
+        The command names the module's file as the only target and ends with the test file and
+        `-q`. The scored report is also kept as `scored.json` in the output folder.
+        """
+        # Arrange
+        report_path = tmp_path / "gremlins.json"
+        monkeypatch.setattr(driver, "FIXED_JSON_REPORT_PATH", report_path)
+        commands: list[list[str]] = []
+
+        def finishing_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            commands.append(command)
+            report_path.write_text(json.dumps(_report(_result("", "zapped"))), encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        monkeypatch.setattr(driver.subprocess, "run", finishing_run)
+        out_dir = tmp_path / "out"
+        # Act
+        scored = driver.run_mutants([_mutant(1)], ["tests/unit/test_chords.py"], out_dir)
+        # Assert
+        assert scored["summary"]["zapped"] == 1
+        targets = [part for part in commands[0] if part.startswith("--gremlin-targets=")]
+        assert targets == ["--gremlin-targets=src/songsheets/chords.py"]
+        assert commands[0][-2:] == ["tests/unit/test_chords.py", "-q"]
+        kept = json.loads((out_dir / "scored.json").read_text(encoding="utf-8"))
+        assert kept == scored
+
+    def test_a_run_never_reads_an_earlier_report(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When a run dies, run_mutants should not read the report an earlier run left.
+
+        Function under test: :func:`scripts.mutation_run.run_mutants`
+
+        It also checks what the run is given: the listed mutants, and UTF-8 mode.
 
         A stale report with a zapped result sits at the fixed report path, and every subprocess
-        exits 0 without writing anything; the error says the chunk did not run.
+        exits 0 without writing anything; the error says the run did not finish.
         """
         # Arrange
         stale = tmp_path / "gremlins.json"
-        stale.write_text(json.dumps({"results": [_result("g001", "zapped")]}), encoding="utf-8")
+        stale.write_text(json.dumps(_report(_result("", "zapped"))), encoding="utf-8")
         monkeypatch.setattr(driver, "FIXED_JSON_REPORT_PATH", stale)
-        _no_report_written(monkeypatch)
-        # Act & Assert
-        with pytest.raises(driver.MutationRunError, match="did not run"):
-            driver.run_chunk("target.py", ["tests/test_x.py::test_a"], tmp_path / "out")
+        environments: list[dict[str, str]] = []
+
+        def dying_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            environments.append(kwargs["env"])
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        monkeypatch.setattr(driver.subprocess, "run", dying_run)
+        # Act
+        with pytest.raises(driver.MutationRunError, match="did not finish"):
+            driver.run_mutants([_mutant(1)], ["tests/unit/test_chords.py"], tmp_path / "out")
+        # Assert
+        listed = Path(environments[0]["GREMLINS_CHOSEN_FILE"])
+        assert json.loads(listed.read_text(encoding="utf-8")) == {"src/songsheets/chords.py": [1]}
+        assert environments[0]["PYTHONUTF8"] == "1"
 
 
 class TestRunSanityCheck:
@@ -268,12 +191,12 @@ class TestRunSanityCheck:
         Function under test: :func:`scripts.mutation_run.run_sanity_check`
 
         Every subprocess exits 0 and writes nothing; the MutationRunError message matches
-        `sanity check: .*did not run`.
+        `sanity check: .*did not finish`.
         """
         # Arrange
         _no_report_written(monkeypatch)
         # Act & Assert
-        with pytest.raises(driver.MutationRunError, match=r"sanity check: .*did not run"):
+        with pytest.raises(driver.MutationRunError, match=r"sanity check: .*did not finish"):
             driver.run_sanity_check()
 
     def test_a_sanity_run_whose_tests_fail_before_mutation_fails_the_run(
@@ -362,86 +285,44 @@ class TestSanityPyproject:
             driver.sanity_pyproject({"tool": {"pytest-gremlins": {"operators": {"a": 1}}}})
 
 
-class TestMergeReports:
-    def test_chunks_that_disagree_on_a_mutants_site_are_refused(self) -> None:
-        """When chunks disagree on a mutant's site, merge_reports should raise MutationRunError.
+class TestScoreReport:
+    @pytest.mark.parametrize(
+        "numbers", [[1], [1, 2, 3], [1, 3]], ids=["extra", "missing", "different"]
+    )
+    def test_a_report_without_exactly_the_chosen_mutants_is_refused(
+        self, numbers: list[int]
+    ) -> None:
+        """When the report and the chosen mutants differ, score_report should refuse it.
 
-        Function under test: :func:`scripts.mutation_run.merge_reports`
+        Function under test: :func:`scripts.mutation_run.score_report`
 
-        Merging by ID would let a kill of one mutant stand for a survivor of another.
-
-        The second chunk gives mutant `g001` a different description (`> to >=`) from the first; the
-        error says the chunks describe different mutants.
+        The report holds mutants 1 and 2 of `chords`.
         """
         # Arrange
-        moved = {**_result("g001", "survived"), "description": "> to >="}
+        report = _report(_result("", "zapped"), _result("", "zapped"))
         # Act & Assert
-        with pytest.raises(driver.MutationRunError, match="different mutants"):
-            driver.merge_reports([{"results": [_result("g001", "zapped")]}, {"results": [moved]}])
+        with pytest.raises(driver.MutationRunError, match="chosen mutants"):
+            driver.score_report(report, [_mutant(n) for n in numbers])
 
-    def test_chunks_that_disagree_on_which_mutants_exist_are_refused(self) -> None:
-        """When chunks disagree on which mutants exist, merge_reports should raise MutationRunError.
+    def test_a_mutant_that_is_in_the_report_twice_is_refused(self) -> None:
+        """When a mutant is in the report twice, score_report should refuse it.
 
-        Function under test: :func:`scripts.mutation_run.merge_reports`
+        Function under test: :func:`scripts.mutation_run.score_report`
 
-        The first chunk reports `g001` and the second reports `g001` and `g002`; the error says the
-        chunks describe different mutants.
+        The report holds mutant 1 twice, and the chosen mutants are 1 and 2: the counts of
+        each mutant must match, not only the set of mutants.
         """
-        with pytest.raises(driver.MutationRunError, match="different mutants"):
-            driver.merge_reports(
-                [
-                    {"results": [_result("g001", "zapped")]},
-                    {"results": [_result("g001", "zapped"), _result("g002", "survived")]},
-                ]
-            )
-
-    def test_a_mutant_zapped_in_any_chunk_is_zapped(self) -> None:
-        """When any chunk zapped a mutant, merge_reports should count it zapped.
-
-        Function under test: :func:`scripts.mutation_run.merge_reports`
-
-        A mutant's killing test may land in a different chunk from tests that miss it.
-
-        One chunk reports `g001` survived and the other zapped; the merged summary has one zapped
-        and none unresolved.
-        """
-        # Act
-        merged = driver.merge_reports(
-            [
-                {"results": [_result("g001", "survived")]},
-                {"results": [_result("g001", "zapped")]},
-            ]
-        )
-        # Assert
-        assert merged["summary"]["zapped"] == 1
-        assert merged["summary"]["unresolved"] == 0
-
-    def test_an_error_in_one_chunk_cannot_hide_a_survivor_in_another(self) -> None:
-        """When one chunk errors and another survives, merge_reports should keep the survivor.
-
-        Function under test: :func:`scripts.mutation_run.merge_reports`
-
-        The original merge kept the first non-zapped status it saw, so a chunk that errored
-        on a mutant masked another chunk reporting it survived: the mutant counted in the
-        total, landed in neither the zapped nor the survived bucket, and never printed.
-
-        The merged summary has one survived and one unresolved.
-        """
-        # Act
-        merged = driver.merge_reports(
-            [
-                {"results": [_result("g001", "error")]},
-                {"results": [_result("g001", "survived")]},
-            ]
-        )
-        # Assert
-        assert merged["summary"]["survived"] == 1
-        assert merged["summary"]["unresolved"] == 1
+        # Arrange
+        report = _report(_result("", "zapped"), _result("", "zapped"))
+        report["results"][1]["gremlin_id"] = report["results"][0]["gremlin_id"]
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match="chosen mutants"):
+            driver.score_report(report, [_mutant(1), _mutant(2)])
 
     def test_every_mutant_lands_in_exactly_one_status_bucket(self) -> None:
-        """When results span every status, merge_reports should put each mutant in one bucket.
+        """When results span every status, score_report should put each mutant in one bucket.
 
-        Function under test: :func:`scripts.mutation_run.merge_reports`
+        Function under test: :func:`scripts.mutation_run.score_report`
 
         Five mutants with the statuses zapped, survived, error, timeout and pardoned, plus one
         unscored mutant, give a total of 6 whose bucket counts also sum to 6, and four of them are
@@ -449,82 +330,52 @@ class TestMergeReports:
         """
         # Arrange
         buckets = ["zapped", "survived", "error", "timeout", "pardoned"]
-        results = [_result(f"g{n:03d}", status) for n, status in enumerate(buckets)]
+        results = [_result("", status) for status in buckets]
+        chosen = [_mutant(n) for n in range(1, 7)]
         # Act
-        summary = driver.merge_reports([{"results": [*results, _unscored("g999")]}])["summary"]
+        summary = driver.score_report(_report(*results, _unscored("")), chosen)["summary"]
         # Assert
         assert summary["total"] == 6
         assert sum(summary[bucket] for bucket in [*buckets, "unscored"]) == 6
         assert summary["unresolved"] == 4  # survived, unscored, error, timeout
 
-    def test_a_mutant_whose_tests_skipped_is_unscored_and_fails_the_run(self) -> None:
-        """When a mutant's tests only skipped, merge_reports should score it unscored.
+    def test_a_mutant_whose_tests_skipped_is_unscored_and_is_untrusted(self) -> None:
+        """When a mutant's tests only skipped, score_report should score it unscored.
 
-        Function under test: :func:`scripts.mutation_run.merge_reports`
+        Function under test: :func:`scripts.mutation_run.score_report`
 
         A skipped test exits 0. Read as a pass, every mutant only a skipped test could kill
         was reported survived on a machine without a test database.
 
-        The merged summary has one unscored and no error, and run_verdict of that summary is 1, so
-        the run fails.
+        The summary has one unscored and no error, and run_verdict of that summary is UNTRUSTED.
         """
         # Act
-        summary = driver.merge_reports([{"results": [_unscored("g001")]}])["summary"]
+        summary = driver.score_report(_report(_unscored("")), [_mutant(1)])["summary"]
         # Assert
         assert summary["unscored"] == 1
         assert summary["error"] == 0
-        assert driver.run_verdict(summary) == 1
-
-    def test_a_skip_in_one_chunk_outranks_a_survival_in_another(self) -> None:
-        """When a chunk skipped what another saw survive, merge_reports should score it unscored.
-
-        Function under test: :func:`scripts.mutation_run.merge_reports`
-
-        The skipped tests in the second chunk might have killed it.
-
-        The survived result comes first and the unscored result second; the merged summary has one
-        unscored, and the merged mutant's status is `unscored`.
-        """
-        # Act
-        merged = driver.merge_reports(
-            [{"results": [_result("g001", "survived")]}, {"results": [_unscored("g001")]}]
-        )
-        # Assert
-        assert merged["summary"]["unscored"] == 1
-        assert merged["results"][0]["status"] == "unscored"
-
-    def test_a_kill_in_any_chunk_outranks_a_skip(self) -> None:
-        """When one chunk killed a mutant another skipped, merge_reports should score it zapped.
-
-        Function under test: :func:`scripts.mutation_run.merge_reports`
-
-        The unscored result comes first and the zapped result second; the merged summary has one
-        zapped.
-        """
-        # Act
-        merged = driver.merge_reports(
-            [{"results": [_unscored("g001")]}, {"results": [_result("g001", "zapped")]}]
-        )
-        # Assert
-        assert merged["summary"]["zapped"] == 1
+        assert driver.run_verdict(summary) == driver.UNTRUSTED
 
     def test_an_ordinary_error_stays_an_error(self) -> None:
-        """When a mutant errored for an ordinary reason, merge_reports should keep it an error.
+        """When a mutant errored for an ordinary reason, score_report should keep it an error.
 
-        Function under test: :func:`scripts.mutation_run.merge_reports`
+        Function under test: :func:`scripts.mutation_run.score_report`
 
         An error result whose output is `ImportError: no module` is not turned into unscored; the
-        merged summary has one error.
+        summary has one error.
         """
         # Arrange
-        errored = {**_result("g001", "error"), "error_output": "ImportError: no module"}
-        # Act & Assert
-        assert driver.merge_reports([{"results": [errored]}])["summary"]["error"] == 1
+        errored = {**_result("", "error"), "error_output": "ImportError: no module"}
+        # Act
+        summary = driver.score_report(_report(errored), [_mutant(1)])["summary"]
+        # Assert
+        assert summary["error"] == 1
+        assert summary["unscored"] == 0
 
     def test_an_unrecognized_status_is_refused(self) -> None:
-        """When a result has an unrecognized status, merge_reports should raise MutationRunError.
+        """When a result has an unrecognized status, score_report should raise MutationRunError.
 
-        Function under test: :func:`scripts.mutation_run.merge_reports`
+        Function under test: :func:`scripts.mutation_run.score_report`
 
         A status outside the plugin's vocabulary would count in the total and in no bucket,
         which is exactly how a real survivor disappears.
@@ -532,7 +383,7 @@ class TestMergeReports:
         A `skipped` status is refused with an error saying `unknown gremlin status`.
         """
         with pytest.raises(driver.MutationRunError, match="unknown gremlin status"):
-            driver.merge_reports([{"results": [_result("g001", "skipped")]}])
+            driver.score_report(_report(_result("", "skipped")), [_mutant(1)])
 
 
 def _unscored(gremlin_id: str) -> dict[str, Any]:
@@ -544,34 +395,109 @@ def _unscored(gremlin_id: str) -> dict[str, Any]:
 
 
 class TestRunVerdict:
-    def test_a_clean_run_passes(self) -> None:
-        """When no mutant is unresolved, run_verdict should return 0.
+    @pytest.mark.parametrize(
+        ("results", "expected"),
+        [
+            ([_result("", "zapped"), _result("", "pardoned")], driver.PASSED),
+            ([_result("", "zapped"), _result("", "survived")], driver.SURVIVORS),
+            ([_result("", "survived"), _result("", "error")], driver.UNTRUSTED),
+            ([_result("", "survived"), _result("", "timeout")], driver.UNTRUSTED),
+            ([_result("", "survived"), _unscored("")], driver.UNTRUSTED),
+        ],
+        ids=["clean", "survivor", "error", "timeout", "unscored"],
+    )
+    def test_the_worst_result_decides(self, results: list[dict[str, Any]], expected: int) -> None:
+        """When results are mixed, run_verdict should return the code of the worst one.
 
         Function under test: :func:`scripts.mutation_run.run_verdict`
-
-        The summary has 8 mutants and none unresolved.
         """
-        assert driver.run_verdict({"total": 8, "unresolved": 0}) == 0
+        # Arrange
+        chosen = [_mutant(1), _mutant(2)]
+        # Act
+        summary = driver.score_report(_report(*results), chosen)["summary"]
+        # Assert
+        assert driver.run_verdict(summary) == expected
 
-    def test_an_unresolved_mutant_fails_the_run(self) -> None:
-        """When a mutant is unresolved, run_verdict should return 1.
 
-        Function under test: :func:`scripts.mutation_run.run_verdict`
+class TestWorst:
+    @pytest.mark.parametrize(
+        ("codes", "expected"),
+        [([0, 3], 3), ([3, 2], 2), ([2, 3, 0], 2), ([], 0)],
+        ids=["survivor", "untrusted over survivor", "untrusted first", "none"],
+    )
+    def test_untrusted_outranks_survivors_and_survivors_outrank_a_pass(
+        self, codes: list[int], expected: int
+    ) -> None:
+        """When several runs end with different codes, worst should return the worst one.
 
-        The summary has 8 mutants, one of them unresolved.
+        Function under test: :func:`scripts.mutation_run.worst`
         """
-        assert driver.run_verdict({"total": 8, "unresolved": 1}) == 1
+        assert driver.worst(codes) == expected
 
-    def test_a_target_that_generated_no_mutants_fails_the_run(self) -> None:
-        """When a target generated no mutants, run_verdict should return 1.
 
-        Function under test: :func:`scripts.mutation_run.run_verdict`
+class TestPrintScored:
+    def test_each_survivor_and_error_is_shown_with_its_code(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a run is scored, print_scored should show the counts and each mutant not resolved.
 
-        Zero mutants is not a clean sweep: it means the target was never mutated.
+        Function under test: :func:`scripts.mutation_run.print_scored`
 
-        The summary has no mutants and none unresolved.
+        The run has one zapped, one survived and one error mutant. Each line holds the status,
+        the file and line, the code before and the code after, with two spaces round the arrow.
+        The zapped mutant has no line.
         """
-        assert driver.run_verdict({"total": 0, "unresolved": 0}) == 1
+        # Arrange
+        chosen = [_mutant(1, 4, 4), _mutant(2, 5, 5), _mutant(3, 6, 6)]
+        results = [
+            {**_result("", "zapped"), "line_number": 4},
+            {**_result("", "survived"), "line_number": 5},
+            {**_result("", "error"), "line_number": 6},
+        ]
+        scored = driver.score_report(_report(*results), chosen)
+        # Act
+        driver.print_scored(scored, chosen)
+        # Assert
+        assert capsys.readouterr().out.splitlines() == [
+            "  3 mutants: 1 zapped, 0 unscored, 1 survived, 1 error, 0 timeout, 0 pardoned",
+            "    SURVIVED src/songsheets/chords.py:5  a < b  ->  a <= b",
+            "    ERROR src/songsheets/chords.py:6  a < b  ->  a <= b",
+        ]
+
+    def test_an_unscored_mutant_comes_with_a_note(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """When a mutant is unscored, print_scored should say why it is not a survivor.
+
+        Function under test: :func:`scripts.mutation_run.print_scored`
+        """
+        # Arrange
+        chosen = [_mutant(1)]
+        scored = driver.score_report(_report(_unscored("")), chosen)
+        # Act
+        driver.print_scored(scored, chosen)
+        # Assert
+        output = capsys.readouterr().out
+        assert "unscored: no test failed, but one that ran against the mutant skipped" in output
+        assert "    UNSCORED src/songsheets/chords.py:1  a < b  ->  a <= b" in output
+
+
+class TestRunEnv:
+    def test_every_run_gets_utf8_mode_and_the_scripts_folder(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the driver starts pytest, _run_env should set UTF-8 mode and keep PYTHONPATH.
+
+        Function under test: :func:`scripts.mutation_run._run_env`
+
+        pytest-gremlins reads source files with the platform's own encoding unless Python runs
+        in UTF-8 mode. An existing `PYTHONPATH` stays after the scripts folder.
+        """
+        # Arrange
+        monkeypatch.setenv("PYTHONPATH", "elsewhere")
+        # Act
+        environment = driver._run_env()
+        # Assert
+        assert environment["PYTHONUTF8"] == "1"
+        assert environment["PYTHONPATH"] == f"{driver.SCRIPTS_DIR}{os.pathsep}elsewhere"
 
 
 class TestPytestPrefix:
@@ -580,7 +506,7 @@ class TestPytestPrefix:
 
         Function under test: :func:`scripts.mutation_run.PYTEST_PREFIX`
 
-        A chunk run under an active testmon can deselect the very test that would
+        A run under an active testmon can deselect the very test that would
         kill a mutant, reporting it as survived. Both subprocess calls share one prefix.
 
         The prefix starts `uv run pytest --no-testmon`, and the driver's source spells out the
@@ -764,6 +690,22 @@ class TestSanityFiles:
         # Act & Assert
         assert lines[driver.SANITY_MUST_BE_UNSCORED_LINE - 1] == "    return n * 2"
         assert "@pytest.mark.skip(" in driver.SANITY_FILES["test_target.py"]
+
+    def test_the_sanity_project_holds_a_non_english_character_that_a_test_compares(self) -> None:
+        """When the sanity project is built, SANITY_FILES should hold a character that needs UTF-8.
+
+        Function under test: :func:`scripts.mutation_run.SANITY_FILES`
+
+        The last line of `target.py` is `ACCENT = "` and the character U+00E9 and a quote. The
+        test file imports `ACCENT` and compares it with `chr(0xE9)`. A run in the platform's own
+        encoding then fails the self-check instead of passing it.
+        """
+        # Arrange
+        lines = driver.SANITY_FILES["target.py"].splitlines()
+        # Act & Assert
+        assert lines[-1] == f'ACCENT = "{chr(0xE9)}"'
+        assert "import ACCENT," in driver.SANITY_FILES["test_target.py"]
+        assert "assert ACCENT == chr(0xE9)" in driver.SANITY_FILES["test_target.py"]
 
 
 PRESCAN = ["python", "-m", "coverage", "run", "-m", "pytest", "-o", "addopts=--testmon"]
@@ -1369,7 +1311,7 @@ class TestCommandWithEverySelectedTest:
         :func:`scripts.gremlins_full_pytest._command_with_every_selected_test`
 
         The plugin matched names it had changed and dropped the rest. A command that names no
-        test would run the whole suite, so an unknown name brings in all the chunk's tests.
+        test would run the whole suite, so an unknown name brings in all the run's tests.
         The IDs first go through the plugin's own normalizer, as they do in a run.
         """
         # Arrange
@@ -1571,7 +1513,7 @@ class TestSerialSubprocessOnly:
         Function under test: :func:`scripts.gremlins_full_pytest._serial_subprocess_only`
 
         A skip reads as an error whose output starts with UNSCORED_MARKER. Both control runs
-        use an ID that no mutant has, and name every test of the chunk.
+        use an ID that no mutant has, and name every test of the run.
         """
         # Arrange
         skipped = ("error", full_pytest_plugin.UNSCORED_MARKER + " 1 skipped")
@@ -1990,28 +1932,78 @@ class TestFunctionLines:
         assert lines == {3, 4, 6, 7}
 
 
-class TestKeepLines:
-    def test_only_mutants_on_the_kept_lines_remain(self) -> None:
-        """When given a set of lines, keep_lines should drop mutants on other lines.
+class TestListMutants:
+    def test_an_outer_mutant_shows_plain_code_and_spans_its_lines(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When a mutant holds an inner one, list_mutants should show its code without switches.
 
-        Function under test: :func:`scripts.mutation_run.keep_lines`
+        Function under test: :func:`scripts.mutation_run.list_mutants`
 
-        Of mutants on lines 1 and 5, keeping {5} leaves only the line-5 one; the report's
-        other keys are kept as they were.
+        pytest-gremlins puts a switch in place of each inner mutant, inside the outer one.
         """
         # Arrange
-        report: dict[str, Any] = {
-            "results": [
-                {**_result("g1", "zapped"), "line_number": 1},
-                {**_result("g2", "survived"), "line_number": 5},
-            ],
-            "summary": {"total": 2},
-        }
+        _repository_with_chords(monkeypatch, tmp_path, "ok = (a < 1\n      and not b)\n")
         # Act
-        kept = driver.keep_lines(report, {5})
+        mutants = driver.list_mutants("songsheets.chords")
         # Assert
-        assert [r["gremlin_id"] for r in kept["results"]] == ["g2"]
-        assert kept["summary"] == {"total": 2}
+        outer = mutants[-1]
+        assert (outer.before, outer.after) == ("a < 1 and (not b)", "a < 1 or not b")
+        assert (outer.first_line, outer.last_line) == (1, 2)
+        assert [m.number for m in mutants] == list(range(1, len(mutants) + 1))
+
+    def test_a_chained_comparison_gets_a_mutant_for_each_operator(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When a comparison is chained, list_mutants should mutate each operator on its own.
+
+        Function under test: :func:`scripts.mutation_run.list_mutants`
+
+        `a < b < 3` gives `a <= b < 3` and `a < b <= 3` among the code after the change.
+        """
+        # Arrange
+        _repository_with_chords(monkeypatch, tmp_path, "ok = a < b < 3\n")
+        # Act
+        afters = [m.after for m in driver.list_mutants("songsheets.chords")]
+        # Assert
+        assert "a <= b < 3" in afters
+        assert "a < b <= 3" in afters
+
+    def test_a_file_that_is_not_valid_python_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When the module is not valid Python, list_mutants should raise MutationRunError.
+
+        Function under test: :func:`scripts.mutation_run.list_mutants`
+
+        The error names the file.
+        """
+        # Arrange
+        _repository_with_chords(monkeypatch, tmp_path, "def (:\n")
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"src/songsheets/chords\.py"):
+            driver.list_mutants("songsheets.chords")
+
+
+class TestOnLines:
+    @pytest.mark.parametrize(
+        ("lines", "kept"), [({4}, True), ({5}, False), (set(), False)], ids=["in", "after", "none"]
+    )
+    def test_a_mutant_is_kept_when_one_of_its_lines_is_asked_for(
+        self, lines: set[int], kept: bool
+    ) -> None:
+        """When given a set of lines, on_lines should keep a mutant that covers one of them.
+
+        Function under test: :func:`scripts.mutation_run.on_lines`
+
+        The mutant spans lines 2 to 4.
+        """
+        # Arrange
+        mutant = _mutant(1, 2, 4)
+        # Act
+        result = driver.on_lines([mutant], lines)
+        # Assert
+        assert result == ([mutant] if kept else [])
 
 
 class TestMain:
@@ -2025,12 +2017,12 @@ class TestMain:
 
         Function under test: :func:`scripts.mutation_run.main`
 
-        It exits 1 before any pytest run, and stderr says exactly one module is needed.
+        It exits 2 before any pytest run, and stderr says exactly one module is needed.
         """
         # Act
         code = driver.main(["songsheets.chords", "songsheets.chordpro", *option])
         # Assert
-        assert code == 1
+        assert code == 2
         assert "exactly one module" in capsys.readouterr().err
 
     def test_list_prints_every_module_and_its_default_tests(
@@ -2052,7 +2044,7 @@ class TestMain:
     def test_a_failed_sanity_check_stops_the_run(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """When the sanity check fails, main should exit 1 without mutating any module.
+        """When the sanity check fails, main should exit 2 without mutating any module.
 
         Function under test: :func:`scripts.mutation_run.main`
 
@@ -2074,30 +2066,47 @@ class TestMain:
         # Act
         code = driver.main(["songsheets.chords"])
         # Assert
-        assert code == 1
+        assert code == 2
         assert started == []
         assert "sanity check: broken" in capsys.readouterr().err
 
     @pytest.mark.parametrize(
-        ("codes", "expected"), [({"songsheets.chords": 0}, 0), ({"songsheets.chords": 1}, 1)]
+        ("codes", "expected", "words"),
+        [
+            ({"songsheets.chords": 0}, 0, []),
+            ({"songsheets.chords": 3}, 3, ["SURVIVORS: songsheets.chords"]),
+            ({"songsheets.chords": 2}, 2, ["UNTRUSTED: songsheets.chords"]),
+            (
+                {"songsheets.chords": 3, "songsheets.chordpro": 2},
+                2,
+                ["SURVIVORS: songsheets.chords", "UNTRUSTED: songsheets.chordpro"],
+            ),
+        ],
+        ids=["passed", "survivor", "untrusted", "survivor and untrusted"],
     )
-    def test_the_exit_code_is_1_when_any_module_fails(
-        self, monkeypatch: pytest.MonkeyPatch, codes: dict[str, int], expected: int
+    def test_the_exit_code_is_the_worst_of_the_modules(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        codes: dict[str, int],
+        expected: int,
+        words: list[str],
     ) -> None:
-        """When a module run fails, main should exit 1; when all pass, 0.
+        """When modules end with different codes, main should return the worst one.
 
         Function under test: :func:`scripts.mutation_run.main`
 
-        With the sanity check and module runs stubbed, main returns 0 only if every module run
-        did.
+        With the sanity check and module runs stubbed, main returns the worst code, and
+        stderr names each module that did not pass with `SURVIVORS:` or `UNTRUSTED:`.
         """
         # Arrange
         monkeypatch.setattr(driver, "run_sanity_check", lambda: None)
         monkeypatch.setattr(driver, "run_target", lambda m, *a, **k: codes[m])
         # Act
-        code = driver.main(["songsheets.chords"])
+        code = driver.main(list(codes))
         # Assert
         assert code == expected
+        assert capsys.readouterr().err.splitlines() == words
 
     @pytest.mark.parametrize(
         ("option", "record"), [([], True), (["--tests", "tests/unit/test_chords.py"], False)]
@@ -2129,26 +2138,42 @@ class TestMain:
         assert calls == [record]
 
 
-def _repository_with_chords(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Make `tmp_path` the repository, its chords module holding FUNCTIONS_SOURCE."""
-    source = tmp_path / "src" / "songsheets" / "chords.py"
-    source.parent.mkdir(parents=True)
-    source.write_text(FUNCTIONS_SOURCE, encoding="utf-8")
+RUN_SOURCE = """def first(a):
+    return a < 1
+
+
+def last(a):
+    return a > 5
+"""
+
+
+def _repository_with_chords(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source: str = FUNCTIONS_SOURCE
+) -> None:
+    """Make `tmp_path` the repository, its chords module holding `source`."""
+    path = tmp_path / "src" / "songsheets" / "chords.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(source, encoding="utf-8")
     monkeypatch.setattr(driver, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(driver, "EVIDENCE_DIR", tmp_path / "evidence")
 
 
 def _fake_module_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, results: list[dict[str, Any]]
-) -> None:
-    """Make run_target's chunk run return `results`, with `tmp_path` as the repository.
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    statuses: dict[str, str] | None = None,
+    *,
+    by_module: dict[str, str] | None = None,
+    source: str = RUN_SOURCE,
+) -> list[list[Any]]:
+    """Make `tmp_path` the repository, its chords module holding `source`, and fake the run.
 
-    Collection returns one node ID, so the run has exactly one chunk.
+    The run scores each mutant by `statuses` and `by_module` (see `fake_run_mutants`), and
+    returns the list of the mutants it was asked for.
     """
-    _repository_with_chords(monkeypatch, tmp_path)
-    monkeypatch.setattr(driver, "collect_node_ids", lambda subset: ["tests/test_x.py::test_a"])
-    monkeypatch.setattr(driver, "run_chunk", lambda target, ids, out: {"results": results})
+    _repository_with_chords(monkeypatch, tmp_path, source)
     monkeypatch.setattr(driver, "COVERAGE_DIR", tmp_path / "coverage")
+    return fake_run_mutants(monkeypatch, statuses, by_module=by_module)
 
 
 class TestRunTarget:
@@ -2159,19 +2184,18 @@ class TestRunTarget:
 
         Function under test: :func:`scripts.mutation_run.run_target`
 
-        One zapped and one survived mutant: the exit code is 1 and
-        `songsheets.chords.json` lists only the survivor.
+        Ten mutants, one of them `a > 5` made `a >= 5` (number 6) that survives: the exit code is
+        3 and `songsheets.chords.json` lists only the survivor.
         """
         # Arrange
-        _fake_module_run(
-            monkeypatch, tmp_path, [_result("g1", "zapped"), _result("g2", "survived")]
-        )
+        _fake_module_run(monkeypatch, tmp_path, {"a >= 5": "survived"})
         # Act
         code = driver.run_target("songsheets.chords", [], [], record=True)
         # Assert
-        assert code == 1
+        assert code == driver.SURVIVORS
         record = json.loads((tmp_path / "evidence" / "songsheets.chords.json").read_text("utf-8"))
-        assert [m["gremlin_id"] for m in record["not_zapped"]] == ["g2"]
+        assert record["summary"]["total"] == 10
+        assert [m["gremlin_id"] for m in record["not_zapped"]] == ["chords_g006"]
 
     @pytest.mark.parametrize(("functions", "record"), [([], False), (["first"], True)])
     def test_a_partial_run_writes_no_record(
@@ -2186,81 +2210,100 @@ class TestRunTarget:
         Function under test: :func:`scripts.mutation_run.run_target`
 
         Neither a run told `record=False` nor one narrowed by --function creates the
-        evidence folder.
+        evidence folder, and both pass.
         """
         # Arrange
-        _fake_module_run(monkeypatch, tmp_path, [{**_result("g1", "zapped"), "line_number": 1}])
+        _fake_module_run(monkeypatch, tmp_path)
         # Act
         code = driver.run_target("songsheets.chords", [], functions, record=record)
         # Assert
-        assert code == 0
+        assert code == driver.PASSED
         assert not (tmp_path / "evidence").exists()
 
-    def test_a_function_with_no_mutants_fails(
+    def test_a_function_narrows_the_mutants_that_are_run(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When a function is named, run_target should run only the mutants inside it.
+
+        Function under test: :func:`scripts.mutation_run.run_target`
+
+        With `first` named, only mutants 1 to 5 reach run_mutants.
+        """
+        # Arrange
+        runs = _fake_module_run(monkeypatch, tmp_path)
+        # Act
+        driver.run_target("songsheets.chords", [], ["first"], record=True)
+        # Assert
+        assert [[m.number for m in chosen] for chosen in runs] == [[1, 2, 3, 4, 5]]
+
+    @pytest.mark.parametrize("functions", [[], ["quiet"]], ids=["module", "function"])
+    def test_a_module_or_function_with_no_mutants_is_untrusted(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
+        functions: list[str],
     ) -> None:
-        """When the named function has no mutants, run_target should fail, not pass.
+        """When nothing can be mutated, run_target should fail, not pass.
 
         Function under test: :func:`scripts.mutation_run.run_target`
 
-        The only mutant sits on line 1 (`first`); narrowing to `last` leaves none, so the exit
-        code is 1 and the output says nothing was mutated.
+        The source has no `return` and no comparison, so it has no mutant. The exit code is 2,
+        stderr says that there is no mutant, and no record is written.
         """
         # Arrange
-        _fake_module_run(monkeypatch, tmp_path, [{**_result("g1", "zapped"), "line_number": 1}])
+        runs = _fake_module_run(monkeypatch, tmp_path, source="def quiet():\n    pass\n")
         # Act
-        code = driver.run_target("songsheets.chords", [], ["last"], record=True)
+        code = driver.run_target("songsheets.chords", [], functions, record=True)
         # Assert
-        assert code == 1
-        assert "no mutants" in capsys.readouterr().out
+        assert code == driver.UNTRUSTED
+        assert "songsheets.chords: no mutants in the module" in capsys.readouterr().err
+        assert runs == []
+        assert not (tmp_path / "evidence").exists()
 
-    @pytest.mark.parametrize("status", [None, "error", "timeout", "unscored"])
+    @pytest.mark.parametrize("status", ["error", "timeout", "unscored"])
     def test_a_run_that_did_not_score_every_mutant_writes_no_record(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str | None
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str
     ) -> None:
-        """When some mutant was never scored, run_target should keep the old record.
+        """When no mutant was scored, run_target should keep the old record.
 
         Function under test: :func:`scripts.mutation_run.run_target`
 
-        The run has one mutant with the given status, or none at all. It fails, and it does
+        Every mutant of the module has the given status. The run is untrusted, and it does
         not replace a good record with one that says nothing.
         """
         # Arrange
-        results = [_unscored("g1") if status == "unscored" else _result("g1", status or "")]
-        _fake_module_run(monkeypatch, tmp_path, results if status else [])
+        _fake_module_run(monkeypatch, tmp_path, by_module={"songsheets.chords": status})
         # Act
         code = driver.run_target("songsheets.chords", [], [], record=True)
         # Assert
-        assert code == 1
+        assert code == driver.UNTRUSTED
         assert not (tmp_path / "evidence").exists()
 
-    def test_a_run_failure_is_reported_and_exits_1(
+    def test_a_run_failure_is_reported_and_exits_2(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """When collection fails, run_target should report it and return 1.
+        """When the run raises MutationRunError, run_target should report it and return 2.
 
         Function under test: :func:`scripts.mutation_run.run_target`
 
-        collect_node_ids raises; stderr names the module and the reason.
+        run_mutants raises; stderr names the module and the reason.
         """
 
         # Arrange
-        def failing_collect(subset: list[str]) -> list[str]:
-            raise driver.MutationRunError("collected nothing")
+        def failing_run(*_: Any) -> dict[str, Any]:
+            raise driver.MutationRunError("the report is missing")
 
-        _fake_module_run(monkeypatch, tmp_path, [])
-        monkeypatch.setattr(driver, "collect_node_ids", failing_collect)
+        _fake_module_run(monkeypatch, tmp_path)
+        monkeypatch.setattr(driver, "run_mutants", failing_run)
         # Act
         code = driver.run_target("songsheets.chords", [], [], record=True)
         # Assert
-        assert code == 1
-        assert "songsheets.chords: collected nothing" in capsys.readouterr().err
+        assert code == driver.UNTRUSTED
+        assert "songsheets.chords: the report is missing" in capsys.readouterr().err
 
 
 def _stripped_lines(module: str) -> set[str]:

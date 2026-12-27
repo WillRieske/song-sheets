@@ -9,13 +9,8 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-import importlib.util
-from pathlib import Path
 
 import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DRIVER_PATH = REPO_ROOT / "scripts" / "mutation_run.py"
 
 NOT_FROZEN = frozenset(
     {
@@ -40,10 +35,7 @@ MODULES_WITH_FROZEN_CLASSES = (
 
 def _pure_core_modules() -> tuple[str, ...]:
     """Return the module names the mutation driver calls the pure core."""
-    spec = importlib.util.spec_from_file_location("mutation_run_pure_core", DRIVER_PATH)
-    assert spec is not None and spec.loader is not None
-    driver = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(driver)
+    driver = importlib.import_module("mutation_run")
     return tuple(driver.PURE_CORE)
 
 

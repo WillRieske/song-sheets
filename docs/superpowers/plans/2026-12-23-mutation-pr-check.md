@@ -2522,7 +2522,7 @@ The job itself first runs in the pull request (this plan's own, then the trial o
 ## Resume State
 
 - Last completed task: Task 5: The CI job and the README
-- Commit SHA: 9d46e55
+- Commit SHA: 82edb93
 - Checkboxes: 30/30 ticked
 - Next task: none (plan complete)
-- Known-failing tests / caveats: All five tasks are done and reviewed; the reviews' Minor notes were fixed in 2dbf7a6 and 9d46e55. Full gate at 9d46e55: 6684 passed, ruff and mypy clean. The CI mutation job has not run on GitHub yet; it first runs in this plan's own pull request. Still owed, each needing the owner's yes (After the last task): the trial pull request (item 3) and the methodology file edit in ~/.claude (item 4).
+- Known-failing tests / caveats: All five tasks are done and reviewed. The per-task reviews' Minor notes were fixed in 2dbf7a6 and 9d46e55; the whole-branch review's findings were fixed in f65011c, 192df5b and 82edb93 and re-reviewed. Full gate at 192df5b: 6724 passed, ruff and mypy clean; 82edb93 changed one test file, which passed (207). The CI mutation job has not run on GitHub yet; it first runs in this plan's own pull request. Still owed, each needing the owner's yes (After the last task): the trial pull request (item 3) and the methodology file edit in ~/.claude (item 4).

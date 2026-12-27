@@ -160,3 +160,4 @@ fa3908c task 2 (mutation pr check plan): test_mutation_run.py 162 passed; ruff a
 b7b1828 task 4 (mutation pr check plan): test_mutation_run.py + test_mutation_changes.py 209 passed; trial runs a (exit 3 then 0), b (exit 2, 11 mutants), c (exit 2) as expected
 9adbe19 task 5 (mutation pr check plan): no pytest files; check-yaml and markdownlint passed; exit-code wrapper mapping checked in Windows PowerShell 5.1; job untried on GitHub
 9d46e55 plan end (mutation pr check plan): minor review notes fixed (2dbf7a6, 9d46e55); whole suite 6684 passed; ruff and mypy clean
+82edb93 review (mutation pr check plan): branch review findings fixed (f65011c, 192df5b, 82edb93); whole suite at 192df5b 6724 passed; ruff and mypy clean

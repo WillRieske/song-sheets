@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -1158,6 +1159,191 @@ class TestCorrectedPytestRunsRun:
         outcome = full_pytest_plugin._CorrectedPytestRuns().run(MUTANT_RUN, timeout=30)
         # Assert
         assert outcome.returncode not in (0, 1)
+
+    @pytest.mark.parametrize("command", [PRESCAN, MUTANT_RUN], ids=["pre-scan", "mutant run"])
+    def test_the_test_names_reach_pytest_in_a_file_that_is_deleted_afterwards(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        full_pytest_plugin: ModuleType,
+        tmp_path: Path,
+        command: list[str],
+    ) -> None:
+        """When a command names tests, _CorrectedPytestRuns.run should pass them in a file.
+
+        Function under test: :meth:`scripts.gremlins_full_pytest._CorrectedPytestRuns.run`
+
+        The names hold a space and brackets. pytest gets `@<file>` in their place, and the file
+        is in the temporary folder while the run goes on and gone after it, also when the run
+        raises.
+        """
+        # Arrange
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        names = ["t.py::test_a[G [Am] x]", "t.py::test_b[x]"]
+
+        def fake_run(command: list[str], **kwargs: Any) -> None:
+            files = [Path(part[1:]) for part in command if part.startswith("@")]
+            assert files[0].parent == tmp_path
+            assert files[0].read_text(encoding="utf-8").splitlines() == names
+            assert not any("::" in part for part in command)
+            assert command[-2:] == ["-q", "--no-testmon"]
+            raise OSError("the run broke")
+
+        monkeypatch.setattr(full_pytest_plugin.subprocess, "run", fake_run)
+        # Act
+        with pytest.raises(OSError, match="the run broke"):
+            full_pytest_plugin._CorrectedPytestRuns().run([*command, *names, "-q"], timeout=30)
+        # Assert
+        assert list(tmp_path.iterdir()) == []
+
+
+class TestNamesInAFile:
+    def test_the_names_go_into_one_file_that_the_command_names(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When a command names tests, names_in_a_file should put the names in one file.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.names_in_a_file`
+
+        The names hold a space, brackets, the letters `\\u266f` as text, and the real character
+        U+266F. The file is in the temporary folder, holds one name per line in UTF-8, and
+        stands in the command where the first name stood.
+        """
+        # Arrange
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        names = [
+            "t.py::test_a[G [Am] x]",
+            "t.py::test_b[\\u266f]",
+            "t.py::test_c[" + chr(0x266F) + "]",
+        ]
+        # Act
+        command, names_file = full_pytest_plugin.names_in_a_file([*PRESCAN, *names, "-q"])
+        # Assert
+        assert names_file is not None
+        assert command == [*PRESCAN, f"@{names_file}", "-q"]
+        assert names_file.read_text(encoding="utf-8").splitlines() == names
+        assert list(tmp_path.iterdir()) == [names_file]
+
+    def test_a_command_that_names_no_test_is_returned_as_it_is(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When a command names no test, names_in_a_file should return it and write no file.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.names_in_a_file`
+        """
+        # Arrange
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        # Act
+        command, names_file = full_pytest_plugin.names_in_a_file([*PRESCAN, "tests/unit", "-q"])
+        # Assert
+        assert (command, names_file) == ([*PRESCAN, "tests/unit", "-q"], None)
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        ("part", "moved"),
+        [("addopts=-W error::UserWarning", False), ("addopts_test.py::test_x", True)],
+        ids=["an addopts value", "a test file whose name starts with addopts"],
+    )
+    def test_only_an_addopts_value_stays_on_the_command_line(
+        self, full_pytest_plugin: ModuleType, part: str, moved: bool
+    ) -> None:
+        """When a part holds `::`, names_in_a_file should keep it only if it is an addopts value.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.names_in_a_file`
+
+        The plugin always writes `-o addopts=<value>`, and the value may hold `::`.
+        """
+        # Act
+        command, names_file = full_pytest_plugin.names_in_a_file(["python", part, "-q"])
+        # Assert
+        try:
+            assert (part not in command) is moved
+            assert (names_file is not None) is moved
+        finally:
+            if names_file is not None:
+                names_file.unlink()
+
+
+class TestPytestSessionfinish:
+    @pytest.mark.parametrize(
+        "exitstatus",
+        [1, 2, 3, 4, 5],
+        ids=["failed", "interrupted", "internal-error", "usage-error", "no-tests"],
+    )
+    def test_a_run_whose_own_tests_did_not_pass_turns_the_plugin_off(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        full_pytest_plugin: ModuleType,
+        capsys: pytest.CaptureFixture[str],
+        exitstatus: int,
+    ) -> None:
+        """When the outer pytest did not pass, pytest_sessionfinish should turn mutation off.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.pytest_sessionfinish`
+
+        It raises nothing, so pytest still prints its failure summary. It writes one line to
+        stderr that names the exit status.
+        """
+        # Arrange
+        session = SimpleNamespace(enabled=True)
+        monkeypatch.setattr(full_pytest_plugin._plugin, "_get_session", lambda: session)
+        # Act
+        full_pytest_plugin.pytest_sessionfinish(None, exitstatus)
+        # Assert
+        assert session.enabled is False
+        error = capsys.readouterr().err
+        assert error.count("\n") == 1
+        assert f"pytest exited {exitstatus} with no mutant active" in error
+
+    @pytest.mark.parametrize(
+        ("enabled", "exitstatus"),
+        [(True, 0), (False, 1), (None, 1)],
+        ids=["passed", "already off", "no session"],
+    )
+    def test_a_run_that_passed_or_is_not_mutating_is_left_alone(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        full_pytest_plugin: ModuleType,
+        capsys: pytest.CaptureFixture[str],
+        enabled: bool | None,
+        exitstatus: int,
+    ) -> None:
+        """When nothing needs stopping, pytest_sessionfinish should change nothing.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.pytest_sessionfinish`
+
+        The cases are exit status 0, a session that is off, and no session at all.
+        """
+        # Arrange
+        session = None if enabled is None else SimpleNamespace(enabled=enabled)
+        monkeypatch.setattr(full_pytest_plugin._plugin, "_get_session", lambda: session)
+        # Act
+        full_pytest_plugin.pytest_sessionfinish(None, exitstatus)
+        # Assert
+        assert session is None or session.enabled is enabled
+        assert capsys.readouterr().err == ""
+
+    def test_the_hook_runs_before_the_plugins_own_hook(
+        self, full_pytest_plugin: ModuleType
+    ) -> None:
+        """When pytest calls the session-finish hooks, this one should run before the plugin's.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.pytest_sessionfinish`
+
+        pytest-gremlins' own hook has `trylast=True` and starts the coverage run. pluggy calls
+        the last hook of its list first, so this hook must come after the plugin's in the list.
+        A hook that ran later would stop nothing.
+        """
+        # Arrange
+        import pytest_gremlins.plugin as gremlins
+
+        manager = pytest.PytestPluginManager()
+        manager.register(gremlins, "gremlins")
+        manager.register(full_pytest_plugin, "full")
+        # Act
+        hooks = manager.hook.pytest_sessionfinish.get_hookimpls()
+        # Assert
+        owners = [hook.plugin for hook in hooks]
+        assert owners.index(full_pytest_plugin) > owners.index(gremlins)
 
 
 class TestCommandWithEverySelectedTest:

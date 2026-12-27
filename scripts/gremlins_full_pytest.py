@@ -29,6 +29,11 @@ coverage pre-scan and the per-mutant run, and refuses any other command:
   missed it. A passing mutant run in which any test skipped, was deselected or was an
   expected failure, or whose summary line cannot be found, is instead reported as an
   error whose output starts with UNSCORED_MARKER, which the driver counts as `unscored`.
+- The test names go to pytest in a file (`@<file>`), because the names of one module's tests
+  can be longer than a Windows command line.
+- If the outer pytest fails (a test fails, or a file cannot be collected), the run stops
+  before the coverage pre-scan: `pytest_sessionfinish` turns the plugin off, so the failure
+  shows in pytest's own summary and no mutant is tried.
 - A mutant that stops the tests loading (pytest exits at collection) is a kill, which
   the plugin recorded as `error`.
 - pytest's exit code 1 is a kill only when its summary line reports a failed test or an
@@ -54,6 +59,8 @@ import math
 import os
 import re
 import subprocess
+import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -108,6 +115,27 @@ class PrescanTimeoutError(RuntimeError):
 
 class UnsupportedRunError(RuntimeError):
     """The plugin asked for a run this module does not correct."""
+
+
+def names_in_a_file(command: list[str]) -> tuple[list[str], Path | None]:
+    """Move the test names of a pytest command into a file, and name it as `@<file>`.
+
+    Windows allows about 32,000 characters on a command line, and the names of one module's
+    tests can take over 200,000. pytest reads one argument per line from the file. Return the
+    new command and the file, or the command unchanged and None if it names no test.
+    """
+    named = [
+        i for i, part in enumerate(command) if "::" in part and not part.startswith("addopts=")
+    ]
+    if not named:
+        return command, None
+    with tempfile.NamedTemporaryFile(
+        "w", prefix="gremlin_tests_", suffix=".txt", delete=False, encoding="utf-8", newline="\n"
+    ) as names:
+        names.write("".join(f"{command[i]}\n" for i in named))
+    skip = set(named)
+    rest = [part for i, part in enumerate(command) if i not in skip]
+    return [*rest[: named[0]], f"@{names.name}", *rest[named[0] :]], Path(names.name)
 
 
 def _seconds_from_env(name: str, default: int) -> float:
@@ -263,7 +291,15 @@ class _CorrectedPytestRuns:
         return getattr(subprocess, name)
 
     def run(self, command: list[str], *args: Any, **kwargs: Any) -> Any:
-        command = [*command, "--no-testmon"]
+        """Run the plugin's command with its test names in a file that is deleted afterwards."""
+        command, names_file = names_in_a_file([*command, "--no-testmon"])
+        try:
+            return self._run(command, *args, **kwargs)
+        finally:
+            if names_file is not None:
+                names_file.unlink(missing_ok=True)
+
+    def _run(self, command: list[str], *args: Any, **kwargs: Any) -> Any:
         if _is_prescan(command):
             kwargs["timeout"] = prescan_timeout()
             try:
@@ -361,6 +397,24 @@ def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: st
         raise ControlRunError(
             f"{when}, the tests did not pass with no mutant active ({result.status.value}); "
             "a file may have changed during the run, so no kill in this chunk can be trusted"
+        )
+
+
+def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
+    """Stop before the coverage pre-scan if a test failed or could not be collected.
+
+    pytest-gremlins' own hook runs last (`trylast`) and ignores the exit status, so a broken
+    test file would otherwise show up only after every mutant had been tried. This hook runs
+    before it and turns the plugin off, so it returns at once. It does not raise: an
+    exception here would skip pytest's own failure summary.
+    """
+    gremlin_session = _plugin._get_session()
+    if gremlin_session is not None and gremlin_session.enabled and exitstatus != 0:
+        gremlin_session.enabled = False
+        print(
+            f"gremlins_full_pytest: pytest exited {int(exitstatus)} with no mutant active, "
+            "so nothing was mutated",
+            file=sys.stderr,
         )
 
 

@@ -5,12 +5,20 @@ The commands here are made up for the tests (`lorem`, `ipsum`), and so are the s
 
 import argparse
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from songsheets.cli import COMMANDS as REAL_COMMANDS
 from songsheets.commands import Command
-from tests.skill_text import Use, faults, options_of, uses
+from tests.skill_text import (
+    Use,
+    faults,
+    front_matter_name,
+    installed_skill,
+    options_of,
+    uses,
+)
 
 
 def add_lorem(parser: argparse.ArgumentParser) -> None:
@@ -534,3 +542,93 @@ class TestFaults:
 
         # Assert
         assert lines == []
+
+
+class TestFrontMatterName:
+    """Tests of :func:`tests.skill_text.front_matter_name`."""
+
+    def test_returns_the_name_of_the_front_matter(self) -> None:
+        """When the text opens with front matter, front_matter_name should return its name.
+
+        Function under test: :func:`tests.skill_text.front_matter_name`
+        """
+        # Arrange
+        text = "---\nname: lorem-ipsum\ndescription: Use when dolor sit amet.\n---\n\n# Lorem\n"
+
+        # Act
+        name = front_matter_name(text)
+
+        # Assert
+        assert name == "lorem-ipsum"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "# Lorem\n\nname: lorem-ipsum\n",
+            "---\ndescription: Use when dolor sit amet.\n---\n",
+            "---\nname: lorem\nname: ipsum\n---\n",
+            "\n---\nname: lorem-ipsum\n---\n",
+        ],
+        ids=["no front matter", "no name line", "two name lines", "front matter not first"],
+    )
+    def test_returns_none_without_exactly_one_name(self, text: str) -> None:
+        """When the front matter is missing or names no one skill, it should return None.
+
+        Function under test: :func:`tests.skill_text.front_matter_name`
+        """
+        # Arrange & Act
+        name = front_matter_name(text)
+
+        # Assert
+        assert name is None
+
+    def test_a_name_line_in_the_body_is_not_read(self) -> None:
+        """When a name line follows the front matter, front_matter_name should not count it.
+
+        Function under test: :func:`tests.skill_text.front_matter_name`
+        """
+        # Arrange
+        text = "---\nname: lorem\n---\n\nname: ipsum\n"
+
+        # Act
+        name = front_matter_name(text)
+
+        # Assert
+        assert name == "lorem"
+
+
+class TestInstalledSkill:
+    """Tests of :func:`tests.skill_text.installed_skill`."""
+
+    def test_returns_the_text_of_the_skill_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the skill file is in the home folder, installed_skill should return its text.
+
+        Function under test: :func:`tests.skill_text.installed_skill`
+        """
+        # Arrange
+        folder = tmp_path / ".claude" / "skills" / "lorem-ipsum"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text("---\nname: lorem-ipsum\n---\n", encoding="utf-8")
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+        # Act
+        text = installed_skill("lorem-ipsum")
+
+        # Assert
+        assert text == "---\nname: lorem-ipsum\n---\n"
+
+    def test_fails_when_the_skill_is_not_installed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the home folder has no such skill, installed_skill should fail and name it.
+
+        Function under test: :func:`tests.skill_text.installed_skill`
+        """
+        # Arrange
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+        # Act & Assert
+        with pytest.raises(pytest.fail.Exception, match="lorem-ipsum skill is not installed"):
+            installed_skill("lorem-ipsum")

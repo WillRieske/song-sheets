@@ -16,8 +16,23 @@ from dataclasses import dataclass, replace
 
 from songsheets.check import is_ccli_line, is_chord_line, is_label
 from songsheets.compose.chordline import sheet_widths
-from songsheets.compose.model import TOO_WIDE, Built, ComposeError
-from songsheets.compose.text import cue_runs, first_words, line_of, merge_runs, run_width
+from songsheets.compose.model import (
+    TOO_WIDE,
+    BlockKind,
+    Built,
+    ComposeError,
+    Outline,
+    OutlineBlock,
+)
+from songsheets.compose.text import (
+    cue_runs,
+    first_run,
+    first_words,
+    label_of,
+    line_of,
+    merge_runs,
+    run_width,
+)
 from songsheets.docx_io import (
     Document,
     Line,
@@ -123,16 +138,43 @@ def large_print_copy(packet: Document, layout: Layout) -> Built:
         UnknownCharacterError: a character has no width in the house fonts.
 
     """
+    outline, notes = large_print_outline(packet, layout)
+    return Built(outline.document(), notes)
+
+
+def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tuple[str, ...]]:
+    """Return the large print copy of ``packet`` as blocks, and the build's notes.
+
+    Raises:
+        LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
+            chords, or has no blank line above it to change.
+        UnknownCharacterError: a character has no width in the house fonts.
+
+    """
     notes: list[str] = []
     placer = _Placer(layout)
-    placed: list[Paragraph] = []
+    blocks: list[OutlineBlock] = []
     for paragraph in _rejoined(packet.paragraphs):
         lines, titles = _enlarged(_without_padding(paragraph), notes)
-        if lines:
-            large = replace(paragraph, lines=tuple(lines), column_break_before=False)
-            placed += placer.divided(large, titles)
+        if not lines:
+            continue
+        large = replace(paragraph, lines=tuple(lines), column_break_before=False)
+        placed = placer.divided(large, titles)
+        if not placed:
+            continue
+        if titles:
+            kind = BlockKind.SONG
+            name = _HYMNAL_NUMBER.sub("", _text(large.lines[min(titles)])).strip()
+        elif not blocks:
+            kind, name = BlockKind.DATE, "the date"
+        else:
+            kind, name = BlockKind.SECTION, first_words(_text(large.lines[0]))
+        blocks.append(OutlineBlock(kind, name, tuple(placed)))
     placer.refuse_unplaced()
-    return Built(replace(packet, paragraphs=tuple(placed), left_behind={}), tuple(notes))
+    outline = Outline(
+        tuple(blocks), packet.page, packet.footer, packet.default_size, PACKET_LARGE_PRINT
+    )
+    return outline, tuple(notes)
 
 
 # ---------- reading the regular file ----------
@@ -143,14 +185,9 @@ def _text(line: Line) -> str:
     return "".join(run.text for run in line.runs).strip()
 
 
-def _first_run(line: Line) -> Run | None:
-    """Return the first run of a line that holds more than spaces."""
-    return next((run for run in line.runs if run.text.strip()), None)
-
-
 def _is_title(line: Line) -> bool:
     """Whether a line of the regular file is a song's title: bold, not italic, 14 pt or more."""
-    first = _first_run(line)
+    first = first_run(line)
     return (
         first is not None
         and first.bold
@@ -161,13 +198,13 @@ def _is_title(line: Line) -> bool:
 
 def _is_authors(line: Line) -> bool:
     """Whether a line of the regular file is a song's authors line: italic, not bold, 10 pt."""
-    first = _first_run(line)
+    first = first_run(line)
     return first is not None and first.italic and not first.bold and first.size == PACKET.authors_pt
 
 
 def _is_lyric(line: Line) -> bool:
     """Whether a line starts in regular type at the regular file's body size."""
-    first = _first_run(line)
+    first = first_run(line)
     return (
         first is not None and not first.bold and not first.italic and first.size == PACKET.body_pt
     )
@@ -195,13 +232,6 @@ def _is_repeat_cue(line: Line) -> bool:
     return _is_cue_only(line) and _text(line).startswith("repeat to ")
 
 
-def _label_of(line: Line) -> str | None:
-    """Return a section label's text, its cue left out, or None for any other line."""
-    text = "".join(run.text for run in line.runs if not run.italic).strip()
-    first = _first_run(line)
-    return text if first is not None and first.bold and is_label(text) else None
-
-
 def _rejoined(paragraphs: Iterable[Paragraph]) -> list[Paragraph]:
     """Put a part that only a column break divided from its song back onto the song.
 
@@ -212,7 +242,7 @@ def _rejoined(paragraphs: Iterable[Paragraph]) -> list[Paragraph]:
         lines = [*paragraph.lines]
         while lines and not _text(lines[0]):
             lines.pop(0)
-        is_section = bool(lines) and _label_of(lines[0]) is not None
+        is_section = bool(lines) and label_of(lines[0]) is not None
         goes_on = is_section or (bool(lines) and is_chord_line(lines[0]))
         if joined and paragraph.column_break_before and goes_on:
             gap = [Line((), PACKET.spacer_pt)] if is_section else []
@@ -575,7 +605,7 @@ def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], froz
         line = lines[index]
         below = lines[index + 1] if index + 1 < len(lines) else None
         used = 1
-        label = _label_of(line)
+        label = label_of(line)
         if label is not None:
             in_song = in_section = True
             in_reading = label.startswith("Reading")
@@ -651,7 +681,7 @@ class _Placer:
             return False
         if spot.line is None:
             return is_title
-        first = _first_run(line)
+        first = first_run(line)
         if is_chord_line(line) or (first is not None and not first.bold and first.size == _BODY):
             # Chords or words.
             # gremlin: pardon[equivalent] both callers only ask yes or no, so None is False

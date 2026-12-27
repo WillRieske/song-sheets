@@ -8,7 +8,13 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from songsheets.compose.header import page_setup
-from songsheets.compose.model import Built, ComposeError
+from songsheets.compose.model import (
+    BlockKind,
+    Built,
+    ComposeError,
+    Outline,
+    OutlineBlock,
+)
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
 from songsheets.compose.text import check_text, line_of
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
@@ -95,33 +101,49 @@ def combined_chords(
             holds text a Word file cannot hold.
 
     """
-    paragraphs = [_date_paragraph(day, sheet)]
+    return Built(chords_outline(day, parts, sheet).document(), ())
+
+
+def chords_outline(
+    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET
+) -> Outline:
+    """Return the combined chords file as blocks: the date, each section, each song's chart.
+
+    The blocks hold the paragraphs :func:`combined_chords` builds, which is the outline's
+    document.
+
+    Raises:
+        ComposeError: The license number is not set, the sheet has no date size, or a part
+            holds text a Word file cannot hold.
+
+    """
+    blocks = [OutlineBlock(BlockKind.DATE, "the date", (_date_paragraph(day, sheet),))]
     songs = 0
     for part in parts:
         if isinstance(part, SectionPart):
-            paragraphs.append(_paragraph(section_lines(part.section, part.paragraphs, sheet)))
+            paragraph = _paragraph(section_lines(part.section, part.paragraphs, sheet))
+            blocks.append(OutlineBlock(BlockKind.SECTION, part.section.heading, (paragraph,)))
             continue
         if not part.chart.paragraphs:
             continue
         songs += 1
-        for number, paragraph in enumerate(part.chart.paragraphs):
-            paragraphs.append(
-                replace(
-                    paragraph,
-                    column_break_before=(
-                        (songs > 1) if number == 0 else paragraph.column_break_before
-                    ),
-                    spacing_after=PARAGRAPH_AFTER,
-                    line_spacing=LINE_SPACING,
-                )
+        paragraphs = tuple(
+            replace(
+                paragraph,
+                column_break_before=((songs > 1) if number == 0 else paragraph.column_break_before),
+                spacing_after=PARAGRAPH_AFTER,
+                line_spacing=LINE_SPACING,
             )
-    document = Document(
-        tuple(paragraphs),
+            for number, paragraph in enumerate(part.chart.paragraphs)
+        )
+        blocks.append(OutlineBlock(BlockKind.SONG, part.entry.name, paragraphs))
+    return Outline(
+        tuple(blocks),
         page_setup(sheet),
-        footer=license_footer(sheet),
-        default_size=sheet.cue_pt or sheet.body_pt,
+        license_footer(sheet),
+        sheet.cue_pt or sheet.body_pt,
+        sheet,
     )
-    return Built(document, ())
 
 
 _SLIDE_NOTE = re.compile(r"^\[.*\]$")
@@ -183,14 +205,31 @@ def combined_lyrics(
             number is not a whole number, or a part holds text a Word file cannot hold.
 
     """
+    return Built(lyrics_outline(day, parts, sheet).document(), ())
+
+
+def lyrics_outline(
+    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET_LYRICS
+) -> Outline:
+    """Return the combined lyrics file as blocks; see :func:`combined_lyrics` for what is in it.
+
+    A reading is one block named by its reference, a hymnal song a block named by the song,
+    any other song with words a block named by the song.
+
+    Raises:
+        ComposeError: The license number is not set, the sheet has no date size, a hymnal
+            number is not a whole number, or a part holds text a Word file cannot hold.
+
+    """
     size = sheet.body_pt
-    paragraphs = [_date_paragraph(day, sheet)]
+    blocks = [OutlineBlock(BlockKind.DATE, "the date", (_date_paragraph(day, sheet),))]
     for part in parts:
         if isinstance(part, SectionPart):
             reading = part.section.reading
             if reading is None or not part.section.in_lyrics:
                 continue
             check_text(reading.translation, "a reading's translation")
+            paragraphs: list[Paragraph] = []
             if part.section.lyrics_heading:
                 check_text(part.section.heading, "a section heading")
                 heading = line_of([Run(part.section.heading, size, bold=True)], size)
@@ -198,6 +237,7 @@ def combined_lyrics(
             reference = lyrics_heading(reading, sheet)
             paragraphs.append(replace(_paragraph([reference]), spacing_after=0))
             paragraphs.append(_paragraph(text_lines(part.paragraphs, sheet)))
+            blocks.append(OutlineBlock(BlockKind.READING, reading.reference, tuple(paragraphs)))
         elif part.entry.hymnal is not None:
             check_text(part.entry.name, "a song's title")
             number = part.entry.hymnal
@@ -207,11 +247,10 @@ def combined_lyrics(
                     "hymnal number must be a whole number"
                 )
             runs = [Run(part.entry.name, size, bold=True), Run(f"  #{number}", size)]
-            paragraphs.append(_paragraph([line_of(runs, size)]))
+            paragraph = _paragraph([line_of(runs, size)])
+            blocks.append(OutlineBlock(BlockKind.HYMN, part.entry.name, (paragraph,)))
         elif part.lyrics is not None:
             block = lyrics_block(part.lyrics).paragraphs[0]
-            paragraphs.append(_paragraph(block.lines, column_break=True))
-    document = Document(
-        tuple(paragraphs), page_setup(sheet), footer=license_footer(sheet), default_size=size
-    )
-    return Built(document, ())
+            paragraph = _paragraph(block.lines, column_break=True)
+            blocks.append(OutlineBlock(BlockKind.SONG, part.entry.name, (paragraph,)))
+    return Outline(tuple(blocks), page_setup(sheet), license_footer(sheet), size, sheet)

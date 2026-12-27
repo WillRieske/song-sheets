@@ -15,12 +15,12 @@ whose mutants a unit test can kill. Each has a default test subset; `--tests` re
 for a single module. `--function` (repeatable, `name` or `Class.method`) tries
 only the mutants inside those functions.
 
-Ported from notes-manager's mutation gate (scripts/mutation_gate_run.py there), with its
-reasons:
-
 The driver lists the mutants itself, with the function pytest-gremlins' own run uses, and
 refuses a report that does not hold exactly the mutants it chose: the plugin skips a file it
 cannot mutate with only a log line.
+
+The exit codes and the full-pytest correction below are ported from notes-manager's mutation
+gate (scripts/mutation_gate_run.py there), with their reasons.
 
 Exit codes: 0 when every chosen mutant is zapped or pardoned, 3 when one survived, and 2 when
 the run cannot be trusted (a mutant that was never scored, a test that fails with no mutant, a
@@ -492,13 +492,23 @@ def read_report(path: Path, returncode: int) -> dict[str, Any]:
             f"pytest --gremlins exited {returncode}: a test in the subset fails without any "
             "mutation, so every mutant it reaches would count as killed"
         )
-    report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise MutationRunError(f"the report {path} cannot be read as JSON: {error}") from error
+    if "results" not in report:
+        raise MutationRunError(f"the report {path} has no `results`")
     return report
 
 
 def _site(result: dict[str, Any]) -> tuple[str, int]:
     """The source file and the mutant's number in it, which together name one mutant."""
-    file = Path(result["file_path"]).relative_to(REPO_ROOT).as_posix()
+    try:
+        file = Path(result["file_path"]).relative_to(REPO_ROOT).as_posix()
+    except ValueError as error:
+        raise MutationRunError(
+            f"the report names {result['file_path']}, which is not under {REPO_ROOT}"
+        ) from error
     return file, int(result["gremlin_id"].rsplit("_g", 1)[1])
 
 
@@ -541,19 +551,23 @@ def run_mutants(chosen: Sequence[Mutant], tests: Sequence[str], out_dir: Path) -
     chosen_file = out_dir / "chosen.json"
     chosen_file.write_text(json.dumps(numbers), encoding="utf-8")
     FIXED_JSON_REPORT_PATH.unlink(missing_ok=True)
-    result = subprocess.run(
-        [
-            *PYTEST_PREFIX,
-            "--gremlins",
-            f"--gremlin-targets={','.join(numbers)}",
-            "--gremlin-report=json",
-            *tests,
-            "-q",
-        ],
-        check=False,
-        cwd=REPO_ROOT,
-        env={**_run_env(), "GREMLINS_CHOSEN_FILE": str(chosen_file)},
-    )
+    command = [
+        *PYTEST_PREFIX,
+        "--gremlins",
+        f"--gremlin-targets={','.join(numbers)}",
+        "--gremlin-report=json",
+        *tests,
+        "-q",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            check=False,
+            cwd=REPO_ROOT,
+            env={**_run_env(), "GREMLINS_CHOSEN_FILE": str(chosen_file)},
+        )
+    except OSError as error:
+        raise MutationRunError(f"could not start {command[0]}: {error}") from error
     scored = score_report(read_report(FIXED_JSON_REPORT_PATH, result.returncode), chosen)
     # Keep a copy: the next module's run overwrites the fixed path.
     (out_dir / "scored.json").write_text(json.dumps(scored, indent=2), encoding="utf-8")
@@ -586,7 +600,7 @@ def write_evidence(target: str, merged: dict[str, Any]) -> Path:
     a re-run either reproduces it or shows what moved. `source` is the mutated line's text:
     it finds the mutant again after an edit above it has shifted `line_number`.
     """
-    source_lines = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8").splitlines()
+    source_lines = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8").split("\n")
     not_zapped = [
         {
             "gremlin_id": _PATH_HASH_RE.sub("", result["gremlin_id"]),
@@ -685,7 +699,12 @@ def module_changes(module: str, ref: str) -> set[int]:
     A file that is new, renamed or not yet added to git counts as changed on every line.
     """
     path = module_path(module)
-    source = (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
+    try:
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    except OSError as error:
+        raise MutationRunError(f"cannot read {path}: {error}") from error
+    # Git and `ast` end a line only at "\n"; `splitlines` also splits at form feed and others.
+    source = text.split("\n")
     if _git("ls-files", "--others", "--exclude-standard", "--", path):
         lines = set(range(1, len(source) + 1))
     else:
@@ -707,11 +726,16 @@ class Survivor:
 def clean_records() -> int:
     """How many pure-core modules have a committed record in which no mutant is unresolved."""
     records = [EVIDENCE_DIR / f"{module}.json" for module in PURE_CORE]
-    return sum(
-        json.loads(path.read_text(encoding="utf-8"))["summary"]["unresolved"] == 0
-        for path in records
-        if path.exists()
-    )
+    clean = 0
+    for path in records:
+        if not path.exists():
+            continue
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            clean += record["summary"]["unresolved"] == 0
+        except (OSError, json.JSONDecodeError, KeyError) as error:
+            raise MutationRunError(f"cannot read the record {path}: {error!r}") from error
+    return clean
 
 
 def _escaped(text: str) -> str:
@@ -820,7 +844,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--function",
         action="append",
         default=[],
-        help="narrow the verdict to this function (`name` or `Class.method`); repeatable",
+        help="try only the mutants inside this function (`name` or `Class.method`); repeatable",
     )
     parser.add_argument(
         "--changed-since",

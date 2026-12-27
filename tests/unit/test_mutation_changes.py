@@ -125,6 +125,31 @@ class TestModuleChanges:
         # Act & Assert
         assert driver.module_changes(MODULE, "HEAD") == expected
 
+    def test_a_form_feed_does_not_shift_the_lines(self, repo: Path) -> None:
+        """When a line holds a form feed, module_changes should count lines as git does.
+
+        Function under test: :func:`scripts.mutation_run.module_changes`
+
+        Git and `ast` end a line only at a line feed, so the form feed ahead of the edited
+        line must not add a line to the count.
+        """
+        # Arrange
+        _edit(repo, MODULE, "def g(a):\n", "def g(a):\n    x = 1\x0c\n")
+        _edit(repo, MODULE, "return a > 5", "return a > 6")
+        # Act & Assert
+        assert driver.module_changes(MODULE, "HEAD") == {7, 9}
+
+    def test_a_module_file_that_cannot_be_read_is_refused(self, repo: Path) -> None:
+        """When the module file is missing, module_changes should name it in the error.
+
+        Function under test: :func:`scripts.mutation_run.module_changes`
+        """
+        # Arrange
+        (repo / driver.module_path(MODULE)).unlink()
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"chords\.py"):
+            driver.module_changes(MODULE, "HEAD")
+
     def test_a_ref_that_does_not_exist_is_refused(self, repo: Path) -> None:
         """When the ref does not exist, module_changes should raise MutationRunError.
 
@@ -443,6 +468,32 @@ class TestCleanRecords:
             path.write_text(json.dumps(record), encoding="utf-8")
         # Act & Assert
         assert driver.clean_records() == 1
+
+    @pytest.mark.parametrize("text", ["{not json", "{}"], ids=["corrupt JSON", "no summary"])
+    def test_a_record_that_cannot_be_read_is_refused(self, repo: Path, text: str) -> None:
+        """When a committed record is corrupt or has no summary, clean_records should refuse.
+
+        Function under test: :func:`scripts.mutation_run.clean_records`
+
+        The error names the record file.
+        """
+        # Arrange
+        driver.EVIDENCE_DIR.mkdir(parents=True)
+        (driver.EVIDENCE_DIR / f"{MODULE}.json").write_text(text, encoding="utf-8")
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=rf"{MODULE}\.json"):
+            driver.clean_records()
+
+    def test_a_record_that_cannot_be_opened_is_refused(self, repo: Path) -> None:
+        """When a record is a folder, clean_records should raise MutationRunError.
+
+        Function under test: :func:`scripts.mutation_run.clean_records`
+        """
+        # Arrange
+        (driver.EVIDENCE_DIR / f"{MODULE}.json").mkdir(parents=True)
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=rf"{MODULE}\.json"):
+            driver.clean_records()
 
 
 class TestChangedLines:

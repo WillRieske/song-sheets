@@ -54,6 +54,7 @@ narrow range.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import math
@@ -73,7 +74,7 @@ import pytest_gremlins.plugin as _plugin
 
 #: The plugin allows 30 s per mutant, too little for full pytest on a large subset.
 DEFAULT_MUTANT_TIMEOUT_SECONDS = 300
-#: The pre-scan runs a whole run under coverage; the plugin allows 120 s.
+#: The pre-scan runs every selected test under coverage; the plugin allows 120 s.
 DEFAULT_PRESCAN_TIMEOUT_SECONDS = 1800
 
 #: The start of the error output of a mutant run that skipped tests. The driver
@@ -125,6 +126,8 @@ def names_in_a_file(command: list[str]) -> tuple[list[str], Path | None]:
     tests can take over 200,000. pytest reads one argument per line from the file. Return the
     new command and the file, or the command unchanged and None if it names no test.
     """
+    # The plugin writes `::` only in test names and inside the `-o addopts=<value>` value,
+    # so a part with `::` that does not start with `addopts=` is a test name.
     named = [
         i for i, part in enumerate(command) if "::" in part and not part.startswith("addopts=")
     ]
@@ -133,10 +136,17 @@ def names_in_a_file(command: list[str]) -> tuple[list[str], Path | None]:
     with tempfile.NamedTemporaryFile(
         "w", prefix="gremlin_tests_", suffix=".txt", delete=False, encoding="utf-8", newline="\n"
     ) as names:
-        names.write("".join(f"{command[i]}\n" for i in named))
+        path = Path(names.name)
+        try:
+            names.write("".join(f"{command[i]}\n" for i in named))
+        except BaseException:
+            # Windows cannot delete an open file, so close it first.
+            names.close()
+            path.unlink(missing_ok=True)
+            raise
     skip = set(named)
     rest = [part for i, part in enumerate(command) if i not in skip]
-    return [*rest[: named[0]], f"@{names.name}", *rest[named[0] :]], Path(names.name)
+    return [*rest[: named[0]], f"@{path}", *rest[named[0] :]], path
 
 
 def _seconds_from_env(name: str, default: int) -> float:
@@ -298,7 +308,8 @@ class _CorrectedPytestRuns:
             return self._run(command, *args, **kwargs)
         finally:
             if names_file is not None:
-                names_file.unlink(missing_ok=True)
+                with contextlib.suppress(OSError):
+                    names_file.unlink(missing_ok=True)
 
     def _run(self, command: list[str], *args: Any, **kwargs: Any) -> Any:
         if _is_prescan(command):
@@ -378,7 +389,7 @@ def _command_with_every_selected_test(
 
 
 def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: str) -> None:
-    """Run the run's tests as a mutant run does, but with no mutant active.
+    """Run the tests as a mutant run does, but with no mutant active.
 
     Raises:
         ControlRunError: the run did not pass. A pass that skipped tests is accepted.
@@ -410,18 +421,27 @@ def keep_chosen(gremlin_session: Any, rootdir: Path) -> None:
     """Drop the mutants that the driver did not list, before anything runs against them.
 
     Raises:
-        UnsupportedRunError: none of the listed mutants exists.
+        UnsupportedRunError: none of the listed mutants exists, or a mutant's file is not
+            under `rootdir`.
 
     """
     listed = os.environ.get(CHOSEN_FILE_VARIABLE)
     if listed is None:
         return
     chosen: dict[str, list[int]] = json.loads(Path(listed).read_text(encoding="utf-8"))
+
+    def site(gremlin: Any) -> str:
+        try:
+            return Path(gremlin.file_path).relative_to(rootdir).as_posix()
+        except ValueError as error:
+            raise UnsupportedRunError(
+                f"pytest-gremlins made a mutant in {gremlin.file_path}, outside {rootdir}"
+            ) from error
+
     gremlin_session.gremlins = [
         gremlin
         for gremlin in gremlin_session.gremlins
-        if int(gremlin.gremlin_id.rsplit("_g", 1)[1])
-        in chosen.get(Path(gremlin.file_path).relative_to(rootdir).as_posix(), [])
+        if int(gremlin.gremlin_id.rsplit("_g", 1)[1]) in chosen.get(site(gremlin), [])
     ]
     if not gremlin_session.gremlins:
         raise UnsupportedRunError("pytest-gremlins made none of the mutants the driver listed")

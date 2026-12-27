@@ -107,6 +107,27 @@ class TestReadReport:
         with pytest.raises(driver.MutationRunError, match="fails without any mutation"):
             driver.read_report(path, 1)
 
+    @pytest.mark.parametrize(
+        ("text", "message"),
+        [("{not json", "gremlins.json.*cannot be read"), ("{}", "gremlins.json.*no `results`")],
+        ids=["corrupt JSON", "no results key"],
+    )
+    def test_a_report_that_cannot_be_read_is_refused(
+        self, tmp_path: Path, text: str, message: str
+    ) -> None:
+        """When the report is corrupt or lacks `results`, read_report should refuse it.
+
+        Function under test: :func:`scripts.mutation_run.read_report`
+
+        The error names the report file, so the run exits 2 and not with a traceback.
+        """
+        # Arrange
+        path = tmp_path / "gremlins.json"
+        path.write_text(text, encoding="utf-8")
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=message):
+            driver.read_report(path, 0)
+
 
 def _no_report_written(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every subprocess the driver starts exit 0 and write nothing."""
@@ -180,6 +201,24 @@ class TestRunMutants:
         listed = Path(environments[0]["GREMLINS_CHOSEN_FILE"])
         assert json.loads(listed.read_text(encoding="utf-8")) == {"src/songsheets/chords.py": [1]}
         assert environments[0]["PYTHONUTF8"] == "1"
+
+    def test_a_run_that_cannot_start_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When the uv process cannot be started, run_mutants should raise MutationRunError.
+
+        Function under test: :func:`scripts.mutation_run.run_mutants`
+        """
+        # Arrange
+        monkeypatch.setattr(driver, "FIXED_JSON_REPORT_PATH", tmp_path / "gremlins.json")
+
+        def failing_start(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            raise FileNotFoundError("no uv")
+
+        monkeypatch.setattr(driver.subprocess, "run", failing_start)
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"could not start.*no uv"):
+            driver.run_mutants([_mutant(1)], ["tests/unit/test_chords.py"], tmp_path / "out")
 
 
 class TestRunSanityCheck:
@@ -384,6 +423,18 @@ class TestScoreReport:
         """
         with pytest.raises(driver.MutationRunError, match="unknown gremlin status"):
             driver.score_report(_report(_result("", "skipped")), [_mutant(1)])
+
+    def test_a_result_outside_the_repository_is_refused(self) -> None:
+        """When a result's file is outside the repository, score_report should name the file.
+
+        Function under test: :func:`scripts.mutation_run._site`
+        """
+        # Arrange
+        outside = str(Path(driver.REPO_ROOT).parent / "elsewhere" / "chords.py")
+        report = {"results": [{**_result("chords_b714_g001", "zapped"), "file_path": outside}]}
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match="elsewhere"):
+            driver.score_report(report, [_mutant(1)])
 
 
 def _unscored(gremlin_id: str) -> dict[str, Any]:
@@ -1186,7 +1237,12 @@ class TestNamesInAFile:
         ids=["an addopts value", "a test file whose name starts with addopts"],
     )
     def test_only_an_addopts_value_stays_on_the_command_line(
-        self, full_pytest_plugin: ModuleType, part: str, moved: bool
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        full_pytest_plugin: ModuleType,
+        tmp_path: Path,
+        part: str,
+        moved: bool,
     ) -> None:
         """When a part holds `::`, names_in_a_file should keep it only if it is an addopts value.
 
@@ -1194,15 +1250,28 @@ class TestNamesInAFile:
 
         The plugin always writes `-o addopts=<value>`, and the value may hold `::`.
         """
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         # Act
         command, names_file = full_pytest_plugin.names_in_a_file(["python", part, "-q"])
         # Assert
-        try:
-            assert (part not in command) is moved
-            assert (names_file is not None) is moved
-        finally:
-            if names_file is not None:
-                names_file.unlink()
+        assert (part not in command) is moved
+        assert (names_file is not None) is moved
+
+    def test_a_failed_write_leaves_no_file_behind(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When the write fails, names_in_a_file should remove the file and raise the error.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.names_in_a_file`
+
+        A lone surrogate in a name cannot be encoded as UTF-8.
+        """
+        # Arrange
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        # Act & Assert
+        with pytest.raises(UnicodeEncodeError):
+            full_pytest_plugin.names_in_a_file(["python", "t.py::test_\ud800", "-q"])
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestPytestSessionfinish:
@@ -1616,6 +1685,24 @@ class TestKeepChosen:
         session = SimpleNamespace(gremlins=gremlins)
         # Act & Assert
         with pytest.raises(full_pytest_plugin.UnsupportedRunError, match="none of the mutants"):
+            full_pytest_plugin.keep_chosen(session, REPO_ROOT)
+
+    def test_a_mutant_outside_the_root_is_refused_by_name(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When a mutant's file is not under rootdir, keep_chosen should name it in the error.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
+        """
+        # Arrange
+        listed = tmp_path / "chosen.json"
+        listed.write_text(json.dumps({"src/a.py": [1]}), encoding="utf-8")
+        monkeypatch.setenv(full_pytest_plugin.CHOSEN_FILE_VARIABLE, str(listed))
+        outside = tmp_path / "elsewhere" / "a.py"
+        gremlin = SimpleNamespace(gremlin_id="a_0000_g001", file_path=str(outside))
+        session = SimpleNamespace(gremlins=[gremlin])
+        # Act & Assert
+        with pytest.raises(full_pytest_plugin.UnsupportedRunError, match="elsewhere"):
             full_pytest_plugin.keep_chosen(session, REPO_ROOT)
 
 

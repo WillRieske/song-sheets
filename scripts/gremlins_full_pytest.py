@@ -29,6 +29,13 @@ coverage pre-scan and the per-mutant run, and refuses any other command:
   missed it. A passing mutant run in which any test skipped, was deselected or was an
   expected failure, or whose summary line cannot be found, is instead reported as an
   error whose output starts with UNSCORED_MARKER, which the driver counts as `unscored`.
+- The test names go to pytest in a file (`@<file>`), because the names of one module's tests
+  can be longer than a Windows command line.
+- If the outer pytest fails (a test fails, or a file cannot be collected), the run stops
+  before the coverage pre-scan: `pytest_sessionfinish` turns the plugin off, so the failure
+  shows in pytest's own summary and no mutant is tried.
+- When `GREMLINS_CHOSEN_FILE` is set, `keep_chosen` drops the mutants not listed in that
+  file, before the first control run.
 - A mutant that stops the tests loading (pytest exits at collection) is a kill, which
   the plugin recorded as `error`.
 - pytest's exit code 1 is a kill only when its summary line reports a failed test or an
@@ -39,7 +46,7 @@ Two more corrections guard which tests ran, and that they ran against the mutant
 - The plugin cut a final `[C]` off a test's node ID, and its coverage data cuts an ID at
   the first ` [`. The two then disagreed, and the plugin left such a test out without a
   word. The IDs are now kept whole and matched either way.
-- Before the first mutant and after the last, the chunk's tests run with no mutant active.
+- Before the first mutant and after the last, the run's tests run with no mutant active.
   They must pass. If a file changed during the run and broke a test, every later mutant
   would count as killed. A break that is undone before the last run is not seen.
 
@@ -49,11 +56,15 @@ narrow range.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import json
 import math
 import os
 import re
 import subprocess
+import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -65,7 +76,7 @@ import pytest_gremlins.plugin as _plugin
 
 #: The plugin allows 30 s per mutant, too little for full pytest on a large subset.
 DEFAULT_MUTANT_TIMEOUT_SECONDS = 300
-#: The pre-scan runs a whole chunk under coverage; the plugin allows 120 s.
+#: The pre-scan runs every selected test under coverage; the plugin allows 120 s.
 DEFAULT_PRESCAN_TIMEOUT_SECONDS = 1800
 
 #: The start of the error output of a mutant run that skipped tests. The driver
@@ -99,7 +110,7 @@ CONTROL_ID = "control_no_mutant"
 
 
 class ControlRunError(RuntimeError):
-    """The chunk's tests did not pass with no mutant active, so no kill can be trusted."""
+    """The run's tests did not pass with no mutant active, so no kill can be trusted."""
 
 
 class PrescanTimeoutError(RuntimeError):
@@ -108,6 +119,36 @@ class PrescanTimeoutError(RuntimeError):
 
 class UnsupportedRunError(RuntimeError):
     """The plugin asked for a run this module does not correct."""
+
+
+def names_in_a_file(command: list[str]) -> tuple[list[str], Path | None]:
+    """Move the test names of a pytest command into a file, and name it as `@<file>`.
+
+    Windows allows about 32,000 characters on a command line, and the names of one module's
+    tests can take over 200,000. pytest reads one argument per line from the file. Return the
+    new command and the file, or the command unchanged and None if it names no test.
+    """
+    # The plugin writes `::` only in test names and inside the `-o addopts=<value>` value,
+    # so a part with `::` that does not start with `addopts=` is a test name.
+    named = [
+        i for i, part in enumerate(command) if "::" in part and not part.startswith("addopts=")
+    ]
+    if not named:
+        return command, None
+    with tempfile.NamedTemporaryFile(
+        "w", prefix="gremlin_tests_", suffix=".txt", delete=False, encoding="utf-8", newline="\n"
+    ) as names:
+        path = Path(names.name)
+        try:
+            names.write("".join(f"{command[i]}\n" for i in named))
+        except BaseException:
+            # Windows cannot delete an open file, so close it first.
+            names.close()
+            path.unlink(missing_ok=True)
+            raise
+    skip = set(named)
+    rest = [part for i, part in enumerate(command) if i not in skip]
+    return [*rest[: named[0]], f"@{path}", *rest[named[0] :]], path
 
 
 def _seconds_from_env(name: str, default: int) -> float:
@@ -223,7 +264,7 @@ def killed_if_it_cannot_load(
 
     A mutant of module-level code (`SRC = REPO_ROOT / "src"` made `*`) raises while the
     module imports, so pytest stops at collection with exit 2 or 4 instead of failing a
-    test with exit 1, and the plugin records `error`. The driver refuses a chunk whose
+    test with exit 1, and the plugin records `error`. The driver refuses a run whose
     tests do not pass unmutated, so the same tests loaded without the mutant: it is the
     mutant that broke them, which is a kill. Any other exit code stays an error.
     """
@@ -263,7 +304,16 @@ class _CorrectedPytestRuns:
         return getattr(subprocess, name)
 
     def run(self, command: list[str], *args: Any, **kwargs: Any) -> Any:
-        command = [*command, "--no-testmon"]
+        """Run the plugin's command with its test names in a file that is deleted afterwards."""
+        command, names_file = names_in_a_file([*command, "--no-testmon"])
+        try:
+            return self._run(command, *args, **kwargs)
+        finally:
+            if names_file is not None:
+                with contextlib.suppress(OSError):
+                    names_file.unlink(missing_ok=True)
+
+    def _run(self, command: list[str], *args: Any, **kwargs: Any) -> Any:
         if _is_prescan(command):
             kwargs["timeout"] = prescan_timeout()
             try:
@@ -327,7 +377,7 @@ def _command_with_every_selected_test(
 
     A selected name is a node ID, or one that the coverage data cut at its first ` [`; a
     cut name stands for each test it could be. If a name matches no test, the command
-    names all the chunk's tests, which can only add tests that kill the mutant.
+    names all the run's tests, which can only add tests that kill the mutant.
     """
     known: dict[str, list[str]] = {}
     for node_id in gremlin_session.test_node_ids:
@@ -341,7 +391,7 @@ def _command_with_every_selected_test(
 
 
 def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: str) -> None:
-    """Run the chunk's tests as a mutant run does, but with no mutant active.
+    """Run the tests as a mutant run does, but with no mutant active.
 
     Raises:
         ControlRunError: the run did not pass. A pass that skipped tests is accepted.
@@ -360,7 +410,74 @@ def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: st
     if result.status.value != "survived" and not skipped:
         raise ControlRunError(
             f"{when}, the tests did not pass with no mutant active ({result.status.value}); "
-            "a file may have changed during the run, so no kill in this chunk can be trusted"
+            "a file may have changed during the run, so no kill in this run can be trusted"
+        )
+
+
+#: Names the JSON file in which the driver lists the mutants to try, as
+#: `{"src/songsheets/chords.py": [1, 5]}`. Without it, every mutant is tried.
+CHOSEN_FILE_VARIABLE = "GREMLINS_CHOSEN_FILE"
+
+
+def keep_chosen(gremlin_session: Any, rootdir: Path) -> None:
+    """Drop the mutants that the driver did not list, before anything runs against them.
+
+    Raises:
+        UnsupportedRunError: the list file cannot be read or is not JSON, a mutant's ID has
+            no number, none of the listed mutants exists, or a mutant's file is not under
+            `rootdir`.
+
+    """
+    listed = os.environ.get(CHOSEN_FILE_VARIABLE)
+    if listed is None:
+        return
+    try:
+        chosen: dict[str, list[int]] = json.loads(Path(listed).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:  # ValueError: not JSON, or not UTF-8
+        raise UnsupportedRunError(
+            f"cannot read the list of chosen mutants {listed}: {error}"
+        ) from error
+
+    def number(gremlin: Any) -> int:
+        try:
+            return int(gremlin.gremlin_id.rsplit("_g", 1)[1])
+        except (IndexError, ValueError) as error:
+            raise UnsupportedRunError(
+                f"cannot read a mutant number from the gremlin ID {gremlin.gremlin_id!r}"
+            ) from error
+
+    def site(gremlin: Any) -> str:
+        try:
+            return Path(gremlin.file_path).relative_to(rootdir).as_posix()
+        except ValueError as error:
+            raise UnsupportedRunError(
+                f"pytest-gremlins made a mutant in {gremlin.file_path}, outside {rootdir}"
+            ) from error
+
+    gremlin_session.gremlins = [
+        gremlin
+        for gremlin in gremlin_session.gremlins
+        if number(gremlin) in chosen.get(site(gremlin), [])
+    ]
+    if not gremlin_session.gremlins:
+        raise UnsupportedRunError("pytest-gremlins made none of the mutants the driver listed")
+
+
+def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
+    """Stop before the coverage pre-scan if a test failed or could not be collected.
+
+    pytest-gremlins' own hook runs last (`trylast`) and ignores the exit status, so a broken
+    test file would otherwise show up only after every mutant had been tried. This hook runs
+    before it and turns the plugin off, so it returns at once. It does not raise: an
+    exception here would skip pytest's own failure summary.
+    """
+    gremlin_session = _plugin._get_session()
+    if gremlin_session is not None and gremlin_session.enabled and exitstatus != 0:
+        gremlin_session.enabled = False
+        print(
+            f"gremlins_full_pytest: pytest exited {int(exitstatus)} with no mutant active, "
+            "so nothing was mutated",
+            file=sys.stderr,
         )
 
 
@@ -389,6 +506,7 @@ def _serial_subprocess_only(session: Any, gremlin_session: Any) -> Any:
             "would score mutants without its corrections; remove that setting"
         )
     rootdir = _plugin._get_rootdir(session.config)
+    keep_chosen(gremlin_session, rootdir)
     _require_a_passing_control_run(gremlin_session, rootdir, "before the first mutant")
     results = _original_dispatch(session, gremlin_session)
     _require_a_passing_control_run(gremlin_session, rootdir, "after the last mutant")

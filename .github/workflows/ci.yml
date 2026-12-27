@@ -88,6 +88,46 @@ jobs:
         # machine once the folder's path is long enough.
         run: uv run pytest tests --ignore=tests/fitness -n auto --no-testmon -m "not local" --basetemp "${{ runner.temp }}\pt"
 
+  mutation:
+    # Tries small mistakes on the pure-core lines a pull request changed, and warns about each
+    # one that no test notices (README, "Mutation testing"). It needs neither LibreOffice nor
+    # Ghostscript: the pure core's tests start neither.
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    # Over twice the largest pull request so far (12 minutes).
+    timeout-minutes: 30
+    concurrency:
+      group: mutation-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      UV_LOCKED: "1"
+      # Each mutant runs the selected tests; all of them take about 26 seconds here.
+      GREMLINS_MUTANT_TIMEOUT_SECONDS: "120"
+      # The coverage run takes about 2 minutes. A hung one ends after 10, with a message,
+      # not at the job's own limit.
+      GREMLINS_PRESCAN_TIMEOUT_SECONDS: "600"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pull request merged into main, and main itself (HEAD^1).
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          version: "0.12.2"
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Try the mutants on the changed lines
+        shell: pwsh
+        # Exit code 3 is a survivor, which only warns for now. Every other code but 0 fails
+        # the job: 2 is a run that cannot be trusted, and 1 a crash. `continue-on-error` would
+        # hide those too. GitHub dot-sources this script, where `exit 2` ends only the script
+        # and the step then reports 1; `[Environment]::Exit` ends the shell with the real code.
+        run: |
+          uv run python scripts/mutation_run.py --changed-since 'HEAD^1'
+          if ($LASTEXITCODE -eq 3) { exit 0 }
+          [Environment]::Exit($LASTEXITCODE)
+
   secrets:
     # Full-history gitleaks scan on every run. It fails closed: gitleaks exits 0 with no
     # findings on a folder that is not a repo, so exit 0 counts only with the guards below.

@@ -7,28 +7,24 @@ Usage (wrap it in run_lock, like any pytest run in this repository)::
     uv run python scripts/mutation_run.py "songsheets.compose.*" # a package's modules
     uv run python scripts/mutation_run.py songsheets.chords --tests "tests/unit/test_chords*.py"
     uv run python scripts/mutation_run.py songsheets.chords --function transpose
+    uv run python scripts/mutation_run.py --changed-since origin/main  # only changed lines
     uv run python scripts/mutation_run.py --list
 
 Only the pure core (PURE_CORE) can be named: modules with no I/O, whose tests are fast and
 whose mutants a unit test can kill. Each has a default test subset; `--tests` replaces it
-for a single module. `--function` (repeatable, `name` or `Class.method`) narrows the
-verdict to mutants inside those functions; the whole module is still mutated, because
-pytest-gremlins mutates whole files.
+for a single module. `--function` (repeatable, `name` or `Class.method`) tries
+only the mutants inside those functions.
 
-Ported from notes-manager's mutation gate (scripts/mutation_gate_run.py there), with its
-reasons:
+The driver lists the mutants itself, with the function pytest-gremlins' own run uses, and
+refuses a report that does not hold exactly the mutants it chose: the plugin skips a file it
+cannot mutate with only a log line.
 
-pytest-gremlins builds one subprocess command line containing every selected test's node
-ID for its coverage pre-scan. Windows caps a CreateProcess command line around 32767
-characters, so a large parametrized subset cannot fit in one pytest invocation. This
-driver collects each target's test subset into concrete node IDs, splits them into chunks
-under a safe character budget, and runs pytest-gremlins once per chunk. A mutant counts
-as zapped if ANY chunk's run killed it, unscored if no chunk killed it and some chunk's
-tests skipped, and survived only when every chunk that ran reported it surviving.
+The exit codes and the full-pytest correction below are ported from notes-manager's mutation
+gate (scripts/mutation_gate_run.py there), with their reasons.
 
-The driver fails loudly rather than quietly: a survivor, a subset that collected no tests,
-a chunk whose pytest died without writing a report, and a chunk whose tests fail before
-any mutation (every mutant would then count as killed) each exit non-zero.
+Exit codes: 0 when every chosen mutant is zapped or pardoned, 3 when one survived, and 2 when
+the run cannot be trusted (a mutant that was never scored, a test that fails with no mutant, a
+missing report) or was refused. 1 means that the script itself crashed.
 
 pytest-gremlins' default per-mutant runner calls each selected test as a bare `func()`, so
 a test that takes a fixture or is parametrized raises TypeError and is counted as a kill
@@ -48,6 +44,8 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
+import io
 import json
 import os
 import re
@@ -55,16 +53,18 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pytest_gremlins.instrumentation.transformer import transform_source
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-CHAR_BUDGET = 20000  # headroom under Windows' ~32K argv limit for the fixed prefix args
-
 #: Every pytest this driver launches. `--no-testmon` is not optional: pyproject's addopts
-#: enables testmon, and a narrowed chunk reports a killable mutant as survived.
+#: enables testmon, and a narrowed run reports a killable mutant as survived.
 PYTEST_PREFIX = ["uv", "run", "pytest", "--no-testmon", "-p", "gremlins_full_pytest"]
 
 #: `-p gremlins_full_pytest` resolves against this directory.
@@ -74,7 +74,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 # - --gremlins-html-dir only controls the HTML report. That rootdir is this repository,
 # which pytest finds by walking up to pyproject.toml, so anchor on the repository rather
 # than on whatever directory the driver happened to be invoked from: read the report
-# relative to the cwd instead and every chunk silently reports zero.
+# relative to the cwd instead and the run silently reports zero.
 COVERAGE_DIR = REPO_ROOT / "coverage" / "gremlins"
 FIXED_JSON_REPORT_PATH = COVERAGE_DIR / "gremlins.json"
 
@@ -164,15 +164,12 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
     ),
 }
 
-# pytest-gremlins' full status vocabulary (GremlinResultStatus in its reporting/results.py),
-# plus `unscored` (see `UNSCORED_MARKER`). Ranked so that merging chunk reports can never
-# let a weaker signal hide a stronger one: a mutant zapped by any chunk is dead, and a
-# mutant that survived any chunk is reported as survived even if another chunk errored or
-# timed out on it. The original merge kept the first non-zapped status it saw, so an
-# `error` masked a `survived`. `unscored` outranks `survived`: if one chunk's tests missed
-# the mutant but another chunk's tests skipped, nobody knows whether those would have
-# killed it.
-STATUS_RANK = {"zapped": 5, "unscored": 4, "survived": 3, "error": 2, "timeout": 1, "pardoned": 0}
+#: pytest-gremlins' full status vocabulary (GremlinResultStatus in its reporting/results.py),
+#: plus `unscored` (see `UNSCORED_MARKER`).
+STATUSES = ("zapped", "unscored", "survived", "error", "timeout", "pardoned")
+
+#: Exit codes. Python itself exits with 1 when a script crashes, so 1 never means a survivor.
+PASSED, UNTRUSTED, SURVIVORS = 0, 2, 3
 
 #: scripts/gremlins_full_pytest.py reports a passing mutant run that skipped tests as an
 #: `error` whose output starts with this, because a skipped test cannot kill a mutant. It
@@ -183,8 +180,6 @@ UNSCORED_MARKER = "UNSCORED:"
 # `# gremlin: pardon[equivalent] why` in the source - a deliberate, reviewable triage decision.
 # `error` and `timeout` are not passes: they mean the mutant was never scored.
 RESOLVED = frozenset({"zapped", "pardoned"})
-
-COLLECTED_RE = re.compile(r"^(\d+) tests? collected")
 
 
 class MutationRunError(Exception):
@@ -260,10 +255,75 @@ def function_lines(source: str, names: Sequence[str]) -> set[int]:
     return lines
 
 
-def keep_lines(report: dict[str, Any], lines: set[int]) -> dict[str, Any]:
-    """`report` with only the results whose mutant sits on one of `lines`."""
-    results = [r for r in report.get("results", []) if r["line_number"] in lines]
-    return {**report, "results": results}
+@dataclass(frozen=True)
+class Mutant:
+    """One mutant pytest-gremlins will make: where it is, and the code before and after."""
+
+    module: str
+    number: int
+    first_line: int
+    last_line: int
+    before: str
+    after: str
+
+
+class _WithoutSwitches(ast.NodeTransformer):
+    """Put back the original code where the plugin put a switch between inner mutants."""
+
+    def visit_IfExp(self, node: ast.IfExp) -> ast.AST:
+        test = node.test
+        if (
+            isinstance(test, ast.Compare)
+            and isinstance(test.left, ast.Name)
+            and test.left.id == "__gremlin_active__"
+        ):
+            replaced: ast.AST = self.visit(node.orelse)
+            return replaced
+        return self.generic_visit(node)
+
+
+def _code(node: ast.AST) -> str:
+    """The source text of a mutant's node, without the plugin's switches."""
+    return ast.unparse(_WithoutSwitches().visit(copy.deepcopy(node)))
+
+
+def _gremlin_number(gremlin_id: str) -> int:
+    """The mutant's number in its file: the digits after the last `_g` of its gremlin ID."""
+    try:
+        return int(gremlin_id.rsplit("_g", 1)[1])
+    except (IndexError, ValueError) as error:
+        raise MutationRunError(
+            f"cannot read a mutant number from the gremlin ID {gremlin_id!r}"
+        ) from error
+
+
+def list_mutants(module: str) -> list[Mutant]:
+    """Every mutant of `module`, made by the function pytest-gremlins' own run uses.
+
+    It uses the default operators. If the repository ever sets `operators` in the gremlins
+    settings, the plugin's run makes other mutants, and `score_report` refuses its report.
+    """
+    path = REPO_ROOT / module_path(module)
+    try:
+        gremlins, _ = transform_source(path.read_text(encoding="utf-8"), str(path))
+    except (SyntaxError, UnicodeDecodeError) as e:
+        raise MutationRunError(f"{module_path(module)} cannot be mutated: {e}") from e
+    return [
+        Mutant(
+            module=module,
+            number=_gremlin_number(gremlin.gremlin_id),
+            first_line=gremlin.original_node.lineno,
+            last_line=gremlin.original_node.end_lineno or gremlin.original_node.lineno,
+            before=_code(gremlin.original_node),
+            after=_code(gremlin.mutated_node),
+        )
+        for gremlin in gremlins
+    ]
+
+
+def on_lines(mutants: Iterable[Mutant], lines: set[int]) -> list[Mutant]:
+    """The mutants whose own code covers at least one of `lines`."""
+    return [m for m in mutants if not lines.isdisjoint(range(m.first_line, m.last_line + 1))]
 
 
 #: Sanity-check project: `is_big(11)` has an equivalent `> to >=` mutant that no test can
@@ -282,13 +342,15 @@ SANITY_FILES = {
         "def double(n):\n    return n * 2\n\n\n"
         "LOCATION = __file__\n"
         'SUFFIX = "a" + "b"\n'
+        'ACCENT = "\u00e9"\n'
     ),
     "test_target.py": (
         "import pytest\n"
-        "from target import always_true, double, is_big\n\n\n"
+        "from target import ACCENT, always_true, double, is_big\n\n\n"
         "@pytest.fixture\ndef value():\n    return 11\n\n\n"
         "def test_big(value):\n    assert is_big(value)\n\n\n"
         "def test_true(value):\n    assert always_true(value)\n\n\n"
+        "def test_accent():\n    assert ACCENT == chr(0xE9)\n\n\n"
         '@pytest.mark.skip(reason="sanity: a skipped test must not score a mutant")\n'
         "def test_double():\n    assert double(2) == 4\n"
     ),
@@ -366,7 +428,7 @@ def sanity_pyproject(repo_pyproject: dict[str, Any]) -> str:
 
     It carries the repository's gremlins settings and pytest addopts. A setting that
     changes how mutants run (`workers`, `cache`, `-n` in addopts) must reach the sanity run
-    too, or the check passes on a setup the real chunks do not use. `paths` is left out:
+    too, or the check passes on a setup the real runs do not use. `paths` is left out:
     the run names its own target.
     """
     addopts = _table(repo_pyproject, "tool.pytest.ini_options").get("addopts", "")
@@ -380,33 +442,35 @@ def sanity_pyproject(repo_pyproject: dict[str, Any]) -> str:
 
 
 def run_sanity_check() -> None:
-    """Run pytest-gremlins on the sanity project the way `run_chunk` does and check it."""
+    """Run pytest-gremlins on the sanity project the way `run_mutants` does and check it."""
     repo_pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="mutation_sanity_") as tmp:
         project = Path(tmp)
         files = {**SANITY_FILES, "pyproject.toml": sanity_pyproject(repo_pyproject)}
         for name, content in files.items():
             (project / name).write_text(content, encoding="utf-8", newline="\n")
-        result = subprocess.run(
-            [
-                *PYTEST_PREFIX[:2],
-                "--project",
-                str(REPO_ROOT),
-                *PYTEST_PREFIX[2:],
-                "--gremlins",
-                f"--gremlin-targets={SANITY_TARGET}",
-                "--gremlin-report=json",
-                "test_target.py",
-                "-q",
-            ],
-            check=False,
-            cwd=project,
-            env=_run_env(),
-            capture_output=True,
-        )
+        command = [
+            *PYTEST_PREFIX[:2],
+            "--project",
+            str(REPO_ROOT),
+            *PYTEST_PREFIX[2:],
+            "--gremlins",
+            f"--gremlin-targets={SANITY_TARGET}",
+            "--gremlin-report=json",
+            "test_target.py",
+            "-q",
+        ]
+        try:
+            result = subprocess.run(
+                command, check=False, cwd=project, env=_run_env(), capture_output=True
+            )
+        except OSError as error:
+            raise MutationRunError(
+                f"sanity check: could not start {command[0]}: {error}"
+            ) from error
         report_path = project / "coverage" / "gremlins" / "gremlins.json"
         try:
-            report = read_chunk_report(report_path, result.returncode)
+            report = read_report(report_path, result.returncode)
         except MutationRunError as e:
             stderr = result.stderr.decode(errors="replace").strip().splitlines()
             raise MutationRunError(
@@ -416,192 +480,135 @@ def run_sanity_check() -> None:
 
 
 def _run_env() -> dict[str, str]:
+    """The environment of every pytest the driver starts: the scripts folder and UTF-8 mode."""
     existing = os.environ.get("PYTHONPATH")
     path = str(SCRIPTS_DIR) if not existing else f"{SCRIPTS_DIR}{os.pathsep}{existing}"
-    return {**os.environ, "PYTHONPATH": path}
+    return {**os.environ, "PYTHONPATH": path, "PYTHONUTF8": "1"}
 
 
-def _is_node_id(line: str) -> bool:
-    """Say whether a --collect-only output line is a node ID.
+def read_report(path: Path, returncode: int) -> dict[str, Any]:
+    """A run's report, refused unless the run finished and its tests passed unmutated.
 
-    A collected node ID is unindented and contains `::`; tracebacks and warning text
-    are indented, which is what keeps them out. This parse is not a stable pytest
-    contract - `parse_collected` checks it against pytest's own count rather than
-    trusting it.
-    """
-    return "::" in line and not line.startswith((" ", "\t"))
-
-
-def parse_collected(stdout: str, returncode: int) -> list[str]:
-    """Return the node IDs in `--collect-only` output, refusing one that failed or is empty."""
-    if returncode != 0:
-        raise MutationRunError(f"pytest --collect-only exited {returncode}")
-    node_ids = [line for line in stdout.splitlines() if _is_node_id(line)]
-    if not node_ids:
-        raise MutationRunError(
-            "the test subset collected no tests - a pinned test file has been renamed, "
-            "moved, or deleted"
-        )
-    declared: int | None = None
-    for line in stdout.splitlines():
-        match = COLLECTED_RE.match(line)
-        if match:
-            declared = int(match.group(1))
-    if declared is None:
-        raise MutationRunError(
-            "pytest printed no 'N tests collected' line to check the parse against"
-        )
-    if declared != len(node_ids):
-        raise MutationRunError(
-            f"parsed {len(node_ids)} node IDs but pytest collected {declared} - the "
-            "--collect-only output format has changed, or the run deselected tests"
-        )
-    return node_ids
-
-
-def collect_node_ids(subset: list[str]) -> list[str]:
-    """Return the node ID of every test pytest collects from the `subset` files."""
-    result = subprocess.run(
-        [*PYTEST_PREFIX, *subset, "--collect-only", "-q"],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=REPO_ROOT,
-        env=_run_env(),
-    )
-    return parse_collected(result.stdout, result.returncode)
-
-
-def chunk_node_ids(node_ids: list[str], budget: int) -> list[list[str]]:
-    """Split node IDs, in order, into chunks of at most `budget` command-line characters."""
-    chunks: list[list[str]] = []
-    current: list[str] = []
-    length = 0
-    for node_id in node_ids:
-        if current and length + len(node_id) + 1 > budget:
-            chunks.append(current)
-            current, length = [], 0
-        current.append(node_id)
-        length += len(node_id) + 1
-    if current:
-        chunks.append(current)
-    return chunks
-
-
-def read_chunk_report(path: Path, returncode: int) -> dict[str, Any]:
-    """A chunk's report, refused unless the chunk ran and its tests passed unmutated.
-
-    A chunk that wrote no report did not run. Returning an empty result set here - as
-    this used to - makes a dead subprocess indistinguishable from a clean chunk, and a
-    target whose every chunk died reports `0 gremlins, 0 zapped, 0 survived` and passes.
-
-    A chunk whose pytest exited non-zero had a test failing before any mutation (the
-    outer run exits 0 with survivors). Every mutant run then fails on that test and is
-    scored zapped, so the report reads as a clean sweep and means nothing.
+    A run that wrote no report did not run: an empty result set in its place would make a
+    dead subprocess read as a clean sweep. A non-zero exit beside a report means that a test
+    failed before any mutation (the outer run exits 0 with survivors), so every mutant would
+    fail on that test and count as killed.
     """
     if not path.exists():
         raise MutationRunError(
-            f"pytest --gremlins exited {returncode} without writing {path} - the chunk did not run"
+            f"pytest --gremlins exited {returncode} without writing {path}: the run did not "
+            "finish, or a test failed with no mutant active (see the pytest output above)"
         )
     if returncode != 0:
         raise MutationRunError(
             f"pytest --gremlins exited {returncode}: a test in the subset fails without any "
             "mutation, so every mutant it reaches would count as killed"
         )
-    report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        report: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:  # JSONDecodeError and UnicodeDecodeError
+        raise MutationRunError(f"the report {path} cannot be read as JSON: {error}") from error
+    if not isinstance(report, dict):
+        raise MutationRunError(f"the report {path} is not a JSON object")
+    if "results" not in report:
+        raise MutationRunError(f"the report {path} has no `results`")
+    results = report["results"]
+    if not isinstance(results, list) or not all(
+        isinstance(result, dict) and "status" in result for result in results
+    ):
+        raise MutationRunError(
+            f"the report {path} has a `results` that is not a list, or a result without `status`"
+        )
     return report
 
 
-def run_chunk(target: str, node_ids: list[str], report_dir: Path) -> dict[str, Any]:
-    """Mutate `target` against one chunk of tests; return its report and copy it to `report_dir`."""
-    report_dir.mkdir(parents=True, exist_ok=True)
-    FIXED_JSON_REPORT_PATH.unlink(missing_ok=True)
-    result = subprocess.run(
-        [
-            *PYTEST_PREFIX,
-            "--gremlins",
-            f"--gremlin-targets={target}",
-            "--gremlin-report=json",
-            *node_ids,
-            "-q",
-        ],
-        check=False,
-        cwd=REPO_ROOT,
-        env=_run_env(),
-    )
-    # Copy the report aside before the next chunk's run overwrites the fixed path.
-    chunk_report = read_chunk_report(FIXED_JSON_REPORT_PATH, result.returncode)
-    (report_dir / "gremlins.json").write_text(json.dumps(chunk_report, indent=2), encoding="utf-8")
-    return chunk_report
+def _site(result: dict[str, Any]) -> tuple[str, int]:
+    """The source file and the mutant's number in it, which together name one mutant."""
+    try:
+        file_path, gremlin_id = result["file_path"], result["gremlin_id"]
+    except KeyError as error:
+        raise MutationRunError(f"a report result has no {error}: {result!r}") from error
+    try:
+        file = Path(file_path).relative_to(REPO_ROOT).as_posix()
+    except ValueError as error:
+        raise MutationRunError(
+            f"the report names {file_path}, which is not under {REPO_ROOT}"
+        ) from error
+    return file, _gremlin_number(gremlin_id)
 
 
-def _mutant_sites(report: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
-    return {
-        r["gremlin_id"]: (r["line_number"], r["operator"], r["description"])
-        for r in report.get("results", [])
-    }
+def score_report(report: dict[str, Any], chosen: Sequence[Mutant]) -> dict[str, Any]:
+    """Count a report's results by status, refused unless it holds exactly `chosen`.
 
-
-def check_chunks_agree(reports: list[dict[str, Any]]) -> None:
-    """Refuse chunk reports that disagree on which mutants exist.
-
-    Every chunk mutates the same target, so every chunk must report the same mutants,
-    each at the same site. Merging by ID otherwise lets one chunk's kill of one mutant
-    stand for another chunk's survivor that happens to share its ID.
+    pytest-gremlins skips a file it cannot mutate with only a log line, so a mutant that is
+    missing from the report was never tried.
     """
-    if not reports:
-        return
-    first = _mutant_sites(reports[0])
-    for index, report in enumerate(reports[1:], start=2):
-        sites = _mutant_sites(report)
-        if sites != first:
-            differing = sorted(set(first.items()) ^ set(sites.items()))[:3]
-            raise MutationRunError(
-                f"chunk {index} reported different mutants from chunk 1 (for example "
-                f"{differing}) - the chunks did not mutate the same target the same way"
-            )
-
-
-def merge_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
-    check_chunks_agree(reports)
-    by_id: dict[str, dict[str, Any]] = {}
-    for report in reports:
-        for raw in report.get("results", []):
-            status = resolve_status(raw)
-            result = {**raw, "status": status}
-            if status not in STATUS_RANK:
-                raise MutationRunError(
-                    f"unknown gremlin status {status!r} for {result['gremlin_id']} - "
-                    "pytest-gremlins' status vocabulary has changed and this merge would "
-                    "count the mutant in the total and in no bucket"
-                )
-            previous = by_id.get(result["gremlin_id"])
-            if previous is None or STATUS_RANK[status] > STATUS_RANK[previous["status"]]:
-                by_id[result["gremlin_id"]] = result
-    merged = list(by_id.values())
-    counts = dict.fromkeys(STATUS_RANK, 0)
-    for result in merged:
-        counts[result["status"]] += 1
-    summary: dict[str, int] = {
-        "total": len(merged),
-        **counts,
+    reported = Counter(_site(result) for result in report["results"])
+    expected = Counter((module_path(m.module), m.number) for m in chosen)
+    if reported != expected:
+        differing = sorted((reported - expected) + (expected - reported))
+        raise MutationRunError(
+            f"the report does not hold exactly the {len(chosen)} chosen mutants; the first "
+            f"that differ: {differing[:3]}"
+        )
+    results = [{**result, "status": resolve_status(result)} for result in report["results"]]
+    counts = Counter(result["status"] for result in results)
+    unknown = sorted(set(counts) - set(STATUSES))
+    if unknown:
+        raise MutationRunError(
+            f"unknown gremlin status {unknown[0]!r} - pytest-gremlins' status vocabulary has "
+            "changed, and the mutant would count in the total and in no bucket"
+        )
+    summary = {
+        "total": len(results),
+        **{status: counts[status] for status in STATUSES},
         "unresolved": sum(n for status, n in counts.items() if status not in RESOLVED),
     }
-    return {"summary": summary, "results": merged}
+    return {"summary": summary, "results": results}
+
+
+def run_mutants(chosen: Sequence[Mutant], tests: Sequence[str], out_dir: Path) -> dict[str, Any]:
+    """Try the `chosen` mutants against `tests` in one run and return the scored report."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    numbers: dict[str, list[int]] = {}
+    for mutant in chosen:
+        numbers.setdefault(module_path(mutant.module), []).append(mutant.number)
+    chosen_file = out_dir / "chosen.json"
+    chosen_file.write_text(json.dumps(numbers), encoding="utf-8")
+    FIXED_JSON_REPORT_PATH.unlink(missing_ok=True)
+    command = [
+        *PYTEST_PREFIX,
+        "--gremlins",
+        f"--gremlin-targets={','.join(numbers)}",
+        "--gremlin-report=json",
+        *tests,
+        "-q",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            check=False,
+            cwd=REPO_ROOT,
+            env={**_run_env(), "GREMLINS_CHOSEN_FILE": str(chosen_file)},
+        )
+    except OSError as error:
+        raise MutationRunError(f"could not start {command[0]}: {error}") from error
+    scored = score_report(read_report(FIXED_JSON_REPORT_PATH, result.returncode), chosen)
+    # Keep a copy: the next module's run overwrites the fixed path.
+    (out_dir / "scored.json").write_text(json.dumps(scored, indent=2), encoding="utf-8")
+    return scored
 
 
 def run_verdict(summary: dict[str, int]) -> int:
-    """Return the exit code for one target.
+    """The exit code for one scored run; a mutant that was never scored outranks a survivor."""
+    if summary["error"] + summary["timeout"] + summary["unscored"]:
+        return UNTRUSTED
+    return SURVIVORS if summary["survived"] else PASSED
 
-    It is 0 only when the target produced mutants and every one of them is zapped or
-    explicitly pardoned.
 
-    Zero mutants is a failure, not a clean sweep - it means the target was never mutated,
-    which is what a subset pointing at a renamed test file used to look like.
-    """
-    if summary["total"] == 0:
-        return 1
-    return 1 if summary["unresolved"] else 0
+def worst(codes: Iterable[int]) -> int:
+    """The exit code for several runs: untrusted outranks survivors, and they outrank a pass."""
+    return max(codes, key=(PASSED, SURVIVORS, UNTRUSTED).index, default=PASSED)
 
 
 #: The hash of the source file's absolute path inside a gremlin ID (`chords_b714_g046`).
@@ -618,7 +625,12 @@ def write_evidence(target: str, merged: dict[str, Any]) -> Path:
     a re-run either reproduces it or shows what moved. `source` is the mutated line's text:
     it finds the mutant again after an edit above it has shifted `line_number`.
     """
-    source_lines = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8").splitlines()
+    try:
+        text = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise MutationRunError(f"cannot read {module_path(target)}: {error}") from error
+    # Git, `ast` and the plugin end a line only at "\n"; `splitlines` also splits at form feed.
+    source_lines = text.split("\n")
     not_zapped = [
         {
             "gremlin_id": _PATH_HASH_RE.sub("", result["gremlin_id"]),
@@ -639,77 +651,229 @@ def write_evidence(target: str, merged: dict[str, Any]) -> Path:
     return path
 
 
+def print_scored(scored: dict[str, Any], chosen: Sequence[Mutant]) -> None:
+    """Print the counts of a scored run and the code of every mutant not zapped or pardoned."""
+    summary = scored["summary"]
+    counts = ", ".join(f"{summary[status]} {status}" for status in STATUSES)
+    print(f"  {summary['total']} mutants: {counts}")
+    if summary["unscored"]:
+        print("  unscored: no test failed, but one that ran against the mutant skipped")
+    by_site = {(module_path(m.module), m.number): m for m in chosen}
+    for result in scored["results"]:
+        if result["status"] not in RESOLVED:
+            mutant = by_site[_site(result)]
+            print(
+                f"    {result['status'].upper()} {module_path(mutant.module)}:"
+                f"{result['line_number']}  {mutant.before}  ->  {mutant.after}"
+            )
+
+
 def run_target(module: str, subset: list[str], functions: Sequence[str], *, record: bool) -> int:
     """Mutation-test one module against `subset`, print the result, and return its exit code.
 
-    The code is 0 only when the module produced mutants and every one is zapped or
-    pardoned. With `record`, the known survivors go to docs/mutation/<module>.json; a run
-    narrowed by `functions` never writes them, because it scores only part of the module.
+    With `record`, the known survivors go to docs/mutation/<module>.json. A run narrowed by
+    `functions` never writes them, because it scores only part of the module.
     """
-    target = module_path(module)
     try:
-        node_ids = collect_node_ids(subset)
-        chunks = chunk_node_ids(node_ids, CHAR_BUDGET)
-        print(
-            f"{module}: {len(node_ids)} tests in subset, "
-            f"split into {len(chunks)} chunk(s) to stay under Windows' argv limit"
-        )
-
-        out_dir = COVERAGE_DIR / module
-        reports: list[dict[str, Any]] = []
-        for index, node_id_chunk in enumerate(chunks):
-            print(f"  chunk {index + 1}/{len(chunks)}: {len(node_id_chunk)} tests")
-            reports.append(run_chunk(target, node_id_chunk, out_dir / f"chunk_{index}"))
-
+        chosen = list_mutants(module)
         if functions:
-            source = (REPO_ROOT / target).read_text(encoding="utf-8")
-            lines = function_lines(source, functions)
-            reports = [keep_lines(report, lines) for report in reports]
-            print(f"  narrowed to mutants in: {', '.join(functions)}")
-
-        merged = merge_reports(reports)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "merged.json").write_text(json.dumps(merged, indent=2), encoding="utf-8")
-
-        summary = merged["summary"]
-        print(
-            f"  merged: {summary['total']} gremlins, {summary['zapped']} zapped, "
-            f"{summary['survived']} survived, {summary['unscored']} unscored, "
-            f"{summary['error']} error, {summary['timeout']} timeout, "
-            f"{summary['pardoned']} pardoned"
-        )
-        if summary["unscored"]:
-            print(
-                f"  {summary['unscored']} mutant(s) unscored: no test failed, but a test "
-                "that ran against them skipped, so nobody can say whether they survive"
-            )
-        never_scored = summary["error"] + summary["timeout"] + summary["unscored"]
-        if summary["total"] == 0 or never_scored:
-            print("  known survivors not recorded: this run did not score every mutant")
-        elif record and not functions:
-            evidence = write_evidence(module, merged)
+            source = (REPO_ROOT / module_path(module)).read_text(encoding="utf-8")
+            chosen = on_lines(chosen, function_lines(source, functions))
+        if not chosen:
+            raise MutationRunError("no mutants in the module or the named functions")
+        print(f"{module}: {len(chosen)} mutants, {len(subset)} test files")
+        scored = run_mutants(chosen, subset, COVERAGE_DIR / module)
+        print_scored(scored, chosen)
+        code = run_verdict(scored["summary"])
+        if code != UNTRUSTED and record and not functions:
+            evidence = write_evidence(module, scored)
             print(f"  known survivors recorded in: {evidence.relative_to(REPO_ROOT).as_posix()}")
         else:
-            print(
-                "  known survivors not recorded: this run used a custom test subset or --function"
-            )
-        if summary["total"] == 0:
-            print("  no mutants: nothing in the module (or the named functions) was mutated")
-        for result in merged["results"]:
-            if result["status"] not in RESOLVED:
-                print(
-                    f"    {result['status'].upper()} {result['gremlin_id']}  "
-                    f"{target}:{result['line_number']}  "
-                    f"{result['operator']}: {result['description']}"
-                )
-
-        verdict = run_verdict(summary)
-        print(f"  {'PASS' if verdict == 0 else 'FAIL'}: {module}")
-        return verdict
+            print("  known survivors not recorded: a partial run, or a mutant was never scored")
+        return code
     except MutationRunError as e:
         print(f"MUTATION RUN ERROR: {module}: {e}", file=sys.stderr)
-        print(f"  FAIL: {module}")
-        return 1
+        return UNTRUSTED
+
+
+_HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def changed_lines(diff: str) -> set[int]:
+    """The new file's line numbers that a `git diff --unified=0` of one file adds or edits."""
+    lines: set[int] = set()
+    for start, count in _HUNK_RE.findall(diff):
+        lines.update(range(int(start), int(start) + int(count or 1)))
+    return lines
+
+
+def _git(*args: str) -> str:
+    """The output of a git command in the repository, refused if git fails."""
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            cwd=REPO_ROOT,
+        )
+    except OSError as error:
+        raise MutationRunError(f"could not start git: {error}") from error
+    if result.returncode != 0:
+        raise MutationRunError(f"git {args[0]} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def module_changes(module: str, ref: str) -> set[int]:
+    """The lines of `module` changed since it left `ref`, without blank and comment lines.
+
+    A file that is new, renamed or not yet added to git counts as changed on every line.
+    """
+    path = module_path(module)
+    try:
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise MutationRunError(f"cannot read {path}: {error}") from error
+    # Git and `ast` end a line only at "\n"; `splitlines` also splits at form feed and others.
+    source = text.split("\n")
+    if _git("ls-files", "--others", "--exclude-standard", "--", path):
+        lines = set(range(1, len(source) + 1))
+    else:
+        options = ["--unified=0", "--no-renames", "--no-ext-diff", "--no-color"]
+        lines = changed_lines(_git("diff", *options, "--merge-base", ref, "--", path))
+    return {
+        n for n in lines if source[n - 1].strip() and not source[n - 1].lstrip().startswith("#")
+    }
+
+
+@dataclass(frozen=True)
+class Survivor:
+    """A survivor of a changed-lines run, and the changed line to show it on."""
+
+    mutant: Mutant
+    line: int
+
+
+def clean_records() -> int:
+    """How many pure-core modules have a committed record in which no mutant is unresolved."""
+    records = [EVIDENCE_DIR / f"{module}.json" for module in PURE_CORE]
+    clean = 0
+    for path in records:
+        if not path.exists():
+            continue
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            clean += record["summary"]["unresolved"] == 0
+        except (OSError, ValueError, KeyError, TypeError) as error:  # ValueError: JSON, UTF-8
+            raise MutationRunError(f"cannot read the record {path}: {error!r}") from error
+    return clean
+
+
+def _escaped(text: str) -> str:
+    """`text` as the data of a GitHub workflow command, where `%` and line breaks are escaped."""
+    for character, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+        text = text.replace(character, escaped)
+    return text
+
+
+def _annotation(survivor: Survivor) -> str:
+    """The GitHub workflow command that shows a survivor on its line of the pull request."""
+    mutant = survivor.mutant
+    message = _escaped(f"No test notices this change: {mutant.before}  ->  {mutant.after}")
+    return f"::warning file={module_path(mutant.module)},line={survivor.line}::{message}"
+
+
+def _append_to_summary(text: str) -> None:
+    """Add `text` to the job's summary page; do nothing outside a GitHub job."""
+    page = os.environ.get("GITHUB_STEP_SUMMARY")
+    if page is not None:
+        with Path(page).open("a", encoding="utf-8", newline="\n") as summary:
+            summary.write(text)
+
+
+def report_to_github(headline: str, survivors: Sequence[Survivor]) -> None:
+    """In a GitHub job, print each survivor as a warning and write the job's summary page.
+
+    A committed record that cannot be read does not stop this: the page lists the survivors
+    and says which record it could not read, in place of the count of clean records.
+    """
+    if os.environ.get("GITHUB_STEP_SUMMARY") is None:
+        return
+    for survivor in survivors:
+        print(_annotation(survivor))
+    lines = ["## Mutation check", "", headline, ""]
+    lines += [
+        f"- `{module_path(s.mutant.module)}:{s.line}`: `{s.mutant.before}` -> `{s.mutant.after}`"
+        for s in survivors
+    ]
+    try:
+        clean = clean_records()
+    except MutationRunError as error:
+        lines += ["", f"The records of the pure-core modules could not be read: {error}"]
+    else:
+        lines += [
+            "",
+            f"{clean} of {len(PURE_CORE)} pure-core modules have a record with no survivors.",
+        ]
+        if clean == len(PURE_CORE):
+            lines.append("The first condition for blocking a merge on a survivor is met.")
+    _append_to_summary("\n".join(lines) + "\n")
+
+
+def report_failure(message: str) -> None:
+    """Show why the check could not run: an error line, and the summary page in a GitHub job.
+
+    The error line is printed in every case, because `report_to_github` returns at once when
+    there is no summary page.
+    """
+    print(f"::error::{_escaped(message)}")
+    _append_to_summary(f"## Mutation check\n\nThe check could not run: {message}\n")
+
+
+def _changed_run(modules: Sequence[str], ref: str) -> int:
+    """Try the mutants on the lines changed since `ref` and return the exit code."""
+    changes = {m: lines for m in modules if (lines := module_changes(m, ref))}
+    chosen: list[Mutant] = []
+    for module, lines in changes.items():
+        on_changed = on_lines(list_mutants(module), lines)
+        print(f"{module}: {len(on_changed)} mutants on {len(lines)} changed lines")
+        chosen += on_changed
+    if not chosen:
+        headline = "Nothing to check: no mutant on a changed line of the pure core."
+        print(headline)
+        report_to_github(headline, [])
+        return PASSED
+    run_sanity_check()
+    every_test = expand_subset([p for patterns in PURE_CORE.values() for p in patterns], REPO_ROOT)
+    scored = run_mutants(chosen, every_test, COVERAGE_DIR / "changed")
+    print_scored(scored, chosen)
+    survived = {_site(r) for r in scored["results"] if r["status"] == "survived"}
+    survivors = [
+        Survivor(m, min(n for n in changes[m.module] if m.first_line <= n <= m.last_line))
+        for m in chosen
+        if (module_path(m.module), m.number) in survived
+    ]
+    code = run_verdict(scored["summary"])
+    headline = f"{len(chosen)} mutants on changed lines, {len(survivors)} survived."
+    if code == UNTRUSTED:
+        headline += " Some mutants were never scored, so this run cannot be trusted."
+    report_to_github(headline, survivors)
+    return code
+
+
+def run_changed(modules: Sequence[str], ref: str) -> int:
+    """Try the mutants on the lines changed since `ref`, in one run, and return the exit code.
+
+    A `MutationRunError` is shown with `report_failure` and then raised again, so that `main`
+    ends the run with its own message and exit code.
+    """
+    try:
+        return _changed_run(modules, ref)
+    except MutationRunError as e:
+        report_failure(str(e))
+        raise
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -727,21 +891,30 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--function",
         action="append",
         default=[],
-        help="narrow the verdict to this function (`name` or `Class.method`); repeatable",
+        help="try only the mutants inside this function (`name` or `Class.method`); repeatable",
+    )
+    parser.add_argument(
+        "--changed-since",
+        metavar="REF",
+        help="try only the mutants on lines changed since REF, for example origin/main",
     )
     parser.add_argument("--list", action="store_true", help="list the pure core and exit")
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the named modules and return the exit code: 0 only when every one passes."""
+    """Run the named modules and return the exit code: 0 passed, 3 a survivor, 2 untrusted."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if args.list:
         for module, patterns in PURE_CORE.items():
             print(f"{module}: {' '.join(patterns)}")
-        return 0
+        return PASSED
     try:
         modules = resolve_modules(args.modules)
+        if args.changed_since is not None:
+            if args.tests or args.function:
+                raise MutationRunError("--changed-since takes neither --tests nor --function")
+            return run_changed(modules, args.changed_since)
         if (args.tests or args.function) and len(modules) != 1:
             raise MutationRunError("--tests and --function need exactly one module")
         subsets = {
@@ -750,16 +923,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_sanity_check()
     except MutationRunError as e:
         print(f"MUTATION RUN ERROR: {e}", file=sys.stderr)
-        return 1
+        return UNTRUSTED
 
     record = args.tests is None
-    failed = [m for m in modules if run_target(m, subsets[m], args.function, record=record) != 0]
-    if failed:
-        print(f"FAILED - {len(failed)} module(s): {' '.join(failed)}", file=sys.stderr)
-        return 1
-    print(f"PASSED - {len(modules)} module(s), every mutant zapped or pardoned")
-    return 0
+    codes = {m: run_target(m, subsets[m], args.function, record=record) for m in modules}
+    for module, code in codes.items():
+        if code != PASSED:
+            print(f"{'UNTRUSTED' if code == UNTRUSTED else 'SURVIVORS'}: {module}", file=sys.stderr)
+    return worst(codes.values())
 
 
 if __name__ == "__main__":
+    # A survivor's code can hold a character that Windows' own encoding lacks.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     raise SystemExit(main())

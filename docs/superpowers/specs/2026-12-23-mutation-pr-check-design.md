@@ -421,4 +421,5 @@ Runs on real code:
 4. The CI job, warning only, and the README.
 5. Done, in pull requests 15 and 16: a test or a pardon for each old survivor, and a committed
    record for every pure-core module.
-6. Later, as its own decision: blocking.
+6. Later, as its own decision: blocking. Blocking is not part of this design's implementation;
+   it gets its own design spec when the conditions of decision 4 are met.

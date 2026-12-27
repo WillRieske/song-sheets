@@ -15,6 +15,8 @@ in a file. A new CI job runs the driver with `--changed-since HEAD^1`.
 
 **Spec:** `2026-12-23-mutation-pr-check-design.md` (section numbers below are its sections).
 
+**Status:** implemented 2026-12-26
+
 **Staleness:** written against main at `26d6776`, and corrected on 2026-12-26 against main at
 `f276c70` (after pull requests 15 and 16). Merge main into this branch before Task 1: the line
 numbers and test files below are main's. If the code has moved since `f276c70`, run

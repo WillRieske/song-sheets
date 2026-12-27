@@ -171,6 +171,36 @@ class TestLyricLinesLargePrint:
         assert len(lines) == 4
         assert "soft" in text_of(lines[0]) and "|" not in text_of(lines[0])
         assert "|" in text_of(lines[2]) and "soft" not in text_of(lines[2])
+        assert start_of(lines[0], "soft") == 0
+        expected = text_width("Consectetur ", 14)
+        assert abs(start_of(lines[2], "|") - expected) <= SYLLABLE_TOLERANCE
+
+    def test_the_worked_example_of_the_spec_is_cut_after_the_comma(self) -> None:
+        """When the spec's worked example is too wide, lyric_lines should cut it after the comma.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # Spec section 2.2, its words lengthened: the whole line is 475412 wide (over 288000);
+        # cut after "adipiscing,": halves 234976 and 246652.
+        notes: list[str] = []
+        text = (
+            "[A7] Lorem [D]ipsum consectetur adipiscing, [*|] dolor sit [G]amet consectetur "
+            "sed amet [E] |  [*x2]"
+        )
+
+        # Act
+        lines = printed(text, notes)
+
+        # Assert
+        assert len(lines) == 4
+        assert text_of(lines[0]).startswith("A7")
+        assert text_of(lines[1]).strip() == "Lorem ipsum consectetur adipiscing,"
+        assert text_of(lines[3]).startswith("Dolor")
+        assert text_of(lines[3]).endswith("amet  x2")
+        assert chord_starts(lines[2])[0] == ("|", 0)
+        assert text_of(lines[2]).endswith("E |")
+        assert notes == [f"{WHERE}: cut in two for the column"]
 
     def test_a_lead_in_chord_stays_with_the_first_half(self) -> None:
         """When a line has a lead-in chord, lyric_lines should keep it and its indent in half one.
@@ -256,6 +286,27 @@ class TestLyricLinesLargePrint:
         assert len(lines) == 3
         assert text_of(lines[1]) == "Lorem ipsum dolor sit amet, consectetur"
         assert text_of(lines[2]) == "E | A | E | A | E | A"
+        assert notes == [f"{WHERE}: chords after the last word moved under the line"]
+
+    def test_a_moved_run_on_a_line_with_no_chord_over_its_words(self) -> None:
+        """When a line has no chord over its words, lyric_lines should move the run under it.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # The words are about 249000 wide, which fits; with the run after them the chord line
+        # would pass 288000, so the run moves to a line of its own.
+        notes: list[str] = []
+        text = "Lorem ipsum dolor sit amet, consectetur [E] | [A] | [E] | [A] | [E] | [A]"
+
+        # Act
+        lines = printed(text, notes)
+
+        # Assert
+        assert texts_of(lines) == [
+            "Lorem ipsum dolor sit amet, consectetur",
+            "E | A | E | A | E | A",
+        ]
         assert notes == [f"{WHERE}: chords after the last word moved under the line"]
 
     def test_the_moved_run_leaves_the_end_cue_its_typed_spaces(self) -> None:

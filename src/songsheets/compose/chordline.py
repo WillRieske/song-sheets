@@ -9,6 +9,7 @@ from bisect import bisect_right
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 from songsheets import chordpro
 from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
@@ -177,7 +178,9 @@ def lyric_lines(
 
     ``where`` names the line in notes and errors (``Verse 1, line 3``), never by its words. A
     finished lyric line (cues included) or chord line wider than the column is noted and left
-    whole; an off-syllable report passes on without the quoted words.
+    whole; an off-syllable report passes on without the quoted words. On a large print sheet a
+    line too wide first has its trailing run moved under it, then is cut in two; only a line
+    that cannot be cut is left whole.
 
     Raises:
         ComposeError: a chord cannot be spelled, a character has no width or cannot be written
@@ -325,6 +328,14 @@ def _laid_out(
     return (line_of(runs, body, break_bold=True), line_of(lyric_runs, body)), wide
 
 
+class _RunItem(NamedTuple):
+    """One chord or bar of the trailing run: where it sits, its order there, its token."""
+
+    at: int
+    order: int
+    token: str
+
+
 def _run_under(
     line: chordpro.Line,
     spelling: Spelling,
@@ -340,15 +351,17 @@ def _run_under(
     """
     lyric = line.lyric
     words = lyric.rstrip(" |")
-    run: list[tuple[int, int, str]] = [
-        (mark.index, 0, "|" if mark.annotation else mark.text)
+    run: list[_RunItem] = [
+        _RunItem(mark.index, 0, "|" if mark.annotation else mark.text)
         for mark in line.chords
         if mark.index >= len(words) and (not mark.annotation or mark.text == "|")
     ]
-    run.extend((index, 1, "|") for index in range(len(words), len(lyric)) if lyric[index] == "|")
+    run.extend(
+        _RunItem(index, 1, "|") for index in range(len(words), len(lyric)) if lyric[index] == "|"
+    )
     if not run:
         return None
-    run.sort(key=lambda found: found[:2])
+    run.sort(key=lambda found: (found.at, found.order))
     without = replace(
         line,
         lyric=words + lyric[len(words) :].replace("|", " "),
@@ -361,7 +374,9 @@ def _run_under(
     if width > sheet.column_width:
         return None
     under = chords_only_line(
-        chordpro.Line(kind=chordpro.LineKind.CHORDS_ONLY, tokens=tuple(f[2] for f in run)),
+        chordpro.Line(
+            kind=chordpro.LineKind.CHORDS_ONLY, tokens=tuple(found.token for found in run)
+        ),
         spelling,
         sheet,
         where,

@@ -576,7 +576,7 @@ def right_column(block: OutlineBlock, spot: Spot, spacer_pt: float) -> OutlineBl
 `src/songsheets/compose/model.py` (`is_layout_note` only), `tests/unit/test_fit_first_pass.py`,
 `tests/unit/test_compose_model.py` (one case). Spec sections 3 and 7.
 
-- [ ] **Step 1: The shared machinery**, all in `passes.py`:
+- [x] **Step 1: The shared machinery**, all in `passes.py`:
 
 ```python
 Measure = Callable[[Document], Measured]
@@ -645,7 +645,7 @@ def crossings(outline, measured, *, stanzas) -> int
     # division point nor the first line of a paragraph with a column break
 ```
 
-- [ ] **Step 2: The pass.**
+- [x] **Step 2: The pass.**
 
 ```python
 def _first_pass(
@@ -725,7 +725,7 @@ def fit_chords(
   `Fitted(outline.document(), tuple(notes), meter.renders)`. Tasks 5 and 6 add the rest.
   Export `fit_chords`, `Fitted`, `FitError`, `Measure`, `Measured` from `fit/__init__.py`.
 
-- [ ] **Step 3: Tests**, all with `SimMeasure` and the block builders. One written out:
+- [x] **Step 3: Tests**, all with `SimMeasure` and the block builders. One written out:
 
 ```python
 class TestFirstPass:
@@ -784,10 +784,12 @@ class TestFirstPass:
 - a file that needs more than 20 renders (many songs, each one section too long):
     `measure.calls == 20` and the `stopped after 20 renders` note.
 
-- [ ] **Step 4: Run** `tests/unit/test_fit_first_pass.py tests/unit/test_compose_model.py`;
+- [x] **Step 4: Run** `tests/unit/test_fit_first_pass.py tests/unit/test_compose_model.py`;
   lint, mypy, lint-imports.
 
-- [ ] **Step 5: Commit** `feat(fit): first pass, every song at the top of a column`.
+- [x] **Step 5: Commit** `feat(fit): first pass, every song at the top of a column`.
+
+> **As built (`98a68cc`):** diverged — `_first_pass(outline, meter, state, *, stanzas)` keeps its notes and the closed and trimmed sets on a `_State` object; the tests were written with the code, not before it; when a section spills, a song counts as later in the group only if its first paragraph is in the group after the spill block; reason: implementer's reading, same behavior as the spec's section 3.
 
 ---
 
@@ -1217,3 +1219,4 @@ this plan.
 | 1 | `4ed056e` | the tests were written after the code, and `test_compose_outline.py` builds its own small parts instead of sharing the combined tests' fixtures; reason: implementer's choice, behavior as planned. |
 | 2 | `d972883` | the tests were not seen failing before `landing.py` existed; `tests/fitness/test_pure_imports.py` gained the `fit` layer in its expected sets; `simulate` moves to the next column for a column break even at row 0; reason: implementer's reading of the task text. |
 | 3 | `73110d7` | `abbreviated` acts only on a heading whose line 0 has three runs or more (bold label, reference, smaller translation); `close_heading` and `run_together` leave a line with no words alone; `BOOKS` holds the spec's table only (no entry for Joel, Amos, Jonah, Titus, Jude); reason: implementer's reading of the spec, same behavior on the files the composers build. |
+| 4 | `98a68cc` | `_first_pass(outline, meter, state, *, stanzas)` keeps its notes and the closed and trimmed sets on a `_State` object; the tests were written with the code, not before it; when a section spills, a song counts as later in the group only if its first paragraph is in the group after the spill block; reason: implementer's reading, same behavior as the spec's section 3. |

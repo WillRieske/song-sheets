@@ -165,3 +165,4 @@ f48ad10 trial (mutation pr check plan): trial pull request 19 run and closed; pu
 4ed056e task 1 (fit plan): test_compose_outline.py + test_compose_text.py 55 passed; four existing compose files 177 passed; ruff, mypy, lint-imports clean
 d972883 task 2 (fit plan): test_fit_landing.py + test_fit_helpers.py 22 passed; tests/fitness 195 passed; ruff, mypy, lint-imports clean
 73110d7 task 3 (fit plan): test_fit_steps.py 31 passed; test_compose_outline.py 16 passed (review fix f71721f); ruff, mypy, lint-imports clean
+98a68cc task 4 (fit plan): test_fit_first_pass.py + test_compose_model.py 37 passed; test_fit_landing.py 22 passed (review fix 94acabd); ruff, mypy, lint-imports clean

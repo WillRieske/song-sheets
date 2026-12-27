@@ -19,6 +19,7 @@ from songsheets.fit.landing import FitError, Landing, Measured
 from songsheets.fit.steps import (
     Spot,
     abbreviated,
+    blank_before,
     close_heading,
     divided,
     division_points,
@@ -674,4 +675,111 @@ def fit_chords(
             fitted, found = _second_pass(fitted, found, meter, state)
         meter.allow(1)
         fitted, found = _lone_column(fitted, found, meter, state)
+    return Fitted(fitted.document(), tuple(state.notes), meter.renders)
+
+
+def _starts(outline: Outline, measured: Measured) -> list[int | None]:
+    """Return, for each block, the slot of its first drawn line (None with no text)."""
+    starts: list[int | None] = []
+    for span in _spans(outline):
+        found = _landings_of(span, measured)
+        starts.append(measured.slot(found[0][1].first) if found else None)
+    return starts
+
+
+def _candidates(outline: Outline, measured: Measured) -> list[int]:
+    """Return the readings and hymns that are not the first line of a column (spec 6)."""
+    result: list[int] = []
+    for index, span in enumerate(_spans(outline)):
+        block = outline.blocks[index]
+        if block.kind not in (BlockKind.READING, BlockKind.HYMN):
+            continue
+        found = _landings_of(span, measured)
+        if not found:
+            continue
+        slot = measured.slot(found[0][1].first)
+        if any(
+            measured.slot(row) == slot
+            for spot, landing in measured.landings.items()
+            if spot[0] < span.start
+            for row in landing.rows
+        ):
+            result.append(index)
+    return result
+
+
+def _spread(
+    outline: Outline, measured: Measured, meter: _Meter, state: _State
+) -> tuple[Outline, Measured]:
+    """Give the top candidates a blank line each, as many as keep the layout (spec 6).
+
+    Raises:
+        FitError: A render failed, or its text is not the document's.
+
+    """
+    candidates = _candidates(outline, measured)
+    if not candidates:
+        return outline, measured
+    starts = _starts(outline, measured)
+    base = crossings(outline, measured, stanzas=True)
+    best = (0, outline, measured)
+
+    def with_blanks(count: int) -> Outline:
+        blocks = list(outline.blocks)
+        for index in candidates[:count]:
+            blocks[index] = blank_before(blocks[index], outline.sheet.body_pt)
+        return replace(outline, blocks=tuple(blocks))
+
+    def passes(count: int) -> bool:
+        nonlocal best
+        trial = with_blanks(count)
+        found = meter(trial)
+        ok = (
+            found.page_count == measured.page_count
+            and _starts(trial, found) == starts
+            and crossings(trial, found, stanzas=True) <= base
+        )
+        if ok:
+            best = (count, trial, found)
+        return ok
+
+    try:
+        total = len(candidates)
+        if not passes(total):
+            low, high = 0, total
+            while high - low > 1:
+                middle = (low + high) // 2
+                if passes(middle):
+                    low = middle
+                else:
+                    high = middle
+    except _Spent:
+        pass
+    count, kept, kept_measured = best
+    if count:
+        word = "line" if count == 1 else "lines"
+        state.notes.append(f"added {count} blank {word} to spread the page")
+    return kept, kept_measured
+
+
+def fit_lyrics(
+    outline: Outline, measure: Measure, *, clock: Callable[[], float] = time.monotonic
+) -> Fitted:
+    """Fit a combined lyrics file: the first pass, then spread the page (spec section 6).
+
+    No column break is added first: ``lyrics_outline`` starts every song printed in full
+    with one.
+
+    Raises:
+        FitError: The file holds no text, a render failed, or its text is not the document's.
+
+    """
+    _refuse_empty(outline)
+    meter = _Meter(measure, clock)
+    meter.allow(FIRST_PASS_RENDERS)
+    state = _State()
+    fitted, found = _first_pass(outline, meter, state, stanzas=True)
+    if not state.stopped:
+        meter.allow(SPREAD_RENDERS)
+        fitted, found = _spread(fitted, found, meter, state)
     return Fitted(fitted.document(), tuple(state.notes), meter.renders)

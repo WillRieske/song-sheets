@@ -1,0 +1,258 @@
+"""Tests of fitting the combined lyrics file: the first pass, then spreading the page."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import pytest
+
+from songsheets.docx_io import Document
+from songsheets.fit import FitError
+from songsheets.fit import passes as passes_module
+from songsheets.fit.passes import fit_lyrics
+from songsheets.profile import PACKET
+from tests.fit_helpers import (
+    SimMeasure,
+    hymn_block,
+    lyrics_song_block,
+    outline_of,
+    reading_block,
+)
+
+_SPREAD = "added {count} blank lines to spread the page"
+
+
+def _is_blank_paragraph(document: Document, number: int) -> bool:
+    """Whether paragraph ``number`` is one empty line at the body size, with no space after."""
+    paragraph = document.paragraphs[number]
+    return (
+        len(paragraph.lines) == 1
+        and not paragraph.lines[0].runs
+        and paragraph.lines[0].break_size == PACKET.body_pt
+        and paragraph.spacing_after == 0
+    )
+
+
+def _blank_paragraphs(document: Document) -> list[int]:
+    """Return the indexes of the paragraphs that are blank lines of their own."""
+    return [n for n in range(len(document.paragraphs)) if _is_blank_paragraph(document, n)]
+
+
+class TestFitLyrics:
+    """Tests of fit_lyrics."""
+
+    def test_a_file_with_room_gets_a_blank_line_before_every_candidate(self) -> None:
+        """When every candidate fits, fit_lyrics should add all blanks with one spread render.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 10. Column 0: reading A 2 rows (top, not a candidate), hymn 1, reading B 3 = 6
+        # rows; with two blanks 8, so both fit. The song has a break and 9 rows: column 1.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                hymn_block("Lorem Hymn", "100"),
+                reading_block("Lorem 2:2", 2),
+                lyrics_song_block("Lorem One", [2, 1]),
+            ]
+        )
+        measure = SimMeasure(rows=10)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == (_SPREAD.format(count=2),)
+        assert fitted.renders == 2
+        assert measure.calls == 2
+        # Paragraphs: A 2, [blank] hymn, [blank] B 2, song: so the blanks are 2 and 4.
+        assert _blank_paragraphs(fitted.document) == [2, 4]
+        assert fitted.document.paragraphs[3].lines[0].runs[0].text == "Lorem Hymn"
+
+    def test_only_the_largest_k_that_passes_is_kept_and_found_by_halving(self) -> None:
+        """When four blanks do not fit, fit_lyrics should keep the largest k that does.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 8. Column 0: reading A 2 rows, four hymns 4 rows = 6; k blanks make 6 + k, so
+        # k = 2 is the most that fits. The song (6 rows, with a break) is in column 1.
+        # n = 4: k = 4 fails, k = 2 passes, k = 3 fails: 3 spread renders.
+        hymns = [hymn_block(f"Lorem Hymn {n}", str(n)) for n in range(4)]
+        outline = outline_of(
+            [reading_block("Lorem 1:1", 1), *hymns, lyrics_song_block("Lorem One", [1])]
+        )
+        measure = SimMeasure(rows=8)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == (_SPREAD.format(count=2),)
+        assert measure.calls == 1 + 3
+        assert measure.calls - 1 <= math.ceil(math.log2(4)) + 1
+        # Paragraphs: A 2, then [blank] hymn 0, [blank] hymn 1, hymn 2, hymn 3, song.
+        assert _blank_paragraphs(fitted.document) == [2, 4]
+
+    def test_one_blank_line_gets_the_singular_note(self) -> None:
+        """When one blank line is added, fit_lyrics should say 1 blank line, not lines.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 6. Column 0: reading A 2 rows, hymn 1 = 3, one blank makes 4. Reading B has a
+        # column break, so it is the top of column 1 and not a candidate.
+        second = reading_block("Lorem 2:2", 1)
+        first_paragraph = replace(second.paragraphs[0], column_break_before=True)
+        second = replace(second, paragraphs=(first_paragraph, *second.paragraphs[1:]))
+        outline = outline_of(
+            [reading_block("Lorem 1:1", 1), hymn_block("Lorem Hymn", "100"), second]
+        )
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=6))
+
+        # Assert
+        assert fitted.notes == ("added 1 blank line to spread the page",)
+        assert _blank_paragraphs(fitted.document) == [2]
+
+    def test_a_blank_that_moves_a_block_is_not_added_and_leaves_no_note(self) -> None:
+        """When even one blank line moves a block, fit_lyrics should add none and say nothing.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 3: reading A 2 rows + hymn 1 row fill column 0. One blank would push the hymn
+        # into column 1, so its start changes.
+        outline = outline_of([reading_block("Lorem 1:1", 1), hymn_block("Lorem Hymn", "100")])
+        measure = SimMeasure(rows=3)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == ()
+        assert fitted.document == outline.document()
+        assert measure.calls == 2
+
+    def test_a_file_with_no_candidates_makes_no_spread_render(self) -> None:
+        """When no block can take a blank line, fit_lyrics should draw only for the first pass.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        outline = outline_of([reading_block("Lorem 1:1", 1), lyrics_song_block("Lorem One", [1])])
+        measure = SimMeasure(rows=8)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == ()
+        assert fitted.renders == 1
+        assert fitted.document == outline.document()
+
+    def test_a_song_one_line_too_long_loses_its_edge_blanks_but_not_its_stanza_blank(
+        self,
+    ) -> None:
+        """When a lyrics song is a line too long, fit_lyrics should trim only its edge blanks.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Song lines: title, subtitle, header blank, stanza of 2, blank, stanza of 1, blank,
+        # CCLI = 9. Rows 8: the CCLI line spills. Fix b removes the header blank and the
+        # blank above the CCLI line: 7 lines, with the blank between stanzas kept.
+        outline = outline_of([lyrics_song_block("Lorem One", [2, 1])])
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=8))
+
+        # Assert
+        assert fitted.notes == ("removed the blank lines at the edges of Lorem One",)
+        lines = fitted.document.paragraphs[0].lines
+        assert len(lines) == 7
+        assert [not line.runs for line in lines] == [False, False, False, False, True, False, False]
+
+    def test_a_song_longer_than_a_column_is_divided_before_a_stanza(self) -> None:
+        """When a lyrics song is longer than its column, fit_lyrics should divide at a stanza.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Lines: 0-2 header, 3-5 stanza, 6 blank, 7-9 stanza, 10 blank, 11 CCLI = 12. Rows 8:
+        # line 8 is the first past the column; the last stanza start before it is line 7.
+        outline = outline_of([lyrics_song_block("Lorem One", [3, 3])])
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=8))
+
+        # Assert
+        assert fitted.notes == ("divided Lorem One before a stanza",)
+        first, second = fitted.document.paragraphs
+        assert (len(first.lines), len(second.lines)) == (7, 5)
+        assert second.column_break_before
+
+    def test_a_reading_with_a_heading_gets_its_blank_before_the_heading_paragraph(self) -> None:
+        """When a reading has a heading, fit_lyrics should put the blank before the heading.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        outline = outline_of(
+            [
+                hymn_block("Lorem Hymn", "100"),
+                reading_block("Lorem 1:1", 1, heading="Lorem Heading"),
+            ]
+        )
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=10))
+
+        # Assert
+        document = fitted.document
+        assert _blank_paragraphs(document) == [1]
+        heading = document.paragraphs[2]
+        assert [len(p.lines) for p in document.paragraphs] == [1, 1, 1, 1, 1]
+        assert heading.lines[0].runs[0].text == "Lorem Heading"
+
+    def test_a_stopped_first_pass_skips_the_spreading(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the bound stops the first pass, fit_lyrics should not spread the page.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        monkeypatch.setattr(passes_module, "FIRST_PASS_RENDERS", 1)
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                hymn_block("Lorem Hymn", "100"),
+                lyrics_song_block("Lorem One", [3, 3]),
+            ]
+        )
+        measure = SimMeasure(rows=8)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == ("column fitting stopped after 1 renders; check the layout",)
+        assert measure.calls == 1
+        assert fitted.document == outline.document()
+
+    def test_a_file_with_no_text_is_refused_before_any_render(self) -> None:
+        """When the outline holds no paragraph, fit_lyrics should raise FitError, not render.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        measure = SimMeasure(rows=10)
+
+        # Act & Assert
+        with pytest.raises(FitError, match="the file holds no text"):
+            fit_lyrics(outline_of([]), measure)
+        assert measure.calls == 0

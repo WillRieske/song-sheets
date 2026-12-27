@@ -1,0 +1,331 @@
+"""Unit tests for the trailing run and the cut in :mod:`songsheets.compose.chordline`.
+
+Spec ``2026-12-26-build-large-print-design.md`` section 2. Widths are at 14 pt on the large
+print chart (column 288000 millipoints), measured with ``metrics.text_width``.
+"""
+
+from songsheets.chordpro import Line as SourceLine
+from songsheets.compose.chordline import Spelling, lyric_lines
+from songsheets.compose.model import TOO_WIDE
+from songsheets.compose.sections import sections
+from songsheets.docx_io import Line
+from songsheets.metrics import text_width
+from songsheets.profile import CHART, CHART_LARGE_PRINT
+from tests.compose_helpers import chord_starts, song_of, text_of
+
+IN_G = Spelling("G", "G")
+WHERE = "Verse 1, line 1"
+SYLLABLE_TOLERANCE = 800
+
+
+def source_line(text: str) -> SourceLine:
+    """Return the one line of a Lorem section holding ``text``."""
+    song = song_of("{start_of_verse: Verse 1}", text, "{end_of_verse}")
+    return sections(song)[0].lines[0]
+
+
+def printed(text: str, notes: list[str] | None = None) -> tuple[Line, ...]:
+    """Return ``lyric_lines`` of ``text`` in G on the large print chart, at ``Verse 1, line 1``."""
+    return lyric_lines(
+        source_line(text), IN_G, CHART_LARGE_PRINT, WHERE, [] if notes is None else notes
+    )
+
+
+def texts_of(lines: tuple[Line, ...]) -> list[str]:
+    """Return the text of each line."""
+    return [text_of(line) for line in lines]
+
+
+def start_of(chord_line: Line, name: str) -> int:
+    """Return where chord ``name`` starts on ``chord_line``, in millipoints."""
+    return dict(chord_starts(chord_line))[name]
+
+
+class TestLyricLinesLargePrint:
+    """Tests of :func:`songsheets.compose.chordline.lyric_lines` on a large print sheet."""
+
+    def test_a_line_that_fits_is_two_lines_and_no_note(self) -> None:
+        """When a line fits at 14 pt, lyric_lines should return a chord line and a lyric line.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed("[G]Lorem ipsum [D]dolor", notes)
+
+        # Assert
+        assert len(lines) == 2
+        assert text_of(lines[1]) == "Lorem ipsum dolor"
+        assert notes == []
+
+    def test_a_wide_line_is_cut_after_the_comma_near_the_middle(self) -> None:
+        """When a wide line has a comma near its middle, lyric_lines should cut after it.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # The whole line is 439614 wide (over 288000). Cut after "amet,": halves 172718 and
+        # 266112 (the second half is capitalized; "Consec" is 6 characters).
+        notes: list[str] = []
+
+        # Act
+        lines = printed(
+            "Lorem ip[G]sum dolor sit amet, consec[D]tetur adipiscing elit sed do eiusmod", notes
+        )
+
+        # Assert
+        assert len(lines) == 4
+        assert text_of(lines[1]) == "Lorem ipsum dolor sit amet,"
+        assert text_of(lines[3]) == "Consectetur adipiscing elit sed do eiusmod"
+        assert notes == [f"{WHERE}: cut in two for the column"]
+        for chord_line, lyric_line, name, syllable in (
+            (lines[0], lines[1], "G", "Lorem ip"),
+            (lines[2], lines[3], "D", "Consec"),
+        ):
+            expected = text_width(text_of(lyric_line)[: len(syllable)], 14)
+            assert abs(start_of(chord_line, name) - expected) <= SYLLABLE_TOLERANCE
+
+    def test_without_punctuation_the_most_even_halves_win(self) -> None:
+        """When no gap follows punctuation, lyric_lines should cut where the halves are most even.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # Of the gaps whose halves both fit: after "amet" 172718 / ~266000, after
+        # "consectetur" 245084 / 188300 (the more even), and the others leave a half over 288000.
+        text = "Lorem [G]ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert texts_of(lines)[1:] == [
+            "Lorem ipsum dolor sit amet consectetur",
+            "Adipiscing elit sed do eiusmod",
+        ]
+
+    def test_a_comma_leaving_under_35_percent_is_not_chosen(self) -> None:
+        """When a comma leaves a half under 35%, lyric_lines should cut elsewhere.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # Whole 315112. "Lorem," is 43568 (14%) and the rest fits, so without the 35% rule that
+        # punctuated cut would win; the even cut after "amet" must win instead.
+        text = "Lorem, ipsum dolor sit amet consectetur adipiscing"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert texts_of(lines) == ["Lorem, ipsum dolor sit amet", "Consectetur adipiscing"]
+
+    def test_of_equal_rank_the_earlier_gap_wins(self) -> None:
+        """When two cuts rank the same, lyric_lines should take the earlier gap.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # Five words of eight digits, 326928 wide. Cut after the second word: 128436 and
+        # 194600; after the third: 194600 and 128436. Both differ by 66164, so the earlier wins.
+        text = "11111111 22222222 33333333 44444444 55555555"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert texts_of(lines) == ["11111111 22222222", "33333333 44444444 55555555"]
+
+    def test_a_chord_written_in_the_gap_goes_over_the_next_word(self) -> None:
+        """When a chord is written in the gap, lyric_lines should put it over the next word.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = "Lorem ipsum dolor sit amet, [C] consectetur adipiscing elit sed do eiusmod"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        # The first half has no chord, so it is a lyric line alone: three lines in all.
+        assert len(lines) == 3
+        assert texts_of(lines)[0] == "Lorem ipsum dolor sit amet,"
+        assert start_of(lines[1], "C") == 0
+        assert text_of(lines[2]).startswith("Consectetur")
+
+    def test_a_cue_and_a_bar_go_to_the_half_they_sit_over(self) -> None:
+        """When a cue and a bar sit over the words, lyric_lines should keep each in its half.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = "[*soft]Lorem ipsum dolor sit amet, consectetur [*|]adipiscing elit sed do eiusmod"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert len(lines) == 4
+        assert "soft" in text_of(lines[0]) and "|" not in text_of(lines[0])
+        assert "|" in text_of(lines[2]) and "soft" not in text_of(lines[2])
+
+    def test_a_lead_in_chord_stays_with_the_first_half(self) -> None:
+        """When a line has a lead-in chord, lyric_lines should keep it and its indent in half one.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = "[A7] Lorem ipsum dolor sit amet, consectetur [D]adipiscing elit sed do eiusmod"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert len(lines) == 4
+        assert text_of(lines[0]) == "A7"
+        assert text_of(lines[1]).startswith(" ")
+        assert text_of(lines[3]) == "Consectetur adipiscing elit sed do eiusmod"
+
+    def test_a_first_half_with_no_chords_is_a_lyric_line_alone(self) -> None:
+        """When the first half has no chord, lyric_lines should print its lyric line alone.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = "Lorem ipsum dolor sit amet, consectetur [D]adipiscing elit sed do eiusmod"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert len(lines) == 3
+        assert text_of(lines[0]) == "Lorem ipsum dolor sit amet,"
+        assert "D" in text_of(lines[1])
+
+    def test_a_wide_line_with_no_chords_is_two_lyric_lines(self) -> None:
+        """When a wide line has no chords, lyric_lines should cut it into two lyric lines.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit sed do eiusmod"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert texts_of(lines) == [
+            "Lorem ipsum dolor sit amet,",
+            "Consectetur adipiscing elit sed do eiusmod",
+        ]
+
+    def test_an_end_of_line_cue_ends_the_second_half(self) -> None:
+        """When a line ends in a cue, lyric_lines should print it last on the second half.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit sed do [D]eiusmod  [*x2]"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert text_of(lines[-1]) == "Consectetur adipiscing elit sed do eiusmod  x2"
+        last = lines[-1].runs[-1]
+        assert (last.text, last.bold, last.italic) == ("x2", True, True)
+
+    def test_a_trailing_run_that_does_not_fit_moves_under_the_line(self) -> None:
+        """When only the trailing run is too wide, lyric_lines should print it on a third line.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # The words are 248976 wide (with G over the first); the run "E | A | E | A | E | A" would
+        # run well past 288000 on the chord line.
+        notes: list[str] = []
+        text = "[G]Lorem ipsum dolor sit amet, consectetur [E] | [A] | [E] | [A] | [E] | [A]"
+
+        # Act
+        lines = printed(text, notes)
+
+        # Assert
+        assert len(lines) == 3
+        assert text_of(lines[1]) == "Lorem ipsum dolor sit amet, consectetur"
+        assert text_of(lines[2]) == "E | A | E | A | E | A"
+        assert notes == [f"{WHERE}: chords after the last word moved under the line"]
+
+    def test_the_moved_run_leaves_the_end_cue_its_typed_spaces(self) -> None:
+        """When a cue follows the moved run, lyric_lines should keep the spaces the full line gave.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # The cue is typed two spaces after the last chord; without the run it would count five.
+        text = "[G]Lorem ipsum dolor sit amet, consectetur [E] | [A] | [E] | [A] | [E] | [A]  [*x2]"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert text_of(lines[1]) == "Lorem ipsum dolor sit amet, consectetur  x2"
+        assert text_of(lines[2]) == "E | A | E | A | E | A"
+
+    def test_a_line_no_gap_can_cut_is_left_whole_and_noted(self) -> None:
+        """When no cut leaves two halves that fit, lyric_lines should print the line whole.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+        text = "Loremipsumdolorsitametconsecteturadipiscingelit sed"
+
+        # Act
+        lines = printed(text, notes)
+
+        # Assert
+        assert len(lines) == 1
+        assert notes == [f"{WHERE}: the line is {TOO_WIDE}"]
+        assert notes[0].endswith("wider than the column and is not cut")
+
+    def test_an_off_syllable_report_names_its_half(self) -> None:
+        """When a chord is off its syllable in a half, lyric_lines should name the half.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+        text = "Lorem ipsum dolor sit amet, consectetur [A][E]adipiscing elit sed do eiusmod"
+
+        # Act
+        printed(text, notes)
+
+        # Assert
+        assert notes[0].startswith(f"{WHERE} (second half): Chord 2 sits ")
+        assert "adipiscing" not in notes[0]
+        assert notes[-1] == f"{WHERE}: cut in two for the column"
+
+
+class TestLyricLinesRegular:
+    """Tests of :func:`songsheets.compose.chordline.lyric_lines` on a regular sheet."""
+
+    def test_a_wide_line_is_not_cut(self) -> None:
+        """When a line is too wide at 12 pt, lyric_lines should print it whole and note it.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+        line = source_line(
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit sed do eiusmod do"
+        )
+
+        # Act
+        lines = lyric_lines(line, IN_G, CHART, WHERE, notes)
+
+        # Assert
+        assert len(lines) == 1
+        assert notes == [f"{WHERE}: the line is {TOO_WIDE}"]

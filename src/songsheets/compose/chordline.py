@@ -8,10 +8,11 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from songsheets import chordpro
 from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
+from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import TOO_WIDE, ComposeError
 from songsheets.compose.text import (
     BRACKET,
@@ -197,13 +198,68 @@ def _lyric_lines(
     where: str,
     notes: list[str],
 ) -> tuple[Line, ...]:
-    """Do the work of :func:`lyric_lines`; errors are named by the caller."""
+    """Do the work of :func:`lyric_lines`; errors are named by the caller.
+
+    On a large print sheet a line too wide for the column first moves its trailing run under
+    it, then is cut in two; a regular sheet lays the line out as it is.
+    """
+    if not is_large_print(sheet):
+        return _laid_out(line, spelling, sheet, where, notes)[0]
+    trial: list[str] = []
+    printed, width = _laid_out(line, spelling, sheet, where, trial, report_width=False)
+    if width <= sheet.column_width:
+        notes.extend(trial)
+        return printed
+    moved = _run_under(line, spelling, sheet, where, notes)
+    if moved is not None:
+        return moved
+    cut = _cut(line, spelling, sheet, where, notes)
+    if cut is not None:
+        return cut
+    notes.extend(trial)
+    notes.append(f"{where}: the line is {TOO_WIDE}")
+    return printed
+
+
+def _end_cues(line: chordpro.Line) -> list[tuple[int, str]]:
+    """Return a line's end-of-line cues: each cue's text and the spaces typed before it."""
+    lyric = line.lyric
+    words = lyric.rstrip(" |")
+    bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
+    cues: list[tuple[int, str]] = []
+    for mark in line.chords:
+        if mark.annotation and mark.text == "|":
+            continue
+        if mark.annotation and mark.index >= len(words):
+            marks_before = [other.index for other in line.chords if other.index < mark.index]
+            bars_before = [bar + 1 for bar in bars if bar < mark.index]
+            start = max([len(words), *marks_before, *bars_before])
+            cues.append((mark.index - start, mark.text))
+    return cues
+
+
+def _laid_out(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+    *,
+    report_width: bool = True,
+    has_room: bool | None = None,
+    cues: list[tuple[int, str]] | None = None,
+) -> tuple[tuple[Line, ...], int]:
+    """Lay one source line out; return the printed lines and the width they need.
+
+    The width is the wider of the chord line and the lyric line (end-of-line cues included).
+    ``report_width`` False leaves the "wider than the column" note out; ``has_room`` goes to
+    ``layout_line``; ``cues`` replaces the end-of-line cues the line itself gives.
+    """
     body = sheet.body_pt
     large = is_large_print(sheet)
     lyric = line.lyric
     words = lyric.rstrip(" |")
     items: list[_Item] = []
-    cues: list[tuple[int, str]] = []
     bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
     for mark in line.chords:
         if mark.annotation and mark.text == "|":
@@ -212,23 +268,22 @@ def _lyric_lines(
             items.append(_Item(_settle(words, mark.index), (Run("|", body, bold=True),)))
             continue
         if mark.annotation and mark.index >= len(words):
-            marks_before = [other.index for other in line.chords if other.index < mark.index]
-            bars_before = [bar + 1 for bar in bars if bar < mark.index]
-            start = max([len(words), *marks_before, *bars_before])
-            cues.append((mark.index - start, mark.text))
             continue
         if mark.annotation:
             mark_runs = tuple(cue_runs(mark.text, _cue_size(sheet), superscript_ordinals=large))
         else:
             mark_runs = chord_runs(mark.text, spelling, sheet)
         items.append(_Item(_settle(words, mark.index), mark_runs))
+    end_cues = _end_cues(line) if cues is None else cues
     items.extend(_Item(index, (Run("|", body, bold=True),)) for index in bars)
     items.sort(key=lambda item: item.index)
     lead = None if line.lead_in is None else chord_runs(line.lead_in.text, spelling, sheet)
     if not items and lead is None:
-        lyric_runs = _lyric_runs(words, cues, sheet)
-        _report_if_wide(sum(run_width(run) for run in lyric_runs), sheet, where, notes)
-        return (line_of(lyric_runs, body),)
+        lyric_runs = _lyric_runs(words, end_cues, sheet)
+        width = sum(run_width(run) for run in lyric_runs)
+        if report_width:
+            _report_if_wide(width, sheet, where, notes)
+        return (line_of(lyric_runs, body),), width
     starts = _word_starts(words)
     space = text_width(" ", body)
     words_width = text_width(words, body)
@@ -252,11 +307,13 @@ def _lyric_lines(
         column=sheet.column_width,
         lead_in=None if lead is None else sum(run_width(run) for run in lead),
     )
-    layout = layout_line(spec, sheet_widths(sheet))
+    layout = layout_line(spec, sheet_widths(sheet), has_room=has_room)
     notes.extend(f"{where}: {_without_quote(report)}" for report in layout.reports)
-    lyric_runs = _lyric_runs(layout.lyric, cues, sheet)
+    lyric_runs = _lyric_runs(layout.lyric, end_cues, sheet)
     lyric_width = sum(run_width(run) for run in lyric_runs)
-    _report_if_wide(max(layout.width, lyric_width), sheet, where, notes)
+    wide = max(layout.width, lyric_width)
+    if report_width:
+        _report_if_wide(wide, sheet, where, notes)
     runs: list[Run] = list(lead or ())
     # layout_line returns one Placed per spot, and there is one spot per item (placement.py).
     # gremlin: pardon[equivalent] layout.chords has one entry per item, so strict never trips
@@ -265,7 +322,118 @@ def _lyric_lines(
         if placed.gap.fine_pt is not None:
             runs.append(Run(" ", placed.gap.fine_pt, bold=True))
         runs.extend(item.runs)
-    return (line_of(runs, body, break_bold=True), line_of(lyric_runs, body))
+    return (line_of(runs, body, break_bold=True), line_of(lyric_runs, body)), wide
+
+
+def _run_under(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+) -> tuple[Line, ...] | None:
+    """Return the line with its trailing run moved under it, or None when that does not fit.
+
+    The trailing run is the chords and bars after the last word (spec 2.1). The result is the
+    line without the run, then a chord-only line of the run; the end-of-line cues keep the
+    spaces the full line gave them.
+    """
+    lyric = line.lyric
+    words = lyric.rstrip(" |")
+    run: list[tuple[int, int, str]] = [
+        (mark.index, 0, "|" if mark.annotation else mark.text)
+        for mark in line.chords
+        if mark.index >= len(words) and (not mark.annotation or mark.text == "|")
+    ]
+    run.extend((index, 1, "|") for index in range(len(words), len(lyric)) if lyric[index] == "|")
+    if not run:
+        return None
+    run.sort(key=lambda found: found[:2])
+    without = replace(
+        line,
+        lyric=words + lyric[len(words) :].replace("|", " "),
+        chords=tuple(mark for mark in line.chords if mark.index < len(words)),
+    )
+    scratch: list[str] = []
+    printed, width = _laid_out(
+        without, spelling, sheet, where, scratch, report_width=False, cues=_end_cues(line)
+    )
+    if width > sheet.column_width:
+        return None
+    under = chords_only_line(
+        chordpro.Line(kind=chordpro.LineKind.CHORDS_ONLY, tokens=tuple(f[2] for f in run)),
+        spelling,
+        sheet,
+        where,
+        notes,
+    )
+    notes.extend(scratch)
+    notes.append(f"{where}: chords after the last word moved under the line")
+    return (*printed, under)
+
+
+@dataclass(frozen=True)
+class _Cut:
+    """One way to cut a line: its rank, the lines of both halves and their notes."""
+
+    rank: tuple[bool, int]
+    lines: tuple[Line, ...]
+    notes: tuple[str, ...]
+
+
+def _cut(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+) -> tuple[Line, ...] | None:
+    """Return the line cut in two at the best gap between words, or None when none fits (2.2)."""
+    lyric = line.lyric
+    words = lyric.rstrip(" |")
+    _, whole = _laid_out(line, spelling, sheet, where, [], report_width=False, has_room=True)
+    best: _Cut | None = None
+    for gap in re.finditer(r" +", words):
+        start, end = gap.span()
+        if start == 0:
+            continue
+        rest = lyric[end:]
+        at = capital_at(rest)
+        if at is not None:
+            rest = rest[:at] + rest[at].upper() + rest[at + 1 :]
+        first = replace(
+            line,
+            lyric=words[:start],
+            chords=tuple(mark for mark in line.chords if mark.index < start),
+        )
+        second = replace(
+            line,
+            lyric=rest,
+            chords=tuple(
+                replace(mark, index=max(mark.index - end, 0))
+                for mark in line.chords
+                if mark.index >= start
+            ),
+            lead_in=None,
+        )
+        notes_first: list[str] = []
+        notes_second: list[str] = []
+        lines_first, left = _laid_out(
+            first, spelling, sheet, f"{where} (first half)", notes_first, report_width=False
+        )
+        lines_second, right = _laid_out(
+            second, spelling, sheet, f"{where} (second half)", notes_second, report_width=False
+        )
+        if max(left, right) > sheet.column_width:
+            continue
+        rank = cut_rank(left, right, whole, ends_punctuated(words[:start]))
+        if best is None or rank < best.rank:
+            best = _Cut(rank, (*lines_first, *lines_second), (*notes_first, *notes_second))
+    if best is None:
+        return None
+    notes.extend(best.notes)
+    notes.append(f"{where}: cut in two for the column")
+    return best.lines
 
 
 def _lyric_runs(text: str, cues: list[tuple[int, str]], sheet: SheetProfile) -> list[Run]:

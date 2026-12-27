@@ -1,0 +1,514 @@
+"""Tests for the changes a pass can make to a block of a combined file."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from songsheets.compose.model import BlockKind, OutlineBlock
+from songsheets.compose.text import run_width
+from songsheets.docx_io import Line, Paragraph, Run
+from songsheets.fit.steps import (
+    BOOKS,
+    abbreviated,
+    blank_before,
+    close_heading,
+    divided,
+    division_points,
+    right_column,
+    run_together,
+    with_break,
+    without_break,
+    without_edge_blanks,
+)
+from tests.fit_helpers import date_block, lyrics_song_block, section_block, song_block
+
+
+def texts(block: OutlineBlock) -> list[list[str]]:
+    """Return the text of every line of every paragraph of ``block``."""
+    return [["".join(run.text for run in line.runs) for line in p.lines] for p in block.paragraphs]
+
+
+def heading_block(reference: str) -> OutlineBlock:
+    """Return a section whose heading is a bold label, ``reference`` and a smaller translation."""
+    line = Line(
+        (Run("Reading:", 12.0, bold=True), Run(f" {reference} ", 12.0), Run("ESV", 10.0)), 12.0
+    )
+    return OutlineBlock(BlockKind.SECTION, "Reading", (Paragraph((line,), spacing_after=160),))
+
+
+def width_of(block: OutlineBlock) -> int:
+    """Return the width of the first line of ``block``, in millipoints."""
+    return sum(run_width(run) for run in block.paragraphs[0].lines[0].runs)
+
+
+class TestDivisionPoints:
+    """Tests of :func:`songsheets.fit.steps.division_points`."""
+
+    def test_a_chart_gives_its_labels(self) -> None:
+        """When a chart has three sections, division_points should give the three labels.
+
+        Function under test: :func:`songsheets.fit.steps.division_points`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1), ("Chorus", 1), ("Verse 2", 1)])
+
+        # Act
+        points = division_points(block, stanzas=False)
+
+        # Assert
+        assert points == ((0, 3), (0, 7), (0, 11))
+
+    def test_a_label_in_the_first_line_is_not_a_point(self) -> None:
+        """When a block starts with a label, division_points should not give that line.
+
+        Function under test: :func:`songsheets.fit.steps.division_points`
+        """
+        # Arrange
+        label = Line((Run("Verse 1", 12.0, bold=True),), 12.0)
+        block = OutlineBlock(BlockKind.SONG, "Lorem", (Paragraph((label, label)),))
+
+        # Act
+        points = division_points(block, stanzas=False)
+
+        # Assert
+        assert points == ((0, 1),)
+
+    def test_a_lyrics_song_gives_its_stanzas_but_not_its_ccli_line(self) -> None:
+        """When a lyrics song has three stanzas, division_points should give their starts only.
+
+        Function under test: :func:`songsheets.fit.steps.division_points`
+        """
+        # Arrange
+        block = lyrics_song_block("Lorem", [2, 2, 2])
+
+        # Act
+        points = division_points(block, stanzas=True)
+
+        # Assert
+        assert points == ((0, 3), (0, 6), (0, 9))
+
+    def test_a_section_gives_none(self) -> None:
+        """When a block is a section, division_points should give no point.
+
+        Function under test: :func:`songsheets.fit.steps.division_points`
+        """
+        # Arrange
+        block = section_block("Prayer", text=("lorem", "ipsum"))
+
+        # Act
+        found = (division_points(block, stanzas=False), division_points(block, stanzas=True))
+
+        # Assert
+        assert found == ((), ())
+
+    def test_points_name_the_paragraph_of_a_divided_block(self) -> None:
+        """When a song is divided in two, division_points should name the right paragraph.
+
+        Function under test: :func:`songsheets.fit.steps.division_points`
+        """
+        # Arrange
+        block = divided(song_block("Lorem", [("Verse 1", 1), ("Chorus", 1)]), (0, 7))
+
+        # Act
+        points = division_points(block, stanzas=False)
+
+        # Assert
+        assert points == ((0, 3), (1, 0))
+
+
+class TestCloseHeading:
+    """Tests of :func:`songsheets.fit.steps.close_heading`."""
+
+    def test_the_text_starts_on_the_headings_line(self) -> None:
+        """When a section has a heading and two text lines, close_heading should join the first.
+
+        Function under test: :func:`songsheets.fit.steps.close_heading`
+        """
+        # Arrange
+        block = section_block("Prayer", text=("lorem", "ipsum"))
+
+        # Act
+        closed = close_heading(block)
+
+        # Assert
+        assert closed is not None
+        assert texts(closed) == [["Prayer: Lorem 1:1 ESV lorem", "ipsum"]]
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            section_block("Prayer"),
+            song_block("Lorem", [("Verse 1", 1)]),
+            section_block("Prayer", text=("All: lorem",)),
+        ],
+    )
+    def test_there_is_nothing_to_close(self, block: OutlineBlock) -> None:
+        """When a block is a lone heading, a song or opens with All, close_heading gives None.
+
+        Function under test: :func:`songsheets.fit.steps.close_heading`
+        """
+        # Arrange & Act
+        closed = close_heading(block)
+
+        # Assert
+        assert closed is None
+
+
+class TestWithoutEdgeBlanks:
+    """Tests of :func:`songsheets.fit.steps.without_edge_blanks`."""
+
+    def test_both_blank_lines_are_removed(self) -> None:
+        """When a song has both edge blank lines, without_edge_blanks should remove both.
+
+        Function under test: :func:`songsheets.fit.steps.without_edge_blanks`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1)])
+
+        # Act
+        result = without_edge_blanks(block)
+
+        # Assert
+        assert result is not None
+        assert texts(result) == [
+            ["Lorem", "Lorem Ipsum", "Verse 1", "G    C", "lorem ipsum dolor", "CCLI Song # 0"]
+        ]
+
+    def test_a_song_without_ccli_loses_only_its_header_blank(self) -> None:
+        """When a song has no CCLI line, without_edge_blanks should remove only the header one.
+
+        Function under test: :func:`songsheets.fit.steps.without_edge_blanks`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1)], ccli=False)
+
+        # Act
+        result = without_edge_blanks(block)
+
+        # Assert
+        assert result is not None
+        assert len(result.paragraphs[0].lines) == len(block.paragraphs[0].lines) - 1
+
+    def test_a_second_call_changes_nothing(self) -> None:
+        """When a song's edge blank lines are gone, without_edge_blanks should give None.
+
+        Function under test: :func:`songsheets.fit.steps.without_edge_blanks`
+        """
+        # Arrange
+        once = without_edge_blanks(song_block("Lorem", [("Verse 1", 1)]))
+        assert once is not None
+
+        # Act
+        twice = without_edge_blanks(once)
+
+        # Assert
+        assert twice is None
+
+    def test_a_lyrics_song_loses_its_blank_above_the_ccli_line(self) -> None:
+        """When a lyrics song is given, without_edge_blanks should keep its lines in order.
+
+        Function under test: :func:`songsheets.fit.steps.without_edge_blanks`
+        """
+        # Arrange
+        block = lyrics_song_block("Lorem", [1])
+
+        # Act
+        result = without_edge_blanks(block)
+
+        # Assert
+        assert result is not None
+        assert texts(result) == [["Lorem", "Lorem Ipsum", "lorem ipsum dolor", "CCLI Song # 0"]]
+
+
+class TestDivided:
+    """Tests of :func:`songsheets.fit.steps.divided`."""
+
+    def test_the_first_part_ends_with_the_blank_line(self) -> None:
+        """When a song is divided before a label, divided should start a column there.
+
+        Function under test: :func:`songsheets.fit.steps.divided`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1), ("Chorus", 1)])
+
+        # Act
+        result = divided(block, (0, 7))
+
+        # Assert
+        first, second = result.paragraphs
+        assert texts(result)[0][-1] == ""
+        assert texts(result)[1][0] == "Chorus"
+        assert (first.column_break_before, second.column_break_before) == (True, True)
+        assert (second.spacing_after, second.line_spacing) == (160, 240)
+
+    def test_line_zero_of_a_second_paragraph_only_sets_the_break(self) -> None:
+        """When the spot is line 0 of a paragraph, divided should set its column break.
+
+        Function under test: :func:`songsheets.fit.steps.divided`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1), ("Chorus", 1)])
+        two = divided(block, (0, 7))
+        loose = replace(
+            two,
+            paragraphs=(two.paragraphs[0], replace(two.paragraphs[1], column_break_before=False)),
+        )
+
+        # Act
+        result = divided(loose, (1, 0))
+
+        # Assert
+        assert len(result.paragraphs) == 2
+        assert result.paragraphs[1].column_break_before
+
+
+class TestBreaks:
+    """Tests of :func:`songsheets.fit.steps.with_break` and :func:`without_break`."""
+
+    def test_a_break_can_be_added_and_removed(self) -> None:
+        """When a break is added and then removed, with_break and without_break should undo it.
+
+        Function under test: :func:`songsheets.fit.steps.without_break`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1)], column_break=False)
+
+        # Act
+        added = with_break(block)
+        removed = without_break(added)
+
+        # Assert
+        assert added.paragraphs[0].column_break_before
+        assert removed == block
+        assert without_break(block) is None
+
+
+class TestRunTogether:
+    """Tests of :func:`songsheets.fit.steps.run_together`."""
+
+    def test_plain_lines_become_one(self) -> None:
+        """When a reading has three plain lines, run_together should join them with spaces.
+
+        Function under test: :func:`songsheets.fit.steps.run_together`
+        """
+        # Arrange
+        block = section_block("Reading", text=("lorem", "ipsum", "dolor"))
+
+        # Act
+        result = run_together(block)
+
+        # Assert
+        assert result is not None
+        assert texts(result) == [["Reading: Lorem 1:1 ESV", "lorem ipsum dolor"]]
+
+    def test_an_all_line_starts_a_line(self) -> None:
+        """When a reading has an All line, run_together should keep it on a line of its own.
+
+        Function under test: :func:`songsheets.fit.steps.run_together`
+        """
+        # Arrange
+        block = section_block("Reading", text=("plain", "All: lorem", "one", "two"))
+
+        # Act
+        result = run_together(block)
+
+        # Assert
+        assert result is not None
+        assert texts(result)[0][1:] == ["plain", "All: lorem", "one two"]
+
+    def test_superscripts_survive(self) -> None:
+        """When a line has a superscript verse number, run_together should keep that run.
+
+        Function under test: :func:`songsheets.fit.steps.run_together`
+        """
+        # Arrange
+        block = section_block("Reading", text=("lorem", "ipsum"))
+        lines = list(block.paragraphs[0].lines)
+        lines[2] = Line((Run("2", 12.0, superscript=True), Run("ipsum", 12.0)), 12.0)
+        block = replace(block, paragraphs=(replace(block.paragraphs[0], lines=tuple(lines)),))
+
+        # Act
+        result = run_together(block)
+
+        # Assert
+        assert result is not None
+        assert any(run.superscript for run in result.paragraphs[0].lines[1].runs)
+
+    @pytest.mark.parametrize(
+        "block",
+        [section_block("Reading", text=("lorem",)), section_block("Reading")],
+    )
+    def test_nothing_to_join(self, block: OutlineBlock) -> None:
+        """When a reading has at most one text line, run_together should give None.
+
+        Function under test: :func:`songsheets.fit.steps.run_together`
+        """
+        # Arrange & Act
+        result = run_together(block)
+
+        # Assert
+        assert result is None
+
+
+class TestAbbreviated:
+    """Tests of :func:`songsheets.fit.steps.abbreviated`."""
+
+    def test_a_book_is_abbreviated_until_the_heading_fits(self) -> None:
+        """When a heading is too wide, abbreviated should shorten books until it fits.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange
+        wide = heading_block("Luke 2:20; 2 Corinthians 5:19")
+        fits = heading_block("Luke 2:20; 2 Cor. 5:19")
+
+        # Act
+        result = abbreviated(wide, width_of(fits))
+
+        # Assert
+        assert result == fits
+
+    def test_a_heading_that_fits_is_left(self) -> None:
+        """When a heading fits the column, abbreviated should give None.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange
+        block = heading_block("Genesis 1:1")
+
+        # Act
+        result = abbreviated(block, width_of(block))
+
+        # Assert
+        assert result is None
+
+    def test_a_book_outside_the_table_is_left(self) -> None:
+        """When a wide heading names no book of the table, abbreviated should give None.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange
+        block = heading_block("Luke 2:20")
+
+        # Act
+        result = abbreviated(block, 1)
+
+        # Assert
+        assert result is None
+
+    def test_a_numbered_book_is_not_read_as_its_plain_name(self) -> None:
+        """When a reference names 1 Corinthians, abbreviated should write 1 Cor.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange
+        block = heading_block("1 Corinthians 1:1")
+
+        # Act
+        result = abbreviated(block, 1)
+
+        # Assert
+        assert result == heading_block("1 Cor. 1:1")
+
+    def test_the_label_is_never_changed(self) -> None:
+        """When the label holds a book's name, abbreviated should leave the label alone.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange
+        line = Line(
+            (Run("Romans:", 12.0, bold=True), Run(" Romans 1:1 ", 12.0), Run("ESV", 10.0)), 12.0
+        )
+        block = OutlineBlock(BlockKind.SECTION, "Romans", (Paragraph((line,)),))
+
+        # Act
+        result = abbreviated(block, 1)
+
+        # Assert
+        assert result is not None
+        assert texts(result) == [["Romans: Rom. 1:1 ESV"]]
+
+    def test_the_table_holds_the_spec_rows(self) -> None:
+        """When the table is read, BOOKS should hold its named special rows.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange & Act
+        found = (BOOKS["Psalm"], BOOKS["Psalms"], BOOKS["Song of Solomon"], BOOKS["James"])
+
+        # Assert
+        assert found == ("Ps.", "Ps.", "Song of Sol.", "Jas.")
+
+    def test_an_unmeasurable_character_gives_none(self) -> None:
+        """When a heading holds a character no font has, abbreviated should give None.
+
+        Function under test: :func:`songsheets.fit.steps.abbreviated`
+        """
+        # Arrange
+        block = heading_block("Genesis \U0001f600 1:1")
+
+        # Act
+        result = abbreviated(block, 1)
+
+        # Assert
+        assert result is None
+
+
+class TestBlankBefore:
+    """Tests of :func:`songsheets.fit.steps.blank_before`."""
+
+    def test_a_blank_paragraph_comes_first(self) -> None:
+        """When a size is given, blank_before should put a one-blank-line paragraph first.
+
+        Function under test: :func:`songsheets.fit.steps.blank_before`
+        """
+        # Arrange
+        block = date_block()
+
+        # Act
+        result = blank_before(block, 7.0)
+
+        # Assert
+        assert result.paragraphs[0] == Paragraph(
+            (Line((), 7.0),), spacing_after=0, line_spacing=240
+        )
+        assert result.paragraphs[1:] == block.paragraphs
+
+
+class TestRightColumn:
+    """Tests of :func:`songsheets.fit.steps.right_column`."""
+
+    def test_a_spacer_with_a_break_comes_before_the_second_part(self) -> None:
+        """When a song is divided for the right column, right_column should put a spacer first.
+
+        Function under test: :func:`songsheets.fit.steps.right_column`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1), ("Chorus", 1)])
+
+        # Act
+        result = right_column(block, (0, 7), 7.0)
+
+        # Assert
+        first, spacer, second = result.paragraphs
+        assert spacer == Paragraph((Line((), 7.0),), column_break_before=True)
+        assert second.column_break_before
+        assert texts(result)[2][0] == "Chorus"
+        assert len(first.lines) == 7
+
+    def test_at_line_zero_two_paragraphs_come_out(self) -> None:
+        """When the spot is line 0 of the only paragraph, right_column should give two.
+
+        Function under test: :func:`songsheets.fit.steps.right_column`
+        """
+        # Arrange
+        block = song_block("Lorem", [("Verse 1", 1)], column_break=False)
+
+        # Act
+        result = right_column(block, (0, 0), 7.0)
+
+        # Assert
+        assert [p.column_break_before for p in result.paragraphs] == [True, True]
+        assert len(result.paragraphs) == 2

@@ -284,6 +284,7 @@ class TestChartFormatSequence:
         assert ran.files["old, hand edited"] != ran.files["old at the start"]
         assert step.code == 0
         assert BACKUP.search(step.out) is not None
+        assert f"{OLD}: replaced" in step.out
         assert ran.files["backup"] == ran.files["old, hand edited"]
         assert ran.files["old after overwrite"] == ran.files["trial"]
         assert ran.files["new after overwrite"] == ran.files["new"]

@@ -54,8 +54,8 @@ Design approved, building in progress.
 
 The command still planned is `sheets catalog`; the built
 ones are in the table below. Three Claude skills tell Claude which command to run and what
-to check afterward: `song-chart` is written (see "The `song-chart` skill" below), and
-`service-files` and `chart-format` are planned.
+to check afterward: `song-chart` and `chart-format` are written (see "The `song-chart`
+skill" and "The `chart-format` skill" below), and `service-files` is planned.
 
 ## Commands built so far
 
@@ -97,6 +97,38 @@ The skill is not in this repository. It lives in the user's Claude configuration
 when it names a `sheets` command or option that does not exist, so the two cannot drift
 apart unnoticed. The design is
 [`2026-12-24-song-chart-skill-design.md`](docs/superpowers/specs/Done/2026-12-24-song-chart-skill-design.md).
+
+## The `chart-format` skill
+
+`chart-format` is the skill for an existing sheet that does not follow the house format:
+"make this chart follow the format", "does this chart follow the rules". A request for a
+sheet (a new key, a new song, a chart without a section) goes to `song-chart`. It tells
+Claude to:
+
+1. run `sheets check` on the old sheet and list the rules it breaks (a request that only
+   asks whether the sheet follows the format ends here);
+2. import a song source if the folder has none;
+3. build the same sheet again, in the same key, into a scratch folder outside the Songs
+   folder, check it, look at a picture of the page, and compare it with the old sheet;
+4. write the new sheet beside the old one (`sheets build --as`) when the comparison shows
+   the same song with only chords moved, and ask first when it shows anything else;
+5. report each rule break fixed and each one left, each chord that moved, and what was left
+   out for want of details.
+
+The old sheet is never repaired and never copied over. It is replaced only when the user
+names it and says to replace it, only by `sheets build --overwrite` (which backs it up
+first), and only after the skill has checked, directly before, that the old file and the
+build are byte for byte the ones the user was shown. One thing it cannot do, because no
+command does: replace an old sheet whose name is not the name `sheets build` gives.
+
+The skill lives in `~/.claude/skills/chart-format/SKILL.md`. Two tests go with it.
+`tests/integration/test_chart_format_skill.py` (a `local` test) reads it and fails when it
+names a `sheets` command or option that does not exist, or writes a sheet any other way
+than by a trial build, `--as` or `--overwrite`.
+`tests/integration/test_chart_format_sequence.py` (run in CI) runs the skill's commands in
+order on Lorem Ipsum charts, so a change to a command that would make the skill unsafe is
+caught here. The design is
+[`2026-12-26-chart-format-skill-design.md`](docs/superpowers/specs/2026-12-26-chart-format-skill-design.md).
 
 ## Hymnal numbers
 

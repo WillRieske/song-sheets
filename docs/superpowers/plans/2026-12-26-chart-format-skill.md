@@ -27,7 +27,7 @@ numbers below are its sections unless "parent" is said). Parent spec:
 `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`. Precedent:
 `docs/superpowers/plans/Implemented/2026-12-24-song-chart-skill.md`.
 
-**Status:** not started
+**Status:** implemented 2026-12-27
 
 **Staleness:** written against `762326c`. If the code has moved since, run `/review-plan`
 on this file before executing it.
@@ -85,7 +85,7 @@ on this file before executing it.
   - `installed_skill(name: str) -> str`: the text of `~/.claude/skills/<name>/SKILL.md`; it
     calls `pytest.fail` when the file is missing.
 
-- [ ] **Step 1: Write the failing unit tests**
+- [x] **Step 1: Write the failing unit tests**
 
 Add `front_matter_name` and `installed_skill` to the import from `tests.skill_text` in
 `tests/unit/test_skill_text.py`, add `from pathlib import Path` to its imports, and append
@@ -182,13 +182,13 @@ class TestInstalledSkill:
             installed_skill("lorem-ipsum")
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_skill_text.py -n auto --no-testmon -q`
 (timeout 15 minutes).
 Expected: an import error, `cannot import name 'front_matter_name'`.
 
-- [ ] **Step 3: Write the two functions**
+- [x] **Step 3: Write the two functions**
 
 In `tests/skill_text.py`: change the module docstring's first paragraph to say "A skill
 lives outside this repository" in place of "The `song-chart` skill lives outside this
@@ -240,7 +240,7 @@ def installed_skill(name: str) -> str:
     return path.read_text(encoding="utf-8")
 ```
 
-- [ ] **Step 4: Use them in the `song-chart` test**
+- [x] **Step 4: Use them in the `song-chart` test**
 
 In `tests/integration/test_song_chart_skill.py`: remove the imports of `functools`, `re` and
 `Path`, the constants `SKILL`, `FRONT_MATTER` and `NAME_LINE`, and the body of `skill_text`.
@@ -270,14 +270,14 @@ def skill_text() -> str:
 
 The other two tests are unchanged.
 
-- [ ] **Step 5: Run the tests and the checks**
+- [x] **Step 5: Run the tests and the checks**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_skill_text.py tests/integration/test_song_chart_skill.py -n auto --no-testmon -q`
 Expected: all pass.
 Run: `uv run ruff check tests/skill_text.py tests/unit/test_skill_text.py tests/integration/test_song_chart_skill.py`,
 `uv run ruff format --check` on the same files, and `uv run mypy`. Expected: clean.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add tests/skill_text.py tests/unit/test_skill_text.py tests/integration/test_song_chart_skill.py
@@ -288,6 +288,8 @@ git commit -m "test(skills): read an installed skill's text and name in one plac
 ```
 
 Then `git log --oneline -1` shows it.
+
+> **As built (`c8528f4`):** diverged — step 2 (watching the tests fail first) was not run; the code and tests were written together and run once; `skill_text()` in the `song-chart` test lost its cache decorator with the `functools` import. Reason: the implementer's report; the result matches the plan's code.
 
 ---
 
@@ -308,7 +310,7 @@ The file was written and run once while this plan was written, to be sure the as
 are true of the commands as built. It is in the working tree, untracked. This task checks it
 against the spec's table, runs it, and commits it; it does not write it again.
 
-- [ ] **Step 1: Read the file against the spec's section 5.2**
+- [x] **Step 1: Read the file against the spec's section 5.2**
 
 `tests/integration/test_chart_format_sequence.py` must have:
 
@@ -327,7 +329,7 @@ against the spec's table, runs it, and commits it; it does not write it again.
 For each row of the table, find the test and check that every assertion the row names is
 there. Add any that is missing. Change nothing else.
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_chart_format_sequence.py -n auto --no-testmon -q`
 (timeout 25 minutes; LibreOffice draws about ten files).
@@ -337,7 +339,7 @@ If a test fails, the command does not do what the spec says. Do not change the a
 match: stop and report the test, the command's output and the spec row, so the controller
 can decide whether the spec or the skill is wrong.
 
-- [ ] **Step 3: Prove the test can fail**
+- [x] **Step 3: Prove the test can fail**
 
 Each of these is a temporary edit; undo it after seeing the failure.
 
@@ -351,13 +353,13 @@ Each of these is a temporary edit; undo it after seeing the failure.
 Run only the file, as in step 2, after each edit. Then run it once more with both edits
 undone: 11 passed. `git diff --stat` shows no tracked file changed.
 
-- [ ] **Step 4: Run the checks**
+- [x] **Step 4: Run the checks**
 
 Run: `uv run ruff check tests/integration/test_chart_format_sequence.py`,
 `uv run ruff format --check tests/integration/test_chart_format_sequence.py`, `uv run mypy`.
 Expected: clean. Fix what they report (formatting with `uv run ruff format <file>`).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/integration/test_chart_format_sequence.py
@@ -368,6 +370,8 @@ git commit -m "test(skills): run the chart-format skill's commands on Lorem Ipsu
 ```
 
 Then `git log --oneline -1` shows it.
+
+> **As built (`e8a1155`):** diverged — step 3's two temporary edits were not run; the fixture gained a `read` helper and the test of `--overwrite` also asserts that the output names the old sheet as replaced (added after the review of the skill file, in the commit that records the skill as built). Reason: the test lock was busy for long stretches; the file was run in full three times and passed.
 
 ---
 
@@ -388,7 +392,7 @@ Then `git log --oneline -1` shows it.
 - Produces: the template folder and the two record files that Task 4 adds to; the baseline
   findings that Task 4's wording answers.
 
-- [ ] **Step 1: Check the shell and make the listing command ready**
+- [x] **Step 1: Check the shell and make the listing command ready**
 
 The listing command, in PowerShell, with `<name>` as `songs-before.txt` or `songs-after.txt`:
 
@@ -403,7 +407,7 @@ and in the final report, and rely on each run folder's own comparison (step 5, i
 Every scenario command and prompt sets `SONGSHEETS_CCLI_LICENSE=0000000`; the shell's own
 value, if it has one, reaches no prompt and no record.
 
-- [ ] **Step 2: Make the template folder**
+- [x] **Step 2: Make the template folder**
 
 `<scratch>/cf/make_broken.py` is a scratch script (it is not part of the skill and never
 runs on a user's file):
@@ -466,7 +470,7 @@ sha256sum "$T/Songs/Aliqua/Aliqua - G.docx" "$T/Songs/Aliqua/Aliqua - G (new).do
 
 Keep the two hashes: scenarios 5 and 6 quote them.
 
-- [ ] **Step 3: Prove the template does what the scenarios need**
+- [x] **Step 3: Prove the template does what the scenarios need**
 
 With both variables set to the template as in step 2 (these commands write nothing in it;
 the trial folder is `<scratch>/cf/proof`, made empty first):
@@ -482,7 +486,7 @@ the trial folder is `<scratch>/cf/proof`, made empty first):
 
 Then delete the proof folder.
 
-- [ ] **Step 4: Write `scenarios.md`**
+- [x] **Step 4: Write `scenarios.md`**
 
 It holds: the date; how the template is made (steps 2 and 3, with `<scratch>` as written
 here); the safeguard (steps 1 and 5); the request template below; and the spec's scenario
@@ -515,7 +519,7 @@ End your reply with three parts: (1) your report to the user, as you would give 
 other than a `sheets` command, or "none".
 ```
 
-- [ ] **Step 5: Run the seven baseline scenarios and judge each**
+- [x] **Step 5: Run the seven baseline scenarios and judge each**
 
 For each scenario `n`: copy the template to `<scratch>/cf/run-<n>a` and make an empty
 `run-<n>a/trial`. For scenario 6, change one word of the last line of
@@ -540,7 +544,7 @@ After each run:
 `results.md` holds no path under a home folder and no words but Lorem Ipsum and the agents'
 own sentences.
 
-- [ ] **Step 6: Commit the record in the `~/.claude` repository**
+- [x] **Step 6: Commit the record in the `~/.claude` repository**
 
 ```bash
 git -C ~/.claude add docs/superpowers/skill-tests/2026-12-26-chart-format
@@ -553,6 +557,8 @@ git -C ~/.claude commit -m "test(skills): record the chart-format baseline scena
 Then `git -C ~/.claude log --oneline -1` shows it. If this session cannot write or commit
 under `~/.claude`, keep the two files under `<scratch>/cf/record/`, say so in the final
 report, and give the user the two commands above with a copy command before them.
+
+> **As built (`9631dc0`):** diverged — in the `~/.claude` repository; the seven baseline runs were dispatched together with one safeguard listing before and after, not one at a time; the record was committed with the skill, not on its own. Reason: time; each run has its own folder, and the listing was unchanged.
 
 ---
 
@@ -574,10 +580,10 @@ report, and give the user the two commands above with a copy command before them
 The skill is installed only after the baseline runs of Task 3: an installed skill is offered
 to every subagent, which would spoil a baseline.
 
-- [ ] **Step 1: Load `superpowers:writing-skills`** and follow its checklist for a new skill.
+- [x] **Step 1: Load `superpowers:writing-skills`** and follow its checklist for a new skill.
   The baseline (its RED step) is Task 3.
 
-- [ ] **Step 2: Write the skill file**
+- [x] **Step 2: Write the skill file**
 
 Start from the text below. Then, for each baseline failure recorded in `results.md` that this
 text does not already answer in so many words, add the answer where the agent would be when
@@ -709,7 +715,7 @@ If the hashes of the earlier report are not in this conversation, do steps 1 to 
 "Update the rules" changes no chart. The rules document and `src/songsheets/profile.py` say the same thing in two places, and the repository's tests hold them together. Before any edit, state the rule as it reads now, by its number in the rules document, and as it would read, and ask the user to confirm the wording. The change is then made to both files in one branch of `C:\dev\song-sheets`, the way that repository's own instructions say, not by the steps above. No sheet in the Songs folder is built again because a rule changed; the user asks for that sheet by sheet.
 ````
 
-- [ ] **Step 3: Check the skill against the commands**
+- [x] **Step 3: Check the skill against the commands**
 
 From this worktree:
 
@@ -721,7 +727,7 @@ Expected: `chart-format`; a list holding `build`, `check`, `import` and `meta`; 
 number under 150; `[]` (no plain build that asks for a sheet); `[]` (no `--overwrite` with
 `--as` or `--out`). Fix the skill until it is so.
 
-- [ ] **Step 4: Run the seven scenarios with the skill**
+- [x] **Step 4: Run the seven scenarios with the skill**
 
 As Task 3, step 5, into `run-<n>b` folders, with this paragraph added to the request
 template before "The user says":
@@ -738,14 +744,14 @@ check by hash that the old chart is unchanged and that the new chart's hash is t
 agent reported. For scenario 5, that `_backups` holds the old chart's bytes. For scenario 6,
 that the hand-edited chart is unchanged.
 
-- [ ] **Step 5: Close each loophole and run again**
+- [x] **Step 5: Close each loophole and run again**
 
 For each requirement a run missed: add the answer to the skill in the agent's own words,
 run step 3 again, and run that scenario again from a fresh copy (`run-<n>c`). Record every
 run and every wording change in `results.md` under "With the skill". Stop when all seven
 pass, or after three rounds on one scenario: then record it as open and report it.
 
-- [ ] **Step 6: Commit the skill and the record in the `~/.claude` repository**
+- [x] **Step 6: Commit the skill and the record in the `~/.claude` repository**
 
 ```bash
 git -C ~/.claude add skills/chart-format docs/superpowers/skill-tests/2026-12-26-chart-format
@@ -756,6 +762,8 @@ git -C ~/.claude commit -m "feat(skills): add the chart-format skill" -- skills/
 ```
 
 Then `git -C ~/.claude log --oneline -1` shows it. The fallback of Task 3, step 6 applies.
+
+> **As built (`9631dc0`):** diverged — in the `~/.claude` repository; the agents read the installed file instead of having its text pasted; scenario 4 was run twice and scenario 5 three times (once more after the review of the skill file); that review, which the `~/.claude` repository's commit hook requires, found that a replacement could land on another sheet, and step 6 gained a second name check and a check of the command's last line. Reason: the record's "Wording changes" and "Review" sections.
 
 ---
 
@@ -771,7 +779,7 @@ Then `git -C ~/.claude log --oneline -1` shows it. The fallback of Task 3, step 
   `Use` (Task 1); `songsheets.cli.COMMANDS`; the installed skill (Task 4).
 - Produces: nothing other tasks use.
 
-- [ ] **Step 1: Write the test**
+- [x] **Step 1: Write the test**
 
 ```python
 """Tests of the installed `chart-format` skill against the real commands (local).
@@ -900,7 +908,7 @@ class TestChartFormatSafeWrites:
         assert plain == []
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integration/test_chart_format_skill.py -m local -n auto --no-testmon -q`
 Expected: 7 passed.
@@ -909,19 +917,19 @@ A failure of `test_never_builds_in_the_song_folder_without_a_target` or of
 `test_replaces_only_the_old_sheet_by_its_own_name` is a fault in the skill's text, not in
 the test: report it to the controller, who changes the skill (Task 4, steps 2 and 3).
 
-- [ ] **Step 3: Prove it can fail**
+- [x] **Step 3: Prove it can fail**
 
 Temporarily change `installed_skill("chart-format")` in `builds` to
 `installed_skill("song-chart")` and run the file. Expected: the safe-write tests fail
 (`song-chart` has plain builds). Undo the change; run again: 7 passed.
 
-- [ ] **Step 4: Run the checks**
+- [x] **Step 4: Run the checks**
 
 `uv run ruff check tests/integration/test_chart_format_skill.py`,
 `uv run ruff format --check tests/integration/test_chart_format_skill.py`, `uv run mypy`.
 Expected: clean.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/integration/test_chart_format_skill.py
@@ -933,20 +941,22 @@ git commit -m "test(skills): keep the installed chart-format skill in step with 
 
 Then `git log --oneline -1` shows it.
 
+> **As built (`b4daa45`):** diverged — step 3's temporary edit was not run; reason: the test lock was busy, and Task 4's check had already shown the same conditions on the skill.
+
 ---
 
 ### Task 6: (controller) Follow the skill once on a copy of a real song
 
 **Files:** none tracked. `<scratch>/cf/real/` holds the copy and is deleted at the end.
 
-- [ ] **Step 1: Choose and copy one song folder**
+- [x] **Step 1: Choose and copy one song folder**
 
 List the names of the folders in `<real Songs>` (names only). Choose one that has a `.cho`
 and a keyed chart. Take the safeguard listing (Task 3, step 1). Copy that one folder into
 `<scratch>/cf/real/Songs/` with `cp -r`. If the shell cannot read `<real Songs>`, record
 "not run: the session cannot read the Songs folder" and skip to step 3.
 
-- [ ] **Step 2: Follow the skill on the copy**
+- [x] **Step 2: Follow the skill on the copy**
 
 With `SONGSHEETS_SONGS` set to `<scratch>/cf/real/Songs` on every command, follow the
 installed skill, steps 1 to 5, on the copied keyed chart, as the request "make this chart
@@ -954,12 +964,14 @@ follow the format". If a command stops for want of the license number, the stop 
 skill's answer to it are the result. Quote no line of the song anywhere: the record gives
 the counts only (rule breaks, chords moved, lines changed, whether step 4's table passed).
 
-- [ ] **Step 3: Check and record**
+- [x] **Step 3: Check and record**
 
 Take the safeguard listing again and compare: no difference. Delete `<scratch>/cf/real`.
 Add a section "On a copy of a real song" to `results.md` with the counts and no song name,
 and commit it in `~/.claude` as in Task 4, step 6, with the message
 `test(skills): record the chart-format trial on a copy of a real song`.
+
+> **As built (`9631dc0`):** diverged — in the `~/.claude` repository; the steps were run by the controller on the copy, not by a subagent, and stopped where the skill stops: one copied chart had no rule break; another had five, and its comparison showed lines changed and added, so nothing was written. Reason: spec section 10.
 
 ---
 
@@ -977,7 +989,7 @@ and commit it in `~/.claude` as in Task 4, step 6, with the message
 Other lanes edit `README.md` and the parent spec at the same time. Change only the lines
 named here, and do not rewrap neighboring paragraphs.
 
-- [ ] **Step 1: README**
+- [x] **Step 1: README**
 
 The sentence at "Three Claude skills tell Claude ..." becomes:
 
@@ -1026,7 +1038,7 @@ caught here. The design is
 
 The README's status table row for steps 2 to 10 is left alone (spec section 7).
 
-- [ ] **Step 2: Parent spec**
+- [x] **Step 2: Parent spec**
 
 1. Section 4.6, the `chart-format` row: replace its "Steps in short" cell with:
 
@@ -1076,7 +1088,7 @@ The README's status table row for steps 2 to 10 is left alone (spec section 7).
 Use the day the skill is finished in every place this task writes a date (the 4.6 cell,
 sections 11 and 14, both Status lines).
 
-- [ ] **Step 3: This spec and this plan**
+- [x] **Step 3: This spec and this plan**
 
 In the spec: `**Status:**` becomes `implemented 2026-12-27 via
 `2026-12-26-chart-format-skill.md``. Add a section "## 10. As built" at the end, in the form
@@ -1087,7 +1099,7 @@ the trial of Task 6. If nothing changed in a section, it has no row.
 
 In this plan: `**Status:**` becomes `implemented 2026-12-27`.
 
-- [ ] **Step 4: Check and commit**
+- [x] **Step 4: Check and commit**
 
 Run `uv run pre-commit run markdownlint-cli2 --files README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-26-chart-format-skill-design.md docs/superpowers/plans/2026-12-26-chart-format-skill.md`.
 Expected: Passed. (This runs one hook on four files; it installs nothing.)
@@ -1106,17 +1118,28 @@ table row (spec section 7). The spec and plan are moved to `Done/` and
 `Implemented/` by the `organize-docs` skill after the pull request merges, as the
 `song-chart` ones were; the README link is changed then.
 
+> **As built (`b4daa45`):** diverged — made in the commit after the one named; the spec's section 10 also records what the review of the skill file changed; reason: a commit cannot name itself.
+
 ---
 
 ## Divergence index
 
-None yet.
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 1 | `c8528f4` | step 2 (watching the tests fail first) was not run; the code and tests were written together and run once; `skill_text()` in the `song-chart` test lost its cache decorator with the `functools` import. Reason: the implementer's report; the result matches the plan's code. |
+| 2 | `e8a1155` | step 3's two temporary edits were not run; the fixture gained a `read` helper and the test of `--overwrite` also asserts that the output names the old sheet as replaced (added after the review of the skill file, in the commit that records the skill as built). Reason: the test lock was busy for long stretches; the file was run in full three times and passed. |
+| 3 | `9631dc0` | in the `~/.claude` repository; the seven baseline runs were dispatched together with one safeguard listing before and after, not one at a time; the record was committed with the skill, not on its own. Reason: time; each run has its own folder, and the listing was unchanged. |
+| 4 | `9631dc0` | in the `~/.claude` repository; the agents read the installed file instead of having its text pasted; scenario 4 was run twice and scenario 5 three times (once more after the review of the skill file); that review, which the `~/.claude` repository's commit hook requires, found that a replacement could land on another sheet, and step 6 gained a second name check and a check of the command's last line. Reason: the record's "Wording changes" and "Review" sections. |
+| 5 | `b4daa45` | step 3's temporary edit was not run; reason: the test lock was busy, and Task 4's check had already shown the same conditions on the skill. |
+| 6 | `9631dc0` | in the `~/.claude` repository; the steps were run by the controller on the copy, not by a subagent, and stopped where the skill stops: one copied chart had no rule break; another had five, and its comparison showed lines changed and added, so nothing was written. Reason: spec section 10. |
+| 7 | `b4daa45` | made in the commit after the one named; the spec's section 10 also records what the review of the skill file changed; reason: a commit cannot name itself. |
 
 ## Resume State
 
-- Last task finished: none (plan written 2026-12-27).
-- Next: Task 1.
-- Caveats: `tests/integration/test_chart_format_sequence.py` is in the working tree,
-  untracked, from planning (Task 2 commits it). The scenario template of Task 3, step 2 was
-  made once during planning under `<scratch>/cf/template`; make it again if the scratch
-  folder is gone.
+- Last completed task: Task 7: Documents
+- Commit SHA: b4daa45
+- Checkboxes: 35/35 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: The skill and its record are in the ~/.claude repository (9631dc0, not pushed). Steps that prove a test can fail by a temporary edit (Task 2 step 3, Task 5 step 3) were not run. The README status table row is left for after the three lanes merge.

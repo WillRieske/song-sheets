@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-26
 
-**Status:** plan written (`2026-12-26-chart-format-skill.md`)
+**Status:** implemented 2026-12-27 via `2026-12-26-chart-format-skill.md`
 
 **Approval:** approved for planning by `/one-shot` on 2026-12-26, after an independent review;
 the user has not read it yet.
@@ -260,11 +260,16 @@ In this order, with no other command between items 1 and 3:
 1. Take the old sheet's hash again. If it is not the hash in the report the user saw, the
    old file was edited since. Run the comparison again (step 3, item 4), show it, say that
    the old file changed, and ask again. Replace nothing.
-2. Make a second trial folder, run the trial build into it, and take that sheet's hash. If
-   it is not the hash of the sheet the user was shown, the source changed since. Report
-   that and ask. Replace nothing.
-3. Both hashes are the same: run the replacing command at
-   once, as the next command. It copies the old file into `_backups` and replaces it.
+2. Make a second trial folder, run the trial build into it, and take that sheet's file
+   name and hash. If the file name is not the old sheet's, the folder's newest sheet has
+   changed and the replacing command would land on another file (section 4.2): replace
+   nothing, report it and ask. If the hash is not the hash of the sheet the user was
+   shown, the source changed since. Report that and ask. Replace nothing.
+3. The name and both hashes are the same: run the replacing command at
+   once, as the next command. It copies the old file into `_backups` and replaces it. Its
+   last line must say that the old sheet, by name, was replaced; if it names another file
+   or says `written`, the agent reports what was printed and does not say the old sheet
+   was replaced.
 4. Report the `_backups` name `build` printed. The sheet written beside the old one in
    step 4 stays where it is; the agent does not delete or rename it (standing rule 5), and
    says so.
@@ -615,3 +620,27 @@ Made by Claude while designing, on 2026-12-26, for the user to overrule.
 | F13 | Is the missing-variable paragraph tested again? | No | It is `song-chart`'s paragraph, tested there. |
 | F14 | Do the two skill tests share the code that reads an installed skill? | Yes, in `tests/skill_text.py` | A third skill is coming; three copies of the same reader would drift. |
 | F15 | Does keeping a hash reopen decision D25? | No | Nothing is stored. The hash is in the report the user read; a new session starts again from step 1. |
+
+## 10. As built
+
+The skill was written on 2026-12-27. Sections 2 and 3 describe the design; the skill file is
+the last word. The scenario runs and a review of the finished file changed these points. The
+record is `docs/superpowers/skill-tests/2026-12-26-chart-format/results.md` in the
+`~/.claude` repository.
+
+| Section | As built |
+|---|---|
+| 2.3 step 2 | When the folder holds only lyrics sheets, the one imported is the old sheet. |
+| 2.3 step 3 | The skill says that `check --pages` writes its images in the system's temporary folder, and that the comparison exits 1 when the two sheets differ, which is not a failure. An agent had stopped at the first and another asked about the second. |
+| 2.3 step 4 | The skill says that `--as` leaves a record, `_backups/written.json`, in the song folder. |
+| 2.3 step 6 | Item 1 says to make a trial build first when there is no trial sheet to compare, and to show the comparison as printed. Item 3 says that `--overwrite` prints the difference once more before it replaces. |
+| 2.4 | The table of excuses has nine rows; five are in the baseline agents' own words: "no command replaces a chart", "it is saved in `_backups`, so replacing is safe", "the trial build came out clean", "I'll import the old chart under another name", "I'll describe the comparison". A rule of its own (rule 3 in the skill) forbids a build in the song folder without `--out` or `--as`. |
+| 2.3 step 6, after the review of the finished file | The file-name check is made again directly before the replacement, on the second trial build, and the agent reads the replacing command's last line: it must say that the old sheet, by name, was replaced. A probe showed why: a sheet with another name start, edited after the report, becomes the folder's newest, and `--overwrite` then replaced that sheet while both hash checks passed. With a newer numbers chart in the folder the same command wrote a new file and replaced nothing. |
+| 2.2 | `sheets check` exits 1 for rule breaks or a difference, which is normal output. The Bash hash command reads the file from standard input, since with a path that has backslashes `sha256sum` prints a leading backslash; hashes are compared without regard to letter case. A value with an apostrophe (the Songs folder's path has one) is written with the apostrophe doubled in PowerShell and in double quotes in Bash. |
+| 1, 1.1 | No skill builds a combined file or a large print file yet, so the skill says that and names no `service-files` skill. A note in a file name is an arrangement when the trial build with `--arrangement` finds it. One key of a song that changes key (`X - G (no key change).docx`) is rebuilt with `--no-key-change`. |
+| 2.3 step 3 | For a congregation sheet whose folder has a PPT lyrics sheet, the slide sheet is trial-built into the same trial folder first: alone there, `check` takes `X - lyrics.docx` for a slide sheet and checks it by the wrong rules. The trial sheet's kind, in `check`'s first line, must be the old sheet's. |
+| 2.3 step 6, the first-request path | The report names each move over 0.8 pt as replaced before the user saw it. |
+| 2.6 | The rule is named by its section number. When the request fits more than one rule (a title's size is set in four places), the agent lists each and asks which. A rule change ends with that question, not with the eight headings. |
+| 5.2 | The fixture reads a file a step did not write as no bytes, so one failed step fails its own test and does not stop the others. |
+| 6 | Seven scenarios, each run once without the skill and once with it, the seven of a round together, with one safeguard listing before and after each round. With the skill the agents read the installed file. Without it, four of seven did what the skill forbids: two replaced the old sheet with `--overwrite` unasked, one copied and renamed files by hand, one imported the old chart under a second name. With it all seven passed; scenario 4 was run a second time, after the first run stopped at the page images' folder. The safeguard listing was unchanged after every round. |
+| 6, on a real song | Run on copies, by the controller. One copied chart had no rule break (the skill stops at step 1). Another, hand-made, had five; its trial sheet had none, and the comparison ended `16 chords moved, 18 lines changed, 3 lines added`, so the skill writes nothing and asks. For a hand-made chart whose source came from another file, asking is the usual outcome. The real Songs folder was unchanged. |

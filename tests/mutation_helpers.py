@@ -18,18 +18,22 @@ def fake_run_mutants(
     statuses: Mapping[str, str] | None = None,
     *,
     by_module: Mapping[str, str] | None = None,
+    tests_seen: list[list[str]] | None = None,
 ) -> list[list[driver.Mutant]]:
     """Replace `run_mutants` with a stand-in that scores each chosen mutant by rule.
 
     A mutant's status is `statuses[its code after the change]`, else `by_module[its module]`,
     else `zapped`. `unscored` is given as the plugin gives it: an `error` whose output starts
     with `UNSCORED_MARKER`. The stand-in's report goes through `score_report`, as a real
-    run's does. Return the list that collects the `chosen` argument of every call.
+    run's does. Return the list that collects the `chosen` argument of every call. If
+    `tests_seen` is given, the `tests` argument of every call is added to it too.
     """
     runs: list[list[driver.Mutant]] = []
 
     def run(chosen: Sequence[driver.Mutant], tests: Sequence[str], out_dir: Path) -> dict[str, Any]:
         runs.append(list(chosen))
+        if tests_seen is not None:
+            tests_seen.append(list(tests))
         results: list[dict[str, Any]] = []
         for mutant in chosen:
             status = (statuses or {}).get(mutant.after) or (by_module or {}).get(

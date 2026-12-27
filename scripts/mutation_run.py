@@ -287,6 +287,16 @@ def _code(node: ast.AST) -> str:
     return ast.unparse(_WithoutSwitches().visit(copy.deepcopy(node)))
 
 
+def _gremlin_number(gremlin_id: str) -> int:
+    """The mutant's number in its file: the digits after the last `_g` of its gremlin ID."""
+    try:
+        return int(gremlin_id.rsplit("_g", 1)[1])
+    except (IndexError, ValueError) as error:
+        raise MutationRunError(
+            f"cannot read a mutant number from the gremlin ID {gremlin_id!r}"
+        ) from error
+
+
 def list_mutants(module: str) -> list[Mutant]:
     """Every mutant of `module`, made by the function pytest-gremlins' own run uses.
 
@@ -301,7 +311,7 @@ def list_mutants(module: str) -> list[Mutant]:
     return [
         Mutant(
             module=module,
-            number=int(gremlin.gremlin_id.rsplit("_g", 1)[1]),
+            number=_gremlin_number(gremlin.gremlin_id),
             first_line=gremlin.original_node.lineno,
             last_line=gremlin.original_node.end_lineno or gremlin.original_node.lineno,
             before=_code(gremlin.original_node),
@@ -439,23 +449,25 @@ def run_sanity_check() -> None:
         files = {**SANITY_FILES, "pyproject.toml": sanity_pyproject(repo_pyproject)}
         for name, content in files.items():
             (project / name).write_text(content, encoding="utf-8", newline="\n")
-        result = subprocess.run(
-            [
-                *PYTEST_PREFIX[:2],
-                "--project",
-                str(REPO_ROOT),
-                *PYTEST_PREFIX[2:],
-                "--gremlins",
-                f"--gremlin-targets={SANITY_TARGET}",
-                "--gremlin-report=json",
-                "test_target.py",
-                "-q",
-            ],
-            check=False,
-            cwd=project,
-            env=_run_env(),
-            capture_output=True,
-        )
+        command = [
+            *PYTEST_PREFIX[:2],
+            "--project",
+            str(REPO_ROOT),
+            *PYTEST_PREFIX[2:],
+            "--gremlins",
+            f"--gremlin-targets={SANITY_TARGET}",
+            "--gremlin-report=json",
+            "test_target.py",
+            "-q",
+        ]
+        try:
+            result = subprocess.run(
+                command, check=False, cwd=project, env=_run_env(), capture_output=True
+            )
+        except OSError as error:
+            raise MutationRunError(
+                f"sanity check: could not start {command[0]}: {error}"
+            ) from error
         report_path = project / "coverage" / "gremlins" / "gremlins.json"
         try:
             report = read_report(report_path, result.returncode)
@@ -493,23 +505,36 @@ def read_report(path: Path, returncode: int) -> dict[str, Any]:
             "mutation, so every mutant it reaches would count as killed"
         )
     try:
-        report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        report: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:  # JSONDecodeError and UnicodeDecodeError
         raise MutationRunError(f"the report {path} cannot be read as JSON: {error}") from error
+    if not isinstance(report, dict):
+        raise MutationRunError(f"the report {path} is not a JSON object")
     if "results" not in report:
         raise MutationRunError(f"the report {path} has no `results`")
+    results = report["results"]
+    if not isinstance(results, list) or not all(
+        isinstance(result, dict) and "status" in result for result in results
+    ):
+        raise MutationRunError(
+            f"the report {path} has a `results` that is not a list, or a result without `status`"
+        )
     return report
 
 
 def _site(result: dict[str, Any]) -> tuple[str, int]:
     """The source file and the mutant's number in it, which together name one mutant."""
     try:
-        file = Path(result["file_path"]).relative_to(REPO_ROOT).as_posix()
+        file_path, gremlin_id = result["file_path"], result["gremlin_id"]
+    except KeyError as error:
+        raise MutationRunError(f"a report result has no {error}: {result!r}") from error
+    try:
+        file = Path(file_path).relative_to(REPO_ROOT).as_posix()
     except ValueError as error:
         raise MutationRunError(
-            f"the report names {result['file_path']}, which is not under {REPO_ROOT}"
+            f"the report names {file_path}, which is not under {REPO_ROOT}"
         ) from error
-    return file, int(result["gremlin_id"].rsplit("_g", 1)[1])
+    return file, _gremlin_number(gremlin_id)
 
 
 def score_report(report: dict[str, Any], chosen: Sequence[Mutant]) -> dict[str, Any]:
@@ -600,7 +625,12 @@ def write_evidence(target: str, merged: dict[str, Any]) -> Path:
     a re-run either reproduces it or shows what moved. `source` is the mutated line's text:
     it finds the mutant again after an edit above it has shifted `line_number`.
     """
-    source_lines = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8").split("\n")
+    try:
+        text = (REPO_ROOT / module_path(target)).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise MutationRunError(f"cannot read {module_path(target)}: {error}") from error
+    # Git, `ast` and the plugin end a line only at "\n"; `splitlines` also splits at form feed.
+    source_lines = text.split("\n")
     not_zapped = [
         {
             "gremlin_id": _PATH_HASH_RE.sub("", result["gremlin_id"]),
@@ -679,15 +709,18 @@ def changed_lines(diff: str) -> set[int]:
 
 def _git(*args: str) -> str:
     """The output of a git command in the repository, refused if git fails."""
-    result = subprocess.run(
-        ["git", *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        cwd=REPO_ROOT,
-    )
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            cwd=REPO_ROOT,
+        )
+    except OSError as error:
+        raise MutationRunError(f"could not start git: {error}") from error
     if result.returncode != 0:
         raise MutationRunError(f"git {args[0]} failed: {result.stderr.strip()}")
     return result.stdout
@@ -701,7 +734,7 @@ def module_changes(module: str, ref: str) -> set[int]:
     path = module_path(module)
     try:
         text = (REPO_ROOT / path).read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise MutationRunError(f"cannot read {path}: {error}") from error
     # Git and `ast` end a line only at "\n"; `splitlines` also splits at form feed and others.
     source = text.split("\n")
@@ -733,7 +766,7 @@ def clean_records() -> int:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             clean += record["summary"]["unresolved"] == 0
-        except (OSError, json.JSONDecodeError, KeyError) as error:
+        except (OSError, ValueError, KeyError, TypeError) as error:  # ValueError: JSON, UTF-8
             raise MutationRunError(f"cannot read the record {path}: {error!r}") from error
     return clean
 
@@ -752,24 +785,41 @@ def _annotation(survivor: Survivor) -> str:
     return f"::warning file={module_path(mutant.module)},line={survivor.line}::{message}"
 
 
-def report_to_github(headline: str, survivors: Sequence[Survivor]) -> None:
-    """In a GitHub job, print each survivor as a warning and write the job's summary page."""
+def _append_to_summary(text: str) -> None:
+    """Add `text` to the job's summary page; do nothing outside a GitHub job."""
     page = os.environ.get("GITHUB_STEP_SUMMARY")
-    if page is None:
+    if page is not None:
+        with Path(page).open("a", encoding="utf-8", newline="\n") as summary:
+            summary.write(text)
+
+
+def report_to_github(headline: str, survivors: Sequence[Survivor]) -> None:
+    """In a GitHub job, print each survivor as a warning and write the job's summary page.
+
+    A committed record that cannot be read does not stop this: the page lists the survivors
+    and says which record it could not read, in place of the count of clean records.
+    """
+    if os.environ.get("GITHUB_STEP_SUMMARY") is None:
         return
     for survivor in survivors:
         print(_annotation(survivor))
-    clean = clean_records()
     lines = ["## Mutation check", "", headline, ""]
     lines += [
         f"- `{module_path(s.mutant.module)}:{s.line}`: `{s.mutant.before}` -> `{s.mutant.after}`"
         for s in survivors
     ]
-    lines += ["", f"{clean} of {len(PURE_CORE)} pure-core modules have a record with no survivors."]
-    if clean == len(PURE_CORE):
-        lines.append("The first condition for blocking a merge on a survivor is met.")
-    with Path(page).open("a", encoding="utf-8", newline="\n") as summary:
-        summary.write("\n".join(lines) + "\n")
+    try:
+        clean = clean_records()
+    except MutationRunError as error:
+        lines += ["", f"The records of the pure-core modules could not be read: {error}"]
+    else:
+        lines += [
+            "",
+            f"{clean} of {len(PURE_CORE)} pure-core modules have a record with no survivors.",
+        ]
+        if clean == len(PURE_CORE):
+            lines.append("The first condition for blocking a merge on a survivor is met.")
+    _append_to_summary("\n".join(lines) + "\n")
 
 
 def report_failure(message: str) -> None:
@@ -779,10 +829,7 @@ def report_failure(message: str) -> None:
     there is no summary page.
     """
     print(f"::error::{_escaped(message)}")
-    page = os.environ.get("GITHUB_STEP_SUMMARY")
-    if page is not None:
-        with Path(page).open("a", encoding="utf-8", newline="\n") as summary:
-            summary.write(f"## Mutation check\n\nThe check could not run: {message}\n")
+    _append_to_summary(f"## Mutation check\n\nThe check could not run: {message}\n")
 
 
 def _changed_run(modules: Sequence[str], ref: str) -> int:

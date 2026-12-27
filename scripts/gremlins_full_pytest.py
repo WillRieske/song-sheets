@@ -34,6 +34,8 @@ coverage pre-scan and the per-mutant run, and refuses any other command:
 - If the outer pytest fails (a test fails, or a file cannot be collected), the run stops
   before the coverage pre-scan: `pytest_sessionfinish` turns the plugin off, so the failure
   shows in pytest's own summary and no mutant is tried.
+- When `GREMLINS_CHOSEN_FILE` is set, `keep_chosen` drops the mutants not listed in that
+  file, before the first control run.
 - A mutant that stops the tests loading (pytest exits at collection) is a kill, which
   the plugin recorded as `error`.
 - pytest's exit code 1 is a kill only when its summary line reports a failed test or an
@@ -421,14 +423,28 @@ def keep_chosen(gremlin_session: Any, rootdir: Path) -> None:
     """Drop the mutants that the driver did not list, before anything runs against them.
 
     Raises:
-        UnsupportedRunError: none of the listed mutants exists, or a mutant's file is not
-            under `rootdir`.
+        UnsupportedRunError: the list file cannot be read or is not JSON, a mutant's ID has
+            no number, none of the listed mutants exists, or a mutant's file is not under
+            `rootdir`.
 
     """
     listed = os.environ.get(CHOSEN_FILE_VARIABLE)
     if listed is None:
         return
-    chosen: dict[str, list[int]] = json.loads(Path(listed).read_text(encoding="utf-8"))
+    try:
+        chosen: dict[str, list[int]] = json.loads(Path(listed).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:  # ValueError: not JSON, or not UTF-8
+        raise UnsupportedRunError(
+            f"cannot read the list of chosen mutants {listed}: {error}"
+        ) from error
+
+    def number(gremlin: Any) -> int:
+        try:
+            return int(gremlin.gremlin_id.rsplit("_g", 1)[1])
+        except (IndexError, ValueError) as error:
+            raise UnsupportedRunError(
+                f"cannot read a mutant number from the gremlin ID {gremlin.gremlin_id!r}"
+            ) from error
 
     def site(gremlin: Any) -> str:
         try:
@@ -441,7 +457,7 @@ def keep_chosen(gremlin_session: Any, rootdir: Path) -> None:
     gremlin_session.gremlins = [
         gremlin
         for gremlin in gremlin_session.gremlins
-        if int(gremlin.gremlin_id.rsplit("_g", 1)[1]) in chosen.get(site(gremlin), [])
+        if number(gremlin) in chosen.get(site(gremlin), [])
     ]
     if not gremlin_session.gremlins:
         raise UnsupportedRunError("pytest-gremlins made none of the mutants the driver listed")

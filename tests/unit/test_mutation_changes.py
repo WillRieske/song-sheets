@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -150,6 +151,34 @@ class TestModuleChanges:
         with pytest.raises(driver.MutationRunError, match=r"chords\.py"):
             driver.module_changes(MODULE, "HEAD")
 
+    def test_a_module_file_that_is_not_text_is_refused(self, repo: Path) -> None:
+        """When the module file is not valid UTF-8, module_changes should name it in the error.
+
+        Function under test: :func:`scripts.mutation_run.module_changes`
+        """
+        # Arrange
+        (repo / driver.module_path(MODULE)).write_bytes(b"x = '\xff'\n")
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"chords\.py"):
+            driver.module_changes(MODULE, "HEAD")
+
+    def test_a_file_with_windows_line_endings_maps_an_edit_to_its_own_line(
+        self, repo: Path
+    ) -> None:
+        """When a CRLF file is edited on one line, module_changes should give exactly that line.
+
+        Function under test: :func:`scripts.mutation_run.module_changes`
+
+        The file is committed with CRLF line endings, and one line is edited with its CRLF kept.
+        """
+        # Arrange
+        path = repo / driver.module_path(MODULE)
+        path.write_bytes(SOURCE.replace("\n", "\r\n").encode("utf-8"))
+        _commit(repo, "windows line endings")
+        path.write_bytes(path.read_bytes().replace(b"a > 5", b"a > 6"))
+        # Act & Assert
+        assert driver.module_changes(MODULE, "HEAD") == {8}
+
     def test_a_ref_that_does_not_exist_is_refused(self, repo: Path) -> None:
         """When the ref does not exist, module_changes should raise MutationRunError.
 
@@ -224,6 +253,71 @@ class TestModuleChanges:
 
 
 class TestRunChanged:
+    def test_the_sanity_check_runs_once_before_the_mutants(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When mutants are chosen, run_changed should run the sanity check once, ahead of them.
+
+        Function under test: :func:`scripts.mutation_run.run_changed`
+
+        Both stand-ins add to one list, which must hold the sanity check first and only once.
+        """
+        # Arrange
+        _edit(repo, MODULE, "b == 2", "b == 3")
+        events: list[str] = []
+        monkeypatch.setattr(driver, "run_sanity_check", lambda: events.append("sanity"))
+        fake_run_mutants(monkeypatch)
+        scoring_run = driver.run_mutants
+
+        def recording_run(*args: Any) -> dict[str, Any]:
+            events.append("mutants")
+            return scoring_run(*args)
+
+        monkeypatch.setattr(driver, "run_mutants", recording_run)
+        # Act
+        driver.run_changed([MODULE], "HEAD")
+        # Assert
+        assert events == ["sanity", "mutants"]
+
+    def test_every_pure_core_test_file_is_handed_to_the_run(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the run starts, run_changed should hand run_mutants every pure-core test file.
+
+        Function under test: :func:`scripts.mutation_run.run_changed`
+
+        Only one module changed, but the tests of both are used: the three patterns of the
+        two modules, in one list.
+        """
+        # Arrange
+        _edit(repo, MODULE, "b == 2", "b == 3")
+        monkeypatch.setattr(driver, "PURE_CORE", {MODULE: ("a_*.py",), OTHER: ("b_*.py", "c_*.py")})
+        monkeypatch.setattr(driver, "expand_subset", lambda patterns, root: list(patterns))
+        tests_seen: list[list[str]] = []
+        fake_run_mutants(monkeypatch, tests_seen=tests_seen)
+        # Act
+        driver.run_changed([MODULE], "HEAD")
+        # Assert
+        assert tests_seen == [["a_*.py", "b_*.py", "c_*.py"]]
+
+    def test_an_unreadable_record_does_not_change_the_exit_code(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a record cannot be read, run_changed should still end with its own exit code.
+
+        Function under test: :func:`scripts.mutation_run.run_changed`
+
+        The mutants ran, and one survived, so the code is 3 and not 2.
+        """
+        # Arrange
+        _edit(repo, MODULE, "b == 2", "b == 3")
+        driver.EVIDENCE_DIR.mkdir(parents=True)
+        (driver.EVIDENCE_DIR / f"{MODULE}.json").write_text("{not json", encoding="utf-8")
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(repo / "summary.md"))
+        fake_run_mutants(monkeypatch, {"a < 1 or b == 3": "survived"})
+        # Act & Assert
+        assert driver.run_changed([MODULE], "HEAD") == driver.SURVIVORS
+
     def test_a_survivor_is_shown_on_the_changed_line_of_its_module(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -469,7 +563,23 @@ class TestCleanRecords:
         # Act & Assert
         assert driver.clean_records() == 1
 
-    @pytest.mark.parametrize("text", ["{not json", "{}"], ids=["corrupt JSON", "no summary"])
+    def test_a_record_that_is_not_text_is_refused(self, repo: Path) -> None:
+        """When a committed record is not valid UTF-8, clean_records should name the file.
+
+        Function under test: :func:`scripts.mutation_run.clean_records`
+        """
+        # Arrange
+        driver.EVIDENCE_DIR.mkdir(parents=True)
+        (driver.EVIDENCE_DIR / f"{MODULE}.json").write_bytes(b'{"summary": "\xff"}')
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=rf"{MODULE}\.json"):
+            driver.clean_records()
+
+    @pytest.mark.parametrize(
+        "text",
+        ["{not json", "{}", "[]", '{"summary": 5}'],
+        ids=["corrupt JSON", "no summary", "not an object", "summary is not an object"],
+    )
     def test_a_record_that_cannot_be_read_is_refused(self, repo: Path, text: str) -> None:
         """When a committed record is corrupt or has no summary, clean_records should refuse.
 
@@ -533,6 +643,80 @@ class TestMainChangedSince:
         assert code == driver.UNTRUSTED
         assert reason in capsys.readouterr().err
 
+    def test_a_failed_sanity_check_ends_with_code_2_before_any_mutant_runs(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When the sanity check fails, main should exit 2 and start no mutant run.
+
+        Function under test: :func:`scripts.mutation_run.main`
+
+        A mutant is chosen, so the check is reached. The output holds an `::error::` line with
+        the reason, and stderr says it too.
+        """
+        # Arrange
+        _edit(repo, MODULE, "b == 2", "b == 3")
+
+        def failing_check() -> None:
+            raise driver.MutationRunError("sanity check: the runner scores non-kills as kills")
+
+        monkeypatch.setattr(driver, "run_sanity_check", failing_check)
+        runs = fake_run_mutants(monkeypatch)
+        # Act
+        code = driver.main(["--changed-since", "HEAD", MODULE])
+        # Assert
+        captured = capsys.readouterr()
+        assert code == driver.UNTRUSTED
+        assert runs == []
+        errors = [line for line in captured.out.splitlines() if line.startswith("::error::")]
+        assert len(errors) == 1
+        assert "sanity check" in errors[0]
+        assert "sanity check" in captured.err
+
+
+class TestGit:
+    def test_a_git_that_cannot_be_started_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When git cannot be started, _git should raise MutationRunError naming git.
+
+        Function under test: :func:`scripts.mutation_run._git`
+        """
+
+        # Arrange
+        def failing_start(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            raise FileNotFoundError("no git here")
+
+        monkeypatch.setattr(subprocess, "run", failing_start)
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"could not start git.*no git here"):
+            driver._git("status")
+
+
+class TestAppendToSummary:
+    def test_the_text_is_added_to_the_page(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When GITHUB_STEP_SUMMARY names a file, _append_to_summary should add the text to it.
+
+        Function under test: :func:`scripts.mutation_run._append_to_summary`
+        """
+        # Arrange
+        page = repo / "summary.md"
+        page.write_text("first\n", encoding="utf-8")
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
+        # Act
+        driver._append_to_summary("second\n")
+        # Assert
+        assert page.read_text(encoding="utf-8") == "first\nsecond\n"
+
+    def test_without_a_page_it_does_nothing(self, repo: Path) -> None:
+        """When GITHUB_STEP_SUMMARY is unset, _append_to_summary should write no file.
+
+        Function under test: :func:`scripts.mutation_run._append_to_summary`
+        """
+        # Act
+        driver._append_to_summary("text\n")
+        # Assert
+        assert not list(repo.glob("*.md"))
+
 
 class TestAnnotation:
     @pytest.mark.parametrize(("character", "escaped"), [("%", "%25"), ("\r", "%0D"), ("\n", "%0A")])
@@ -564,6 +748,32 @@ class TestReportToGithub:
         # Assert
         assert capsys.readouterr().out == ""
         assert not list(repo.glob("*.md"))
+
+    def test_a_record_that_cannot_be_read_still_leaves_the_survivor_list(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When a record is corrupt, report_to_github should still list the survivors.
+
+        Function under test: :func:`scripts.mutation_run.report_to_github`
+
+        The page names the record file in a line that says it could not be read, in place of
+        the count of clean records, and the survivor is also shown as a warning.
+        """
+        # Arrange
+        driver.EVIDENCE_DIR.mkdir(parents=True)
+        (driver.EVIDENCE_DIR / f"{MODULE}.json").write_text("{not json", encoding="utf-8")
+        page = repo / "summary.md"
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
+        # Act
+        driver.report_to_github("headline", [_survivor()])
+        # Assert
+        text = page.read_text(encoding="utf-8")
+        assert "`src/songsheets/chords.py:3`" in text
+        unreadable = [line for line in text.splitlines() if "could not be read" in line]
+        assert len(unreadable) == 1
+        assert f"{MODULE}.json" in unreadable[0]
+        assert "pure-core modules have a record" not in text
+        assert "::warning" in capsys.readouterr().out
 
     def test_a_clean_record_for_every_module_meets_the_first_condition(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch

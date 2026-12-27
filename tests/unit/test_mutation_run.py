@@ -128,6 +128,43 @@ class TestReadReport:
         with pytest.raises(driver.MutationRunError, match=message):
             driver.read_report(path, 0)
 
+    @pytest.mark.parametrize(
+        ("content", "message"),
+        [
+            (b"\xff\xfe{}", "gremlins.json.*cannot be read"),
+            (b"[]", "gremlins.json.*not a JSON object"),
+            (b"null", "gremlins.json.*not a JSON object"),
+            (b"5", "gremlins.json.*not a JSON object"),
+            (b'{"results": 5}', "gremlins.json.*without `status`"),
+            (b'{"results": [5]}', "gremlins.json.*without `status`"),
+            (b'{"results": [{"file_path": "x"}]}', "gremlins.json.*without `status`"),
+        ],
+        ids=[
+            "not UTF-8",
+            "a list",
+            "null",
+            "a number",
+            "results is not a list",
+            "a result is not an object",
+            "a result has no status",
+        ],
+    )
+    def test_a_report_of_the_wrong_shape_is_refused(
+        self, tmp_path: Path, content: bytes, message: str
+    ) -> None:
+        """When the report is not text or lacks the expected shape, read_report should refuse it.
+
+        Function under test: :func:`scripts.mutation_run.read_report`
+
+        The error names the report file, so the run exits 2 and not with a traceback.
+        """
+        # Arrange
+        path = tmp_path / "gremlins.json"
+        path.write_bytes(content)
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=message):
+            driver.read_report(path, 0)
+
 
 def _no_report_written(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every subprocess the driver starts exit 0 and write nothing."""
@@ -222,6 +259,25 @@ class TestRunMutants:
 
 
 class TestRunSanityCheck:
+    def test_a_sanity_run_that_cannot_start_fails_the_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the uv process cannot be started, run_sanity_check should fail the run.
+
+        Function under test: :func:`scripts.mutation_run.run_sanity_check`
+
+        The error says the command could not start, and why.
+        """
+
+        # Arrange
+        def failing_start(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+            raise FileNotFoundError("no uv")
+
+        monkeypatch.setattr(driver.subprocess, "run", failing_start)
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"sanity check: could not start.*no uv"):
+            driver.run_sanity_check()
+
     def test_a_sanity_run_that_wrote_no_report_fails_the_run(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -424,17 +480,64 @@ class TestScoreReport:
         with pytest.raises(driver.MutationRunError, match="unknown gremlin status"):
             driver.score_report(_report(_result("", "skipped")), [_mutant(1)])
 
+
+class TestSite:
     def test_a_result_outside_the_repository_is_refused(self) -> None:
-        """When a result's file is outside the repository, score_report should name the file.
+        """When a result's file is outside the repository, _site should name the file.
 
         Function under test: :func:`scripts.mutation_run._site`
         """
         # Arrange
         outside = str(Path(driver.REPO_ROOT).parent / "elsewhere" / "chords.py")
-        report = {"results": [{**_result("chords_b714_g001", "zapped"), "file_path": outside}]}
+        result = {**_result("chords_b714_g001", "zapped"), "file_path": outside}
         # Act & Assert
         with pytest.raises(driver.MutationRunError, match="elsewhere"):
-            driver.score_report(report, [_mutant(1)])
+            driver._site(result)
+
+    @pytest.mark.parametrize("missing", ["file_path", "gremlin_id"])
+    def test_a_result_without_its_file_or_id_is_refused(self, missing: str) -> None:
+        """When a result lacks `file_path` or `gremlin_id`, _site should name the missing key.
+
+        Function under test: :func:`scripts.mutation_run._site`
+        """
+        # Arrange
+        result = _report(_result("", "zapped"))["results"][0]
+        del result[missing]
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=missing):
+            driver._site(result)
+
+    def test_a_result_whose_id_has_an_unexpected_format_is_refused(self) -> None:
+        """When a result's gremlin ID has no number, _site should name the ID.
+
+        Function under test: :func:`scripts.mutation_run._site`
+        """
+        # Arrange
+        result = _report(_result("", "zapped"))["results"][0]
+        result["gremlin_id"] = "chords_b714_gxyz"
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match="chords_b714_gxyz"):
+            driver._site(result)
+
+
+class TestGremlinNumber:
+    def test_the_number_after_the_last_marker_is_returned(self) -> None:
+        """When an ID ends in `_g` and digits, _gremlin_number should return the number.
+
+        Function under test: :func:`scripts.mutation_run._gremlin_number`
+        """
+        # Act & Assert
+        assert driver._gremlin_number("chords_b714_g046") == 46
+
+    @pytest.mark.parametrize("gremlin_id", ["chords", "chords_b714_gxyz", "chords_b714_g", ""])
+    def test_an_id_in_an_unexpected_format_is_refused(self, gremlin_id: str) -> None:
+        """When an ID has no number after `_g`, _gremlin_number should name the ID.
+
+        Function under test: :func:`scripts.mutation_run._gremlin_number`
+        """
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=f"gremlin ID {gremlin_id!r}"):
+            driver._gremlin_number(gremlin_id)
 
 
 def _unscored(gremlin_id: str) -> dict[str, Any]:
@@ -1153,6 +1256,7 @@ class TestCorrectedPytestRunsRun:
         # Assert
         assert outcome.returncode not in (0, 1)
 
+    @pytest.mark.parametrize("run_ends", ["raises", "returns"])
     @pytest.mark.parametrize("command", [PRESCAN, MUTANT_RUN], ids=["pre-scan", "mutant run"])
     def test_the_test_names_reach_pytest_in_a_file_that_is_deleted_afterwards(
         self,
@@ -1160,33 +1264,67 @@ class TestCorrectedPytestRunsRun:
         full_pytest_plugin: ModuleType,
         tmp_path: Path,
         command: list[str],
+        run_ends: str,
     ) -> None:
         """When a command names tests, _CorrectedPytestRuns.run should pass them in a file.
 
         Function under test: :meth:`scripts.gremlins_full_pytest._CorrectedPytestRuns.run`
 
         The names hold a space and brackets. pytest gets `@<file>` in their place, and the file
-        is in the temporary folder while the run goes on and gone after it, also when the run
-        raises.
+        is in the temporary folder while the run goes on and gone after it, whether the run
+        raises or returns.
         """
         # Arrange
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         names = ["t.py::test_a[G [Am] x]", "t.py::test_b[x]"]
 
-        def fake_run(command: list[str], **kwargs: Any) -> None:
+        def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
             files = [Path(part[1:]) for part in command if part.startswith("@")]
             assert files[0].parent == tmp_path
             assert files[0].read_text(encoding="utf-8").splitlines() == names
             assert not any("::" in part for part in command)
             assert command[-2:] == ["-q", "--no-testmon"]
-            raise OSError("the run broke")
+            if run_ends == "raises":
+                raise OSError("the run broke")
+            return subprocess.CompletedProcess(command, 0, b"2 passed in 0.10s", b"")
 
         monkeypatch.setattr(full_pytest_plugin.subprocess, "run", fake_run)
+        runs = full_pytest_plugin._CorrectedPytestRuns()
         # Act
-        with pytest.raises(OSError, match="the run broke"):
-            full_pytest_plugin._CorrectedPytestRuns().run([*command, *names, "-q"], timeout=30)
+        if run_ends == "raises":
+            with pytest.raises(OSError, match="the run broke"):
+                runs.run([*command, *names, "-q"], timeout=30)
+        else:
+            assert runs.run([*command, *names, "-q"], timeout=30).returncode == 0
         # Assert
         assert list(tmp_path.iterdir()) == []
+
+    def test_a_file_that_cannot_be_deleted_does_not_hide_the_runs_own_error(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When deleting the names file fails, run should raise the run's own error.
+
+        Function under test: :meth:`scripts.gremlins_full_pytest._CorrectedPytestRuns.run`
+
+        On Windows another process can hold the file open. The run raises a RuntimeError, and
+        `Path.unlink` raises a PermissionError; the RuntimeError is the one that comes out.
+        """
+        # Arrange
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+        def failing_run(command: list[str], **kwargs: Any) -> None:
+            raise RuntimeError("the run broke")
+
+        def failing_unlink(self: Path, missing_ok: bool = False) -> None:
+            raise PermissionError("the file is in use")
+
+        monkeypatch.setattr(full_pytest_plugin.subprocess, "run", failing_run)
+        monkeypatch.setattr(Path, "unlink", failing_unlink)
+        # Act & Assert
+        with pytest.raises(RuntimeError, match="the run broke"):
+            full_pytest_plugin._CorrectedPytestRuns().run(
+                [*PRESCAN, "t.py::test_a", "-q"], timeout=30
+            )
 
 
 class TestNamesInAFile:
@@ -1250,6 +1388,7 @@ class TestNamesInAFile:
 
         The plugin always writes `-o addopts=<value>`, and the value may hold `::`.
         """
+        # Arrange
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         # Act
         command, names_file = full_pytest_plugin.names_in_a_file(["python", part, "-q"])
@@ -1641,7 +1780,7 @@ class TestKeepChosen:
         assert [g.gremlin_id for g in session.gremlins] == ["a_0000_g001", "b_0000_g002"]
 
     def test_the_variable_is_the_one_the_driver_sets(self, full_pytest_plugin: ModuleType) -> None:
-        """When the driver starts a run, it should name the file by the variable keep_chosen reads.
+        """When the wrapper reads the file name, `keep_chosen` should use `GREMLINS_CHOSEN_FILE`.
 
         Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
 
@@ -1685,6 +1824,45 @@ class TestKeepChosen:
         session = SimpleNamespace(gremlins=gremlins)
         # Act & Assert
         with pytest.raises(full_pytest_plugin.UnsupportedRunError, match="none of the mutants"):
+            full_pytest_plugin.keep_chosen(session, REPO_ROOT)
+
+    @pytest.mark.parametrize(
+        ("listed_text", "gremlin_id", "named"),
+        [
+            (None, "a_0000_g001", "no_such_list.json"),
+            ("{not json", "a_0000_g001", "chosen.json"),
+            ('{"src/a.py": [1]}', "a_0000", "a_0000"),
+            ('{"src/a.py": [1]}', "a_0000_gxyz", "a_0000_gxyz"),
+        ],
+        ids=["missing list file", "list is not JSON", "ID without _g", "ID without a number"],
+    )
+    def test_a_list_or_an_id_that_cannot_be_read_is_refused_by_name(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        full_pytest_plugin: ModuleType,
+        tmp_path: Path,
+        listed_text: str | None,
+        gremlin_id: str,
+        named: str,
+    ) -> None:
+        """When the list or a mutant's ID cannot be read, keep_chosen should name it in the error.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
+
+        The error is an UnsupportedRunError, not a traceback that pytest reports as an internal
+        error.
+        """
+        # Arrange
+        listed = tmp_path / "chosen.json"
+        if listed_text is None:
+            listed = tmp_path / "no_such_list.json"
+        else:
+            listed.write_text(listed_text, encoding="utf-8")
+        monkeypatch.setenv(full_pytest_plugin.CHOSEN_FILE_VARIABLE, str(listed))
+        gremlin = SimpleNamespace(gremlin_id=gremlin_id, file_path=str(REPO_ROOT / "src/a.py"))
+        session = SimpleNamespace(gremlins=[gremlin])
+        # Act & Assert
+        with pytest.raises(full_pytest_plugin.UnsupportedRunError, match=named):
             full_pytest_plugin.keep_chosen(session, REPO_ROOT)
 
     def test_a_mutant_outside_the_root_is_refused_by_name(
@@ -2071,6 +2249,21 @@ class TestListMutants:
         with pytest.raises(driver.MutationRunError, match=r"src/songsheets/chords\.py"):
             driver.list_mutants("songsheets.chords")
 
+    def test_a_mutant_id_in_an_unexpected_format_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When the plugin gives an ID with no number, list_mutants should name the ID.
+
+        Function under test: :func:`scripts.mutation_run.list_mutants`
+        """
+        # Arrange
+        _repository_with_chords(monkeypatch, tmp_path, "ok = a < 1\n")
+        odd = SimpleNamespace(gremlin_id="odd-format")
+        monkeypatch.setattr(driver, "transform_source", lambda *_: ([odd], None))
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match="odd-format"):
+            driver.list_mutants("songsheets.chords")
+
 
 class TestOnLines:
     @pytest.mark.parametrize(
@@ -2448,7 +2641,7 @@ class TestRunTarget:
 def _stripped_lines(module: str) -> set[str]:
     """Return the lines of a module of this repository, without their indentation."""
     source = (REPO_ROOT / driver.module_path(module)).read_text(encoding="utf-8")
-    return {line.strip() for line in source.splitlines()}
+    return {line.strip() for line in source.split("\n")}
 
 
 class TestWriteEvidence:
@@ -2482,6 +2675,51 @@ class TestWriteEvidence:
         assert [m["gremlin_id"] for m in record["not_zapped"]] == ["chords_g002", "chords_g003"]
         assert [m["source"] for m in record["not_zapped"]] == ["def first():", "return 1"]
         assert all("file_path" not in m and "duration" not in m for m in record["not_zapped"])
+
+    def test_a_form_feed_does_not_shift_the_recorded_line(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """When a line holds a form feed, write_evidence should still record the right line.
+
+        Function under test: :func:`scripts.mutation_run.write_evidence`
+
+        Line 3 is `return 1`, and the form feed sits at the end of line 2. The plugin and `ast`
+        number lines by line feeds only, so the recorded text must be that of line 3.
+        """
+        # Arrange
+        _repository_with_chords(
+            monkeypatch, tmp_path, "def first():\n    x = 1\x0c\n    return 1\n"
+        )
+        merged = {
+            "summary": {"total": 1},
+            "results": [{**_result("chords_b714_g001", "survived"), "line_number": 3}],
+        }
+        # Act
+        path = driver.write_evidence("songsheets.chords", merged)
+        # Assert
+        record = json.loads(path.read_text(encoding="utf-8"))
+        assert [m["source"] for m in record["not_zapped"]] == ["return 1"]
+
+    @pytest.mark.parametrize("failure", ["not text", "missing"])
+    def test_a_module_that_cannot_be_read_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+    ) -> None:
+        """When the module file cannot be read, write_evidence should raise MutationRunError.
+
+        Function under test: :func:`scripts.mutation_run.write_evidence`
+
+        The error names the module's file.
+        """
+        # Arrange
+        _repository_with_chords(monkeypatch, tmp_path)
+        chords = tmp_path / "src" / "songsheets" / "chords.py"
+        if failure == "missing":
+            chords.unlink()
+        else:
+            chords.write_bytes(b"x = '\xff'\n")
+        # Act & Assert
+        with pytest.raises(driver.MutationRunError, match=r"chords\.py"):
+            driver.write_evidence("songsheets.chords", {"summary": {}, "results": []})
 
     def test_every_committed_record_still_matches_its_module(self) -> None:
         """When recorded code changes, the write_evidence record should be made again.
@@ -2525,7 +2763,7 @@ class TestWriteEvidence:
         lost = []
         for record in records:
             source = (REPO_ROOT / driver.module_path(record["target"])).read_text(encoding="utf-8")
-            lines = source.splitlines()
+            lines = source.split("\n")
             pardoned = {lines[number - 1].strip() for number in parse_pardoned_lines(source)}
             lost += [
                 f"{record['target']}: {entry['source']}"

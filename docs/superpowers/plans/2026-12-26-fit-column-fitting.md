@@ -987,7 +987,7 @@ def fit_lyrics(
 `tests/unit/test_fit_rendering.py`, `tests/integration/test_fit_rendered.py`,
 `tests/fitness/test_fit_pure.py`. Spec section 7.
 
-- [ ] **Step 1: Implement.**
+- [x] **Step 1: Implement.**
 
 ```python
 def pick_engine() -> tuple[render.Engine, str | None]:
@@ -1017,20 +1017,20 @@ def render_measure(engine: render.Engine) -> Measure:
   removed when the block ends, whatever happened; `render` runs every program inside its job
   object with its own time limit, so nothing is left running.
 
-- [ ] **Step 2: Unit tests** (`tests/unit/test_fit_rendering.py`), with `monkeypatch` on
+- [x] **Step 2: Unit tests** (`tests/unit/test_fit_rendering.py`), with `monkeypatch` on
   `render.find_program`, `fit.rendering.fonts_folder` and `render.render`: OnlyOffice
   found; the font index missing gives LibreOffice and the note; both missing raises
   `FitError`; a `RenderFailedError` from `render.render` becomes a `FitError` that names the
   engine; the work folder is gone after a success and after a failure (capture the folder
   path through the patched `render.render`).
 
-- [ ] **Step 3: The fitness test** `tests/fitness/test_fit_pure.py`: parse
+- [x] **Step 3: The fitness test** `tests/fitness/test_fit_pure.py`: parse
   `fit/landing.py`, `fit/steps.py` and `fit/passes.py` with `ast` and assert none imports
   `subprocess`, `tempfile`, `pathlib`, `os`, `shutil` or `songsheets.render` other than
   `songsheets.render.positions` (for `Page` and `Char`). Follow the style of
   `tests/fitness/test_pure_imports.py`.
 
-- [ ] **Step 4: Integration tests** `tests/integration/test_fit_rendered.py`, with
+- [x] **Step 4: Integration tests** `tests/integration/test_fit_rendered.py`, with
   `pytestmark = pytest.mark.xdist_group(name="render")`, LibreOffice, building the Lorem
   service with `tests.service_folder.make_service` and its `lines=` argument, and the
   outlines with `commands.service` once Task 8 exists; in this task use
@@ -1045,11 +1045,13 @@ def render_measure(engine: render.Engine) -> Measure:
   - one test marked `@pytest.mark.local`: the same `fit_chords` case with
     `Engine.ONLYOFFICE`.
 
-- [ ] **Step 5: Run** the three new test files and `tests/fitness`. The integration file
+- [x] **Step 5: Run** the three new test files and `tests/fitness`. The integration file
   renders about ten times: run it in the background with `timeout 900`. Lint, mypy,
   lint-imports.
 
-- [ ] **Step 6: Commit** `feat(fit): measure a document with OnlyOffice or LibreOffice`.
+- [x] **Step 6: Commit** `feat(fit): measure a document with OnlyOffice or LibreOffice`.
+
+> **As built (`7c8a689`):** matches plan. The `local` test passed on 2026-12-27: OnlyOffice gives a combined file's body text in the file's own order.
 
 ---
 

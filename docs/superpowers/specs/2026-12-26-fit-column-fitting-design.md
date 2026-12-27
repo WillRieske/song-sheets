@@ -58,7 +58,7 @@ The one thing a person should check afterward is how the pages look.
 | **Too long** | A group is too long when its last line lands in a later column than its first. |
 | **Overflow** | The drawn lines of a group that land after its first column. |
 | **Close-up** | A change that removes a line of white space without removing words (rules 9a). |
-| **Division point** | A line a song may be divided before: a section label in a chart, the first line of a stanza in a lyrics sheet. |
+| **Division point** | A line a song may be divided before: a section label in a chart. A song of the lyrics file has none (decision F16). |
 | **Parted pair** | A chord line that is the last line of a column with its lyric line at the top of the next. Never allowed (rules 9d). |
 | **Step** | One change of the second pass, followed by one render. |
 
@@ -316,8 +316,12 @@ column; check the layout`.
 heading is a paragraph of its own there). Fix b applies as in the chords file: a slide lyrics
 sheet has a spacer after its header lines and one before its CCLI line
 (`compose/lyrics.py`), and rules 11a asks for the first pass of item 9. The spacers between
-stanzas are never removed: they mark the slides (rules 3.1 item 2). A lyrics song's division
-points are its stanza starts.
+stanzas are never removed: they mark the slides (rules 3.1 item 2).
+
+A lyrics song is never divided (decision F16). A song that is not the first block of its
+group is still moved to the next column, which changes no paragraph. A song that starts its
+group and is longer than a column is left to run on, with `<song> is too long for one
+column; check the layout`, and its group is not looked at again.
 
 **Spreading the page.** There is no trimming pass and no lone-last-column step. After the
 first pass, the candidates are every `READING` and `HYMN` block that is not the first line of
@@ -425,8 +429,9 @@ piece). `cli.py` (no new command).
 | F11 | `sheets large-print` fits only when no layout file is found. | The parent keeps the layout file "until `fit` can choose"; a layout a person wrote must still win. |
 | F12 | Findings 3 to 6 of the 2026-12-20 service are not built here: (3) is what the passes do after every change; (4) and (6) are already in `compose.large_print`; (5), a blank line one point smaller, is left to the layout file. | Named so nobody takes them as forgotten. |
 | F13 | The column starts of the 2026-11-22 and 2026-12-06 services in the parent's section 12 are not measured again here. | They need the user's own service files; the rows get a dated remark instead. |
-| F14 | `fit` never splits a verse: a song crosses a column or a page only directly before a section label (or a stanza, in the lyrics file). | The parent and rules 9d allow a verse split across a page when that is what saves the page. That is a judgment about how a verse reads, so it is left to a person; `fit` is stricter than the rule, not against it. |
+| F14 | `fit` never splits a verse: a song crosses a column or a page only directly before a section label. | The parent and rules 9d allow a verse split across a page when that is what saves the page. That is a judgment about how a verse reads, so it is left to a person; `fit` is stricter than the rule, not against it. |
 | F15 | The large print copy of a fitted regular file keeps that file's close-ups: a heading closed onto its text, removed edge blank lines, a reading run together, an abbreviated book. | `sheets large-print` reads the finished file by design, so that an edit made there carries over; it cannot tell a close-up from an edit. |
+| F16 | In the combined lyrics file `fit` never divides a song. A song longer than a column runs on and is reported. | Dividing makes the song two paragraphs. The bulletin command tells a song by a paragraph whose first line is all bold, so it would not read the second part as the song's words (found in the review of the build, 2026-12-27). Rules 11a asks that a song not be split across columns; when a song is longer than a column that cannot be had without a change to the bulletin command, which is the user's call. |
 
 ## 10. Changes to the parent spec
 

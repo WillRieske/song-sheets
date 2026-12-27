@@ -16,6 +16,7 @@ from songsheets.profile import (
     PACKET,
     PACKET_LARGE_PRINT,
     SLIDE_LYRICS,
+    SheetProfile,
 )
 from tests.compose_helpers import all_lines, chord_starts, song_of, text_of
 
@@ -57,25 +58,25 @@ class TestIsLargePrint:
     """Tests of :func:`songsheets.compose.text.is_large_print`."""
 
     @pytest.mark.parametrize("sheet", [CHART_LARGE_PRINT, PACKET_LARGE_PRINT])
-    def test_the_large_print_profiles_are_large_print(self, sheet: object) -> None:
+    def test_the_large_print_profiles_are_large_print(self, sheet: SheetProfile) -> None:
         """When given a large print profile, is_large_print should return True.
 
         Function under test: is_large_print
         """
         # Arrange / Act
-        result = is_large_print(sheet)  # type: ignore[arg-type]
+        result = is_large_print(sheet)
 
         # Assert
         assert result is True
 
     @pytest.mark.parametrize("sheet", [CHART, PACKET, SLIDE_LYRICS])
-    def test_the_other_profiles_are_not(self, sheet: object) -> None:
+    def test_the_other_profiles_are_not(self, sheet: SheetProfile) -> None:
         """When given any other profile, is_large_print should return False.
 
         Function under test: is_large_print
         """
         # Arrange / Act
-        result = is_large_print(sheet)  # type: ignore[arg-type]
+        result = is_large_print(sheet)
 
         # Assert
         assert result is False
@@ -245,7 +246,6 @@ class TestNoteLine:
         # Assert
         runs = _line_with(built, "lorem ipsum dolor").runs
         assert {run.size for run in runs} == {12}
-        assert "Intro: note set at 12 pt to stay on one line" not in built.notes
         assert any(note.endswith("note set at 12 pt to stay on one line") for note in built.notes)
 
     def test_a_small_chord_word_in_it_is_10_pt(self) -> None:

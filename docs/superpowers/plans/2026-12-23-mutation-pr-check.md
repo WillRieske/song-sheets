@@ -426,7 +426,7 @@ try. The driver does not write that file until Task 3, so this task changes noth
 - Produces, in the wrapper: `CHOSEN_FILE_VARIABLE = "GREMLINS_CHOSEN_FILE"` and
   `keep_chosen(gremlin_session, rootdir: Path) -> None`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add `class TestKeepChosen` before `class TestUnscoredMarker`, and the order test at the end of
 `TestSerialSubprocessOnly`. Replace `_fake_control_runs` with the version below: it can also
@@ -560,7 +560,7 @@ class TestKeepChosen:
 The driver spells the variable name out in `run_mutants` (Task 3). The assertion on
 `CHOSEN_FILE_VARIABLE` is what ties the two sides together.
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run:
 
@@ -570,7 +570,7 @@ python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_mutat
 
 Expected: the new tests fail on missing names.
 
-- [ ] **Step 3: Write the code**
+- [x] **Step 3: Write the code**
 
 In `scripts/gremlins_full_pytest.py`, add `import json` after `import dataclasses`. Before
 `pytest_sessionfinish`:
@@ -614,7 +614,7 @@ The wrapper has no chunks after Task 3, so reword every hit of
 `grep -n -i chunk scripts/gremlins_full_pytest.py` (seven today) with "run": "the chunk's tests"
 becomes "the run's tests", "this chunk" becomes "this run", and so on. The grep must find none.
 
-- [ ] **Step 4: Run the tests, ruff and mypy**
+- [x] **Step 4: Run the tests, ruff and mypy**
 
 Run:
 
@@ -626,7 +626,7 @@ Then run `uv run ruff check .`, `uv run ruff format --check .` and `uv run mypy`
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/gremlins_full_pytest.py tests/unit/test_mutation_run.py
@@ -641,6 +641,8 @@ git log -1 --oneline
 ```
 
 Check that the subject is the one above.
+
+> **As built (`fa3908c`):** matches plan.
 
 ---
 

@@ -11,19 +11,21 @@ temporary and home folders are replaced before any text goes into an entry.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import datetime
 import functools
 import shutil
+import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from songsheets import files
+from songsheets import files, profile
 from songsheets.chordpro import ChordProError, LineKind, Section, Song, read_file
-from songsheets.commands import CommandError, why
+from songsheets.commands import Command, CommandError, why
 from songsheets.commands.catalog_chords import (
     Outcome,
     arrangement_note,
@@ -49,12 +51,15 @@ from songsheets.commands.catalog_report import (
     SubfolderKind,
     Variant,
     VariantOutcome,
+    check_report_path,
     clean_labels,
     clean_paths,
     is_house,
     render,
     shown_label,
+    write_report,
 )
+from songsheets.commands.drawings import Drawings
 from songsheets.commands.import_song import reference_key, sheet_hint
 from songsheets.commands.round_trip import not_run, round_trip
 from songsheets.compose import ComposeError
@@ -69,7 +74,7 @@ from songsheets.importers import (
 )
 from songsheets.importers.names import is_large_print
 from songsheets.profile import MASHUP_PREFIX, NEVER_READ_FOLDERS
-from songsheets.render import Page, RenderError
+from songsheets.render import Page, RenderError, convert
 from songsheets.render.process import work_folder
 from songsheets.service.songs import song_folders, source_files
 
@@ -836,3 +841,66 @@ def run_dry_run(
     """
     run = _Run(songs_root, license_number=license_number, draw=draw, to_docx=to_docx)
     return run.report(today, progress)
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the catalog command's arguments to its parser."""
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report what the conversion would do; write nothing in the Songs folder",
+    )
+    parser.add_argument(
+        "--report",
+        metavar="<file>",
+        type=Path,
+        help="write the report to this file, outside the Songs folder, instead of printing it",
+    )
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Read the settings and run the dry run with one LibreOffice profile for the drawings."""
+    if not args.dry_run:
+        raise CommandError(
+            "the catalog conversion itself is not built yet (build step 10); "
+            "run `sheets catalog --dry-run` to see what it would do"
+        )
+    try:
+        root = profile.songs_root()
+        license_number = profile.ccli_license()
+    except ValueError as error:
+        raise CommandError(str(error)) from error
+    target = check_report_path(args.report, root) if args.report is not None else None
+    drawings = Drawings()
+    try:
+        text = run_dry_run(
+            root,
+            license_number=license_number,
+            draw=lambda path: drawings.draw(path).pages,
+            to_docx=lambda source, folder: convert(source, folder, "docx"),
+            today=datetime.date.today(),
+            progress=lambda line: print(line, file=sys.stderr),
+        )
+    finally:
+        drawings.close()
+    if target is None:
+        sys.stdout.write(text)
+        return 0
+    write_report(target, text)
+    print(f"{target.name}: written")
+    return 0
+
+
+COMMAND = Command(
+    name="catalog",
+    summary="report what converting every song folder to ChordPro would do (--dry-run)",
+    description=(
+        "Walk every song folder under the Songs folder, read what the import would read and "
+        "compare the folder's other charts with it, but write nothing in the Songs folder. "
+        "Prints the report, or writes it to the file --report names, which must be outside "
+        "the Songs folder. Needs SONGSHEETS_SONGS and SONGSHEETS_CCLI_LICENSE. Only --dry-run "
+        "is built: without it the command refuses."
+    ),
+    add_arguments=_add_arguments,
+    run=_run,
+)

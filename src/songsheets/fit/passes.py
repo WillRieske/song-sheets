@@ -210,20 +210,28 @@ def parted_pairs(document: Document, measured: Measured) -> list[Spot]:
     return pairs
 
 
-def crossings(outline: Outline, measured: Measured, *, stanzas: bool) -> int:
-    """Count the places a song is parted that rule 9d does not allow.
+def crossings_by_block(
+    outline: Outline, measured: Measured, *, stanzas: bool
+) -> dict[int, tuple[int, int]]:
+    """Return, for each block index, its parted pairs and its other crossings.
 
-    That is each parted pair, plus each line with text, in a song, that starts in another
-    column than the line with text before it ended in (or that is drawn in two columns), when
-    it is neither a division point nor the first line of a paragraph with a column break.
+    A parted pair is a chord line whose words start in another column than it does. Another
+    crossing is a line with text, in a song, that starts in another column than the line with
+    text before it ended in (or that is drawn in two columns), when it is neither a division
+    point nor the first line of a paragraph with a column break (rule 9d).
     """
-    count = len(parted_pairs(outline.document(), measured))
     spans = _spans(outline)
-    for block, span in zip(outline.blocks, spans, strict=True):
+    result = {index: (0, 0) for index in range(len(outline.blocks))}
+    for number, _ in parted_pairs(outline.document(), measured):
+        index = _block_index(spans, number)
+        pairs, other = result[index]
+        result[index] = (pairs + 1, other)
+    for index, (block, span) in enumerate(zip(outline.blocks, spans, strict=True)):
         if block.kind is not BlockKind.SONG:
             continue
         points = set(division_points(block, stanzas=stanzas))
         earlier: Landing | None = None
+        other = 0
         for pi, paragraph in enumerate(block.paragraphs):
             for li in range(len(paragraph.lines)):
                 landing = measured.landings.get((span.start + pi, li))
@@ -235,9 +243,34 @@ def crossings(outline: Outline, measured: Measured, *, stanzas: bool) -> int:
                 )
                 allowed = (pi, li) in points or (li == 0 and paragraph.column_break_before)
                 if parted and not allowed:
-                    count += 1
+                    other += 1
                 earlier = landing
-    return count
+        result[index] = (result[index][0], other)
+    return result
+
+
+def crossings(outline: Outline, measured: Measured, *, stanzas: bool) -> int:
+    """Count the places a song is parted that rule 9d does not allow.
+
+    That is each parted pair, plus each other crossing: see :func:`crossings_by_block`.
+    """
+    found = crossings_by_block(outline, measured, stanzas=stanzas)
+    return sum(pairs + other for pairs, other in found.values())
+
+
+def breaks_a_limit(
+    outline: Outline,
+    measured: Measured,
+    base: dict[int, tuple[int, int]],
+    *,
+    stanzas: bool,
+) -> bool:
+    """Whether some block has more parted pairs, or more other crossings, than ``base`` says."""
+    found = crossings_by_block(outline, measured, stanzas=stanzas)
+    return any(
+        pairs > base.get(index, (0, 0))[0] or other > base.get(index, (0, 0))[1]
+        for index, (pairs, other) in found.items()
+    )
 
 
 def _replaced(outline: Outline, index: int, block: OutlineBlock) -> Outline:
@@ -263,6 +296,8 @@ def _edit_blocks(
     notes: list[str] = []
     for index in indexes:
         block = blocks[index]
+        if index in marked:
+            continue
         edited = edit(block) if block.kind is kind else None
         if edited is None:
             continue
@@ -543,7 +578,7 @@ def _second_pass(
         FitError: A render failed, or its text is not the document's.
 
     """
-    base = crossings(outline, measured, stanzas=False)
+    base = crossings_by_block(outline, measured, stanzas=False)
     pages = measured.page_count
     notes, closed, trimmed = list(state.notes), set(state.closed), set(state.trimmed)
     current, current_measured = outline, measured
@@ -559,13 +594,13 @@ def _second_pass(
                 block, note = trial
                 new = _replaced(current, index, block)
                 found = meter(new)
-                if step == 5 and crossings(new, found, stanzas=False) > base:
+                if step == 5 and breaks_a_limit(new, found, base, stanzas=False):
                     new_divided = _divide_loose_song(new, found, index)
                     if new_divided is None:
                         continue
                     new = new_divided
                     found = meter(new)
-                if crossings(new, found, stanzas=False) > base:
+                if breaks_a_limit(new, found, base, stanzas=False):
                     continue
                 current, current_measured = new, found
                 state.notes.append(note)
@@ -669,12 +704,11 @@ def fit_chords(
     meter.allow(FIRST_PASS_RENDERS)
     state = _State()
     fitted, found = _first_pass(outline, meter, state, stanzas=False)
-    if not state.stopped:
-        if _second_pass_is_due(found):
-            meter.allow(SECOND_PASS_RENDERS)
-            fitted, found = _second_pass(fitted, found, meter, state)
-        meter.allow(1)
-        fitted, found = _lone_column(fitted, found, meter, state)
+    if not state.stopped and _second_pass_is_due(found):
+        meter.allow(SECOND_PASS_RENDERS)
+        fitted, found = _second_pass(fitted, found, meter, state)
+    meter.allow(1)
+    fitted, found = _lone_column(fitted, found, meter, state)
     return Fitted(fitted.document(), tuple(state.notes), meter.renders)
 
 
@@ -721,7 +755,7 @@ def _spread(
     if not candidates:
         return outline, measured
     starts = _starts(outline, measured)
-    base = crossings(outline, measured, stanzas=True)
+    base = crossings_by_block(outline, measured, stanzas=True)
     best = (0, outline, measured)
 
     def with_blanks(count: int) -> Outline:
@@ -737,7 +771,7 @@ def _spread(
         ok = (
             found.page_count == measured.page_count
             and _starts(trial, found) == starts
-            and crossings(trial, found, stanzas=True) <= base
+            and not breaks_a_limit(trial, found, base, stanzas=True)
         )
         if ok:
             best = (count, trial, found)

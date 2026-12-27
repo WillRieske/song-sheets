@@ -7,9 +7,11 @@ from dataclasses import replace
 
 import pytest
 
+from songsheets.compose.model import Outline
 from songsheets.docx_io import Document
 from songsheets.fit import FitError
 from songsheets.fit import passes as passes_module
+from songsheets.fit.landing import Measured
 from songsheets.fit.passes import fit_lyrics
 from songsheets.profile import PACKET
 from tests.fit_helpers import (
@@ -242,6 +244,48 @@ class TestFitLyrics:
         # Assert
         assert fitted.notes == ("column fitting stopped after 1 renders; check the layout",)
         assert measure.calls == 1
+        assert fitted.document == outline.document()
+
+    def test_a_blank_that_trades_one_songs_crossing_for_anothers_is_not_added(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a spread moves a crossing from one song to another, fit_lyrics should refuse it.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # The blank would fit (the file is the one of the first test), but the per-block
+        # counts say song 1 loses its one crossing while song 2 gains one: the sum is the same.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                hymn_block("Lorem Hymn", "100"),
+                lyrics_song_block("Lorem One", [1]),
+                lyrics_song_block("Lorem Two", [1]),
+            ]
+        )
+        answers = iter([{2: (0, 1), 3: (0, 0)}])
+        original = passes_module.crossings_by_block
+
+        def swapped(
+            outline: Outline, measured: Measured, *, stanzas: bool
+        ) -> dict[int, tuple[int, int]]:
+            first = next(answers, None)
+            if first is not None:
+                return first
+            return {
+                index: (0, 0) if index == 2 else (0, 1) if index == 3 else counts
+                for index, counts in original(outline, measured, stanzas=stanzas).items()
+            }
+
+        monkeypatch.setattr(passes_module, "crossings_by_block", swapped)
+        measure = SimMeasure(rows=10)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == ()
         assert fitted.document == outline.document()
 
     def test_a_file_with_no_text_is_refused_before_any_render(self) -> None:

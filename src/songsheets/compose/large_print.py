@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 
 from songsheets.check import is_ccli_line, is_chord_line, is_label
 from songsheets.compose.chordline import sheet_widths
+from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import (
     TOO_WIDE,
     BlockKind,
@@ -53,15 +54,6 @@ _BODY = PACKET_LARGE_PRINT.body_pt
 _WIDEST = PACKET_LARGE_PRINT.column_width - 1_000
 """The widest a line may be, in millipoints. The point kept free covers the difference between
 a measured line and one drawn by a word processor."""
-
-_SHORTEST_HALF = 35
-"""The least share of a line, in percent, that a cut after punctuation may leave (rules 2.9)."""
-
-_PUNCTUATION = (",", ";", ":", ".", "!", "?", chr(0x2013), chr(0x2014))
-"""What a line is best cut after; the last two are the en dash and the em dash."""
-
-_CLOSING_QUOTES = "\"'" + chr(0x2019) + chr(0x201D)
-"""Quotation marks that may stand between punctuation and the space after it."""
 
 _SAME_PLACE = 2_000
 """A chord this many millipoints or less before a cut belongs to the word after it."""
@@ -424,10 +416,9 @@ def _slice(runs: Iterable[Run], start: int, end: int | None = None) -> list[Run]
 
 def _capitalized(runs: Sequence[Run]) -> list[Run]:
     """Return ``runs`` with the first letter a capital, past a quotation mark before it."""
-    found = re.search(r"\w", "".join(run.text for run in runs))
-    if found is None:
+    at = capital_at("".join(run.text for run in runs))
+    if at is None:
         return list(runs)
-    at = found.start()
     letter = _slice(runs, at, at + 1)[0]
     capital = replace(letter, text=letter.text.upper())
     return [*_slice(runs, 0, at), capital, *_slice(runs, at + 1)]
@@ -457,10 +448,8 @@ def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
         right = _width(_capitalized(_slice(runs, space.end())))
         if max(left, right) > _WIDEST:
             continue
-        before = text[: space.start()].rstrip(_CLOSING_QUOTES)
-        punctuated = before[-1:] in _PUNCTUATION
-        long_enough = min(left, right) * 100 >= whole * _SHORTEST_HALF
-        candidate = (not (punctuated and long_enough), abs(left - right), space.span())
+        rank = cut_rank(left, right, whole, ends_punctuated(text[: space.start()]))
+        candidate = (*rank, space.span())
         best = candidate if best is None else min(best, candidate)
     return None if best is None else best[2]
 

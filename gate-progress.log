@@ -156,3 +156,4 @@ b37ec80 task 14 and the readings run (mutation survivors plan): 2 whole-module r
 7a9c5af tasks 17-18 (mutation survivors plan): 18 records checked, 17 clean, large_print (from main) has none; whole suite 6356 passed
 60e5cd4 task 1 (mutation pr check plan): test_mutation_run.py 157 passed; ruff and mypy clean
 fa3908c task 2 (mutation pr check plan): test_mutation_run.py 162 passed; ruff and mypy clean
+5a17ecc task 3 (mutation pr check plan): test_mutation_run.py + test_frozen_dataclasses.py 204 passed; chords whole-module run 108 mutants, 107 zapped, 1 pardoned, record unchanged

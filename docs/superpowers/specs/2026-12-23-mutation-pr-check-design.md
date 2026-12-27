@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 
-**Status:** plan written (`2026-12-23-mutation-pr-check.md`)
+**Status:** implemented 2026-12-26 via `2026-12-23-mutation-pr-check.md`
 
 **Updated:** 2026-12-26, against main at `f276c70`. Pull requests 15 and 16 closed the old
 survivors and changed the test lists. No decision changed.

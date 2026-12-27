@@ -798,7 +798,7 @@ class TestFirstPass:
 **Files:** `src/songsheets/fit/passes.py`, `tests/unit/test_fit_second_pass.py`.
 Spec sections 4 and 5.
 
-- [ ] **Step 1: Eligibility.**
+- [x] **Step 1: Eligibility.**
 
 ```python
 def _used(measured: Measured) -> dict[int, int]
@@ -811,7 +811,7 @@ def _second_pass_is_due(measured: Measured) -> bool
   `sum(used[s] for s in last) < measured.column_height` and
   `sum(column_height - used.get(s, 0) for s in earlier) >= sum(used[s] for s in last)`.
 
-- [ ] **Step 2: The steps.** `_second_pass(outline, measured, meter, state, notes)`
+- [x] **Step 2: The steps.** `_second_pass(outline, measured, meter, state, notes)`
   returns `(outline, measured)`. `base = crossings(outline, measured, stanzas=False)` and
   `pages = measured.page_count`. Build the candidates lazily, in this order, each a
   `(block index, change, note)`:
@@ -840,7 +840,7 @@ def _second_pass_is_due(measured: Measured) -> bool
   and undone: the page count stayed at <pages>`. A pass with no candidate at all adds no
   note.
 
-- [ ] **Step 3: The lone last column.** `_lone_column(outline, measured, meter, notes)`:
+- [x] **Step 3: The lone last column.** `_lone_column(outline, measured, meter, notes)`:
   when `page_count >= 2` and every row on the last page is in column 0: find the first
   `(p, l)` with a landing whose first row is on the last page. If `l == 0`, or `(p, l)` is
   a division point of its `SONG` block: apply `right_column(block, spot,
@@ -850,7 +850,7 @@ def _second_pass_is_due(measured: Measured) -> bool
   the right`; otherwise undo. Any other line: `the last page holds one column; check the
   layout`. `_Spent` here leaves the layout as it was, with no note.
 
-- [ ] **Step 4: Wire `fit_chords`:**
+- [x] **Step 4: Wire `fit_chords`:**
 
 ```python
 meter.allow(FIRST_PASS_RENDERS);  outline, m = _first_pass(...)
@@ -859,7 +859,7 @@ if _second_pass_is_due(m):
 meter.allow(1);  outline, m = _lone_column(...)
 ```
 
-- [ ] **Step 5: Tests** (`SimMeasure`). One written out:
+- [x] **Step 5: Tests** (`SimMeasure`). One written out:
 
 ```python
 class TestSecondPass:
@@ -917,10 +917,12 @@ class TestSecondPass:
     `holds one column` note; a move that would add a page is undone;
 - after every case: `crossings` of the result is no more than of the first-pass layout.
 
-- [ ] **Step 6: Run** `tests/unit/test_fit_second_pass.py tests/unit/test_fit_first_pass.py`;
+- [x] **Step 6: Run** `tests/unit/test_fit_second_pass.py tests/unit/test_fit_first_pass.py`;
   lint, mypy, lint-imports.
 
-- [ ] **Step 7: Commit** `feat(fit): second pass and the lone last column`.
+- [x] **Step 7: Commit** `feat(fit): second pass and the lone last column`.
+
+> **As built (`947fea9`):** diverged — step 5 never divides a song before its first division point (the rule of spec 3c), and drops the step without a second render when no other point is left; the passes take the `_State` object, not a notes list; six first-pass tests now call the first pass alone through a local helper; reason: the spec's 3c rule, and `fit_chords` now running all three parts.
 
 ---
 
@@ -1220,3 +1222,4 @@ this plan.
 | 2 | `d972883` | the tests were not seen failing before `landing.py` existed; `tests/fitness/test_pure_imports.py` gained the `fit` layer in its expected sets; `simulate` moves to the next column for a column break even at row 0; reason: implementer's reading of the task text. |
 | 3 | `73110d7` | `abbreviated` acts only on a heading whose line 0 has three runs or more (bold label, reference, smaller translation); `close_heading` and `run_together` leave a line with no words alone; `BOOKS` holds the spec's table only (no entry for Joel, Amos, Jonah, Titus, Jude); reason: implementer's reading of the spec, same behavior on the files the composers build. |
 | 4 | `98a68cc` | `_first_pass(outline, meter, state, *, stanzas)` keeps its notes and the closed and trimmed sets on a `_State` object; the tests were written with the code, not before it; when a section spills, a song counts as later in the group only if its first paragraph is in the group after the spill block; reason: implementer's reading, same behavior as the spec's section 3. |
+| 5 | `947fea9` | step 5 never divides a song before its first division point (the rule of spec 3c), and drops the step without a second render when no other point is left; the passes take the `_State` object, not a notes list; six first-pass tests now call the first pass alone through a local helper; reason: the spec's 3c rule, and `fit_chords` now running all three parts. |

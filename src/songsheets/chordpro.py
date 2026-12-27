@@ -1062,3 +1062,10 @@ def read_file(path: Path) -> Song:
 def is_fast(tempo: int) -> bool:
     """Say whether a tempo is fast (trial code for the mutation check, never merged)."""
     return tempo > 200
+
+
+def countdown(n: int) -> int:
+    """Count down to zero (trial code for the mutation check, never merged)."""
+    while n > 0:
+        n = n - 1
+    return n

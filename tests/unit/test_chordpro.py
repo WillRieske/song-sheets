@@ -2768,3 +2768,19 @@ class TestIsFast:
 
         # Assert
         assert fast is True
+
+
+class TestCountdown:
+    def test_a_count_from_three_ends_at_zero(self) -> None:
+        """When the count starts at 3, countdown should return 0.
+
+        Function under test: :func:`songsheets.chordpro.countdown`
+        """
+        # Arrange
+        from songsheets.chordpro import countdown
+
+        # Act
+        result = countdown(3)
+
+        # Assert
+        assert result == 0

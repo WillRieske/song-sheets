@@ -162,3 +162,12 @@ b7b1828 task 4 (mutation pr check plan): test_mutation_run.py + test_mutation_ch
 9d46e55 plan end (mutation pr check plan): minor review notes fixed (2dbf7a6, 9d46e55); whole suite 6684 passed; ruff and mypy clean
 82edb93 review (mutation pr check plan): branch review findings fixed (f65011c, 192df5b, 82edb93); whole suite at 192df5b 6724 passed; ruff and mypy clean
 f48ad10 trial (mutation pr check plan): trial pull request 19 run and closed; pushes 1-3 as expected; job exit code fixed from 1 to 2 and confirmed on GitHub
+4ed056e task 1 (fit plan): test_compose_outline.py + test_compose_text.py 55 passed; four existing compose files 177 passed; ruff, mypy, lint-imports clean
+d972883 task 2 (fit plan): test_fit_landing.py + test_fit_helpers.py 22 passed; tests/fitness 195 passed; ruff, mypy, lint-imports clean
+73110d7 task 3 (fit plan): test_fit_steps.py 31 passed; test_compose_outline.py 16 passed (review fix f71721f); ruff, mypy, lint-imports clean
+98a68cc task 4 (fit plan): test_fit_first_pass.py + test_compose_model.py 37 passed; test_fit_landing.py 22 passed (review fix 94acabd); ruff, mypy, lint-imports clean
+947fea9 task 5 (fit plan): test_fit_second_pass.py 23 passed; test_fit_first_pass.py 24 passed; test_fit_steps.py with both 87 passed (review fix 8f13363); ruff, mypy, lint-imports clean
+21400c9 task 6 (fit plan): test_fit_lyrics.py 10 passed; test_fit_first_pass.py + test_fit_second_pass.py 51 passed (review fix 3134993); ruff, mypy, lint-imports clean
+7c8a689 task 7 (fit plan): test_fit_rendering.py + tests/fitness 219 passed; test_fit_rendered.py 3 passed (LibreOffice) and 1 passed (local, OnlyOffice); three pass test files 74 passed (review fix 9ce2ee8); ruff, mypy, lint-imports clean
+ce1e6ce task 8 (fit plan): five command unit files 267 passed; two rendered integration files 9 passed (not local); four fit unit files 122 passed (review fix c14e2b7); the real command on a Lorem service fitted with OnlyOffice; ruff, mypy, lint-imports clean
+5486ce0 task 9 (fit plan): unit and fitness group 620 passed; integration 5 passed (LibreOffice) and 1 passed (local, OnlyOffice) (review fix 70a769a); markdownlint passed

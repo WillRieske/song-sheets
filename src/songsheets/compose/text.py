@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import replace
 
+from songsheets.check import is_label
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
@@ -118,3 +119,15 @@ def first_words(text: str, count: int = 2) -> str:
     """Return the first ``count`` words of ``text``, with `` ...`` when it has more."""
     words = text.split()
     return " ".join(words[:count]) + (" ..." if len(words) > count else "")
+
+
+def first_run(line: Line) -> Run | None:
+    """Return the first run of a line that holds more than spaces."""
+    return next((run for run in line.runs if run.text.strip()), None)
+
+
+def label_of(line: Line) -> str | None:
+    """Return a section label's text, its cue left out, or None for any other line."""
+    text = "".join(run.text for run in line.runs if not run.italic).strip()
+    first = first_run(line)
+    return text if first is not None and first.bold and is_label(text) else None

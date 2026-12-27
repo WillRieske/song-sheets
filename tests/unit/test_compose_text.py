@@ -7,6 +7,7 @@ from songsheets.compose.text import (
     SYMBOL_FONT,
     check_text,
     cue_runs,
+    first_run,
     first_words,
     is_blank,
     line_of,
@@ -307,3 +308,36 @@ class TestFirstWords:
 
         # Assert
         assert quoted == expected
+
+
+class TestFirstRun:
+    """Tests of :func:`songsheets.compose.text.first_run`."""
+
+    def test_skips_runs_of_spaces(self) -> None:
+        """When a line starts with spaces, first_run should give the first run with words.
+
+        Function under test: :func:`songsheets.compose.text.first_run`
+        """
+        # Arrange
+        words = Run("Lorem", 12.0, bold=True)
+        line = Line((Run("   ", 12.0), words), 12.0)
+
+        # Act
+        found = first_run(line)
+
+        # Assert
+        assert found == words
+
+    def test_a_blank_line_has_none(self) -> None:
+        """When a line holds only spaces, first_run should give None.
+
+        Function under test: :func:`songsheets.compose.text.first_run`
+        """
+        # Arrange
+        line = Line((Run("  ", 12.0),), 12.0)
+
+        # Act
+        found = first_run(line)
+
+        # Assert
+        assert found is None

@@ -28,11 +28,13 @@ from songsheets.compose.chart import chart_keys, keyed_chart, numbers_chart
 from songsheets.compose.combined import (
     SectionPart,
     SongPart,
+    chords_outline,
     combined_chords,
     combined_lyrics,
     license_footer,
     long_date,
     lyrics_block,
+    lyrics_outline,
 )
 from songsheets.compose.header import ccli_line
 from songsheets.compose.join import join_notes, joined_sections
@@ -42,20 +44,26 @@ from songsheets.compose.large_print import (
     LayoutError,
     Spot,
     large_print_copy,
+    large_print_outline,
 )
 from songsheets.compose.lyrics import congregation_lyrics, slide_lyrics
 from songsheets.compose.model import (
+    BlockKind,
     Built,
     ComposeError,
     FolderChart,
+    Outline,
+    OutlineBlock,
     PacketOptions,
     is_layout_note,
 )
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.sections import has_chords, has_words, section_names, source_keys
+from songsheets.compose.text import label_of
 
 __all__ = [
     "Arranged",
+    "BlockKind",
     "Built",
     "ColumnBreak",
     "ComposeError",
@@ -63,6 +71,8 @@ __all__ = [
     "Layout",
     "LayoutError",
     "OneKey",
+    "Outline",
+    "OutlineBlock",
     "PacketOptions",
     "SectionPart",
     "SongPart",
@@ -70,6 +80,7 @@ __all__ = [
     "ccli_line",
     "chart_keys",
     "chart_notes",
+    "chords_outline",
     "combined_chords",
     "combined_lyrics",
     "congregation_lyrics",
@@ -79,10 +90,13 @@ __all__ = [
     "join_notes",
     "joined_sections",
     "keyed_chart",
+    "label_of",
     "large_print_copy",
+    "large_print_outline",
     "license_footer",
     "long_date",
     "lyrics_block",
+    "lyrics_outline",
     "numbers_chart",
     "one_key_for_chart",
     "packet_chart",

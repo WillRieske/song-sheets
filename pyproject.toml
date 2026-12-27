@@ -70,7 +70,7 @@ pythonpath = [".", "scripts"]
 # tests read source files as text, which testmon cannot track, so they always run in full.
 addopts = "-ra --strict-markers --dist loadgroup --testmon"
 markers = [
-    "local: reads the user's own files on this machine; fails, never skips, when they are missing; not run in CI",
+    "local: reads the user's own files on this machine, or runs a program only this machine has (OnlyOffice); fails, never skips, when they are missing; not run in CI",
 ]
 
 # The layer rules of spec section 10, stated once: tests/fitness/import_rules.py reads these

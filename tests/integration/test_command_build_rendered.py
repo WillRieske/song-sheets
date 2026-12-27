@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -16,7 +16,14 @@ from songsheets.commands.drawings import Drawings
 from songsheets.compare import RowKind, chart_rows
 from songsheets.docx_io import Document, from_bytes, read_docx, to_bytes
 from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV
-from songsheets.render import LibreOfficeProfile, Page, characters, convert, libreoffice_profile
+from songsheets.render import (
+    LibreOfficeProfile,
+    Page,
+    characters,
+    convert,
+    libreoffice_profile,
+    onlyoffice_to_pdf,
+)
 from tests.build_tree import SONG, songs_with_sample
 from tests.compare_helpers import last_chord_moved
 from tests.compose_helpers import LICENSE
@@ -28,27 +35,21 @@ SOURCE = FIXTURES / "lorem_sample_source.cho"
 KEYED = f"{SONG} - G.docx"
 _REPEAT = re.compile(r"[xX][0-9]+")
 
-DRAWN_MISSES: dict[tuple[str, str, str, int], int] = {
-    ("keyed", "line 7 (Lorem ipsum)", "C", 2): 1000,
-    ("keyed", "line 9 (Consectetur adipiscing)", "G", 2): 1000,
-    ("keyed", "line 11 (Sed do)", "G/B", 1): 950,
-    ("keyed", "line 17 (Aliqua enim)", "B", 1): 850,
-    ("keyed", "line 37 (Consectetur adipiscing)", "G", 2): 1000,
-    ("keyed", "line 47 (Cupidatat non)", "G", 2): 850,
-    ("keyed", "line 49 (In culpa)", "G", 2): 850,
-    ("keyed", "line 53 (Deserunt mollit)", "G/B", 1): 900,
-    ("keyed", "line 55 (Consectetur adipiscing)", "G", 2): 1000,
-    ("keyed", "line 67 (Totam rem)", "G", 2): 900,
-    ("numbers", "line 35 (Duis aute)", "G/B", 1): 950,
-    ("numbers", "line 47 (Cupidatat non)", "Am", 3): 950,
-}
-"""A known-defect list (see the samples row of parent spec 12.4 and decision B12).
+LIBREOFFICE_BOUND: int = 1000
+"""How far LibreOffice may draw a sample chord from its own syllable, in millipoints (1.0 pt).
 
-The chords drawn more than ``ALLOWANCE`` from their syllable, each with its bound in millipoints:
-``(chart, row place, chord, the chord's place among the line's chords from 0) -> bound``.
-LibreOffice draws a space about 11 millipoints narrower than the metrics, so a chord after
-many spaces drifts left past the allowance. Remove an entry when its cause is fixed; empty
-when every chord is within the allowance."""
+The promise is ``ALLOWANCE`` (0.8 pt) in OnlyOffice, the program the sheets are read and
+printed in (``TestOwnSyllableInOnlyOffice``). LibreOffice draws each chord-line space 11 to 16
+millipoints narrower than the font's advance, so a chord after many spaces drifts left: measured
+2026-12-26, the sample charts' worst chord is 0.97 pt off in LibreOffice and 0.70 pt off in
+OnlyOffice (parent spec 12.4, samples row)."""
+
+LIBREOFFICE_OVER_ALLOWANCE: dict[str, int] = {"keyed": 10, "numbers": 2}
+"""How many chords of each sample chart LibreOffice draws more than ``ALLOWANCE`` off, measured
+2026-12-26. A cap, with no chord named: more than this many is a new miss."""
+
+SAMPLE_COMPARED = 91
+"""The chords over words in each chart of the sample source."""
 
 KEY_CHANGE = """{title: Lorem Mutatio}
 {composer: Consectetur Adipiscing}
@@ -128,14 +129,25 @@ def shared() -> Iterator[LibreOfficeProfile]:
         yield found
 
 
+def in_libreoffice(profile: LibreOfficeProfile) -> Callable[[Path, Path], Path]:
+    """Return a function that draws a Word file as a PDF with LibreOffice and ``profile``."""
+    return lambda path, out_dir: convert(path, out_dir, "pdf", profile=profile)
+
+
 def draw_document(
-    document: Document, folder: Path, profile: LibreOfficeProfile
+    document: Document, folder: Path, to_pdf: Callable[[Path, Path], Path]
 ) -> tuple[Document, tuple[Page, ...]]:
-    """Write ``document``, read it back as a file is read, and draw it."""
+    """Write ``document``, read it back as a file is read, and draw it.
+
+    ``to_pdf`` takes the Word file and an empty folder and returns the PDF it wrote there:
+    ``in_libreoffice(profile)`` or ``onlyoffice_to_pdf``.
+    """
     data = to_bytes(document)
     path = folder / "built.docx"
     path.write_bytes(data)
-    pages = characters(convert(path, folder, "pdf", profile=profile))
+    out_dir = folder / "drawn"
+    out_dir.mkdir()
+    pages = characters(to_pdf(path, out_dir))
     return from_bytes(data, "built.docx", tab_text=" "), pages
 
 
@@ -210,18 +222,23 @@ def own_syllable_misses(
     return misses, compared
 
 
-def offsets_by_chord(
-    chart: str, misses: list[tuple[str, str, int, int]]
-) -> dict[tuple[str, str, str, int], int]:
-    """Return, for each ``(chart, place, chord, number)`` that missed, its offset, unsigned."""
-    return {(chart, place, name, number): abs(off) for place, name, number, off in misses}
+def sample_chart(song: Song, chart: str) -> compose.Built:
+    """Build the ``keyed`` (in G) or ``numbers`` chart of ``song``, which must build no note.
+
+    A build note reports a crowded chord; spec section 6 of 2026-12-20-sheets-build-design.md
+    says to assert none, so no chord is left out of the comparison.
+    """
+    built = compose.keyed_chart(song, ("G",)) if chart == "keyed" else compose.numbers_chart(song)
+    assert built.notes == (), "a build note means a crowded chord left out of the comparison"
+    return built
 
 
 class TestOwnSyllable:
     """Tests of the chords' places in built charts, as LibreOffice draws them.
 
-    Every chord of a built chart within 0.8 pt of its own syllable, except the sample charts'
-    pinned ``DRAWN_MISSES`` (parent 12.4, samples row).
+    Every chord of a built chart within 0.8 pt of its own syllable, except that the sample
+    charts are held to ``LIBREOFFICE_BOUND`` here and to 0.8 pt in OnlyOffice (parent 12.4,
+    samples row).
     """
 
     @pytest.mark.parametrize("chart", ["keyed", "numbers"])
@@ -230,8 +247,8 @@ class TestOwnSyllable:
     ) -> None:
         """When the sample source is built and drawn, each chord should sit on its syllable.
 
-        Every chord except the pinned ``DRAWN_MISSES`` (parent 12.4, samples row): exactly
-        those miss, each within its bound.
+        Within ``LIBREOFFICE_BOUND``, and no more chords than ``LIBREOFFICE_OVER_ALLOWANCE``
+        past 0.8 pt: LibreOffice draws a space narrower than the font does.
 
         Function under test: :func:`songsheets.compose.keyed_chart`
 
@@ -239,24 +256,16 @@ class TestOwnSyllable:
         """
         # Arrange
         song = chordpro.read_file(SOURCE)
-        if chart == "keyed":
-            built = compose.keyed_chart(song, ("G",))
-        else:
-            built = compose.numbers_chart(song)
-        assert built.notes == (), (
-            "a build note reports a crowded chord; spec section 6 of "
-            "2026-12-20-sheets-build-design.md says to assert none, so none is left out"
-        )
+        built = sample_chart(song, chart)
 
         # Act
-        document, pages = draw_document(built.document, tmp_path, shared)
-        misses, _ = own_syllable_misses(song, document, pages)
-        found = offsets_by_chord(chart, misses)
+        document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
+        misses, compared = own_syllable_misses(song, document, pages)
 
         # Assert
-        pinned = {key: bound for key, bound in DRAWN_MISSES.items() if key[0] == chart}
-        assert set(found) == set(pinned)
-        assert all(found[key] <= pinned[key] for key in found)
+        assert [miss for miss in misses if abs(miss[3]) > LIBREOFFICE_BOUND] == []
+        assert len(misses) <= LIBREOFFICE_OVER_ALLOWANCE[chart], misses
+        assert compared == SAMPLE_COMPARED
 
     def test_the_key_change_chart(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
         """When a song changes key, both columns' chords should sit on their syllables.
@@ -271,13 +280,42 @@ class TestOwnSyllable:
         assert built.notes == ()
 
         # Act
-        document, pages = draw_document(built.document, tmp_path, shared)
+        document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
 
         # Assert
         assert len(pages) == 1
         misses, compared = own_syllable_misses(song, document, pages)
         assert misses == []
         assert compared == EXPECTED_COMPARED
+
+
+@pytest.mark.local
+class TestOwnSyllableInOnlyOffice:
+    """Tests of the chords' places in the sample charts, as OnlyOffice draws them.
+
+    OnlyOffice is where the sheets are read and printed, so the 0.8 pt promise is checked
+    there, with no exception (parent 12.4, samples row). Local: OnlyOffice must be installed.
+    """
+
+    @pytest.mark.parametrize("chart", ["keyed", "numbers"])
+    def test_the_sample_charts(self, tmp_path: Path, chart: str) -> None:
+        """When the sample source is built and drawn, each chord should be within 0.8 pt.
+
+        Function under test: :func:`songsheets.compose.keyed_chart`
+
+        Rule under test: parent spec 12.4, the samples row.
+        """
+        # Arrange
+        song = chordpro.read_file(SOURCE)
+        built = sample_chart(song, chart)
+
+        # Act
+        document, pages = draw_document(built.document, tmp_path, onlyoffice_to_pdf)
+        misses, compared = own_syllable_misses(song, document, pages)
+
+        # Assert
+        assert misses == []
+        assert compared == SAMPLE_COMPARED
 
 
 ONE_KEY = KEY_CHANGE.replace("[G]Lorem ipsum dolor [C]sit amet", "[G]Lorem [C]ipsum dolor sit")
@@ -343,9 +381,9 @@ class TestArrangedCharts:
     ``run_build`` gets the real options, so the wiring from the option to the chart is drawn.
     A chord after two spaces in a chart in A (a plain chart too, on ``main``) is drawn about
     0.9 pt from its syllable: LibreOffice draws a space narrower than the metrics, the cause
-    recorded for ``DRAWN_MISSES``. Checked 2026-12-21: the code of ``main`` draws the same 0.92 pt
-    miss for a plain one-key chart of ``[G]Lorem ipsum dolor [C]sit amet`` built in A, so it is
-    not new. The sources here keep a chord within one space of the line's
+    recorded for ``LIBREOFFICE_BOUND``. Checked 2026-12-21: the code of ``main`` draws the same
+    0.92 pt miss for a plain one-key chart of ``[G]Lorem ipsum dolor [C]sit amet`` built in A,
+    so it is not new. The sources here keep a chord within one space of the line's
     start or of the one before it, so that known miss does not hide a new one.
     """
 
@@ -366,7 +404,7 @@ class TestArrangedCharts:
         names: list[str] = []
 
         # Act
-        document, pages = draw_document(read_docx(chart), tmp_path, shared)
+        document, pages = draw_document(read_docx(chart), tmp_path, in_libreoffice(shared))
         misses, compared = own_syllable_misses(song, document, pages, names)
 
         # Assert
@@ -398,7 +436,7 @@ class TestArrangedCharts:
         names: list[str] = []
 
         # Act
-        document, pages = draw_document(read_docx(chart), tmp_path, shared)
+        document, pages = draw_document(read_docx(chart), tmp_path, in_libreoffice(shared))
         misses, compared = own_syllable_misses(song, document, pages, names)
 
         # Assert

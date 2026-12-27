@@ -2740,3 +2740,31 @@ class TestIsFast:
 
         # Assert
         assert fast is False
+
+    def test_the_limit_itself_is_not_fast(self) -> None:
+        """When the tempo is 200, is_fast should say no.
+
+        Function under test: :func:`songsheets.chordpro.is_fast`
+        """
+        # Arrange
+        from songsheets.chordpro import is_fast
+
+        # Act
+        fast = is_fast(200)
+
+        # Assert
+        assert fast is False
+
+    def test_one_past_the_limit_is_fast(self) -> None:
+        """When the tempo is 201, is_fast should say yes.
+
+        Function under test: :func:`songsheets.chordpro.is_fast`
+        """
+        # Arrange
+        from songsheets.chordpro import is_fast
+
+        # Act
+        fast = is_fast(201)
+
+        # Assert
+        assert fast is True

@@ -51,9 +51,9 @@ def chart(name: str) -> Document:
     return packet_chart(song_of(*source), ("G",)).document
 
 
-def song_part(number: int, name: str, **fields: object) -> SongPart:
-    """Return the service's song ``number`` with a one-verse chart."""
-    return SongPart(entry(number, name), chart(name), **fields)  # type: ignore[arg-type]
+def song_part(number: int, name: str, lyrics: Document | None = None) -> SongPart:
+    """Return the service's song ``number`` with a one-verse chart and, if given, its lyrics."""
+    return SongPart(entry(number, name), chart(name), lyrics)
 
 
 def reading_part(*, lyrics_heading: bool = False, in_lyrics: bool = True) -> SectionPart:
@@ -85,6 +85,9 @@ def lyrics_of(name: str) -> Document:
     return slide_lyrics(song_of(*source), with_license=False).document
 
 
+# combined_chords, combined_lyrics and large_print_copy are now thin wrappers over the outlines,
+# so the unchanged test_compose_combined_*.py and test_compose_large_print.py suites are what
+# protect the bytes; the "document equals" tests below only check the wiring.
 class TestChordsOutline:
     """Tests of :func:`songsheets.compose.combined.chords_outline`."""
 
@@ -318,6 +321,24 @@ class TestLargePrintOutline:
             (BlockKind.SECTION, "Prayer Time"),
             (BlockKind.SONG, "Lorem Ipsum"),
             (BlockKind.SONG, "Ipsum"),
+        ]
+
+    def test_a_long_section_is_named_by_its_first_two_words(self) -> None:
+        """When a section starts with three words, large_print_outline should name it by two.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_outline`
+        """
+        # Arrange
+        long = Paragraph((label("Prayer Time Together"), lyric("Lorem ipsum")), spacing_after=160)
+        packet = Document((date_paragraph(), long), PAGE, FOOTER)
+
+        # Act
+        outline, _ = large_print_outline(packet, Layout())
+
+        # Assert
+        assert [(b.kind, b.name) for b in outline.blocks] == [
+            (BlockKind.DATE, "the date"),
+            (BlockKind.SECTION, "Prayer Time ..."),
         ]
 
     def test_the_page_footer_size_and_sheet_are_carried_over(self) -> None:

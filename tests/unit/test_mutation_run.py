@@ -829,7 +829,7 @@ class TestSanityFiles:
         # Arrange
         line, _ = driver.SANITY_MUST_BE_ZAPPED_AT_IMPORT
         # Act & Assert
-        assert driver.SANITY_FILES["target.py"].splitlines()[line - 1] == 'SUFFIX = "a" + "b"'
+        assert driver.SANITY_FILES["target.py"].split("\n")[line - 1] == 'SUFFIX = "a" + "b"'
 
     def test_the_sanity_project_has_mutants_only_a_skipped_test_covers(self) -> None:
         """When the sanity project is built, SANITY_FILES should hold mutants only a skip covers.
@@ -840,7 +840,7 @@ class TestSanityFiles:
         `test_target.py` carries a `@pytest.mark.skip(` marker.
         """
         # Arrange
-        lines = driver.SANITY_FILES["target.py"].splitlines()
+        lines = driver.SANITY_FILES["target.py"].split("\n")
         # Act & Assert
         assert lines[driver.SANITY_MUST_BE_UNSCORED_LINE - 1] == "    return n * 2"
         assert "@pytest.mark.skip(" in driver.SANITY_FILES["test_target.py"]
@@ -1291,12 +1291,19 @@ class TestCorrectedPytestRunsRun:
         monkeypatch.setattr(full_pytest_plugin.subprocess, "run", fake_run)
         runs = full_pytest_plugin._CorrectedPytestRuns()
         # Act
-        if run_ends == "raises":
-            with pytest.raises(OSError, match="the run broke"):
-                runs.run([*command, *names, "-q"], timeout=30)
-        else:
-            assert runs.run([*command, *names, "-q"], timeout=30).returncode == 0
+        returncode = None
+        raised = None
+        try:
+            returncode = runs.run([*command, *names, "-q"], timeout=30).returncode
+        except OSError as error:
+            raised = error
         # Assert
+        if run_ends == "raises":
+            assert raised is not None
+            assert "the run broke" in str(raised)
+        else:
+            assert raised is None
+            assert returncode == 0
         assert list(tmp_path.iterdir()) == []
 
     def test_a_file_that_cannot_be_deleted_does_not_hide_the_runs_own_error(

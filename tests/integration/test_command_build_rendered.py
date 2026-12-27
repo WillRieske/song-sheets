@@ -71,16 +71,17 @@ measured 2026-12-27 (worst 0.92 pt)."""
 LARGE_PRINT_ONLYOFFICE_BOUND: int = 850
 """How far OnlyOffice may draw a large print chord from its own syllable, in millipoints.
 
-Provisional: design decision L10 of the large print design spec (2026-12-26).
+Design decision L10 of the large print design spec (2026-12-26), decided by the user on
+2026-12-27.
 Measured 2026-12-27: six keyed chords are 0.81 to 0.82 pt off and one numbers chord 0.81 pt;
 every other chord is within 0.8 pt. The regular worst of 0.70 pt scales with the type size to
 0.82 pt at 14 pt; 0.8 pt scaled is 0.93 pt, and 850 is the measured worst rounded up to the
-next 50. Whether large print should instead be placed to a tighter target, so that every drawn
-chord is within 0.8 pt, is the user's call."""
+next 50. The user chose this over placing large print to a tighter target, which would keep
+every drawn chord within 0.8 pt and change the spacing of many lines."""
 
 LARGE_PRINT_ONLYOFFICE_OVER_ALLOWANCE: dict[str, int] = {"keyed": 6, "numbers": 1}
 """How many chords of each large print sample OnlyOffice draws more than ``ALLOWANCE`` off,
-measured 2026-12-27. A cap, with no chord named. Provisional, like the bound above (L10)."""
+measured 2026-12-27. A cap, with no chord named (decision L10)."""
 
 LARGE_PRINT_COMPARED = 91
 """The chords over words in each large print chart of the sample source (no line is cut)."""

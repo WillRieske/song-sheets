@@ -1106,7 +1106,7 @@ These were worked out and confirmed during the session.
    which is why a hand-made large print chart lines up; the build does not rely on it.)
    Built 2026-12-27: the 0.8 pt holds by the font's widths; as drawn, large print is checked
    to 0.85 pt in OnlyOffice and 1.2 pt in LibreOffice (decision L10 of
-   `2026-12-26-build-large-print-design.md`, provisional).
+   `2026-12-26-build-large-print-design.md`, decided by the user on 2026-12-27).
 6. **A line wider than the column is cut in two**, in this order (decided 2026-12-06):
    1. Lay the line out first, by rules 1 to 3, with its spreads and spaced hyphens. A line
       that fits the column with every crowded gap only tightened is never spread past the

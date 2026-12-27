@@ -564,7 +564,7 @@ What to add:
 - [x] **Step 3:** Lint, mypy.
 - [x] **Step 4:** Commit `test(build): check large print charts as drawn`.
 
-> **As built (`06d747b`):** diverged — large print has its own drawn bounds: 1.2 pt in LibreOffice and 0.85 pt in OnlyOffice, each with a cap on the chords past 0.8 pt pinned to what was measured on 2026-12-27; the regular bound is untouched; reason: a renderer's error per space grows with the type size (decision L10 of the spec, provisional, the user's call).
+> **As built (`06d747b`):** diverged — large print has its own drawn bounds: 1.2 pt in LibreOffice and 0.85 pt in OnlyOffice, each with a cap on the chords past 0.8 pt pinned to what was measured on 2026-12-27; the regular bound is untouched; reason: a renderer's error per space grows with the type size (decision L10 of the spec, which the user decided on 2026-12-27).
 
 ---
 
@@ -614,7 +614,7 @@ What to add:
 |---|---|---|
 | 2 | `dcffc12` | the tests were written after the code and not seen failing first; reason: implementer's order of work, behavior as planned. |
 | 3 | `02fe9cc` | a small frozen dataclass `_Cut` holds the best candidate, and after review (`a27da6b`) the trailing run's items are a `_RunItem` named tuple; the tests were written after the code; reason: readability, behavior as the spec's section 2. |
-| 5 | `06d747b` | large print has its own drawn bounds: 1.2 pt in LibreOffice and 0.85 pt in OnlyOffice, each with a cap on the chords past 0.8 pt pinned to what was measured on 2026-12-27; the regular bound is untouched; reason: a renderer's error per space grows with the type size (decision L10 of the spec, provisional, the user's call). |
+| 5 | `06d747b` | large print has its own drawn bounds: 1.2 pt in LibreOffice and 0.85 pt in OnlyOffice, each with a cap on the chords past 0.8 pt pinned to what was measured on 2026-12-27; the regular bound is untouched; reason: a renderer's error per space grows with the type size (decision L10 of the spec, which the user decided on 2026-12-27). |
 | 6 | `02287ee` | the spec also gained decision L10 and its section 6 bullets state the bounds as built; the parent spec's rule 5 got a dated sentence pointing at L10; reason: the drawn measurements of task 5. |
 
 ## Resume State
@@ -623,4 +623,4 @@ What to add:
 - Commit SHA: 02287ee
 - Checkboxes: 25/25 ticked
 - Next task: none (plan complete)
-- Known-failing tests / caveats: The whole suite was not run here (lane rule: only the changed test files, through the shared lock; CI runs the rest). Decision L10 (the drawn bound of a large print chart) is provisional and waits for the user. Branch review and the stacked draft pull request are next.
+- Known-failing tests / caveats: The whole suite was not run here (lane rule: only the changed test files, through the shared lock; CI runs the rest). Decision L10 (the drawn bound of a large print chart) was decided by the user on 2026-12-27. The branch review is done and draft pull request 23 is open against `main`.

@@ -1057,3 +1057,8 @@ def read_file(path: Path) -> Song:
         return read(text)
     except ChordProError as error:
         raise ChordProError(f"{path.name}: {error}") from error
+
+
+def is_fast(tempo: int) -> bool:
+    """Say whether a tempo is fast (trial code for the mutation check, never merged)."""
+    return tempo > 200

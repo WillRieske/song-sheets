@@ -2710,3 +2710,33 @@ class TestWriteModeMarker:
         # Act & Assert
         with pytest.raises(ChordProError, match=r"the mode value .* is not minor or major"):
             write(song)
+
+
+class TestIsFast:
+    def test_a_high_tempo_is_fast(self) -> None:
+        """When the tempo is 300, is_fast should say yes.
+
+        Function under test: :func:`songsheets.chordpro.is_fast`
+        """
+        # Arrange
+        from songsheets.chordpro import is_fast
+
+        # Act
+        fast = is_fast(300)
+
+        # Assert
+        assert fast is True
+
+    def test_a_low_tempo_is_not_fast(self) -> None:
+        """When the tempo is 100, is_fast should say no.
+
+        Function under test: :func:`songsheets.chordpro.is_fast`
+        """
+        # Arrange
+        from songsheets.chordpro import is_fast
+
+        # Act
+        fast = is_fast(100)
+
+        # Assert
+        assert fast is False

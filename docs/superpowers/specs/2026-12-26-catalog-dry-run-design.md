@@ -107,7 +107,7 @@ the run, the `TargetExistsError` is printed and the exit status is 1. An existin
 report is replaced without a backup and without `--overwrite` (parent 4.5: it is the tool's
 own file): the new text goes to a temporary file in the same folder, named with
 `files.TEMP_PREFIX` and `files.TEMP_SUFFIX`, and is moved over the old one with
-`os.replace`; a failure removes the temporary file and leaves the old report.
+`Path.replace`; a failure removes the temporary file and leaves the old report.
 
 ## 2. Writing nothing in the Songs folder
 
@@ -355,7 +355,9 @@ Songs folder.
 **The walk.** The song folders come from `service.songs.song_folders`. If the walk itself
 fails because a folder cannot be listed, the command is refused, naming the folder, as
 `sheets import` does. A song folder that is found but cannot be listed when it is surveyed
-gets an entry with the reason, and the run goes on.
+gets an entry with the reason, and the run goes on. So does a folder where something
+unexpected goes wrong: its entry names the kind of error and never its message, which could
+hold words from a file.
 
 **What the report may hold, and how each thing is kept clean.**
 

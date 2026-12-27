@@ -14,7 +14,7 @@ from songsheets.chordpro import LineKind, Section, Song
 from songsheets.cli import main
 from songsheets.commands.build import Request, run_build
 from songsheets.commands.drawings import Drawings
-from songsheets.compare import Row, RowKind, chart_rows
+from songsheets.compare import Mark, Row, RowKind, chart_rows
 from songsheets.docx_io import Document, from_bytes, read_docx, to_bytes
 from songsheets.profile import ALLOWANCE, CCLI_LICENSE_ENV, SONGS_ENV
 from songsheets.render import (
@@ -232,6 +232,19 @@ def _is_cut_into(first: Row, following: list[Row], letters: str) -> bool:
     )
 
 
+def _chords_drawn(row: Row) -> list[Mark]:
+    """Return the chord marks drawn over the words of ``row``: no bars, repeat counts or words."""
+    first, last = row.letters[0] - ALLOWANCE, row.letters[-1] + ALLOWANCE
+    return [
+        mark
+        for mark in row.marks
+        if mark.name != "|"
+        and not _REPEAT.fullmatch(mark.name)
+        and not mark.name.startswith("word ")
+        and first <= mark.left <= last
+    ]
+
+
 def _misses_of_row(
     row: Row, wanted: list[tuple[str, int]], names: list[str] | None
 ) -> tuple[list[tuple[str, str, int, int]], int]:
@@ -240,17 +253,9 @@ def _misses_of_row(
     ``wanted`` is the source's chords over the row, each with its name and the count of letters
     before it in the row; the row must draw as many chords, in that order.
     """
+    marks = _chords_drawn(row)
     if not wanted:
         return [], 0
-    first, last = row.letters[0] - ALLOWANCE, row.letters[-1] + ALLOWANCE
-    marks = [
-        mark
-        for mark in row.marks
-        if mark.name != "|"
-        and not _REPEAT.fullmatch(mark.name)
-        and not mark.name.startswith("word ")
-        and first <= mark.left <= last
-    ]
     found = f"{row.place}: {len(marks)} chords drawn, {len(wanted)} in the source"
     assert len(marks) == len(wanted), found
     if names is not None:
@@ -268,6 +273,8 @@ def own_syllable_misses(
     document: Document,
     pages: tuple[Page, ...],
     names: list[str] | None = None,
+    *,
+    large_print: bool = False,
 ) -> tuple[list[tuple[str, str, int, int]], int]:
     """Return each chord drawn more than ``ALLOWANCE`` from its own syllable, and the count.
 
@@ -285,9 +292,11 @@ def own_syllable_misses(
     (``[*cresc.]`` inside a lyric) would be counted on the drawn side only and fail the count
     of a row, not pass silently; none of the tested sources has one.
 
-    A source line may be drawn as two rows when a large print chart cut it (``_is_cut_into``):
-    each of its chords is then measured against its syllable in the row it is drawn in. A row of
-    a moved trailing run has no words and is not a words row.
+    With ``large_print``, a source line may be drawn as two rows because the chart cut it
+    (``_is_cut_into``): each of its chords is then measured against its syllable in the row it
+    is drawn in, and a half with no chord of the source draws none. Without it a line too wide is
+    left whole, so a line drawn as two rows is not paired and fails. A row of a moved trailing
+    run has no words and is not a words row.
     """
     rows = [row for row in chart_rows(document, pages, "built") if row.kind is RowKind.WORDS]
     misses: list[tuple[str, str, int, int]] = []
@@ -310,7 +319,11 @@ def own_syllable_misses(
             if not mark.annotation and len(letters_of(lyric[: mark.index])) < len(letters)
         ]
         halves = [(row, wanted)]
-        if row.key != letters and _is_cut_into(row, rows[position : position + 1], letters):
+        if (
+            large_print
+            and row.key != letters
+            and _is_cut_into(row, rows[position : position + 1], letters)
+        ):
             # A cut line: the first row holds the first letters of the source line and the next
             # row the rest. A chord with fewer letters before it than the first row has belongs
             # to the first row; any other, one written in the gap too, to the second.
@@ -325,6 +338,9 @@ def own_syllable_misses(
                 f"{row.place}: drawn {row.key[:12]}..., source {letters[:12]}..."
             )
         for half, chords in halves:
+            if not chords and len(halves) == 2:
+                drawn = [mark.name for mark in _chords_drawn(half)]
+                assert drawn == [], f"{half.place}: {drawn} drawn, none in the source"
             found, count = _misses_of_row(half, chords, names)
             misses.extend(found)
             compared += count
@@ -453,7 +469,7 @@ class TestLargePrintOwnSyllable:
 
         # Act
         document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
-        misses, compared = own_syllable_misses(song, document, pages)
+        misses, compared = own_syllable_misses(song, document, pages, large_print=True)
 
         # Assert
         print(f"large print {chart}: compared {compared}, past 0.8 pt {len(misses)}, {misses}")
@@ -478,7 +494,7 @@ class TestLargePrintOwnSyllable:
 
         # Act
         document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
-        misses, compared = own_syllable_misses(song, document, pages)
+        misses, compared = own_syllable_misses(song, document, pages, large_print=True)
 
         # Assert
         print(f"wide line: compared {compared}, past 0.8 pt {len(misses)}, {misses}")
@@ -497,7 +513,10 @@ class TestLargePrintOwnSyllable:
 
 
 class TestLargePrintCommand:
-    """Tests of ``sheets build --large-print`` from the command line, with LibreOffice."""
+    """Tests of ``sheets build --large-print`` from the command line.
+
+    Nothing is drawn: the target does not exist, so the build compares nothing.
+    """
 
     def test_the_written_chart_passes_check(
         self, tmp_path: Path, sample_songs: Path, monkeypatch: pytest.MonkeyPatch
@@ -539,7 +558,7 @@ class TestLargePrintOwnSyllableInOnlyOffice:
 
         # Act
         document, pages = draw_document(built.document, tmp_path, onlyoffice_to_pdf)
-        misses, compared = own_syllable_misses(song, document, pages)
+        misses, compared = own_syllable_misses(song, document, pages, large_print=True)
 
         # Assert
         print(f"large print {chart} in OnlyOffice: compared {compared}, misses {misses}")

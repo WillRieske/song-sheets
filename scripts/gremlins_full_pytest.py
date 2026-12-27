@@ -44,7 +44,7 @@ Two more corrections guard which tests ran, and that they ran against the mutant
 - The plugin cut a final `[C]` off a test's node ID, and its coverage data cuts an ID at
   the first ` [`. The two then disagreed, and the plugin left such a test out without a
   word. The IDs are now kept whole and matched either way.
-- Before the first mutant and after the last, the chunk's tests run with no mutant active.
+- Before the first mutant and after the last, the run's tests run with no mutant active.
   They must pass. If a file changed during the run and broke a test, every later mutant
   would count as killed. A break that is undone before the last run is not seen.
 
@@ -55,6 +55,7 @@ narrow range.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import os
 import re
@@ -72,7 +73,7 @@ import pytest_gremlins.plugin as _plugin
 
 #: The plugin allows 30 s per mutant, too little for full pytest on a large subset.
 DEFAULT_MUTANT_TIMEOUT_SECONDS = 300
-#: The pre-scan runs a whole chunk under coverage; the plugin allows 120 s.
+#: The pre-scan runs a whole run under coverage; the plugin allows 120 s.
 DEFAULT_PRESCAN_TIMEOUT_SECONDS = 1800
 
 #: The start of the error output of a mutant run that skipped tests. The driver
@@ -106,7 +107,7 @@ CONTROL_ID = "control_no_mutant"
 
 
 class ControlRunError(RuntimeError):
-    """The chunk's tests did not pass with no mutant active, so no kill can be trusted."""
+    """The run's tests did not pass with no mutant active, so no kill can be trusted."""
 
 
 class PrescanTimeoutError(RuntimeError):
@@ -251,7 +252,7 @@ def killed_if_it_cannot_load(
 
     A mutant of module-level code (`SRC = REPO_ROOT / "src"` made `*`) raises while the
     module imports, so pytest stops at collection with exit 2 or 4 instead of failing a
-    test with exit 1, and the plugin records `error`. The driver refuses a chunk whose
+    test with exit 1, and the plugin records `error`. The driver refuses a run whose
     tests do not pass unmutated, so the same tests loaded without the mutant: it is the
     mutant that broke them, which is a kill. Any other exit code stays an error.
     """
@@ -363,7 +364,7 @@ def _command_with_every_selected_test(
 
     A selected name is a node ID, or one that the coverage data cut at its first ` [`; a
     cut name stands for each test it could be. If a name matches no test, the command
-    names all the chunk's tests, which can only add tests that kill the mutant.
+    names all the run's tests, which can only add tests that kill the mutant.
     """
     known: dict[str, list[str]] = {}
     for node_id in gremlin_session.test_node_ids:
@@ -377,7 +378,7 @@ def _command_with_every_selected_test(
 
 
 def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: str) -> None:
-    """Run the chunk's tests as a mutant run does, but with no mutant active.
+    """Run the run's tests as a mutant run does, but with no mutant active.
 
     Raises:
         ControlRunError: the run did not pass. A pass that skipped tests is accepted.
@@ -396,8 +397,34 @@ def _require_a_passing_control_run(gremlin_session: Any, rootdir: Path, when: st
     if result.status.value != "survived" and not skipped:
         raise ControlRunError(
             f"{when}, the tests did not pass with no mutant active ({result.status.value}); "
-            "a file may have changed during the run, so no kill in this chunk can be trusted"
+            "a file may have changed during the run, so no kill in this run can be trusted"
         )
+
+
+#: Names the JSON file in which the driver lists the mutants to try, as
+#: `{"src/songsheets/chords.py": [1, 5]}`. Without it, every mutant is tried.
+CHOSEN_FILE_VARIABLE = "GREMLINS_CHOSEN_FILE"
+
+
+def keep_chosen(gremlin_session: Any, rootdir: Path) -> None:
+    """Drop the mutants that the driver did not list, before anything runs against them.
+
+    Raises:
+        UnsupportedRunError: none of the listed mutants exists.
+
+    """
+    listed = os.environ.get(CHOSEN_FILE_VARIABLE)
+    if listed is None:
+        return
+    chosen: dict[str, list[int]] = json.loads(Path(listed).read_text(encoding="utf-8"))
+    gremlin_session.gremlins = [
+        gremlin
+        for gremlin in gremlin_session.gremlins
+        if int(gremlin.gremlin_id.rsplit("_g", 1)[1])
+        in chosen.get(Path(gremlin.file_path).relative_to(rootdir).as_posix(), [])
+    ]
+    if not gremlin_session.gremlins:
+        raise UnsupportedRunError("pytest-gremlins made none of the mutants the driver listed")
 
 
 def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
@@ -443,6 +470,7 @@ def _serial_subprocess_only(session: Any, gremlin_session: Any) -> Any:
             "would score mutants without its corrections; remove that setting"
         )
     rootdir = _plugin._get_rootdir(session.config)
+    keep_chosen(gremlin_session, rootdir)
     _require_a_passing_control_run(gremlin_session, rootdir, "before the first mutant")
     results = _original_dispatch(session, gremlin_session)
     _require_a_passing_control_run(gremlin_session, rootdir, "after the last mutant")

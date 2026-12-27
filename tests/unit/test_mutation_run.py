@@ -1455,14 +1455,22 @@ def _run_mode(
 
 
 def _fake_control_runs(
-    monkeypatch: pytest.MonkeyPatch, plugin: ModuleType, outcomes: list[tuple[str, str]]
+    monkeypatch: pytest.MonkeyPatch,
+    plugin: ModuleType,
+    outcomes: list[tuple[str, str]],
+    events: list[str] | None = None,
 ) -> list[tuple[str, list[str]]]:
-    """Give the control runs these (status, error output) pairs; return the runs asked for."""
+    """Give the control runs these (status, error output) pairs; return the runs asked for.
+
+    Each control run also adds `control` to `events`, if that list is given.
+    """
     calls: list[tuple[str, list[str]]] = []
     remaining = iter(outcomes)
 
     def fake_test_gremlin(gremlin: _Gremlin, command: list[str], *_: Any) -> SimpleNamespace:
         calls.append((gremlin.gremlin_id, command))
+        if events is not None:
+            events.append("control")
         status, error_output = next(remaining)
         return SimpleNamespace(status=SimpleNamespace(value=status), error_output=error_output)
 
@@ -1573,6 +1581,100 @@ class TestSerialSubprocessOnly:
         # Assert
         assert results == ["result"]
         assert calls == [(full_pytest_plugin.CONTROL_ID, ["pytest", "t.py::test_a"])] * 2
+
+    def test_the_chosen_mutants_are_picked_before_the_first_control_run(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType
+    ) -> None:
+        """When a run starts, _serial_subprocess_only should call keep_chosen first.
+
+        Function under test: :func:`scripts.gremlins_full_pytest._serial_subprocess_only`
+
+        The control runs are built from the first mutant that is left, and they must run
+        against the chosen ones. Both calls add to one list, which must start with `keep`.
+        """
+        # Arrange
+        events: list[str] = []
+        _fake_control_runs(
+            monkeypatch, full_pytest_plugin, [("survived", ""), ("survived", "")], events
+        )
+        monkeypatch.setattr(full_pytest_plugin, "keep_chosen", lambda *_: events.append("keep"))
+        # Act
+        full_pytest_plugin._serial_subprocess_only(*_run_mode())
+        # Assert
+        assert events == ["keep", "control", "control"]
+
+
+class TestKeepChosen:
+    def test_only_the_listed_mutants_of_each_file_stay(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When the driver lists mutants, keep_chosen should drop all others.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
+
+        Both files have a mutant 1 and a mutant 2, and each file has a different one listed.
+        """
+        # Arrange
+        listed = tmp_path / "chosen.json"
+        listed.write_text(json.dumps({"src/a.py": [1], "src/b.py": [2]}), encoding="utf-8")
+        monkeypatch.setenv(full_pytest_plugin.CHOSEN_FILE_VARIABLE, str(listed))
+        gremlins = [
+            SimpleNamespace(gremlin_id=f"{name}_0000_g{n:03d}", file_path=str(REPO_ROOT / file))
+            for name, file in (("a", "src/a.py"), ("b", "src/b.py"))
+            for n in (1, 2)
+        ]
+        session = SimpleNamespace(gremlins=gremlins)
+        # Act
+        full_pytest_plugin.keep_chosen(session, REPO_ROOT)
+        # Assert
+        assert [g.gremlin_id for g in session.gremlins] == ["a_0000_g001", "b_0000_g002"]
+
+    def test_the_variable_is_the_one_the_driver_sets(self, full_pytest_plugin: ModuleType) -> None:
+        """When the driver starts a run, it should name the file by the variable keep_chosen reads.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
+
+        The driver spells the name out in `run_mutants`. If one side is renamed, the wrapper
+        would keep every mutant and the driver would refuse the report only after the run.
+        """
+        # Act & Assert
+        assert full_pytest_plugin.CHOSEN_FILE_VARIABLE == "GREMLINS_CHOSEN_FILE"
+
+    def test_without_the_variable_every_mutant_stays(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType
+    ) -> None:
+        """When no file is named, keep_chosen should change nothing.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
+        """
+        # Arrange
+        monkeypatch.delenv(full_pytest_plugin.CHOSEN_FILE_VARIABLE, raising=False)
+        gremlins = [SimpleNamespace(gremlin_id="a_0000_g001", file_path=str(REPO_ROOT / "a.py"))]
+        session = SimpleNamespace(gremlins=gremlins)
+        # Act
+        full_pytest_plugin.keep_chosen(session, REPO_ROOT)
+        # Assert
+        assert session.gremlins == gremlins
+
+    def test_a_list_that_matches_no_mutant_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, full_pytest_plugin: ModuleType, tmp_path: Path
+    ) -> None:
+        """When no listed mutant exists, keep_chosen should raise UnsupportedRunError.
+
+        Function under test: :func:`scripts.gremlins_full_pytest.keep_chosen`
+
+        The list names mutant 7 of a file that has only a mutant 1.
+        """
+        # Arrange
+        listed = tmp_path / "chosen.json"
+        listed.write_text(json.dumps({"src/a.py": [7]}), encoding="utf-8")
+        monkeypatch.setenv(full_pytest_plugin.CHOSEN_FILE_VARIABLE, str(listed))
+        gremlin = SimpleNamespace(gremlin_id="a_0000_g001", file_path=str(REPO_ROOT / "src/a.py"))
+        gremlins = [gremlin]
+        session = SimpleNamespace(gremlins=gremlins)
+        # Act & Assert
+        with pytest.raises(full_pytest_plugin.UnsupportedRunError, match="none of the mutants"):
+            full_pytest_plugin.keep_chosen(session, REPO_ROOT)
 
 
 class TestUnscoredMarker:

@@ -18,10 +18,14 @@ from songsheets.docx_io import Document
 from songsheets.fit.landing import FitError, Landing, Measured
 from songsheets.fit.steps import (
     Spot,
+    abbreviated,
     close_heading,
     divided,
     division_points,
+    right_column,
+    run_together,
     with_break,
+    without_break,
     without_edge_blanks,
 )
 
@@ -452,10 +456,183 @@ def _first_pass(
         return kept, measured
 
 
-def fit_chords(
-    outline: Outline, measure: Measure, *, clock: Callable[[], float] = time.monotonic
-) -> Fitted:
-    """Fit a combined chords file or a large print copy (spec sections 3 to 5)."""
+def _used(measured: Measured) -> dict[int, int]:
+    """Return, for each column with text, its lowest baseline less the top of the text area."""
+    used: dict[int, int] = {}
+    for landing in measured.landings.values():
+        for row in landing.rows:
+            slot = measured.slot(row)
+            used[slot] = max(used.get(slot, 0), row.baseline - measured.column_top)
+    return used
+
+
+def _second_pass_is_due(measured: Measured) -> bool:
+    """Whether the last page is less than half full and the pages before it have room (spec 4)."""
+    if measured.page_count < 2:
+        return False
+    used = _used(measured)
+    start = (measured.page_count - 1) * measured.columns
+    last_used = sum(used.get(slot, 0) for slot in range(start, start + measured.columns))
+    if last_used >= measured.column_height:
+        return False
+    free = sum(measured.column_height - used.get(slot, 0) for slot in range(start))
+    return free >= last_used
+
+
+def _trial(
+    outline: Outline, step: int, index: int, state: _State
+) -> tuple[OutlineBlock, str] | None:
+    """Return block ``index`` changed by second-pass ``step`` and its note, or None."""
+    block = outline.blocks[index]
+    section = block.kind is BlockKind.SECTION
+    song = block.kind is BlockKind.SONG
+    name = block.name
+    new: OutlineBlock | None = None
+    note = ""
+    if step == 1 and section:
+        new, note = run_together(block), f"ran the reading together: {name}"
+    elif step == 2 and section:
+        new = abbreviated(block, outline.sheet.column_width)
+        note = f"abbreviated the reference of {name}"
+    elif step == 3 and section and index not in state.closed:
+        new, note = close_heading(block), f"started the text on the heading's line: {name}"
+    elif step == 4 and song and index not in state.trimmed:
+        new = without_edge_blanks(block)
+        note = f"removed the blank lines at the edges of {name}"
+    elif step == 5 and song:
+        new, note = without_break(block), f"{name} starts under the item before it"
+    return None if new is None else (new, note)
+
+
+def _divide_loose_song(outline: Outline, measured: Measured, index: int) -> Outline | None:
+    """Divide song ``index`` before the label its first column ends in front of, or None.
+
+    As in the first pass (spec 3c): the last division point at or before the song's first
+    line in a later column, never the song's first division point.
+    """
+    block = outline.blocks[index]
+    span = _spans(outline)[index]
+    found = _landings_of(span, measured)
+    if not found:
+        return None
+    first = measured.slot(found[0][1].first)
+    later = next((spot for spot, landing in found if measured.slot(landing.last) > first), None)
+    if later is None:
+        return None
+    here = (later[0] - span.start, later[1])
+    usable = [spot for spot in division_points(block, stanzas=False)[1:] if spot <= here]
+    if not usable:
+        return None
+    return _replaced(outline, index, divided(block, usable[-1]))
+
+
+def _second_pass(
+    outline: Outline, measured: Measured, meter: _Meter, state: _State
+) -> tuple[Outline, Measured]:
+    """Try the steps of spec 4 one by one until the page count drops (the chords file).
+
+    The notes of the steps kept are left on ``state``. When no step saves a page, or the
+    render bound or the time limit is reached, every step is undone.
+
+    Raises:
+        FitError: A render failed, or its text is not the document's.
+
+    """
+    base = crossings(outline, measured, stanzas=False)
+    pages = measured.page_count
+    notes, closed, trimmed = list(state.notes), set(state.closed), set(state.trimmed)
+    current, current_measured = outline, measured
+    candidates = 0
+    count = len(outline.blocks)
+    try:
+        for step in range(1, 6):
+            for index in range(count) if step < 5 else reversed(range(count)):
+                trial = _trial(current, step, index, state)
+                if trial is None:
+                    continue
+                candidates += 1
+                block, note = trial
+                new = _replaced(current, index, block)
+                found = meter(new)
+                if step == 5 and crossings(new, found, stanzas=False) > base:
+                    new_divided = _divide_loose_song(new, found, index)
+                    if new_divided is None:
+                        continue
+                    new = new_divided
+                    found = meter(new)
+                if crossings(new, found, stanzas=False) > base:
+                    continue
+                current, current_measured = new, found
+                state.notes.append(note)
+                if step == 3:
+                    state.closed.add(index)
+                if step == 4:
+                    state.trimmed.add(index)
+                if found.page_count < pages:
+                    state.notes.append(
+                        f"the second pass saved a page: {pages} pages to {found.page_count}"
+                    )
+                    return current, current_measured
+    except _Spent:
+        pass
+    state.notes[:] = notes
+    state.closed, state.trimmed = closed, trimmed
+    if candidates:
+        state.notes.append(
+            f"the second pass was tried and undone: the page count stayed at {pages}"
+        )
+    return outline, measured
+
+
+def _lone_column(
+    outline: Outline, measured: Measured, meter: _Meter, state: _State, *, stanzas: bool = False
+) -> tuple[Outline, Measured]:
+    """Move the left column of a last page that has only one to the right (spec 5).
+
+    One render checks it: the page count must stay and the line must be in the right column,
+    or the change is undone. When the page starts at a line a division cannot start at, the
+    note says to check the layout. A spent bound or time limit leaves the layout as it was.
+
+    Raises:
+        FitError: The render failed, or its text is not the document's.
+
+    """
+    last = measured.page_count
+    if last < 2 or measured.columns < 2:
+        return outline, measured
+    starts = [spot for spot, landing in measured.landings.items() if landing.first.page == last]
+    on_page = [row for landing in measured.landings.values() for row in landing.rows]
+    if not starts or any(row.column != 0 for row in on_page if row.page == last):
+        return outline, measured
+    first = min(starts)
+    spans = _spans(outline)
+    index = _block_index(spans, first[0])
+    block = outline.blocks[index]
+    spot = (first[0] - spans[index].start, first[1])
+    points = division_points(block, stanzas=stanzas)
+    if spot[1] != 0 and spot not in points:
+        state.notes.append(f"the last page holds one column; {CHECK_THE_LAYOUT}")
+        return outline, measured
+    moved = _replaced(outline, index, right_column(block, spot, outline.sheet.spacer_pt))
+    try:
+        found = meter(moved)
+    except _Spent:
+        return outline, measured
+    line = _spans(moved)[index].start + spot[0] + 1 + (0 if spot[1] == 0 else 1)
+    landing = found.landings.get((line, 0))
+    if (
+        found.page_count == last
+        and landing is not None
+        and landing.first.page == last
+        and landing.first.column == 1
+    ):
+        state.notes.append("the last page's one column was moved to the right")
+        return moved, found
+    return outline, measured
+
+
+def _with_song_breaks(outline: Outline) -> Outline:
+    """Return ``outline`` with a column break before every song after the first."""
     blocks = list(outline.blocks)
     seen = False
     for index, block in enumerate(blocks):
@@ -463,9 +640,22 @@ def fit_chords(
             if seen:
                 blocks[index] = with_break(block)
             seen = True
-    outline = replace(outline, blocks=tuple(blocks))
+    return replace(outline, blocks=tuple(blocks))
+
+
+def fit_chords(
+    outline: Outline, measure: Measure, *, clock: Callable[[], float] = time.monotonic
+) -> Fitted:
+    """Fit a combined chords file or a large print copy (spec sections 3 to 5)."""
+    outline = _with_song_breaks(outline)
     meter = _Meter(measure, clock)
     meter.allow(FIRST_PASS_RENDERS)
     state = _State()
-    fitted, _ = _first_pass(outline, meter, state, stanzas=False)
+    fitted, found = _first_pass(outline, meter, state, stanzas=False)
+    if not state.stopped:
+        if _second_pass_is_due(found):
+            meter.allow(SECOND_PASS_RENDERS)
+            fitted, found = _second_pass(fitted, found, meter, state)
+        meter.allow(1)
+        fitted, found = _lone_column(fitted, found, meter, state)
     return Fitted(fitted.document(), tuple(state.notes), meter.renders)

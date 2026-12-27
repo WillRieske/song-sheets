@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 
 import pytest
 
+from songsheets.compose.model import Outline
 from songsheets.docx_io import Document
 from songsheets.fit import FitError
-from songsheets.fit.passes import crossings, fit_chords, parted_pairs
+from songsheets.fit.passes import (
+    FIRST_PASS_RENDERS,
+    Fitted,
+    Measure,
+    _first_pass,
+    _Meter,
+    _State,
+    _with_song_breaks,
+    crossings,
+    parted_pairs,
+)
 from tests.fit_helpers import (
     SimMeasure,
     date_block,
@@ -30,18 +42,29 @@ def _words(document: Document) -> list[str]:
     return [text for text in _line_texts(document) if text.strip()]
 
 
+def fit_first(
+    outline: Outline, measure: Measure, *, clock: Callable[[], float] = time.monotonic
+) -> Fitted:
+    """Run what fit_chords runs before its second pass: the breaks, then the first pass alone."""
+    meter = _Meter(measure, clock)
+    meter.allow(FIRST_PASS_RENDERS)
+    state = _State()
+    fitted, _ = _first_pass(_with_song_breaks(outline), meter, state, stanzas=False)
+    return Fitted(fitted.document(), tuple(state.notes), meter.renders)
+
+
 def _breaks(document: Document) -> list[bool]:
     """Return, per paragraph, whether a column break comes before it."""
     return [p.column_break_before for p in document.paragraphs]
 
 
 class TestFirstPass:
-    """Tests of fit_chords, the first pass."""
+    """Tests of the first pass, through the breaks and _first_pass."""
 
     def test_a_group_one_line_too_long_is_closed_up_at_its_heading(self) -> None:
-        """When a column is one line too long, fit_chords should start the text on the heading.
+        """When a column is one line too long, _first_pass should start the text on the heading.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Lines: date 1, section 2, song 12 = 15. Rows 14: the CCLI line spills (1 row).
@@ -55,7 +78,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=total - 1)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("started the text on the heading's line: CTW",)
@@ -65,9 +88,9 @@ class TestFirstPass:
         assert all(not p.column_break_before for p in fitted.document.paragraphs)
 
     def test_a_file_that_fits_is_drawn_once_and_left_alone(self) -> None:
-        """When every group fits its column, fit_chords should draw once and change nothing.
+        """When every group fits its column, _first_pass should draw once and change nothing.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         outline = outline_of(
@@ -80,7 +103,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=12)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert measure.calls == 1
@@ -88,9 +111,9 @@ class TestFirstPass:
         assert fitted.document == outline.document()
 
     def test_two_lines_too_long_close_the_heading_then_trim_the_song(self) -> None:
-        """When a group is two lines too long, fit_chords should try fix a, then fix b.
+        """When a group is two lines too long, _first_pass should try fix a, then fix b.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Lines: date 1, section 2, song 12 = 15; rows 13, so the blank (10) and CCLI (11)
@@ -103,7 +126,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=13)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -117,9 +140,9 @@ class TestFirstPass:
         assert len(_line_texts(fitted.document)) == 12
 
     def test_one_line_too_long_with_no_section_trims_the_song_alone(self) -> None:
-        """When a group has no section, fit_chords should go straight to fix b.
+        """When a group has no section, _first_pass should go straight to fix b.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Lines: date 1 + song 12 = 13. Rows 12: the CCLI line spills.
@@ -129,16 +152,16 @@ class TestFirstPass:
         measure = SimMeasure(rows=12)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("removed the blank lines at the edges of Lorem One",)
         assert measure.calls == 2
 
     def test_a_song_three_lines_over_is_moved_without_trying_a_or_b(self) -> None:
-        """When a group is three lines too long, fit_chords should move the song at once.
+        """When a group is three lines too long, _first_pass should move the song at once.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Date 1 + section 4 + song 12 lines; rows 13 hold the date, the section and song
@@ -153,7 +176,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=13)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("moved Lorem One to the next column",)
@@ -161,9 +184,9 @@ class TestFirstPass:
         assert _breaks(fitted.document) == [False, False, True]
 
     def test_a_and_b_that_are_not_enough_are_put_back_before_the_song_moves(self) -> None:
-        """When fixes a and b do not fit the group, fit_chords should undo them and move.
+        """When fixes a and b do not fit the group, _first_pass should undo them and move.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Date 1 + section 5 + song 10 lines (0 title, 1 authors, 2 blank, 3 Verse 1,
@@ -177,7 +200,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=12)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("moved Lorem One to the next column",)
@@ -187,9 +210,9 @@ class TestFirstPass:
         assert _breaks(fitted.document) == [False, False, True]
 
     def test_a_song_alone_in_its_column_is_divided_before_the_crossing_label(self) -> None:
-        """When a song is longer than its column, fit_chords should divide before a label.
+        """When a song is longer than its column, _first_pass should divide before a label.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Song lines: 0..2 header, 3 Verse 1, 4..7 pairs, 8 blank, 9 Chorus, 10..13 pairs,
@@ -200,7 +223,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=12)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("divided Lorem One before Chorus",)
@@ -212,9 +235,9 @@ class TestFirstPass:
         assert not parted_pairs(fitted.document, measure(fitted.document))
 
     def test_a_song_three_columns_long_is_divided_twice(self) -> None:
-        """When a song fills three columns, fit_chords should divide it at two labels.
+        """When a song fills three columns, _first_pass should divide it at two labels.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Lines: 0..2 header, Verse 1 3..8, Verse 2 9..14, Verse 3 15..20, CCLI 21. Rows 9:
@@ -224,7 +247,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=9)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -235,9 +258,9 @@ class TestFirstPass:
         assert _breaks(fitted.document) == [False, True, True]
 
     def test_a_chord_line_at_a_columns_end_is_divided_before(self) -> None:
-        """When a long section parts a chord line from its words, fit_chords should divide there.
+        """When a long section parts a chord line from its words, _first_pass should divide there.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # One section: 0..2 header, 3 label, pairs 4..13 (chords at even lines), 14 blank,
@@ -246,7 +269,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=9)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("divided Lorem One inside a section, before a chord line",)
@@ -256,9 +279,9 @@ class TestFirstPass:
         assert not parted_pairs(fitted.document, measure(fitted.document))
 
     def test_a_column_ending_between_lyric_and_chord_lines_is_left_with_a_note(self) -> None:
-        """When no label and no parted pair can be used, fit_chords should leave the song.
+        """When no label and no parted pair can be used, _first_pass should leave the song.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Same song, rows 10: line 9 (words) ends the column and line 10 (chords) starts the
@@ -267,7 +290,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=10)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -278,9 +301,9 @@ class TestFirstPass:
         assert fitted.document == outline.document()
 
     def test_a_spill_inside_the_first_section_does_not_divide_before_its_label(self) -> None:
-        """When the spill is in a song's first section, fit_chords should not use its label.
+        """When the spill is in a song's first section, _first_pass should not use its label.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Lines: 3 Verse 1, pairs 4..13, 14 blank, 15 Chorus, 16..17, 18 blank, 19 CCLI.
@@ -290,7 +313,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=10)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -300,9 +323,9 @@ class TestFirstPass:
         assert len(fitted.document.paragraphs) == 1
 
     def test_a_section_that_runs_on_last_in_its_group_is_left_with_a_note(self) -> None:
-        """When a section runs into the next column, fit_chords should say so and stop there.
+        """When a section runs into the next column, _first_pass should say so and stop there.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Date 1 + section 11 = 12 lines in 8 rows: four lines run on. The song has a break.
@@ -316,16 +339,16 @@ class TestFirstPass:
         measure = SimMeasure(rows=8)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == ("CTW runs on into the next column; check the layout",)
         assert measure.calls == 1
 
     def test_a_section_that_runs_on_moves_the_song_after_it(self) -> None:
-        """When a section runs on and a song follows in its group, fit_chords should move it.
+        """When a section runs on and a song follows in its group, _first_pass should move it.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         outline = outline_of(
@@ -338,7 +361,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=8)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -349,9 +372,9 @@ class TestFirstPass:
         assert _breaks(fitted.document) == [False, False, True]
 
     def test_a_failed_render_raises_fit_error(self) -> None:
-        """When the second render fails, fit_chords should let the FitError out.
+        """When the second render fails, _first_pass should let the FitError out.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         outline = outline_of(
@@ -365,14 +388,14 @@ class TestFirstPass:
 
         # Act & Assert
         with pytest.raises(FitError, match="simulated failure"):
-            fit_chords(outline, measure)
+            fit_first(outline, measure)
 
     def test_the_time_limit_keeps_the_first_layout_without_the_fix_that_was_not_drawn(
         self,
     ) -> None:
-        """When time runs out before the second render, fit_chords should keep the first layout.
+        """When time runs out before the second render, _first_pass should keep the first layout.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         outline = outline_of(
@@ -388,7 +411,7 @@ class TestFirstPass:
             return next(readings, 300.0)
 
         # Act
-        fitted = fit_chords(outline, SimMeasure(rows=14), clock=clock)
+        fitted = fit_first(outline, SimMeasure(rows=14), clock=clock)
 
         # Assert
         assert fitted.notes == ("column fitting stopped after 300 seconds; check the layout",)
@@ -396,9 +419,9 @@ class TestFirstPass:
         assert fitted.renders == 1
 
     def test_no_render_in_the_time_allowed_raises_fit_error(self) -> None:
-        """When the time limit is over at the start, fit_chords should raise FitError.
+        """When the time limit is over at the start, _first_pass should raise FitError.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         outline = outline_of([date_block()])
@@ -409,12 +432,12 @@ class TestFirstPass:
 
         # Act & Assert
         with pytest.raises(FitError, match="no render was possible"):
-            fit_chords(outline, SimMeasure(rows=14), clock=clock)
+            fit_first(outline, SimMeasure(rows=14), clock=clock)
 
     def test_every_song_after_the_first_gets_a_break_before_the_first_render(self) -> None:
-        """When no song has a break, fit_chords should add one to each but the first.
+        """When no song has a break, _first_pass should add one to each but the first.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         songs = [song_block(f"Lorem {n}", [("Verse 1", 1)], column_break=False) for n in "ABC"]
@@ -422,7 +445,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=12)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert _breaks(fitted.document) == [False, False, True, True]
@@ -430,9 +453,9 @@ class TestFirstPass:
         assert fitted.notes == ()
 
     def test_more_than_twenty_renders_stop_the_pass_with_a_note(self) -> None:
-        """When the file needs more than 20 renders, fit_chords should stop at 20 and say so.
+        """When the file needs more than 20 renders, _first_pass should stop at 20 and say so.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._first_pass`
         """
         # Arrange
         # Each song is 10 lines in 9 rows: one text row spills, and trimming fixes it, so
@@ -442,7 +465,7 @@ class TestFirstPass:
         measure = SimMeasure(rows=9)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = fit_first(outline, measure)
 
         # Assert
         assert measure.calls == 20

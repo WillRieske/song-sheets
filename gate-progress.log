@@ -167,3 +167,4 @@ d972883 task 2 (fit plan): test_fit_landing.py + test_fit_helpers.py 22 passed; 
 73110d7 task 3 (fit plan): test_fit_steps.py 31 passed; test_compose_outline.py 16 passed (review fix f71721f); ruff, mypy, lint-imports clean
 98a68cc task 4 (fit plan): test_fit_first_pass.py + test_compose_model.py 37 passed; test_fit_landing.py 22 passed (review fix 94acabd); ruff, mypy, lint-imports clean
 947fea9 task 5 (fit plan): test_fit_second_pass.py 23 passed; test_fit_first_pass.py 24 passed; test_fit_steps.py with both 87 passed (review fix 8f13363); ruff, mypy, lint-imports clean
+21400c9 task 6 (fit plan): test_fit_lyrics.py 10 passed; test_fit_first_pass.py + test_fit_second_pass.py 51 passed (review fix 3134993); ruff, mypy, lint-imports clean

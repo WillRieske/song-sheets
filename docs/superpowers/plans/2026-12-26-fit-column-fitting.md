@@ -931,7 +931,7 @@ class TestSecondPass:
 **Files:** `src/songsheets/fit/passes.py`, `fit/__init__.py`,
 `tests/unit/test_fit_lyrics.py`. Spec section 6.
 
-- [ ] **Step 1: Implement.**
+- [x] **Step 1: Implement.**
 
 ```python
 def fit_lyrics(
@@ -961,7 +961,7 @@ def fit_lyrics(
 - Note, when `k >= 1`: `added <k> blank lines to spread the page` (`added 1 blank line to
     spread the page` for one).
 
-- [ ] **Step 2: Tests.** Cases: a file with room: every candidate gets a blank paragraph
+- [x] **Step 2: Tests.** Cases: a file with room: every candidate gets a blank paragraph
   (one empty line at the body size, no space after), one render for the spread, the count
   in the note; a file where all would push a song to the next column: only the largest `k`
   that passes, found in no more than `ceil(log2(n)) + 1` renders in all (the first try counted);
@@ -973,9 +973,11 @@ def fit_lyrics(
   line before the heading paragraph; the heading paragraphs are still one line each (the
   bulletin command depends on it).
 
-- [ ] **Step 3: Run** `tests/unit/test_fit_lyrics.py`; lint, mypy, lint-imports.
+- [x] **Step 3: Run** `tests/unit/test_fit_lyrics.py`; lint, mypy, lint-imports.
 
-- [ ] **Step 4: Commit** `feat(fit): fit the combined lyrics file and spread its page`.
+- [x] **Step 4: Commit** `feat(fit): fit the combined lyrics file and spread its page`.
+
+> **As built (`21400c9`):** diverged — `fit_lyrics` (and `fit_chords`) raise `FitError("the file holds no text")` on an outline with no paragraphs, before any render; the spread is skipped when the first pass was stopped; reason: review of task 4, and a stopped first pass has no settled layout to spread.
 
 ---
 
@@ -1223,3 +1225,4 @@ this plan.
 | 3 | `73110d7` | `abbreviated` acts only on a heading whose line 0 has three runs or more (bold label, reference, smaller translation); `close_heading` and `run_together` leave a line with no words alone; `BOOKS` holds the spec's table only (no entry for Joel, Amos, Jonah, Titus, Jude); reason: implementer's reading of the spec, same behavior on the files the composers build. |
 | 4 | `98a68cc` | `_first_pass(outline, meter, state, *, stanzas)` keeps its notes and the closed and trimmed sets on a `_State` object; the tests were written with the code, not before it; when a section spills, a song counts as later in the group only if its first paragraph is in the group after the spill block; reason: implementer's reading, same behavior as the spec's section 3. |
 | 5 | `947fea9` | step 5 never divides a song before its first division point (the rule of spec 3c), and drops the step without a second render when no other point is left; the passes take the `_State` object, not a notes list; six first-pass tests now call the first pass alone through a local helper; reason: the spec's 3c rule, and `fit_chords` now running all three parts. |
+| 6 | `21400c9` | `fit_lyrics` (and `fit_chords`) raise `FitError("the file holds no text")` on an outline with no paragraphs, before any render; the spread is skipped when the first pass was stopped; reason: review of task 4, and a stopped first pass has no settled layout to spread. |

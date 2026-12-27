@@ -162,6 +162,9 @@ def ran(tmp_path_factory: pytest.TempPathFactory) -> Ran:
             for name in lorem_before.keys() | lorem_after.keys()
             if lorem_before.get(name) != lorem_after.get(name)
         )
+        steps["other name overwrite"] = run("build", "Lorem", "--key", "G", "--overwrite")
+        files["named sheet at the start"] = lorem_before["Lorem - G.docx"]
+        files["named sheet after overwrite"] = read(lorem / "Lorem - G.docx")
     return Ran(steps, files, names)
 
 
@@ -256,6 +259,7 @@ class TestChartFormatSequence:
 
         # Assert
         assert step.code == 0
+        assert ran.files["trial"]
         assert ran.files["new"] == ran.files["trial"]
         assert ran.files["old after as"] == ran.files["old at the start"]
         assert ran.names["backups after as"] == []
@@ -270,6 +274,7 @@ class TestChartFormatSequence:
 
         # Assert
         assert step.code == 0
+        assert ran.files["trial"]
         assert ran.files["second trial"] == ran.files["trial"]
 
     def test_overwrite_backs_up_the_hand_edited_sheet(self, ran: Ran) -> None:
@@ -287,6 +292,7 @@ class TestChartFormatSequence:
         assert f"{OLD}: replaced" in step.out
         assert ran.files["backup"] == ran.files["old, hand edited"]
         assert ran.files["old after overwrite"] == ran.files["trial"]
+        assert ran.files["new"]
         assert ran.files["new after overwrite"] == ran.files["new"]
 
     def test_a_source_of_other_content_shows_lines_added_or_removed(self, ran: Ran) -> None:
@@ -315,3 +321,20 @@ class TestChartFormatSequence:
         assert step.code == 0
         assert ran.names["trial 4"] == ["Lorem Ipsum - G.docx"]
         assert ran.names["Lorem sheets changed"] == []
+
+    def test_overwrite_replaces_the_sheet_the_build_names_not_the_one_asked_about(
+        self, ran: Ran
+    ) -> None:
+        """When the folder's newest sheet has another name, --overwrite should replace that one.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange & Act
+        step = ran.steps["other name overwrite"]
+
+        # Assert
+        assert step.code == 0
+        assert "Lorem Ipsum - G.docx: replaced" in step.out
+        assert "Lorem - G.docx: replaced" not in step.out
+        assert ran.files["named sheet at the start"]
+        assert ran.files["named sheet after overwrite"] == ran.files["named sheet at the start"]

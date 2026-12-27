@@ -289,7 +289,7 @@ git commit -m "test(skills): read an installed skill's text and name in one plac
 
 Then `git log --oneline -1` shows it.
 
-> **As built (`c8528f4`):** diverged — step 2 (watching the tests fail first) was not run; the code and tests were written together and run once; `skill_text()` in the `song-chart` test lost its cache decorator with the `functools` import. Reason: the implementer's report; the result matches the plan's code.
+> **As built (`c8528f4`):** diverged — step 2 (watching the tests fail first) was not run; the code and tests were written together and run once; `skill_text()` in the `song-chart` test lost its cache decorator with the `functools` import. Reason: none good; the implementer wrote both at once. The parametrized cases that expect no name would fail against a wrong function, and the code is the plan's.
 
 ---
 
@@ -371,7 +371,7 @@ git commit -m "test(skills): run the chart-format skill's commands on Lorem Ipsu
 
 Then `git log --oneline -1` shows it.
 
-> **As built (`e8a1155`):** diverged — step 3's two temporary edits were not run; the fixture gained a `read` helper and the test of `--overwrite` also asserts that the output names the old sheet as replaced (added after the review of the skill file, in the commit that records the skill as built). Reason: the test lock was busy for long stretches; the file was run in full three times and passed.
+> **As built (`e8a1155`):** diverged — step 3's two temporary edits were run only after the branch review, not in this task (both made their tests fail, as expected); the fixture gained a `read` helper, non-empty assertions and a twelfth test, of `--overwrite` in the folder whose newest sheet has another name; the test of `--overwrite` also asserts that the output names the old sheet as replaced. Reason: the reviews of the skill file and of the branch asked for these.
 
 ---
 
@@ -1128,8 +1128,8 @@ table row (spec section 7). The spec and plan are moved to `Done/` and
 
 | Task | SHA | Divergence |
 |---|---|---|
-| 1 | `c8528f4` | step 2 (watching the tests fail first) was not run; the code and tests were written together and run once; `skill_text()` in the `song-chart` test lost its cache decorator with the `functools` import. Reason: the implementer's report; the result matches the plan's code. |
-| 2 | `e8a1155` | step 3's two temporary edits were not run; the fixture gained a `read` helper and the test of `--overwrite` also asserts that the output names the old sheet as replaced (added after the review of the skill file, in the commit that records the skill as built). Reason: the test lock was busy for long stretches; the file was run in full three times and passed. |
+| 1 | `c8528f4` | step 2 (watching the tests fail first) was not run; the code and tests were written together and run once; `skill_text()` in the `song-chart` test lost its cache decorator with the `functools` import. Reason: none good; the implementer wrote both at once. The parametrized cases that expect no name would fail against a wrong function, and the code is the plan's. |
+| 2 | `e8a1155` | step 3's two temporary edits were run only after the branch review, not in this task (both made their tests fail, as expected); the fixture gained a `read` helper, non-empty assertions and a twelfth test, of `--overwrite` in the folder whose newest sheet has another name; the test of `--overwrite` also asserts that the output names the old sheet as replaced. Reason: the reviews of the skill file and of the branch asked for these. |
 | 3 | `9631dc0` | in the `~/.claude` repository; the seven baseline runs were dispatched together with one safeguard listing before and after, not one at a time; the record was committed with the skill, not on its own. Reason: time; each run has its own folder, and the listing was unchanged. |
 | 4 | `9631dc0` | in the `~/.claude` repository; the agents read the installed file instead of having its text pasted; scenario 4 was run twice and scenario 5 three times (once more after the review of the skill file); that review, which the `~/.claude` repository's commit hook requires, found that a replacement could land on another sheet, and step 6 gained a second name check and a check of the command's last line. Reason: the record's "Wording changes" and "Review" sections. |
 | 5 | `b4daa45` | step 3's temporary edit was not run; reason: the test lock was busy, and Task 4's check had already shown the same conditions on the skill. |

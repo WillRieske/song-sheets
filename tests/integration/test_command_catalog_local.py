@@ -29,6 +29,7 @@ def test_dry_run_changes_nothing_in_the_real_songs_folder() -> None:
     """
     # Arrange
     root = profile.songs_root()
+    # The real folder is large: compare size and saved time; the temporary-tree tests hash content.
     before = tree_listing(root, hashes=False)
     folders = [folder.relative_to(root).as_posix() for folder in song_folders(root)]
 

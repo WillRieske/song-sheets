@@ -617,6 +617,29 @@ class TestRunDryRun:
         assert "state: could not be read" in text
         assert "could not be converted from .doc: lorem" in text
 
+    def test_says_a_doc_whose_conversion_raises_value_error_by_type_name_only(
+        self, tmp_path: Path
+    ) -> None:
+        """When the conversion of a .doc raises ValueError, run_dry_run should name its type only.
+
+        Function under test: :func:`songsheets.commands.catalog.run_dry_run`
+        """
+        # Arrange
+        songs, folder = one_song(tmp_path)
+        touch(folder, "Lorem Ipsum - G.doc")
+
+        def to_docx(source: Path, target: Path) -> Path:
+            raise ValueError("lorem secret message")
+
+        # Act
+        text = block(tmp_path, folder, songs, to_docx=to_docx)
+
+        # Assert
+        assert "state: could not be read" in text
+        assert "could not be converted from .doc: ValueError" in text
+        assert "lorem secret message" not in text
+        assert "internal error" not in text
+
     def test_runs_the_round_trip_on_a_copy_outside_the_songs_folder(self, tmp_path: Path) -> None:
         """When a chart is read, run_dry_run should draw only files outside the Songs folder.
 

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
 from songsheets import cli, profile
-from songsheets.commands import catalog
+from songsheets.commands import CommandError, catalog
 from tests.build_tree import NoDrawings
 from tests.catalog_tree import sample, sample_text, song_folder, touch, tree_listing, write_chart
 from tests.docx_helpers import FIXTURES
@@ -33,7 +36,7 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stand in for LibreOffice in the command: font-width drawings and a copying conversion."""
     monkeypatch.setattr(catalog, "Drawings", NoDrawings)
     monkeypatch.setattr(
-        catalog, "convert", lambda source, folder, _kind: copy_as_docx(source, folder)
+        catalog, "convert", lambda source, folder, _kind, **_: copy_as_docx(source, folder)
     )
 
 
@@ -295,3 +298,208 @@ class TestCatalogCommand:
         assert stopped.value.code == 0
         assert "--dry-run" in out
         assert "--report" in out
+
+
+class RecordingDrawings(NoDrawings):
+    """A ``Drawings`` stand-in that records whether it was closed."""
+
+    closed = 0
+
+    def close(self) -> None:
+        """Count the close."""
+        type(self).closed += 1
+
+
+class TestCatalogCommandSettingsAndOutput:
+    """More tests of `sheets catalog`: the order of refusals, cleanup and the output streams."""
+
+    def test_refuses_without_dry_run_before_checking_the_report_path(
+        self, songs: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When --report is inside the Songs folder but --dry-run is missing, it should say so.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+        # Arrange
+        report = songs / "report.md"
+
+        # Act
+        status = cli.main(["catalog", "--report", str(report)])
+
+        # Assert
+        err = capsys.readouterr().err
+        assert status == 1
+        assert "not built yet" in err
+        assert "writes nothing in the Songs folder" not in err
+
+    def test_names_the_license_variable_when_it_is_not_set(
+        self,
+        songs: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When SONGSHEETS_CCLI_LICENSE is not set, --dry-run should refuse and name it.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+        # Arrange
+        monkeypatch.delenv("SONGSHEETS_CCLI_LICENSE", raising=False)
+
+        # Act
+        status = cli.main(["catalog", "--dry-run"])
+
+        # Assert
+        assert status == 1
+        assert "SONGSHEETS_CCLI_LICENSE" in capsys.readouterr().err
+
+    def test_closes_the_drawings_when_the_run_fails(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When run_dry_run raises CommandError, the command should still close the drawings.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+        # Arrange
+        RecordingDrawings.closed = 0
+        monkeypatch.setattr(catalog, "Drawings", RecordingDrawings)
+
+        def fail(*_: object, **__: object) -> str:
+            raise CommandError("lorem")
+
+        monkeypatch.setattr(catalog, "run_dry_run", fail)
+
+        # Act
+        status = cli.main(["catalog", "--dry-run"])
+
+        # Assert
+        assert status == 1
+        assert RecordingDrawings.closed == 1
+
+    def test_prints_exactly_the_report_on_standard_output(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When no --report is given, standard output should be the report text and nothing else.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+
+        # Arrange
+        def fake(*_: object, progress: object, **__: object) -> str:
+            progress("[1/1] lorem")  # type: ignore[operator]
+            return f"{FIRST_LINE}\nlorem"
+
+        monkeypatch.setattr(catalog, "run_dry_run", fake)
+
+        # Act
+        status = cli.main(["catalog", "--dry-run"])
+
+        # Assert
+        out, err = capsys.readouterr()
+        assert status == 0
+        assert out == f"{FIRST_LINE}\nlorem"
+        assert err == "[1/1] lorem\n"
+
+    def test_prints_the_report_when_it_cannot_be_written(
+        self,
+        songs: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When write_report fails, the command should print the report, then refuse.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+
+        # Arrange
+        def fail(*_: object) -> None:
+            raise CommandError("--report report.md: could not be written: lorem")
+
+        monkeypatch.setattr(catalog, "write_report", fail)
+
+        # Act
+        status = cli.main(["catalog", "--dry-run", "--report", str(tmp_path / "report.md")])
+
+        # Assert
+        out, err = capsys.readouterr()
+        assert status == 1
+        assert out.startswith(FIRST_LINE)
+        assert "could not be written: lorem" in err
+
+
+class RecordingProfile:
+    """A stand-in for a LibreOffice profile that records its opening and closing."""
+
+    opened: ClassVar[list[RecordingProfile]] = []
+    closed: ClassVar[list[RecordingProfile]] = []
+
+
+@contextlib.contextmanager
+def recording_profile() -> Iterator[RecordingProfile]:
+    """Yield a ``RecordingProfile`` and note when the block ends."""
+    found = RecordingProfile()
+    RecordingProfile.opened.append(found)
+    try:
+        yield found
+    finally:
+        RecordingProfile.closed.append(found)
+
+
+class TestSharedProfile:
+    """The `.doc` conversions of one run share one LibreOffice profile."""
+
+    def test_converts_two_doc_charts_with_one_profile(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """When two .doc charts are converted in one run, they should share one profile.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+        # Arrange
+        RecordingProfile.opened, RecordingProfile.closed = [], []
+        used: list[object] = []
+
+        def convert(source: Path, folder: Path, _kind: str, *, profile: object) -> Path:
+            used.append(profile)
+            return copy_as_docx(source, folder)
+
+        monkeypatch.setattr(catalog, "convert", convert)
+        monkeypatch.setattr(catalog, "libreoffice_profile", recording_profile)
+        touch(song_folder(songs, "Amet One"), "Amet One - G.doc")
+        touch(song_folder(songs, "Amet Two"), "Amet Two - G.doc")
+
+        # Act
+        status = cli.main(["catalog", "--dry-run"])
+
+        # Assert
+        capsys.readouterr()
+        assert status == 0
+        assert len(used) == 2
+        assert used[0] is used[1]
+        assert len(RecordingProfile.opened) == 1
+        assert RecordingProfile.closed == RecordingProfile.opened
+
+    def test_closes_the_profile_when_the_run_fails(
+        self, songs: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When run_dry_run raises after a conversion, the profile should be closed.
+
+        Function under test: :func:`songsheets.commands.catalog._run`
+        """
+        # Arrange
+        RecordingProfile.opened, RecordingProfile.closed = [], []
+        monkeypatch.setattr(catalog, "libreoffice_profile", recording_profile)
+
+        def fail(*_: object, to_docx: object, **__: object) -> str:
+            to_docx(songs / "x.doc", songs)  # type: ignore[operator]
+            raise CommandError("lorem")
+
+        monkeypatch.setattr(catalog, "run_dry_run", fail)
+
+        # Act
+        status = cli.main(["catalog", "--dry-run"])
+
+        # Assert
+        assert status == 1
+        assert len(RecordingProfile.opened) == 1
+        assert RecordingProfile.closed == RecordingProfile.opened

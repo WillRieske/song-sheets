@@ -74,7 +74,7 @@ from songsheets.importers import (
 )
 from songsheets.importers.names import is_large_print
 from songsheets.profile import MASHUP_PREFIX, NEVER_READ_FOLDERS
-from songsheets.render import Page, RenderError, convert
+from songsheets.render import LibreOfficeProfile, Page, RenderError, convert, libreoffice_profile
 from songsheets.render.process import work_folder
 from songsheets.service.songs import song_folders, source_files
 
@@ -541,8 +541,13 @@ class _Run:
             made = work / "converted"
             made.mkdir()
             return self._to_docx(copy, made)
-        except (RenderError, OSError) as error:
-            reason = why(error) if isinstance(error, OSError) else str(error)
+        except (RenderError, OSError, ValueError) as error:
+            if isinstance(error, OSError):
+                reason = why(error)
+            elif isinstance(error, RenderError):
+                reason = str(error)
+            else:
+                reason = type(error).__name__
             raise _Unreadable(self.paths(f"could not be converted from .doc: {reason}")) from error
 
     def _tokens(self, song: Song, labels: Sequence[str]) -> tuple[tuple[Token, str], ...]:
@@ -854,12 +859,24 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         "--report",
         metavar="<file>",
         type=Path,
-        help="write the report to this file, outside the Songs folder, instead of printing it",
+        help=(
+            "write the report to this file, outside the Songs folder, instead of printing it; "
+            "if the file cannot be written, the report is printed"
+        ),
     )
 
 
 def _run(args: argparse.Namespace) -> int:
-    """Read the settings and run the dry run with one LibreOffice profile for the drawings."""
+    """Read the settings and run the dry run with one LibreOffice profile for the drawings.
+
+    One profile serves the drawings and the ``.doc`` conversions. If the report file cannot
+    be written, the report is printed to standard output before the error is raised.
+
+    Raises:
+        CommandError: ``--dry-run`` is missing, a setting is missing, the report path is
+            refused, or the report could not be written.
+
+    """
     if not args.dry_run:
         raise CommandError(
             "the catalog conversion itself is not built yet (build step 10); "
@@ -872,21 +889,37 @@ def _run(args: argparse.Namespace) -> int:
         raise CommandError(str(error)) from error
     target = check_report_path(args.report, root) if args.report is not None else None
     drawings = Drawings()
+    stack = contextlib.ExitStack()
+    shared: list[LibreOfficeProfile] = []
+
+    def to_docx(source: Path, folder: Path) -> Path:
+        """Convert with the run's one LibreOffice profile, made at the first conversion."""
+        if not shared:
+            shared.append(stack.enter_context(libreoffice_profile()))
+        return convert(source, folder, "docx", profile=shared[0])
+
     try:
         text = run_dry_run(
             root,
             license_number=license_number,
             draw=lambda path: drawings.draw(path).pages,
-            to_docx=lambda source, folder: convert(source, folder, "docx"),
+            to_docx=to_docx,
             today=datetime.date.today(),
             progress=lambda line: print(line, file=sys.stderr),
         )
     finally:
-        drawings.close()
+        try:
+            drawings.close()
+        finally:
+            stack.close()
     if target is None:
         sys.stdout.write(text)
         return 0
-    write_report(target, text)
+    try:
+        write_report(target, text)
+    except CommandError:
+        sys.stdout.write(text)
+        raise
     print(f"{target.name}: written")
     return 0
 

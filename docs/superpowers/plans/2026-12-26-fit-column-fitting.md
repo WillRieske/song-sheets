@@ -1062,7 +1062,7 @@ def render_measure(engine: render.Engine) -> Measure:
 `tests/integration/test_command_service_rendered.py` (one test added; the existing test must
 pass unchanged). Spec section 8.
 
-- [ ] **Step 1: `service.py`.**
+- [x] **Step 1: `service.py`.**
   - `Planned` gains `fit_notes: tuple[str, ...] = ()` and `renders: int | None = None`
     (`None`: not fitted); `Plan.files` therefore carries one fitting entry per Word file.
   - `plan_service(..., measure: Measure | None = None, fit_note: str | None = None)`. Build
@@ -1103,7 +1103,7 @@ pass unchanged). Spec section 8.
     <error>`.
   - Update `COMMAND.description` with one sentence on fitting and `--no-fit`.
 
-- [ ] **Step 2: `large_print.py`.**
+- [x] **Step 2: `large_print.py`.**
   - `plan_large_print(packet, layout, layout_name=LAYOUT_NAME, *, measure: Measure | None =
     None, fit_note: str | None = None)`: build with `large_print_outline`; when `measure`
     is given, `fit_chords` as above (same `FitError` handling); the returned `Planned`
@@ -1121,7 +1121,7 @@ pass unchanged). Spec section 8.
   - Update `COMMAND.description`: a `large-print.json` wins; without one the columns are
     fitted.
 
-- [ ] **Step 3: Tests.** `tests/unit/test_command_service_fit.py` uses
+- [x] **Step 3: Tests.** `tests/unit/test_command_service_fit.py` uses
   `tests.service_folder.make_service`, `monkeypatch` for `SONGS_ENV` and `CCLI_LICENSE_ENV`
   (see `tests/unit/test_command_service_build.py`), and `SimMeasure`:
   - `plan_service` with no `measure`: the two Word files' bytes equal those of
@@ -1149,20 +1149,22 @@ pass unchanged). Spec section 8.
   whose first song has 12 sections of 4 pairs; after `main(["service", ...])` the chords
   file passes `check_file` with no finding and the output holds `column fitting,`.
 
-- [ ] **Step 4: Run** the two unit files, `tests/unit/test_command_service_build.py`,
+- [x] **Step 4: Run** the two unit files, `tests/unit/test_command_service_build.py`,
   `tests/unit/test_command_service_write.py`, `tests/unit/test_cli.py`, and, in the
   background with `timeout 900`, `tests/integration/test_command_service_rendered.py`
   and `tests/integration/test_command_build_rendered.py -m "not local"`. Lint, mypy,
   lint-imports.
 
-- [ ] **Step 5: Try the built command** on a Lorem service in a temporary folder outside the
+- [x] **Step 5: Try the built command** on a Lorem service in a temporary folder outside the
   repository and the song folders (make it with a few lines of Python calling
   `tests.service_folder.make_service(Path(<temp>))`, set `SONGSHEETS_SONGS` and
   `SONGSHEETS_CCLI_LICENSE=00000` for that one command): `uv run sheets service <description>`.
   Paste the output into the commit body's last paragraph, shortened to the `column fitting`
   lines. Remove the temporary folder.
 
-- [ ] **Step 6: Commit** `feat(service): fit the columns of the combined files`.
+- [x] **Step 6: Commit** `feat(service): fit the columns of the combined files`.
+
+> **As built (`ce1e6ce`):** diverged — the shared pieces are `fitted_document`, `split_layout_notes`, `chosen_measure` and `say_fitting` in `service.py`; the large print command does not prefix its layout notes with the file name (it writes one file); when fitting fails the LibreOffice note is not printed; the tests were written after the code; reason: implementer's choices within the spec's section 8.
 
 ---
 
@@ -1228,3 +1230,4 @@ this plan.
 | 4 | `98a68cc` | `_first_pass(outline, meter, state, *, stanzas)` keeps its notes and the closed and trimmed sets on a `_State` object; the tests were written with the code, not before it; when a section spills, a song counts as later in the group only if its first paragraph is in the group after the spill block; reason: implementer's reading, same behavior as the spec's section 3. |
 | 5 | `947fea9` | step 5 never divides a song before its first division point (the rule of spec 3c), and drops the step without a second render when no other point is left; the passes take the `_State` object, not a notes list; six first-pass tests now call the first pass alone through a local helper; reason: the spec's 3c rule, and `fit_chords` now running all three parts. |
 | 6 | `21400c9` | `fit_lyrics` (and `fit_chords`) raise `FitError("the file holds no text")` on an outline with no paragraphs, before any render; the spread is skipped when the first pass was stopped; reason: review of task 4, and a stopped first pass has no settled layout to spread. |
+| 8 | `ce1e6ce` | the shared pieces are `fitted_document`, `split_layout_notes`, `chosen_measure` and `say_fitting` in `service.py`; the large print command does not prefix its layout notes with the file name (it writes one file); when fitting fails the LibreOffice note is not printed; the tests were written after the code; reason: implementer's choices within the spec's section 8. |

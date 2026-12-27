@@ -19,11 +19,15 @@ def _no_program(*_: object) -> object:
 
 
 @pytest.mark.local
+@pytest.mark.songs_folder
 def test_dry_run_changes_nothing_in_the_real_songs_folder() -> None:
     """When run over the real Songs folder, run_dry_run should change nothing there.
 
     Every song folder gets an entry. Only counts are asserted, so a failure prints no
     file or folder name.
+
+    It takes about eight minutes, so the commit gate leaves it out (``songs_folder``
+    marker). Run it before the real catalog run: ``uv run pytest -m songs_folder``.
 
     Function under test: :func:`songsheets.commands.catalog.run_dry_run`
     """

@@ -283,6 +283,9 @@ uv run pytest -m "not local"
 ```
 
 The full gate (format, lint, import rules, mypy, tests) is listed in `.claude/gate.json`.
+It leaves out the one test that reads the whole real Songs folder, which takes about
+eight minutes; run that one on demand, and before the real catalog run, with
+`uv run pytest -m songs_folder --no-testmon`.
 
 Install the hooks from this folder, not from a worktree. The hooks are shared by every
 worktree and run with the Python environment of the folder they were installed from, so

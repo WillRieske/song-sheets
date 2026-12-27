@@ -447,7 +447,7 @@ for, except where marked.
 | One entry of a folder with a chart read, a passed-over chart, a variant of each outcome, a subfolder and a stray `.cho` (parent row on what a row holds) | it holds the file read and those not chosen, the reference key and where it came from, the chord count, the largest move, the notes, the counts left behind, each variant and its outcome, each arrangement, each subfolder, and the stray `.cho` |
 | The report text | starts with the first line; holds the date given; folders in walk order |
 | Chord comparison, unit | flattening across lines; a key change; a repeated label; a section on one side only; lines outside sections; the count for a replaced, an added and a removed chord; a chord `to_numbers` refuses |
-| Real Songs folder (`local` marker) | with `draw` and `to_docx` stood in for, the run ends without error, the report has one entry per song folder, and the Songs folder's listing (files: paths, sizes, saved times; folders: paths, saved times) is the same before and after |
+| Real Songs folder (`local` and `songs_folder` markers; it takes about eight minutes, so since 2026-12-27 the commit gate leaves it out and it is run on demand with `-m songs_folder`) | with `draw` and `to_docx` stood in for, the run ends without error, the report has one entry per song folder, and the Songs folder's listing (files: paths, sizes, saved times; folders: paths, saved times) is the same before and after |
 
 ## 10. Documentation
 

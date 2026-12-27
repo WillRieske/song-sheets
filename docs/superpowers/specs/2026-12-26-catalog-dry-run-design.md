@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-26
 
-**Status:** design, reviewed 2026-12-26
+**Status:** implemented 2026-12-27 via `2026-12-26-catalog-dry-run.md`
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (sections 4.3, 4.5, 7.2, 11 step 4,
 12). It follows `2026-12-21-sheets-import-design.md` for how one file is read and for the

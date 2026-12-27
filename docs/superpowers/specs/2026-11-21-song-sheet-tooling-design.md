@@ -1891,7 +1891,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `sheets build`, with its report when a file already exists (it calls the chart comparison) | 2 | `2026-12-20-song-sheets-build.md` | Built |
 | The congregation sheet's chorus is no longer bold (rules document change of 2026-12-10; section 14) | 2 | `2026-12-20-song-sheets-build.md` | Built |
 | `sheets import` and the round trip on the Lorem Ipsum samples | 3 | `2026-12-21-sheets-import.md` | Built |
-| `sheets catalog --dry-run` | 4 | none yet | Not planned |
+| `sheets catalog --dry-run` | 4 | `2026-12-26-catalog-dry-run.md` | Built |
 | The combined chords file, the combined lyrics file and `sheets service` (no large print, no render-and-adjust fitting) | 5 | `2026-12-17-song-sheets-service-command.md` | Built |
 | `sheets hymnal-index` (a hymnal's index from saved hymnary.org pages) | 5 | `2026-12-17-song-sheets-service-command.md` | Built; parser checked on real TWC pages (2026-12-18) |
 | Corrections after the first real service | 2, 3, 5 | `2026-12-21-first-service-corrections.md` | Built |

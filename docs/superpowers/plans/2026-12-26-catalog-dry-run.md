@@ -25,7 +25,7 @@ LibreOffice and Ghostscript for the one rendered test.
 below are its sections unless "parent" is said). Parent spec:
 `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`.
 
-**Status:** not started
+**Status:** implemented 2026-12-27
 
 **Staleness:** written against `8e037c2`. If the code has moved since, run `/review-plan`
 on this file before executing it.
@@ -319,7 +319,7 @@ changed with `str.replace`; read `tests/fixtures/lorem_sample_source.cho` for it
 directives (`{x_roadmap: ...}` is the road map). Task 1's tests need no real chart: `touch`
 is enough, since `survey` reads names only.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Model test:
 
@@ -384,17 +384,17 @@ Cases for `candidates` (build `Survey` through `survey` on touched files):
 - A chart and a lyrics sheet: the lyrics sheet is last.
 - An empty folder: `()`.
 
-- [ ] **Step 2: Run the tests; they fail** (`ModuleNotFoundError`)
+- [x] **Step 2: Run the tests; they fail** (`ModuleNotFoundError`)
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_catalog_folder.py -n auto -q`
 
-- [ ] **Step 3: Write `catalog_folder.py`** to the rules above, with a module docstring that
+- [x] **Step 3: Write `catalog_folder.py`** to the rules above, with a module docstring that
   names spec sections 3 and 4.
 
-- [ ] **Step 4: Run the tests; they pass.** Then the format, lint, type and import checks of
+- [x] **Step 4: Run the tests; they pass.** Then the format, lint, type and import checks of
   Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/catalog_folder.py tests/catalog_tree.py tests/unit/test_command_catalog_folder.py
@@ -403,6 +403,8 @@ git add src/songsheets/commands/catalog_folder.py tests/catalog_tree.py tests/un
 ```bash
 git commit -m "feat(catalog): sort a folder's files into kinds and order the candidates" -- src/songsheets/commands/catalog_folder.py tests/catalog_tree.py tests/unit/test_command_catalog_folder.py
 ```
+
+> **As built (`789a934`):** matches plan.
 
 ---
 
@@ -487,7 +489,7 @@ def folded(name: str) -> str: ...
 - `unique_name(note, taken)`: `note` if `folded(note)` is not among `folded(t) for t in taken`;
   else the first of `f"{note} 2"`, `f"{note} 3"`, ... that is free.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Songs are made with `chordpro.read`:
 
@@ -572,15 +574,15 @@ Cases for `unique_name`:
   `("blues", ["blues", "BLUES 2"])`: `blues 3`.
 - A composed and a decomposed accent count as the same name.
 
-- [ ] **Step 2: Run the tests; they fail**
+- [x] **Step 2: Run the tests; they fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_catalog_chords.py -n auto -q`
 
-- [ ] **Step 3: Write `catalog_chords.py`** to the rules above.
+- [x] **Step 3: Write `catalog_chords.py`** to the rules above.
 
-- [ ] **Step 4: Run the tests; they pass.** Then the checks of Global Constraints.
+- [x] **Step 4: Run the tests; they pass.** Then the checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/catalog_chords.py tests/unit/test_command_catalog_chords.py
@@ -589,6 +591,8 @@ git add src/songsheets/commands/catalog_chords.py tests/unit/test_command_catalo
 ```bash
 git commit -m "feat(catalog): compare a variant's chords with the file read" -- src/songsheets/commands/catalog_chords.py tests/unit/test_command_catalog_chords.py
 ```
+
+> **As built (`e382b04`):** matches plan.
 
 ---
 
@@ -868,7 +872,7 @@ Dry run of 2026-12-26. Nothing was written in the Songs folder.
   `CommandError(f"--report {target.name}: could not be written: {reason}")`, the reason
   being `str(error)` for a `FileSafetyError` and `why(error)` for an `OSError`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Model test:
 
@@ -939,15 +943,15 @@ Cases:
   - entries appear in the order given, in the table and in the details;
   - the text ends with exactly one newline.
 
-- [ ] **Step 2: Run the tests; they fail**
+- [x] **Step 2: Run the tests; they fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_catalog_report.py -n auto -q`
 
-- [ ] **Step 3: Write `catalog_report.py`** to the rules above.
+- [x] **Step 3: Write `catalog_report.py`** to the rules above.
 
-- [ ] **Step 4: Run the tests; they pass.** Then the checks of Global Constraints.
+- [x] **Step 4: Run the tests; they pass.** Then the checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/catalog_report.py tests/unit/test_command_catalog_report.py
@@ -956,6 +960,8 @@ git add src/songsheets/commands/catalog_report.py tests/unit/test_command_catalo
 ```bash
 git commit -m "feat(catalog): the dry-run report, its cleaning and its file checks" -- src/songsheets/commands/catalog_report.py tests/unit/test_command_catalog_report.py
 ```
+
+> **As built (`edc7f78`):** diverged — `write_report` also runs `files.ensure_unlocked` before it replaces an existing report, and the totals and tallies are built by small private helpers; reason: per-task review ruling (a lock file beside the report must stop the write).
 
 ---
 
@@ -1192,7 +1198,7 @@ is entered on it.
      `<name>: no section in common with the file read, so it counts as different`.
    - The outcome enum is the `VariantOutcome` of the same name.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Fixtures: build a Songs tree under `tmp_path / "Songs"` with `song_folder`, `write_chart`,
 `touch`, `sample`, `sample_text` and `with_chord_changed` of `tests/catalog_tree.py`.
@@ -1383,17 +1389,17 @@ Cases (each asserts on the folder's Details block, the Folders row or the Totals
 - Read-only: `tree_listing(songs)` before and after a run over a tree with a folder of
   each kind is equal.
 
-- [ ] **Step 2: Run the tests; they fail**
+- [x] **Step 2: Run the tests; they fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_catalog.py -n auto -q`
 
-- [ ] **Step 3: Write `catalog.py`** to "How it works". Keep `run_dry_run` short: a small
+- [x] **Step 3: Write `catalog.py`** to "How it works". Keep `run_dry_run` short: a small
   private class (`_Run`) holding the settings and the cleaning places, with one method per
   numbered item, reads well. No `COMMAND` yet.
 
-- [ ] **Step 4: Run the tests; they pass.** Then the checks of Global Constraints.
+- [x] **Step 4: Run the tests; they pass.** Then the checks of Global Constraints.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/catalog.py tests/unit/test_command_catalog.py
@@ -1402,6 +1408,8 @@ git add src/songsheets/commands/catalog.py tests/unit/test_command_catalog.py
 ```bash
 git commit -m "feat(catalog): the dry run over every song folder" -- src/songsheets/commands/catalog.py tests/unit/test_command_catalog.py
 ```
+
+> **As built (`453a416`):** diverged — importer notes are also cleaned of labels; the round trip heading is cleaned of labels only when the round trip was not run (it holds the file name otherwise); a candidate not tried after a failed chart is listed as `not read, since <name> could not be read`; `listed` leaves out files already under `not chosen`; an `OSError` in one variant or one version subfolder becomes that variant's or subfolder's line; `_Got` holds `read`, `imported` and `options`; reason: per-task review rulings (privacy defense in depth, no corrupted file names, one bad file must not lose the folder's entry).
 
 ---
 
@@ -1450,7 +1458,7 @@ git commit -m "feat(catalog): the dry run over every song folder" -- src/songshe
   `test_catalog_is_listed_and_follows_import` (names index of `catalog` is that of `import`
   plus 1; the summary is in the help text). Change no other test.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/unit/test_command_catalog_run.py` drives `cli.run(argv, cli.COMMANDS)` (or
 `cli.main(argv)`) with `monkeypatch.setenv` for `SONGSHEETS_SONGS` and the
@@ -1576,13 +1584,13 @@ Run this test once in Step 4; it needs `SONGSHEETS_SONGS` and `SONGSHEETS_CCLI_L
 set in the environment. If they are not set in the shell, report that instead of setting
 them.
 
-- [ ] **Step 2: Run the unit tests; they fail**
+- [x] **Step 2: Run the unit tests; they fail**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_catalog_run.py tests/unit/test_cli.py -n auto -q`
 
-- [ ] **Step 3: Add the command** to `catalog.py`, `cli.py` and `test_cli.py` as above.
+- [x] **Step 3: Add the command** to `catalog.py`, `cli.py` and `test_cli.py` as above.
 
-- [ ] **Step 4: Run the tests; they pass**
+- [x] **Step 4: Run the tests; they pass**
 
 Run: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/unit/test_command_catalog_run.py tests/unit/test_cli.py tests/unit/test_skill_text.py tests/integration/test_command_catalog_rendered.py -n auto -q`
 
@@ -1591,7 +1599,7 @@ Then: `python3 "$HOME/.claude/hooks/run_lock.py" -- uv run pytest tests/integrat
 Then the checks of Global Constraints, and `uv run sheets catalog` (expect the refusal and
 exit status 1).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/songsheets/commands/catalog.py src/songsheets/cli.py tests/unit/test_cli.py tests/unit/test_command_catalog_run.py tests/integration/test_command_catalog_rendered.py tests/integration/test_command_catalog_local.py
@@ -1600,6 +1608,8 @@ git add src/songsheets/commands/catalog.py src/songsheets/cli.py tests/unit/test
 ```bash
 git commit -m "feat(catalog): the sheets catalog --dry-run command" -- src/songsheets/commands/catalog.py src/songsheets/cli.py tests/unit/test_cli.py tests/unit/test_command_catalog_run.py tests/integration/test_command_catalog_rendered.py tests/integration/test_command_catalog_local.py
 ```
+
+> **As built (`74c3a31`):** matches plan.
 
 ---
 
@@ -1698,6 +1708,15 @@ git commit -m "docs: sheets catalog --dry-run is built" -- README.md docs/superp
 - `sheets import` also compares a chart with the folder's lyrics sheet for divided lines
   (`import_song._divided`). The dry run does not; the real run can.
 - The report file is moved into place with `Path.replace`, not `os.replace` (a lint rule).
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 3 | `edc7f78` | `write_report` also runs `files.ensure_unlocked` before it replaces an existing report, and the totals and tallies are built by small private helpers; reason: per-task review ruling (a lock file beside the report must stop the write). |
+| 4 | `453a416` | importer notes are also cleaned of labels; the round trip heading is cleaned of labels only when the round trip was not run (it holds the file name otherwise); a candidate not tried after a failed chart is listed as `not read, since <name> could not be read`; `listed` leaves out files already under `not chosen`; an `OSError` in one variant or one version subfolder becomes that variant's or subfolder's line; `_Got` holds `read`, `imported` and `options`; reason: per-task review rulings (privacy defense in depth, no corrupted file names, one bad file must not lose the folder's entry). |
 
 ## Resume State
 

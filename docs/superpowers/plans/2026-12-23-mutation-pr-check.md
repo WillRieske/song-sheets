@@ -2290,7 +2290,7 @@ changes only YAML and the README.
 
 - Consumes: `--changed-since`, the exit codes, and `GITHUB_STEP_SUMMARY` handling from Task 4.
 
-- [ ] **Step 1: Add the job**
+- [x] **Step 1: Add the job**
 
 ```yaml
   mutation:
@@ -2336,7 +2336,7 @@ changes only YAML and the README.
 The times in these comments were measured on GitHub with 44 pure-core test files. There are 30
 now, which take less time, so the limits still fit.
 
-- [ ] **Step 2: Check the exit code step**
+- [x] **Step 2: Check the exit code step**
 
 Step 2 checks the logic only: that 0, 1, 2 and 3 map to 0, 1, 2 and 0. The wrapper, and the
 `pwsh` 7 of the job, are not tried until the trial pull request. Run in PowerShell, once for each
@@ -2349,7 +2349,7 @@ powershell -NoProfile -Command "cmd /c exit N; if (`$LASTEXITCODE -eq 3) { exit 
 Expected: 0, 1, 2 and 0. If `pwsh` is on the machine, run the same command with `pwsh` in place
 of `powershell`. The expected values stay the same.
 
-- [ ] **Step 3: Update the README**
+- [x] **Step 3: Update the README**
 
 In *Mutation testing*:
 
@@ -2394,7 +2394,7 @@ condition.
   testing of the pure core (see *Mutation testing*)" to "Mutation testing of the pure core, on
   pull requests and on demand (see *Mutation testing*)".
 
-- [ ] **Step 4: Check the files**
+- [x] **Step 4: Check the files**
 
 Run: `uv run pre-commit run check-yaml --files .github/workflows/ci.yml` and
 `uv run pre-commit run markdownlint-cli2 --files README.md`.
@@ -2405,7 +2405,7 @@ dependency.
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add .github/workflows/ci.yml README.md
@@ -2420,6 +2420,8 @@ git log -1 --oneline
 ```
 
 Check that the subject is the one above.
+
+> **As built (`9adbe19`):** matches plan.
 
 ---
 

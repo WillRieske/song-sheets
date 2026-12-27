@@ -158,3 +158,4 @@ b37ec80 task 14 and the readings run (mutation survivors plan): 2 whole-module r
 fa3908c task 2 (mutation pr check plan): test_mutation_run.py 162 passed; ruff and mypy clean
 5a17ecc task 3 (mutation pr check plan): test_mutation_run.py + test_frozen_dataclasses.py 204 passed; chords whole-module run 108 mutants, 107 zapped, 1 pardoned, record unchanged
 b7b1828 task 4 (mutation pr check plan): test_mutation_run.py + test_mutation_changes.py 209 passed; trial runs a (exit 3 then 0), b (exit 2, 11 mutants), c (exit 2) as expected
+9adbe19 task 5 (mutation pr check plan): no pytest files; check-yaml and markdownlint passed; exit-code wrapper mapping checked in Windows PowerShell 5.1; job untried on GitHub

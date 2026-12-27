@@ -100,11 +100,11 @@ def check_options(request: Request) -> None:
 
     Raises:
         CommandError: ``--large-print`` with a lyrics sheet or with no chart asked for, an empty
-            ``--key``, three or more
-            keys, the same key twice (by pitch; a key that is not a major key is left for
-            ``compose`` to refuse), ``--no-key-change`` with two keys, or ``--as`` with other
-            than one sheet, ``--out``, ``--no-key-change`` or ``--repeat-chorus`` with no sheet
-            asked for, or ``--repeat-chorus`` with lyrics sheets only (it changes charts only).
+            ``--key``, three or more keys, the same key twice (by pitch; a key that is not a
+            major key is left for ``compose`` to refuse), ``--no-key-change`` with two keys, or
+            ``--as`` with other than one sheet, ``--out``, ``--no-key-change`` or
+            ``--repeat-chorus`` with no sheet asked for, or ``--repeat-chorus`` with lyrics
+            sheets only (it changes charts only).
 
     """
     if request.large_print:

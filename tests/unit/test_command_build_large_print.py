@@ -18,17 +18,35 @@ from songsheets.commands.build import (
     check_options,
     find,
     plan_sheets,
+    run_build,
 )
 from songsheets.compose import keyed_chart
 from songsheets.docx_io import to_bytes
 from songsheets.profile import SONGS_ENV
-from tests.build_tree import SONG, NoDrawings
+from tests.build_tree import SONG, NoDrawings, font_width_draw, write_song
 from tests.compose_helpers import all_lines
+from tests.service_tree import write_source
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
 CHARTS_ONLY = "--large-print: large print is for charts only; build the lyrics sheets"
 REGULAR_NAME = "sheets check will judge this name as a regular chart"
+
+KEY_CHANGE = (
+    "{key: G}",
+    "{x_roadmap: V1-C-V2-C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Lorem ipsum",
+    "{end_of_verse}",
+    "{start_of_chorus}",
+    "[C]Dolor sit",
+    "{end_of_chorus}",
+    "{key: A}",
+    "{start_of_verse: Verse 2}",
+    "[A]Amet lorem",
+    "{end_of_verse}",
+)
+"""A source that changes key once, with a road map that names a chorus twice."""
 
 
 def plan(sample_songs: Path, **options: object) -> list[Planned]:
@@ -231,3 +249,190 @@ class TestRunLargePrint:
         assert written[0].endswith(" - G (large print).docx")
         assert second == 0
         assert "same" in said
+
+
+def with_key_change_song(sample_songs: Path) -> None:
+    """Write ``Lorem`` as a song that changes key, with the arrangement ``blues`` beside it."""
+    write_song(sample_songs, "Lorem", *KEY_CHANGE)
+    version = sample_songs / "Lorem" / "Blue"
+    version.mkdir()
+    write_source(version, arrangement="blues", body=KEY_CHANGE)
+
+
+def plan_names(songs: Path, **options: object) -> list[str]:
+    """Plan a build of ``song=`` (or ``SONG``) and return each sheet's file name."""
+    request = Request(song=options.pop("song", SONG), **options)  # type: ignore[arg-type]
+    return [sheet.target.name for sheet in plan_sheets(find(request, songs), request, echo=print)]
+
+
+def build(songs: Path, **options: object) -> tuple[int, list[str]]:
+    """Run ``build`` on ``SONG`` and return the status and every line printed."""
+    said: list[str] = []
+    request = Request(song=SONG, **options)  # type: ignore[arg-type]
+    code = run_build(request, songs, echo=said.append, draw=font_width_draw)
+    return code, said
+
+
+class TestPlanSheetsLargePrintNames:
+    """Tests of the names :func:`songsheets.commands.build.plan_sheets` gives large print."""
+
+    @pytest.mark.parametrize(
+        ("options", "expected", "keys"),
+        [
+            (
+                {"arrangement": "blues", "keys": ("G", "A")},
+                "Lorem - G,A (blues, large print).docx",
+                ("G", "A"),
+            ),
+            (
+                {"keys": ("A",), "no_key_change": True},
+                "Lorem - A (no key change, large print).docx",
+                ("A",),
+            ),
+            (
+                {"song": SONG, "keys": ("G",), "repeat_chorus": True},
+                f"{SONG} - G (chorus repeated, large print).docx",
+                ("G",),
+            ),
+            (
+                {"keys": ("G", "A"), "skip": ("Verse 2",)},
+                "Lorem - G,A (no verse 2, large print).docx",
+                ("G", "A"),
+            ),
+            (
+                {"numbers": True, "no_key_change": True},
+                "Lorem - # (no key change, large print).docx",
+                (),
+            ),
+        ],
+        ids=["arrangement", "no key change", "chorus repeated", "skipped section", "numbers"],
+    )
+    def test_the_note_joins_the_others_in_one_pair(
+        self, sample_songs: Path, options: dict[str, object], expected: str, keys: tuple[str, ...]
+    ) -> None:
+        """When a name carries other notes, the large print note should join them in one pair.
+
+        Function under test: plan_sheets
+        """
+        # Arrange
+        with_key_change_song(sample_songs)
+
+        # Act
+        (name,) = plan_names(sample_songs, large_print=True, **{"song": "Lorem", **options})
+
+        # Assert
+        assert name == expected
+        assert name.count("(") == 1
+        assert name.endswith(", large print).docx")
+        kind = kind_from_name(name)
+        assert kind.large_print
+        assert kind.keys == keys
+
+    def test_a_song_folder_named_with_a_parenthesis_gets_its_own_pair(
+        self, sample_songs: Path
+    ) -> None:
+        """When the song's own name ends in a parenthesis, the note should still get a pair.
+
+        Function under test: plan_sheets
+        """
+        # Arrange
+        write_song(sample_songs, "Lorem (Ipsum)", "{key: G}", "[G]Lorem ipsum")
+
+        # Act
+        (name,) = plan_names(sample_songs, song="Lorem (Ipsum)", keys=("G",), large_print=True)
+
+        # Assert
+        assert name == "Lorem (Ipsum) - G (large print).docx"
+        assert kind_from_name(name).large_print
+
+    def test_numbers_are_planned_in_large_print(self, sample_songs: Path) -> None:
+        """When --numbers is asked for, plan_sheets should plan the numbers chart at 14 pt.
+
+        Function under test: plan_sheets
+        """
+        # Arrange / Act
+        (planned,) = plan(sample_songs, numbers=True, large_print=True)
+
+        # Assert
+        assert planned.target.name == f"{SONG} - # (large print).docx"
+        lyric_sizes = {
+            run.size
+            for line in all_lines(planned.document)
+            for run in line.runs
+            if not run.bold and run.text.strip()
+        }
+        assert 14 in lyric_sizes
+
+    def test_a_key_and_numbers_are_two_files(self, sample_songs: Path) -> None:
+        """When --key and --numbers are asked for, plan_sheets should plan two large print files.
+
+        Function under test: plan_sheets
+        """
+        # Arrange / Act
+        names = plan_names(sample_songs, keys=("G",), numbers=True, large_print=True)
+
+        # Assert
+        assert names == [f"{SONG} - G (large print).docx", f"{SONG} - # (large print).docx"]
+
+
+class TestRunBuildLargePrintWithExistingFiles:
+    """Tests of :func:`songsheets.commands.build.run_build` beside files already there."""
+
+    def test_a_regular_chart_is_left_alone(self, sample_songs: Path) -> None:
+        """When the regular chart is in the folder, the large print chart should not touch it.
+
+        Function under test: run_build
+        """
+        # Arrange
+        build(sample_songs, keys=("G",))
+        regular = sample_songs / SONG / f"{SONG} - G.docx"
+        before = regular.read_bytes()
+
+        # Act
+        code, _said = build(sample_songs, keys=("G",), large_print=True)
+
+        # Assert
+        assert code == 0
+        assert (sample_songs / SONG / f"{SONG} - G (large print).docx").is_file()
+        assert regular.read_bytes() == before
+
+    def test_a_different_large_print_chart_is_refused_without_overwrite(
+        self, sample_songs: Path
+    ) -> None:
+        """When another large print chart is there, run_build should refuse and write nothing.
+
+        Function under test: run_build
+        """
+        # Arrange
+        target = sample_songs / SONG / f"{SONG} - G (large print).docx"
+        target.write_bytes(to_bytes(plan(sample_songs, keys=("A",), large_print=True)[0].document))
+        before = target.read_bytes()
+
+        # Act
+        code, said = build(sample_songs, keys=("G",), large_print=True)
+
+        # Assert
+        assert code == 1
+        assert said[-1] == "nothing was written"
+        assert target.read_bytes() == before
+        assert not (sample_songs / SONG / "_backups").exists()
+
+    def test_a_different_large_print_chart_is_replaced_with_overwrite(
+        self, sample_songs: Path
+    ) -> None:
+        """When another large print chart is there, --overwrite should replace it.
+
+        Function under test: run_build
+        """
+        # Arrange
+        target = sample_songs / SONG / f"{SONG} - G (large print).docx"
+        target.write_bytes(to_bytes(plan(sample_songs, keys=("A",), large_print=True)[0].document))
+        wanted = plan(sample_songs, keys=("G",), large_print=True)[0].data
+
+        # Act
+        code, said = build(sample_songs, keys=("G",), large_print=True, overwrite=True)
+
+        # Assert
+        assert code == 0
+        assert target.read_bytes() == wanted
+        assert any("replaced" in line for line in said)

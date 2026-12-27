@@ -1015,12 +1015,13 @@ Three skills in `~/.claude/skills/`, each a checklist that ends in a verificatio
 |---|---|---|
 | `song-chart` | "make a chart", "version in E", "modulates to A", "here are the chords for a new song" | Find the song source, or import one first (a new song always gets a `.cho` before any Word file, and its words arrive as a file, never typed); ask for the key when the request names none; build; if `build` says an existing file differs, show the user the difference before going on; run `check` and look at the page; run `check --against` the chart it came from when that chart is in the same key (a chart in another key cannot be compared); report largest chord shift where a comparison was made, anything guessed, anything left out for want of details (a missing CCLI line, road map or tempo), anything asked for that no command does (a key change the source lacks: the skill never edits a song source), and files written. Written 2026-12-25: `2026-12-24-song-chart-skill-design.md`. |
 | `service-files` | "build Sunday's files", "large print version" | Write or update the service description, running `sheets paragraphs` on the notes file and copying each reading's paragraph numbers and hash from its output; import any song that has no source yet; build; look at every page; fix column fitting; report page count, where each song starts, and anything left out for want of details (a missing CCLI line, road map or tempo; decision D10). |
-| `chart-format` | "make this chart follow the format", "fix this chart's format", "update the rules" | Makes a chart compliant; it writes. Run `check` on the chart; import it if the folder has no song source; build the chart again in the house format beside the old one with `build --as` (never over it); run `check` on the new chart and `check --against` the old one; report each break that was fixed, any chord that moved, and anything the build left out for want of details (decision D10). An agent can stop after the first `check` to only report whether a chart complies. For a rule change, edit the rules document and the profile together. |
+| `chart-format` | "make this chart follow the format", "fix this chart's format", "update the rules" | Makes a chart compliant; it writes. Run `check` on the chart; import a source if the folder has none; build the same sheet in the same key into a scratch folder outside the Songs folder (`build --out`), run `check` on that trial sheet, look at the page, and run `check --against` the old chart; if the comparison shows only chords moved (and at most the last line changed), build it beside the old one with `build --as` (never over it), else show the comparison and ask; report each break that was fixed, any chord that moved, and anything the build left out for want of details (decision D10). An agent can stop after the first `check` to only report whether a chart complies. The old chart is replaced only when the user names it, by `build --overwrite`, after its hash and the build's hash are checked directly before. For a rule change, confirm the wording with the user, then edit the rules document and the profile together in the repository; no chart is rebuilt. Written 2026-12-27: `2026-12-26-chart-format-skill-design.md`. |
 
 Each skill states the standing rules from this session: never pass `--overwrite` unless the
 user named that file, never type song words or Scripture, never edit a song source by hand
 (`sheets meta` does that), never write a new script, say what was and was not verified, use
-plain names for files.
+plain names for files. `chart-format` adds one: never change a Word file except by a
+`sheets` command.
 
 **After a refusal.** A command can refuse: a lock file, an existing file that differs, a
 `service` run stopped by a file in the way, an `import` into a folder that has a source, a
@@ -1899,7 +1900,8 @@ checker). Plans are in `docs/superpowers/plans/`.
 | Large print of a finished combined chords file (`sheets large-print`, section 4.4) | 7 | none: ported from the session scripts on 2026-12-23 | Built |
 | Large print laid out from a song source (`build --large-print`) | 7 | none yet | Not planned |
 | The `song-chart` skill, and the test that keeps it in step with the commands | 9 | `2026-12-24-song-chart-skill.md` | Built |
-| The `service-files` and `chart-format` skills | 9 | none yet | Not planned |
+| The `chart-format` skill, the test that keeps it in step with the commands, and the test of its sequence of commands | 9 | `2026-12-26-chart-format-skill.md` | Built |
+| The `service-files` skill | 9 | none yet | Not planned |
 | The real `sheets catalog` run | 10 | none yet | Not planned |
 
 **Next.** The pieces marked "Not planned" are what is left, in build-step order. Build step
@@ -1907,7 +1909,8 @@ checker). Plans are in `docs/superpowers/plans/`.
 comparison and `sheets meta` needs neither; `sheets build` and the chorus change were built
 on 2026-12-20, and so was `sheets meta`. `sheets import` was built on 2026-12-21. The
 `song-chart` skill was written on 2026-12-25, ahead of the other two skills, since `build`
-and `import` are all it needs. Section 14 keeps the current
+and `import` are all it needs. The `chart-format` skill was written on 2026-12-27.
+Section 14 keeps the current
 state and the next thing to do.
 
 Done means, for the whole toolkit (details in section 12.4):
@@ -2388,11 +2391,15 @@ Notes on these:
   writes back; the toolkit does not use the program (decision D22), and other apps are not
   checked.
 - The three skills (section 4.6). They are checked the way `superpowers:writing-skills`
-  says, when they are written, not by rows here. The one automatic check is
+  says, when they are written, not by rows here. The automatic check of `song-chart` is
   `tests/integration/test_song_chart_skill.py`, a `local` test: it fails when the installed
   `song-chart` skill names a command or option `sheets` does not have, when its front matter
   does not name it, or when it no longer names the four commands it is built on
-  (2026-12-24 spec, section 5).
+  (2026-12-24 spec, section 5). The `chart-format` skill has the same test,
+  `tests/integration/test_chart_format_skill.py`, which also fails when the skill writes a
+  sheet other than by a trial build, `--as` or `--overwrite`; and
+  `tests/integration/test_chart_format_sequence.py`, which runs in CI, runs that skill's
+  commands in order on Lorem Ipsum charts (2026-12-26 spec, section 5).
 
 ## 13. Changes the rules document needs
 
@@ -2443,7 +2450,8 @@ library, `files`, `render`, `compose` for single-song charts and lyrics sheets, 
 `service`, `paragraphs` with the `sheets` entry point, the rule checker, the chart
 comparison (`songsheets.compare`), `sheets service`, `sheets hymnal-index`, `sheets meta`
 and `sheets build` (both 2026-12-20); `sheets import` (built 2026-12-21); the `song-chart`
-skill (written 2026-12-25; it lives in `~/.claude/skills`).
+skill (written 2026-12-25; it lives in `~/.claude/skills`); the `chart-format` skill
+(written 2026-12-27; the same place).
 Eight commands run:
 `sheets check <file.docx> [--against <other.docx>] [--all] [--pages]`,
 `sheets paragraphs <notes file>`,
@@ -2461,7 +2469,7 @@ Eight commands run:
 
 1. Plan `fit` and `build --large-print`, starting from the findings at the end of section 4.4's
    "Fitting in two passes".
-2. The `chart-format` skill, which waits on nothing; the `service-files` skill after `fit`.
+2. The `service-files` skill, after `fit`.
 
 **Built (2026-12-18).** `sheets service` has its plan, `2026-12-17-song-sheets-service-command.md`.
 It added the `SONGSHEETS_SONGS` reader, `profile.songs_root()`; `sheets build` and
@@ -2470,6 +2478,16 @@ column fitting and large print (section 4.4, "Fitting in two passes"), for the `
 print plans. Hymnal numbers are gated behind a hymnal setting (section 4.4).
 
 **Settled since:**
+
+- **Settled since, 2026-12-27: the `chart-format` skill.** Written by
+  `2026-12-26-chart-format-skill.md` (design `2026-12-26-chart-format-skill-design.md`).
+  It never repairs a Word file: it builds the sheet again, first into a scratch folder,
+  then beside the old one. Three limits were found. A plain `sheets build` names its
+  file from the folder's newest sheet, so it can write at once or judge another file;
+  the skill's first build is always `--out`. The difference `build` prints cannot show
+  every hand edit, so before a replacement the skill compares SHA-256 hashes. And no
+  command replaces an old sheet whose name is not the name `build` gives; the commands
+  that would are listed in the design's section 8.
 
 - **Settled since, 2026-12-25: the `song-chart` skill.** Written by
   `2026-12-24-song-chart-skill.md` (design `2026-12-24-song-chart-skill-design.md`). It asks

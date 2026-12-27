@@ -132,6 +132,8 @@ def _groups(outline: Outline) -> list[tuple[range, _Key]]:
     A group starts at paragraph 0 or at a paragraph with a column break before it.
     """
     paragraphs = outline.document().paragraphs
+    if not paragraphs:
+        return []
     spans = _spans(outline)
     starts = [i for i, p in enumerate(paragraphs) if i == 0 or p.column_break_before]
     ends = [*starts[1:], len(paragraphs)]
@@ -300,6 +302,8 @@ def _give_up(key: _Key, note: str, outline: Outline, state: _State) -> Outline:
     """Leave the group as it is, with ``note``, and never look at it again."""
     state.given_up.add(key)
     state.notes.append(note)
+    if state.last is not None and state.last[0] is outline:
+        state.last = (outline, state.last[1], tuple(state.notes))
     return outline
 
 
@@ -643,10 +647,22 @@ def _with_song_breaks(outline: Outline) -> Outline:
     return replace(outline, blocks=tuple(blocks))
 
 
+def _refuse_empty(outline: Outline) -> None:
+    """Raise FitError when the outline holds no paragraph: nothing in it can be measured."""
+    if not outline.document().paragraphs:
+        raise FitError("the file holds no text")
+
+
 def fit_chords(
     outline: Outline, measure: Measure, *, clock: Callable[[], float] = time.monotonic
 ) -> Fitted:
-    """Fit a combined chords file or a large print copy (spec sections 3 to 5)."""
+    """Fit a combined chords file or a large print copy (spec sections 3 to 5).
+
+    Raises:
+        FitError: The file holds no text, a render failed, or its text is not the document's.
+
+    """
+    _refuse_empty(outline)
     outline = _with_song_breaks(outline)
     meter = _Meter(measure, clock)
     meter.allow(FIRST_PASS_RENDERS)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 
 import pytest
 
@@ -15,10 +16,12 @@ from songsheets.fit.passes import (
     Fitted,
     Measure,
     _first_pass,
+    _groups,
     _Meter,
     _State,
     _with_song_breaks,
     crossings,
+    fit_chords,
     parted_pairs,
 )
 from tests.fit_helpers import (
@@ -473,6 +476,99 @@ class TestFirstPass:
         assert fitted.notes[-1] == _NOT_LONG_ENOUGH_NOTE
         assert len(fitted.notes) == 20
         assert "removed the blank lines at the edges of Lorem 19" not in fitted.notes
+
+    def test_a_give_up_followed_by_a_stop_keeps_the_give_up_note(self) -> None:
+        """When a bound stops the pass after a give-up, _first_pass should keep that note.
+
+        Function under test: :func:`songsheets.fit.passes._first_pass`
+        """
+        # Arrange
+        # Date 1 + CTW 11 = 12 lines in 9 rows: three run on, too many for fix a, and the
+        # song has a break, so the group is given up with a note. The song is 10 lines in
+        # 9 rows: one spills, so fix b would follow, but only one render is allowed.
+        outline = outline_of(
+            [
+                date_block(),
+                section_block("CTW", text=["Lorem ipsum dolor."] * 10),
+                song_block("Lorem One", [("Verse 1", 2)]),
+            ]
+        )
+        measure = SimMeasure(rows=9)
+        meter = _Meter(measure, lambda: 0.0)
+        meter.allow(1)
+        state = _State()
+
+        # Act
+        fitted, _ = _first_pass(outline, meter, state, stanzas=False)
+
+        # Assert
+        assert state.notes == [
+            "CTW runs on into the next column; check the layout",
+            "column fitting stopped after 1 renders; check the layout",
+        ]
+        assert fitted is outline
+        assert state.stopped
+
+    def test_a_song_of_two_paragraphs_is_divided_before_a_label_of_the_second(self) -> None:
+        """When a song is too long in its second paragraph, _first_pass should divide there.
+
+        Function under test: :func:`songsheets.fit.passes._first_pass`
+        """
+        # Arrange
+        # The song has 20 lines: lines 0-6 are its first paragraph, 7-19 its second (Chorus
+        # at 7, Bridge at 13). Rows 16: line 16, a chord line of Bridge, is the first past
+        # the column. The last label at or before it is Bridge, in the second paragraph.
+        whole = song_block("Lorem One", [("Verse 1", 1), ("Chorus", 2), ("Bridge", 2)])
+        lines = whole.paragraphs[0].lines
+        paragraphs = (
+            replace(whole.paragraphs[0], lines=lines[:7]),
+            replace(whole.paragraphs[0], lines=lines[7:], column_break_before=False),
+        )
+        outline = outline_of([date_block(), replace(whole, paragraphs=paragraphs)])
+        measure = SimMeasure(rows=16)
+
+        # Act
+        fitted = fit_first(outline, measure)
+
+        # Assert
+        assert fitted.notes == ("divided Lorem One before Bridge",)
+        assert [len(p.lines) for p in fitted.document.paragraphs] == [1, 7, 6, 7]
+        assert _breaks(fitted.document) == [False, True, False, True]
+
+
+class TestGroups:
+    """Tests of _groups."""
+
+    def test_an_outline_with_no_paragraphs_has_no_groups(self) -> None:
+        """When an outline holds no paragraph, _groups should return an empty list.
+
+        Function under test: :func:`songsheets.fit.passes._groups`
+        """
+        # Arrange
+        outline = outline_of([])
+
+        # Act
+        groups = _groups(outline)
+
+        # Assert
+        assert groups == []
+
+
+class TestFitChordsEmpty:
+    """Tests of fit_chords on a file with nothing in it."""
+
+    def test_a_file_with_no_paragraphs_is_refused_before_any_render(self) -> None:
+        """When the outline holds no text, fit_chords should raise FitError and not render.
+
+        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        """
+        # Arrange
+        measure = SimMeasure(rows=10)
+
+        # Act & Assert
+        with pytest.raises(FitError, match="the file holds no text"):
+            fit_chords(outline_of([]), measure)
+        assert measure.calls == 0
 
 
 class TestPartedPairs:

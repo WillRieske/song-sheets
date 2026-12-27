@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-26
 
-**Status:** plan written (`2026-12-26-fit-column-fitting.md`)
+**Status:** implemented 2026-12-27 via `2026-12-26-fit-column-fitting.md`
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (section 4.4 "Fitting in two
 passes", "Findings from the 2026-12-20 service" and "Laying out the combined lyrics file";

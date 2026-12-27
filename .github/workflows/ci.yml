@@ -121,11 +121,12 @@ jobs:
         shell: pwsh
         # Exit code 3 is a survivor, which only warns for now. Every other code but 0 fails
         # the job: 2 is a run that cannot be trusted, and 1 a crash. `continue-on-error` would
-        # hide those too.
+        # hide those too. GitHub dot-sources this script, where `exit 2` ends only the script
+        # and the step then reports 1; `[Environment]::Exit` ends the shell with the real code.
         run: |
           uv run python scripts/mutation_run.py --changed-since 'HEAD^1'
           if ($LASTEXITCODE -eq 3) { exit 0 }
-          exit $LASTEXITCODE
+          [Environment]::Exit($LASTEXITCODE)
 
   secrets:
     # Full-history gitleaks scan on every run. It fails closed: gitleaks exits 0 with no

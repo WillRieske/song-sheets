@@ -161,3 +161,4 @@ b7b1828 task 4 (mutation pr check plan): test_mutation_run.py + test_mutation_ch
 9adbe19 task 5 (mutation pr check plan): no pytest files; check-yaml and markdownlint passed; exit-code wrapper mapping checked in Windows PowerShell 5.1; job untried on GitHub
 9d46e55 plan end (mutation pr check plan): minor review notes fixed (2dbf7a6, 9d46e55); whole suite 6684 passed; ruff and mypy clean
 82edb93 review (mutation pr check plan): branch review findings fixed (f65011c, 192df5b, 82edb93); whole suite at 192df5b 6724 passed; ruff and mypy clean
+f48ad10 trial (mutation pr check plan): trial pull request 19 run and closed; pushes 1-3 as expected; job exit code fixed from 1 to 2 and confirmed on GitHub

@@ -2423,7 +2423,7 @@ git log -1 --oneline
 
 Check that the subject is the one above.
 
-> **As built (`9adbe19`):** matches plan.
+> **As built (`f48ad10`):** diverged — the job's step ends with `[Environment]::Exit($LASTEXITCODE)`, not `exit $LASTEXITCODE`; reason: the trial pull request showed that GitHub reports exit code 1 for the plan's `exit 2` (spec, *Trial pull request result*).
 
 ---
 
@@ -2518,11 +2518,12 @@ The job itself first runs in the pull request (this plan's own, then the trial o
 |---|---|---|
 | 3 | `5a17ecc` | two `match=` patterns in the tests are raw strings; reason: ruff RUF043 rejects the plan's plain strings (implementer, no behavior change). |
 | 4 | `b7b1828` | trial run c (step 5) changed a line that has a mutant (`shifted = gap + 6`), not "any line": a line without a mutant gives `Nothing to check` before the broken test file is reached; the not-valid-Python case is a parameter of the failure test, not a test of its own; reason: implementer, confirmed by the task review. |
+| 5 | `f48ad10` | the job's step ends with `[Environment]::Exit($LASTEXITCODE)`, not `exit $LASTEXITCODE`; reason: the trial pull request showed that GitHub reports exit code 1 for the plan's `exit 2` (spec, *Trial pull request result*). |
 
 ## Resume State
 
 - Last completed task: Task 5: The CI job and the README
-- Commit SHA: 82edb93
+- Commit SHA: f48ad10
 - Checkboxes: 30/30 ticked
 - Next task: none (plan complete)
-- Known-failing tests / caveats: All five tasks are done and reviewed. The per-task reviews' Minor notes were fixed in 2dbf7a6 and 9d46e55; the whole-branch review's findings were fixed in f65011c, 192df5b and 82edb93 and re-reviewed. Full gate at 192df5b: 6724 passed, ruff and mypy clean; 82edb93 changed one test file, which passed (207). The CI mutation job has not run on GitHub yet; it first runs in this plan's own pull request. Still owed, each needing the owner's yes (After the last task): the trial pull request (item 3) and the methodology file edit in ~/.claude (item 4).
+- Known-failing tests / caveats: All five tasks are done and reviewed. The per-task reviews' Minor notes were fixed in 2dbf7a6 and 9d46e55; the whole-branch review's findings were fixed in f65011c, 192df5b and 82edb93 and re-reviewed. Full gate at 192df5b: 6724 passed, ruff and mypy clean. The trial pull request (After the last task, item 3) is done and closed; it found that the job reported exit code 1 for the driver's 2, fixed in f48ad10 (spec, Trial pull request result). Still owed, needing the owner's yes: the methodology file edit in ~/.claude (item 4).

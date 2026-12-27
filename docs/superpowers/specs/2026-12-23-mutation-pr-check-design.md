@@ -423,3 +423,22 @@ Runs on real code:
    record for every pure-core module.
 6. Later, as its own decision: blocking. Blocking is not part of this design's implementation;
    it gets its own design spec when the conditions of decision 4 are met.
+
+## Trial pull request result
+
+Run on 2026-12-26 as pull request 19, against the branch of pull request 18. It was closed
+without a merge, and its branch is deleted.
+
+| Push | Change | Result of the `mutation` job |
+|---|---|---|
+| 1 | `is_fast` (`return tempo > 200`) with tests for 300 and 100 | Green. 5 mutants: 2 killed, 3 survived. Three warnings on the line: `tempo > 200  ->  tempo >= 200`, `tempo > 199` and `tempo > 201`. |
+| 2 | Tests for 200 and 201 | Green. 5 mutants, all killed, no warning. |
+| 3 | `countdown` with a `while` loop and one test | Failed, as intended. 11 mutants: 10 killed, 1 timeout (`n - 1  ->  n + 1`) after 120 seconds. The job went on to the other mutants. |
+
+Push 3 found one fault in the job. The driver returned 2, but the step reported exit code 1.
+GitHub dot-sources the step's script, where `exit 2` ends only the script. The step now ends
+with `[Environment]::Exit($LASTEXITCODE)` (commit `f48ad10`). A second run of push 3 with this
+change reported exit code 2.
+
+The pull request of this design (18) changed no pure-core module. Its own job printed
+`Nothing to check` and passed in 24 seconds.

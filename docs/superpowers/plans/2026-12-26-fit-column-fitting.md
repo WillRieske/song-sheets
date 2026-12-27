@@ -1051,7 +1051,7 @@ def render_measure(engine: render.Engine) -> Measure:
 
 - [x] **Step 6: Commit** `feat(fit): measure a document with OnlyOffice or LibreOffice`.
 
-> **As built (`7c8a689`):** matches plan. The `local` test passed on 2026-12-27: OnlyOffice gives a combined file's body text in the file's own order.
+> **As built (`7c8a689`):** matches plan.
 
 ---
 

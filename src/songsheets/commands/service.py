@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import enum
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from songsheets.compare import document_difference
 from songsheets.compose import (
     Arranged,
     ComposeError,
+    Outline,
     chart_notes,
     is_layout_note,
     join_notes,
@@ -24,11 +26,20 @@ from songsheets.compose import (
     repeated_for_chart,
     slide_lyrics,
 )
-from songsheets.compose.combined import SectionPart, SongPart, combined_chords, combined_lyrics
+from songsheets.compose.combined import SectionPart, SongPart, chords_outline, lyrics_outline
 from songsheets.compose.packet import packet_chart, pasted_chart
 from songsheets.compose.roadmap import unnamed_sections
 from songsheets.compose.sections import dropped_notes, rest_of, section_names, skipped_sections
 from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
+from songsheets.fit import (
+    FitError,
+    Fitted,
+    Measure,
+    fit_chords,
+    fit_lyrics,
+    measuring,
+    pick_engine,
+)
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
@@ -53,12 +64,18 @@ from songsheets.service.songs import SongLookupError
 
 @dataclass(frozen=True)
 class Planned:
-    """One file a run would write: where, its bytes, and its document when it is a Word file."""
+    """One file a run would write: where, its bytes, and its document when it is a Word file.
+
+    ``fit_notes`` and ``renders`` are what column fitting did to a Word file: the notes of its
+    report, and the renders it took (None: it was not fitted).
+    """
 
     target: Path
     data: bytes
     document: Document | None
     shortcut_target: Path | None = None
+    fit_notes: tuple[str, ...] = ()
+    renders: int | None = None
 
 
 @dataclass(frozen=True)
@@ -381,12 +398,101 @@ def _parts(
     return parts
 
 
+def not_done(error: Exception) -> str:
+    """Return the note that column fitting was not done, and why.
+
+    A ``FitError`` speaks for itself; any other error is named by its type.
+    """
+    if isinstance(error, FitError):
+        return f"column fitting was not done: {error}"
+    return f"column fitting was not done: unexpected {type(error).__name__}: {error}"
+
+
+Fit = Callable[[Outline, Measure], Fitted]
+"""``fit_chords`` or ``fit_lyrics``."""
+
+
+def fitted_document(
+    outline: Outline, fit: Fit, measure: Measure | None, fit_note: str | None
+) -> tuple[Document, tuple[str, ...], int | None]:
+    """Return a file's document, the notes of fitting it, and the renders it took.
+
+    With no ``measure`` the document is the outline's, as today, and there are no notes. An
+    error in fitting never stops a build (a ``FitError``, or any other ``Exception``: a bug in
+    a pass, a font that cannot be read, a character with no width): the outline's own document
+    comes back, with one note that fitting was not done and no render count. A
+    ``KeyboardInterrupt`` is not caught. ``fit_note`` (the program it was fitted
+    with, when it is not OnlyOffice) goes first among the notes of a fitted file.
+
+    """
+    if measure is None:
+        return outline.document(), (), None
+    try:
+        fitted = fit(outline, measure)
+    except Exception as error:
+        return outline.document(), (not_done(error),), None
+    notes = fitted.notes if fit_note is None else (fit_note, *fitted.notes)
+    return fitted.document, notes, fitted.renders
+
+
+def split_layout_notes(notes: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return ``notes`` as the ones to report under a heading, then the layout notes."""
+    report = tuple(note for note in notes if not is_layout_note(note))
+    return report, tuple(note for note in notes if is_layout_note(note))
+
+
+@contextmanager
+def chosen_measure(
+    warn: Callable[[str], None],
+) -> Iterator[tuple[Measure | None, str | None]]:
+    """Yield the ``measure`` and the note of the program fitting draws with.
+
+    The program's resources (a LibreOffice profile) last as long as the block. When no
+    program is found, or choosing one or opening its profile fails in any way, there is no
+    measure: ``warn`` gets one line, and the files are built unfitted. An error raised in the
+    block itself is not caught here.
+    """
+    try:
+        engine, note = pick_engine()
+    except Exception as error:
+        warn(not_done(error))
+        yield None, None
+        return
+    with ExitStack() as stack:
+        try:
+            measure = stack.enter_context(measuring(engine))
+        except Exception as error:
+            warn(not_done(error))
+            measure, note = None, None
+        yield measure, note
+
+
+def say_fitting(planned: Sequence[Planned], warn: Callable[[str], None]) -> None:
+    """Print, for each Word file that was fitted or tried, what column fitting did."""
+    for item in planned:
+        if item.document is None or (item.renders is None and not item.fit_notes):
+            continue
+        name = item.target.name
+        if item.renders is None:
+            warn(f"column fitting, {name}:")
+        else:
+            count = f"{item.renders} render{'' if item.renders == 1 else 's'}"
+            if not item.fit_notes:
+                warn(f"column fitting, {name} ({count}): nothing to change")
+                continue
+            warn(f"column fitting, {name} ({count}):")
+        for note in item.fit_notes:
+            warn(f"  {note}")
+
+
 def plan_service(
     description: Path,
     songs_root: Path,
     *,
     hymnal: str | None = None,
     no_hymnal: bool = False,
+    measure: Measure | None = None,
+    fit_note: str | None = None,
 ) -> Plan:
     """Read a service description and build every file its run would write, in memory.
 
@@ -399,6 +505,11 @@ def plan_service(
     into a network path that a shortcut cannot hold), so a bare file name, as when the command
     runs from inside the service folder, still finds the defaults file above that folder and
     plans absolute targets.
+
+    With a ``measure`` the two combined files are fitted to their columns
+    (:func:`songsheets.fit.fit_chords`, :func:`songsheets.fit.fit_lyrics`); with none they are
+    built as they always were. The layout notes of fitting join the plan's notes, each with its
+    file's name; the other notes of fitting stay with the file (``Planned.fit_notes``).
 
     Raises:
         CommandError: The description (a path that does not exist, or a folder, is not one), a
@@ -432,11 +543,23 @@ def plan_service(
     parts = _parts(resolved, choice, hymns, notes)
     names = combined_file_names(service.date)
     try:
-        chords = combined_chords(service.date, parts).document
-        planned = [Planned(description.parent / names.chords, to_bytes(chords), chords)]
+        outlines = [(names.chords, chords_outline(service.date, parts), fit_chords)]
         if service.lyrics_file:
-            lyrics = combined_lyrics(service.date, parts).document
-            planned.append(Planned(description.parent / names.lyrics, to_bytes(lyrics), lyrics))
+            outlines.append((names.lyrics, lyrics_outline(service.date, parts), fit_lyrics))
+        planned = []
+        for name, outline, fit in outlines:
+            document, found, renders = fitted_document(outline, fit, measure, fit_note)
+            report, layout = split_layout_notes(found)
+            notes.extend(f"{name}: {note}" for note in layout)
+            planned.append(
+                Planned(
+                    description.parent / name,
+                    to_bytes(document),
+                    document,
+                    fit_notes=report,
+                    renders=renders,
+                )
+            )
     except (ComposeError, DocxError) as error:
         raise CommandError(str(error)) from error
     for shortcut in planned_shortcuts(resolved):
@@ -668,12 +791,15 @@ def run_service(
     count_pages: Callable[[Path], str | None],
     hymnal: str | None = None,
     no_hymnal: bool = False,
+    measure: Measure | None = None,
+    fit_note: str | None = None,
 ) -> int:
     """Build a service's files and write the ones that are missing or may be replaced.
 
     ``echo`` gets the results: the hymnal line, ``wrote ...``, "the same as this build" and
-    the page counts. ``warn`` gets the notes, the stops and the errors; the notes about a line
-    wider than its column come last of the notes, under ``check the layout:``. The first line
+    the page counts. ``warn`` gets the notes, the stops and the errors; after the notes come
+    what column fitting did to each Word file (when there is a ``measure``), and the notes
+    about a line wider than its column last, under ``check the layout:``. The first line
     echoed is the hymnal used and where that choice came from, so a number that appears or
     is missing is never a surprise.
 
@@ -690,11 +816,19 @@ def run_service(
         CommandError: The service cannot be read or built (from :func:`plan_service`).
 
     """
-    plan = plan_service(description, songs_root, hymnal=hymnal, no_hymnal=no_hymnal)
+    plan = plan_service(
+        description,
+        songs_root,
+        hymnal=hymnal,
+        no_hymnal=no_hymnal,
+        measure=measure,
+        fit_note=fit_note,
+    )
     echo(f"hymnal: {plan.hymnal.code or 'none'} ({plan.hymnal.source})")
     for note in plan.notes:
         if not is_layout_note(note):
             warn(f"note: {note}")
+    say_fitting(plan.files, warn)
     layout = [note for note in plan.notes if is_layout_note(note)]
     if layout:
         warn("check the layout:")
@@ -843,6 +977,11 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="print no hymnal numbers, whatever the service description or defaults file says",
     )
+    parser.add_argument(
+        "--no-fit",
+        action="store_true",
+        help="build without column fitting (no page is drawn before the files are written)",
+    )
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -856,17 +995,24 @@ def _run(args: argparse.Namespace) -> int:
         root = profile.songs_root()
     except ValueError as error:
         raise CommandError(str(error)) from error
-    return run_service(
-        args.description,
-        root,
-        overwrite=args.overwrite,
-        discard_edits=args.discard_edits,
-        echo=print,
-        warn=lambda text: print(text, file=sys.stderr),
-        count_pages=page_counts,
-        hymnal=args.hymnal,
-        no_hymnal=args.no_hymnal,
-    )
+
+    def warn(text: str) -> None:
+        print(text, file=sys.stderr)
+
+    with nullcontext((None, None)) if args.no_fit else chosen_measure(warn) as (measure, fit_note):
+        return run_service(
+            args.description,
+            root,
+            overwrite=args.overwrite,
+            discard_edits=args.discard_edits,
+            echo=print,
+            warn=warn,
+            count_pages=page_counts,
+            hymnal=args.hymnal,
+            no_hymnal=args.no_hymnal,
+            measure=measure,
+            fit_note=fit_note,
+        )
 
 
 COMMAND = Command(
@@ -884,7 +1030,9 @@ COMMAND = Command(
         "when a hymnal is chosen, by the first of: --hymnal <code> or --no-hymnal; a "
         "'hymnal: <code>' line in the service description; a 'hymnal: <code>' line in a "
         "service-defaults.txt file in the service folder or the nearest folder above it; "
-        "otherwise none. 'hymnal: none' turns numbers off at that level."
+        "otherwise none. 'hymnal: none' turns numbers off at that level. The columns of the "
+        "two combined files are fitted by drawing them (OnlyOffice, else LibreOffice) before "
+        "they are written; --no-fit skips that, and a fitting that fails never stops the build."
     ),
     add_arguments=_add_arguments,
     run=_run,

@@ -1,6 +1,6 @@
 """Reads a Claude skill's text for the `sheets` commands and options it names.
 
-The `song-chart` skill lives outside this repository, so a command or option renamed here
+A skill lives outside this repository, so a command or option renamed here
 could go on being named there. ``uses`` lists what a skill names, and ``faults`` compares that
 with the real commands (2026-12-24 spec, section 5).
 """
@@ -11,10 +11,13 @@ import argparse
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
 
 from songsheets.commands import Command
 
-__all__ = ["Use", "faults", "options_of", "uses"]
+__all__ = ["Use", "faults", "front_matter_name", "installed_skill", "options_of", "uses"]
 
 # A block may open after list or quote markers. It ends at a fence of the opener's character
 # and at least its length, or at the end of the text when it is never closed.
@@ -33,6 +36,8 @@ _COMMAND = re.compile(
 )
 _OPTION = re.compile(r"(?<![\w-])--[A-Za-z][\w-]*")
 _HELP = "--help"
+_FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+_NAME_LINE = re.compile(r"^name: (\S+)$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -114,3 +119,25 @@ def faults(found: Iterable[Use], commands: Sequence[Command]) -> list[str]:
                 if option not in known[use.command]
             ]
     return lines
+
+
+def front_matter_name(text: str) -> str | None:
+    """Return the ``name`` of a skill's front matter.
+
+    None when ``text`` does not open with front matter, or when the front matter does not
+    have exactly one ``name`` line.
+    """
+    front = _FRONT_MATTER.match(text)
+    names = _NAME_LINE.findall(front.group(1)) if front else []
+    return names[0] if len(names) == 1 else None
+
+
+def installed_skill(name: str) -> str:
+    """Return the text of the skill ``name`` in the user's Claude configuration folder.
+
+    It fails the running test, never skips it, when the skill is not there.
+    """
+    path = Path.home() / ".claude" / "skills" / name / "SKILL.md"
+    if not path.is_file():
+        pytest.fail(f"the {name} skill is not installed: ~/.claude/skills/{name}/SKILL.md")
+    return path.read_text(encoding="utf-8")

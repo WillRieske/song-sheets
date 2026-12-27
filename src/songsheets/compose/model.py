@@ -1,9 +1,11 @@
 """What every builder in :mod:`songsheets.compose` returns, takes and raises."""
 
+import enum
 import re
 from dataclasses import dataclass
 
-from songsheets.docx_io import Document
+from songsheets.docx_io import Document, Footer, PageSetup, Paragraph
+from songsheets.profile import SheetProfile
 
 
 class ComposeError(ValueError):
@@ -14,12 +16,17 @@ TOO_WIDE = "wider than the column and is not cut"
 """The end of both notes about a printed line that is wider than its column."""
 
 
+CHECK_THE_LAYOUT = "check the layout"
+"""The end of every note of column fitting that asks the user to look at the layout."""
+
+
 def is_layout_note(note: str) -> bool:
     """Whether ``note`` is about the layout of a printed line, not about the song source.
 
-    The notes that a lyric line or a chord line is wider than its column.
+    The notes that a lyric line or a chord line is wider than its column, and the notes of
+    column fitting that end in ``check the layout``.
     """
-    return note.endswith(TOO_WIDE)
+    return note.endswith((TOO_WIDE, CHECK_THE_LAYOUT))
 
 
 _OUTSIDE = re.compile(r"^item (\d+) outside the sections")
@@ -79,3 +86,41 @@ class PacketOptions:
     minor: tuple[bool, ...] = ()
     """One flag per key asked for: a minor one prints its key-change cue as the relative
     minor of the chart key (``modulate to F#m``). Empty prints the chart key."""
+
+
+class BlockKind(enum.Enum):
+    """What one item of a combined file is."""
+
+    DATE = "date"
+    SECTION = "section"
+    READING = "reading"
+    HYMN = "hymn"
+    SONG = "song"
+
+
+@dataclass(frozen=True)
+class OutlineBlock:  # not ``Block``: ``compose.roadmap`` has a ``Block`` already
+    """One item of a combined file: its kind, a name for reports, and its paragraphs.
+
+    ``name`` is a title, a heading or a reference, never words of a song or reading.
+    """
+
+    kind: BlockKind
+    name: str
+    paragraphs: tuple[Paragraph, ...]
+
+
+@dataclass(frozen=True)
+class Outline:
+    """A combined file as its blocks in order, with what its document needs besides."""
+
+    blocks: tuple[OutlineBlock, ...]
+    page: PageSetup
+    footer: Footer | None
+    default_size: float
+    sheet: SheetProfile
+
+    def document(self) -> Document:
+        """Return the file: every block's paragraphs, in order."""
+        paragraphs = tuple(p for block in self.blocks for p in block.paragraphs)
+        return Document(paragraphs, self.page, footer=self.footer, default_size=self.default_size)

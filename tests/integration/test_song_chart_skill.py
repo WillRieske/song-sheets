@@ -6,44 +6,32 @@ The skill lives in the user's Claude configuration folder, outside this reposito
 
 from __future__ import annotations
 
-import functools
-import re
-from pathlib import Path
-
 import pytest
 
 from songsheets.cli import COMMANDS
-from tests.skill_text import faults, uses
+from tests.skill_text import faults, front_matter_name, installed_skill, uses
 
 pytestmark = pytest.mark.local
 
-SKILL = Path.home() / ".claude" / "skills" / "song-chart" / "SKILL.md"
-FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
-NAME_LINE = re.compile(r"^name: (\S+)$", re.MULTILINE)
 
-
-@functools.cache
 def skill_text() -> str:
     """Return the installed skill's text, failing with a clear message when it is missing."""
-    if not SKILL.is_file():
-        pytest.fail("the song-chart skill is not installed: ~/.claude/skills/song-chart/SKILL.md")
-    return SKILL.read_text(encoding="utf-8")
+    return installed_skill("song-chart")
 
 
 class TestInstalledSongChartSkill:
     """Tests of the installed skill file against :mod:`songsheets.cli`'s commands."""
 
     def test_front_matter_names_the_skill(self) -> None:
-        """When the skill file is read, skill_text should give front matter that names `song-chart`.
+        """When the skill file is read, its front matter should name `song-chart`.
 
-        Function under test: :func:`skill_text`
+        Function under test: :func:`tests.skill_text.front_matter_name`
         """
         # Arrange & Act
-        front = FRONT_MATTER.match(skill_text())
+        name = front_matter_name(skill_text())
 
         # Assert
-        assert front is not None, "the song-chart skill has no front matter"
-        assert NAME_LINE.findall(front.group(1)) == ["song-chart"]
+        assert name == "song-chart"
 
     def test_names_the_four_commands_it_is_built_on(self) -> None:
         """When the skill's code is read, uses should find build, import, check and meta.

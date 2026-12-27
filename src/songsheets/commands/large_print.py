@@ -6,21 +6,31 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from songsheets.check import CheckError, Sheet, kind_from_name
 from songsheets.commands import Command, CommandError, why
-from songsheets.commands.service import Planned, page_counts, write_planned
+from songsheets.commands.service import (
+    Planned,
+    chosen_measure,
+    fitted_document,
+    page_counts,
+    say_fitting,
+    split_layout_notes,
+    write_planned,
+)
 from songsheets.compose import (
     ColumnBreak,
     ComposeError,
     Layout,
     LayoutError,
     Spot,
-    large_print_copy,
+    large_print_outline,
 )
 from songsheets.docx_io import DocxError, read_docx, to_bytes
+from songsheets.fit import Measure, fit_chords
 from songsheets.metrics import UnknownCharacterError
 
 LAYOUT_NAME = "large-print.json"
@@ -136,10 +146,30 @@ def _check_kind(packet: Path) -> None:
         )
 
 
+def layout_beside(packet: Path, layout_file: Path | None) -> Path | None:
+    """Return the layout file to use: ``layout_file``, else ``large-print.json`` beside the packet.
+
+    None when there is neither, which is when column fitting chooses the layout.
+    """
+    if layout_file is not None:
+        return layout_file
+    beside = packet.with_name(LAYOUT_NAME)
+    return beside if beside.exists() else None
+
+
 def plan_large_print(
-    packet: Path, layout: Layout, layout_name: str = LAYOUT_NAME
+    packet: Path,
+    layout: Layout,
+    layout_name: str = LAYOUT_NAME,
+    *,
+    measure: Measure | None = None,
+    fit_note: str | None = None,
 ) -> tuple[Planned, tuple[str, ...]]:
     """Build the large print copy of ``packet`` in memory; return it and its notes.
+
+    With a ``measure`` the copy's columns are fitted (:func:`songsheets.fit.fit_chords`). The
+    notes are the build's own, then the layout notes of fitting; the rest of what fitting said
+    is in the returned file's ``fit_notes``.
 
     Raises:
         CommandError: ``packet`` cannot be read or holds something the copy would lose, or a
@@ -156,13 +186,20 @@ def plan_large_print(
         held = ", ".join(f"{count} {what}" for what, count in sorted(document.left_behind.items()))
         raise CommandError(f"{packet.name}: holds things the large print copy would lose ({held})")
     try:
-        built = large_print_copy(document, layout)
+        outline, notes = large_print_outline(document, layout)
     except LayoutError as error:
         raise CommandError(f"{layout_name}: {error}") from error
     except (ComposeError, UnknownCharacterError) as error:
         raise CommandError(f"{packet.name}: {error}") from error
+    fitted, found, renders = fitted_document(outline, fit_chords, measure, fit_note)
     target = packet.with_name(f"{packet.stem} (large print).docx")
-    return Planned(target, to_bytes(built.document), built.document), built.notes
+    report, layout_notes = split_layout_notes(found)
+    try:
+        data = to_bytes(fitted)
+    except DocxError as error:
+        raise CommandError(f"{packet.name}: {error}") from error
+    planned = Planned(target, data, fitted, fit_notes=report, renders=renders)
+    return planned, (*notes, *layout_notes)
 
 
 def run_large_print(
@@ -174,10 +211,14 @@ def run_large_print(
     echo: Callable[[str], None],
     warn: Callable[[str], None],
     count_pages: Callable[[Path], str | None],
+    measure: Measure | None = None,
+    fit_note: str | None = None,
 ) -> int:
     """Make the large print copy beside ``packet``; return 0 when it was written or the same.
 
     Without ``layout_file``, a ``large-print.json`` beside the packet is used when there is one.
+    With neither, and a ``measure``, the copy's columns are fitted; a layout file wins, and
+    then the ``measure`` is never called.
     The file is judged, backed up and recorded as ``sheets service`` does with its own.
 
     Raises:
@@ -186,15 +227,20 @@ def run_large_print(
 
     """
     _check_kind(packet)
-    if layout_file is None:
-        beside = packet.with_name(LAYOUT_NAME)
-        layout_file = beside if beside.exists() else None
+    layout_file = layout_beside(packet, layout_file)
     layout = Layout() if layout_file is None else read_layout(layout_file)
     layout_name = LAYOUT_NAME if layout_file is None else layout_file.name
-    planned, notes = plan_large_print(packet, layout, layout_name)
+    planned, notes = plan_large_print(
+        packet,
+        layout,
+        layout_name,
+        measure=measure if layout_file is None else None,
+        fit_note=fit_note,
+    )
     echo(f"layout: {layout_file.name if layout_file else f'none (no {LAYOUT_NAME} here)'}")
     for note in notes:
         warn(f"note: {note}")
+    say_fitting((planned,), warn)
     return write_planned(
         (planned,),
         overwrite=overwrite,
@@ -227,21 +273,34 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="with --overwrite: also replace a copy edited by hand (it is backed up first)",
     )
+    parser.add_argument(
+        "--no-fit",
+        action="store_true",
+        help="build without column fitting (no page is drawn before the file is written)",
+    )
 
 
 def _run(args: argparse.Namespace) -> int:
     """Check the flags and run the command; notes, stops and errors go to standard error."""
     if args.discard_edits and not args.overwrite:
         raise CommandError("--discard-edits needs --overwrite")
-    return run_large_print(
-        args.packet,
-        args.layout,
-        overwrite=args.overwrite,
-        discard_edits=args.discard_edits,
-        echo=print,
-        warn=lambda text: print(text, file=sys.stderr),
-        count_pages=page_counts,
-    )
+
+    def warn(text: str) -> None:
+        print(text, file=sys.stderr)
+
+    fitting = not args.no_fit and layout_beside(args.packet, args.layout) is None
+    with chosen_measure(warn) if fitting else nullcontext((None, None)) as (measure, fit_note):
+        return run_large_print(
+            args.packet,
+            args.layout,
+            overwrite=args.overwrite,
+            discard_edits=args.discard_edits,
+            echo=print,
+            warn=warn,
+            count_pages=page_counts,
+            measure=measure,
+            fit_note=fit_note,
+        )
 
 
 COMMAND = Command(
@@ -251,7 +310,9 @@ COMMAND = Command(
         "Read a regular combined chords file and write its large print copy beside it, named "
         "'<file> (large print).docx'. Chords are placed again over their syllables at the "
         "larger size, and a line too wide for its column is cut in two. A large-print.json "
-        "beside the file says where columns break and which gaps close. Nothing is replaced "
+        "beside the file (or --layout) says where columns break and which gaps close, and "
+        "wins; without one the columns are fitted by drawing the copy, unless --no-fit is "
+        "given. Nothing is replaced "
         "without --overwrite, and a copy edited by hand needs --discard-edits too; every "
         "replaced file is first copied into _backups."
     ),

@@ -2,7 +2,7 @@
 
 import pytest
 
-from songsheets.compose.model import outside_the_sections, renumbered
+from songsheets.compose.model import TOO_WIDE, is_layout_note, outside_the_sections, renumbered
 
 
 class TestOutsideTheSections:
@@ -98,3 +98,30 @@ class TestRenumbered:
 
         # Assert
         assert turned == expected
+
+
+class TestIsLayoutNote:
+    """Tests of :func:`songsheets.compose.model.is_layout_note`."""
+
+    @pytest.mark.parametrize(
+        ("note", "expected"),
+        [
+            pytest.param("the line is " + TOO_WIDE, True, id="too wide"),
+            pytest.param(
+                "Lorem One runs on into the next column; check the layout", True, id="fit"
+            ),
+            pytest.param("item 1 outside the sections: lorem", False, id="a source note"),
+        ],
+    )
+    def test_a_note_ending_in_a_layout_phrase_is_a_layout_note(
+        self, note: str, expected: bool
+    ) -> None:
+        """When a note ends in a layout phrase, is_layout_note should say so.
+
+        Function under test: :func:`songsheets.compose.model.is_layout_note`
+        """
+        # Arrange & Act
+        result = is_layout_note(note)
+
+        # Assert
+        assert result is expected

@@ -17,7 +17,7 @@ import-linter. Renderers: OnlyOffice (`x2t`), LibreOffice, Ghostscript, all thro
 **Spec:** `docs/superpowers/specs/2026-12-26-fit-column-fitting-design.md` (section numbers
 below are its sections).
 
-**Status:** not started
+**Status:** implemented 2026-12-27
 
 **Staleness:** written against `main` at `762326c`.
 
@@ -1173,13 +1173,13 @@ pass unchanged). Spec section 8.
 **Files:** `README.md`, the parent spec, `docs/superpowers/specs/2026-12-26-fit-column-fitting-design.md`,
 this plan.
 
-- [ ] **Step 1: README.** In the `sheets service` row add: it fits the columns of both files
+- [x] **Step 1: README.** In the `sheets service` row add: it fits the columns of both files
   (what the first pass, the second pass and the lone last column do, one sentence each; the
   bound of 37 and 26 renders; OnlyOffice first, LibreOffice with a note, unfitted with a
   note when neither works) and `--no-fit` in the usage. In the `sheets large-print` row:
   without a `large-print.json` the columns are fitted; `--no-fit`. In the status line (row
   "2-10", near line 15): add column fitting to what is built. Touch no other row.
-- [ ] **Step 2: Parent spec** (`2026-11-21-song-sheet-tooling-design.md`), exactly the
+- [x] **Step 2: Parent spec** (`2026-11-21-song-sheet-tooling-design.md`), exactly the
   changes of this spec's section 10: the `fit` row of the section 11 table (`Plan`:
   `2026-12-26-fit-column-fitting.md`, `State`: `Built`); a dated sentence at the end of
   "Fitting in two passes" pointing at the spec for the numbers, bounds and what is not
@@ -1187,12 +1187,14 @@ this plan.
   without it `fit` chooses; `--no-fit` in the two command rows of section 4.3; a dated
   remark on the two column-start rows of section 12 (not measured again; decision F13).
   Touch no other row or sentence.
-- [ ] **Step 3: This piece's spec:** `**Status:** implemented <YYYY-MM-DD> via
+- [x] **Step 3: This piece's spec:** `**Status:** implemented <YYYY-MM-DD> via
   `2026-12-26-fit-column-fitting.md``. This plan: `**Status:** implemented <YYYY-MM-DD>`.
   The date is the day of the commit.
-- [ ] **Step 4:** `uv run pre-commit run markdownlint-cli2 --files <the four files>` (it
+- [x] **Step 4:** `uv run pre-commit run markdownlint-cli2 --files <the four files>` (it
   only reads; it is not `pre-commit install`).
-- [ ] **Step 5: Commit** `docs(fit): record column fitting in the README and the specs`.
+- [x] **Step 5: Commit** `docs(fit): record column fitting in the README and the specs`.
+
+> **As built (`5486ce0`):** diverged — the parent spec also got a dated paragraph in "Fitting in two passes" for decision F16, and its section 4.2 and section 6 rows for `fit` were brought up to date; the 2026-11-22 large print row of section 12 was left alone; reason: the spec's section 10 header names sections 4.2 and 6, and F16 was decided during the build.
 
 ---
 
@@ -1231,3 +1233,12 @@ this plan.
 | 5 | `947fea9` | step 5 never divides a song before its first division point (the rule of spec 3c), and drops the step without a second render when no other point is left; the passes take the `_State` object, not a notes list; six first-pass tests now call the first pass alone through a local helper; reason: the spec's 3c rule, and `fit_chords` now running all three parts. |
 | 6 | `21400c9` | `fit_lyrics` (and `fit_chords`) raise `FitError("the file holds no text")` on an outline with no paragraphs, before any render; the spread is skipped when the first pass was stopped; reason: review of task 4, and a stopped first pass has no settled layout to spread. |
 | 8 | `ce1e6ce` | the shared pieces are `fitted_document`, `split_layout_notes`, `chosen_measure` and `say_fitting` in `service.py`; the large print command does not prefix its layout notes with the file name (it writes one file); when fitting fails the LibreOffice note is not printed; the tests were written after the code; reason: implementer's choices within the spec's section 8. |
+| 9 | `5486ce0` | the parent spec also got a dated paragraph in "Fitting in two passes" for decision F16, and its section 4.2 and section 6 rows for `fit` were brought up to date; the 2026-11-22 large print row of section 12 was left alone; reason: the spec's section 10 header names sections 4.2 and 6, and F16 was decided during the build. |
+
+## Resume State
+
+- Last completed task: Task 9: Documentation
+- Commit SHA: 5486ce0
+- Checkboxes: 48/48 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: The whole suite was not run here (lane rule: only the changed test files, through the shared lock; CI runs the rest). Review fixes after task 8 (a broad guard so no error in fitting stops a build) follow this commit. Branch review and the draft pull request are next.

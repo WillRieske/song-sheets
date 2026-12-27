@@ -40,7 +40,6 @@ FIT_TIME_LIMIT_S = 300.0
 
 _Key = tuple[int, int]
 """A group: its first paragraph's block index, then its offset in that block."""
-_A_STANZA = "a stanza"
 
 
 @dataclass(frozen=True)
@@ -229,7 +228,8 @@ def crossings_by_block(
     for index, (block, span) in enumerate(zip(outline.blocks, spans, strict=True)):
         if block.kind is not BlockKind.SONG:
             continue
-        points = set(division_points(block, stanzas=stanzas))
+        # A lyrics song is never divided, so no crossing of it is allowed by a division point.
+        points = set() if stanzas else set(division_points(block, stanzas=False))
         earlier: Landing | None = None
         other = 0
         for pi, paragraph in enumerate(block.paragraphs):
@@ -351,20 +351,17 @@ def _divide_song(
     spill: Spot,
     key: _Key,
     state: _State,
-    *,
-    stanzas: bool,
 ) -> Outline:
-    """Divide the song that starts the group, or give the group up."""
+    """Divide the chart that starts the group, or give the group up (the chords file only)."""
     block = outline.blocks[index]
     offset = _spans(outline)[index].start
     here = (spill[0] - offset, spill[1])
     first = (group.start - offset, 0)
-    usable = [spot for spot in division_points(block, stanzas=stanzas)[1:] if first < spot <= here]
+    usable = [spot for spot in division_points(block, stanzas=False)[1:] if first < spot <= here]
     if usable:
         spot = usable[-1]
         line = block.paragraphs[spot[0]].lines[spot[1]]
-        label = _A_STANZA if stanzas else label_of(line)
-        state.notes.append(f"divided {block.name} before {label}")
+        state.notes.append(f"divided {block.name} before {label_of(line)}")
         return _replaced(outline, index, divided(block, spot))
     for number, chord in parted_pairs(outline.document(), measured):
         parted = (number - offset, chord)
@@ -405,8 +402,11 @@ def _fix_c(
     if block.kind is BlockKind.SONG and group.start not in spans[index]:
         state.notes.append(f"moved {block.name} to the next column")
         return _replaced(outline, index, with_break(block))
+    if block.kind is BlockKind.SONG and stanzas:
+        note = f"{block.name} is too long for one column; {CHECK_THE_LAYOUT}"
+        return _give_up(key, note, outline, state)
     if block.kind is BlockKind.SONG:
-        return _divide_song(outline, measured, group, index, spill, key, state, stanzas=stanzas)
+        return _divide_song(outline, measured, group, index, spill, key, state)
     for later in range(index + 1, len(outline.blocks)):
         song = outline.blocks[later]
         if song.kind is BlockKind.SONG and spans[later] and spans[later].start in group:

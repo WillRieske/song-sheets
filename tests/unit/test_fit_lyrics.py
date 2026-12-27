@@ -12,7 +12,8 @@ from songsheets.docx_io import Document
 from songsheets.fit import FitError
 from songsheets.fit import passes as passes_module
 from songsheets.fit.landing import Measured
-from songsheets.fit.passes import fit_lyrics
+from songsheets.fit.passes import _starts, breaks_a_limit, crossings_by_block, fit_lyrics
+from songsheets.fit.steps import blank_before
 from songsheets.profile import PACKET
 from tests.fit_helpers import (
     SimMeasure,
@@ -178,24 +179,185 @@ class TestFitLyrics:
         assert len(lines) == 7
         assert [not line.runs for line in lines] == [False, False, False, False, True, False, False]
 
-    def test_a_song_longer_than_a_column_is_divided_before_a_stanza(self) -> None:
-        """When a lyrics song is longer than its column, fit_lyrics should divide at a stanza.
+    def test_a_song_longer_than_a_column_is_left_whole_and_reported(self) -> None:
+        """When a lyrics song is longer than its column, fit_lyrics should not divide it.
 
         Function under test: :func:`songsheets.fit.passes.fit_lyrics`
         """
         # Arrange
         # Lines: 0-2 header, 3-5 stanza, 6 blank, 7-9 stanza, 10 blank, 11 CCLI = 12. Rows 8:
-        # line 8 is the first past the column; the last stanza start before it is line 7.
+        # four rows run past the column (too many for fix b), and the song starts its group.
         outline = outline_of([lyrics_song_block("Lorem One", [3, 3])])
+        measure = SimMeasure(rows=8)
 
         # Act
-        fitted = fit_lyrics(outline, SimMeasure(rows=8))
+        fitted = fit_lyrics(outline, measure)
 
         # Assert
-        assert fitted.notes == ("divided Lorem One before a stanza",)
-        first, second = fitted.document.paragraphs
-        assert (len(first.lines), len(second.lines)) == (7, 5)
-        assert second.column_break_before
+        assert fitted.notes == ("Lorem One is too long for one column; check the layout",)
+        assert fitted.document == outline.document()
+        assert len(fitted.document.paragraphs) == 1
+        assert measure.calls == 1
+
+    def test_after_a_song_is_given_up_the_spread_still_adds_blanks_that_move_nothing(
+        self,
+    ) -> None:
+        """When a long song is given up, fit_lyrics should still spread the other blocks.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 8. Column 0: reading A 2 rows, hymn 1, reading B 3 = 6; two blanks make 8 and
+        # fit. The song (12 lines, with a break) fills column 1 and runs into page 2, as it
+        # did before, so no block starts elsewhere and the song has no more crossings.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                hymn_block("Lorem Hymn", "100"),
+                reading_block("Lorem 2:2", 2),
+                lyrics_song_block("Lorem One", [3, 3]),
+            ]
+        )
+        measure = SimMeasure(rows=8)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == (
+            "Lorem One is too long for one column; check the layout",
+            _SPREAD.format(count=2),
+        )
+        assert measure.calls == 2
+        assert len(fitted.document.paragraphs) == 8  # A 2, hymn, B 2, two blanks, song
+        assert len(fitted.document.paragraphs[-1].lines) == 12
+
+    def test_the_page_count_alone_can_make_a_k_fail(self) -> None:
+        """When a blank pushes the last reading onto a new page, fit_lyrics should not add it.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 4. Column 0: reading A, ref and 3 text lines = 4 rows. Column 1: the hymn at
+        # row 0 (it has a column break, so each group fits its column), reading B (ref and
+        # 2 text lines) at rows 1 to 3. The one candidate is reading B. With a blank in
+        # front of it, its last line goes to page 2 column 0, while every block still
+        # starts where it did.
+        hymn = hymn_block("Lorem Hymn", "100")
+        broken = replace(hymn.paragraphs[0], column_break_before=True)
+        hymn = replace(hymn, paragraphs=(broken,))
+        outline = outline_of([reading_block("Lorem 1:1", 3), hymn, reading_block("Lorem 2:2", 2)])
+        measure = SimMeasure(rows=4)
+        trial = replace(
+            outline,
+            blocks=(*outline.blocks[:2], blank_before(outline.blocks[2], outline.sheet.body_pt)),
+        )
+        before = measure(outline.document())
+        after = measure(trial.document())
+        assert _starts(trial, after) == _starts(outline, before)
+        assert after.page_count == before.page_count + 1
+        assert not breaks_a_limit(
+            trial, after, crossings_by_block(outline, before, stanzas=True), stanzas=True
+        )
+        measure.calls = 0
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == ()
+        assert fitted.document == outline.document()
+        assert measure.calls == 2
+
+    def test_the_limit_of_a_block_alone_can_make_a_k_fail(self) -> None:
+        """When a blank gives a song one more crossing, fit_lyrics should not add it.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 9. Column 0: the hymn 1 row, reading 2 rows, the song (no break) 6 rows = 9.
+        # The one candidate is the reading. With a blank, the song's CCLI line goes to
+        # column 1 of the same page: the page count and every start are the same, but the
+        # song has one crossing where it had none.
+        outline = outline_of(
+            [
+                hymn_block("Lorem Hymn", "100"),
+                reading_block("Lorem 1:1", 1),
+                lyrics_song_block("Lorem One", [1], column_break=False),
+            ]
+        )
+        measure = SimMeasure(rows=9)
+        trial = replace(
+            outline,
+            blocks=(
+                outline.blocks[0],
+                blank_before(outline.blocks[1], outline.sheet.body_pt),
+                outline.blocks[2],
+            ),
+        )
+        before = measure(outline.document())
+        after = measure(trial.document())
+        base = crossings_by_block(outline, before, stanzas=True)
+        assert after.page_count == before.page_count
+        assert _starts(trial, after) == _starts(outline, before)
+        assert breaks_a_limit(trial, after, base, stanzas=True)
+        measure.calls = 0
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes == ()
+        assert fitted.document == outline.document()
+        assert measure.calls == 2
+
+    @pytest.mark.parametrize(
+        ("count", "largest"), [(1, 0), (3, 2), (5, 0), (8, 5)], ids=["1-0", "3-2", "5-0", "8-5"]
+    )
+    def test_halving_finds_the_largest_k_in_few_renders(self, count: int, largest: int) -> None:
+        """When only some k pass, fit_lyrics should find the largest by halving.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows = 2 + count + largest. Column 0: reading A 2 rows, then ``count`` hymns of one
+        # row each, every one a candidate; k blanks make 2 + count + k rows, which fit only
+        # while k <= largest, and then the last hymn starts in column 1.
+        # (1, 0): k=1 fails. (3, 2): 3 fails, 1 passes, 2 passes. (5, 0): 5, 2, 1 fail.
+        # (8, 5): 8 fails, 4 passes, 6 fails, 5 passes.
+        hymns = [hymn_block(f"Lorem Hymn {n}", str(n)) for n in range(count)]
+        outline = outline_of([reading_block("Lorem 1:1", 1), *hymns])
+        measure = SimMeasure(rows=2 + count + largest)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert measure.calls - 1 <= 1 + math.ceil(math.log2(count))
+        expected = [2 + 2 * n for n in range(largest)]
+        assert _blank_paragraphs(fitted.document) == expected
+        assert fitted.notes == ((_SPREAD.format(count=largest),) if largest > 1 else ())
+
+    def test_forty_candidates_stop_after_the_bound_and_keep_the_best_k(self) -> None:
+        """When the search runs out of renders, fit_lyrics should keep the best k it found.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows = 2 + 40 + 14: k passes while k <= 14. Spread renders: 40 fails, 20 fails,
+        # 10 passes, 15 fails, 12 passes, 13 passes: that is SPREAD_RENDERS = 6. The next,
+        # 14, would be the seventh, so the search stops with k = 13.
+        hymns = [hymn_block(f"Lorem Hymn {n}", str(n)) for n in range(40)]
+        outline = outline_of([reading_block("Lorem 1:1", 1), *hymns])
+        measure = SimMeasure(rows=56)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert measure.calls == 1 + passes_module.SPREAD_RENDERS
+        assert fitted.notes == (_SPREAD.format(count=13),)
+        assert _blank_paragraphs(fitted.document) == [2 + 2 * n for n in range(13)]
 
     def test_a_reading_with_a_heading_gets_its_blank_before_the_heading_paragraph(self) -> None:
         """When a reading has a heading, fit_lyrics should put the blank before the heading.
@@ -228,12 +390,13 @@ class TestFitLyrics:
         Function under test: :func:`songsheets.fit.passes.fit_lyrics`
         """
         # Arrange
+        # The song has 9 lines in 8 rows: fix b would need a second render, which is refused.
         monkeypatch.setattr(passes_module, "FIRST_PASS_RENDERS", 1)
         outline = outline_of(
             [
                 reading_block("Lorem 1:1", 1),
                 hymn_block("Lorem Hymn", "100"),
-                lyrics_song_block("Lorem One", [3, 3]),
+                lyrics_song_block("Lorem One", [2, 1]),
             ]
         )
         measure = SimMeasure(rows=8)

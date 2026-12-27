@@ -1622,7 +1622,7 @@ git commit -m "feat(catalog): the sheets catalog --dry-run command" -- src/songs
 - Modify: `docs/superpowers/specs/2026-12-26-catalog-dry-run-design.md` (status line)
 - Modify: this plan (status line, checkboxes)
 
-- [ ] **Step 1: README.** Three edits and no other:
+- [x] **Step 1: README.** Three edits and no other:
   1. The sentence `The command still planned is \`sheets catalog\`; the built ones are in
      the table below.` (in the file it is broken across two lines, after `the built`)
      becomes: `Of \`sheets catalog\` only the dry run is built
@@ -1641,18 +1641,18 @@ git commit -m "feat(catalog): the sheets catalog --dry-run command" -- src/songs
 
   Do not edit the long status row near the top of the README (other sessions edit it).
 
-- [ ] **Step 2: Parent spec.** In the section 11 table, the row
+- [x] **Step 2: Parent spec.** In the section 11 table, the row
   `| \`sheets catalog --dry-run\` | 4 | none yet | Not planned |` becomes
   `| \`sheets catalog --dry-run\` | 4 | \`2026-12-26-catalog-dry-run.md\` | Built |`.
   Change no other line of that file.
 
-- [ ] **Step 3: Status lines.** In the spec: `**Status:** implemented 2026-12-26 via
-  \`2026-12-26-catalog-dry-run.md\``. In this plan: `**Status:** implemented 2026-12-26`.
+- [x] **Step 3: Status lines.** In the spec: `**Status:** implemented 2026-12-27 via
+  \`2026-12-26-catalog-dry-run.md\``. In this plan: `**Status:** implemented 2026-12-27`.
 
-- [ ] **Step 4: Check.** `npx --no-install markdownlint-cli2 README.md docs/superpowers/specs/2026-12-26-catalog-dry-run-design.md docs/superpowers/plans/2026-12-26-catalog-dry-run.md`
+- [x] **Step 4: Check.** `npx --no-install markdownlint-cli2 README.md docs/superpowers/specs/2026-12-26-catalog-dry-run-design.md docs/superpowers/plans/2026-12-26-catalog-dry-run.md`
   gives no error. `git diff --stat` shows only the four files.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-26-catalog-dry-run-design.md docs/superpowers/plans/2026-12-26-catalog-dry-run.md
@@ -1661,6 +1661,8 @@ git add README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md
 ```bash
 git commit -m "docs: sheets catalog --dry-run is built" -- README.md docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md docs/superpowers/specs/2026-12-26-catalog-dry-run-design.md docs/superpowers/plans/2026-12-26-catalog-dry-run.md
 ```
+
+> **As built (`53d25f2`):** matches plan.
 
 ---
 
@@ -1720,4 +1722,8 @@ git commit -m "docs: sheets catalog --dry-run is built" -- README.md docs/superp
 
 ## Resume State
 
-Not started.
+- Last completed task: Task 6: Documentation
+- Commit SHA: 8e54750
+- Checkboxes: 30/30 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: the whole suite was left to CI (lane rule: only this piece's test files were run locally); the folder-link case of test_command_catalog_report.py is skipped on this machine (no right to make links); the real-folder run of 2026-12-27 left the Songs folder's listing unchanged

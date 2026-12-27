@@ -53,7 +53,8 @@ Design approved, building in progress.
   (`not-in-lyrics`); see "Service options added in December 2026" below.
 
 Of `sheets catalog` only the dry run is built (`sheets catalog --dry-run`, below); the real
-conversion run is still planned. The built commands are in the table below. Three Claude skills tell Claude which command to run and what
+conversion run is still planned. The built commands
+are in the table below. Three Claude skills tell Claude which command to run and what
 to check afterward: `song-chart` is written (see "The `song-chart` skill" below), and
 `service-files` and `chart-format` are planned.
 

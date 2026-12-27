@@ -263,7 +263,7 @@ date at 14 pt (rules document 2.6).
 | `tests/` | Unit and fitness tests. Fixtures hold only Lorem Ipsum |
 | `scripts/check_no_song_words.py` | The pre-commit check that keeps song words out of the repository |
 | `scripts/check_no_private_terms.py` | The pre-commit check that keeps personal details out of the repository |
-| `scripts/mutation_run.py` | On-demand mutation testing of the pure core (see *Mutation testing*) |
+| `scripts/mutation_run.py` | Mutation testing of the pure core, on pull requests and on demand (see *Mutation testing*) |
 | `docs/mutation/` | The known mutation survivors of each pure-core module |
 | `examples/` | Untracked reference images and documents |
 | `prototype/` | Untracked session scripts the toolkit replaces (decision D17) |
@@ -300,7 +300,8 @@ Claude desktop app.
 
 ### Mutation testing
 
-Mutation testing runs on demand, not in the gate. `scripts/mutation_run.py` runs
+Mutation testing runs on every pull request, on the changed lines, and by hand on whole
+modules. It is not in the gate. `scripts/mutation_run.py` runs
 [pytest-gremlins](https://pypi.org/project/pytest-gremlins/) on the pure core only:
 `songsheets.chords`, `songsheets.chordpro`, `songsheets.compose.*`,
 `songsheets.service.model` and `songsheets.service.description`:
@@ -317,11 +318,20 @@ python "$HOME/.claude/hooks/run_lock.py" -- uv run python scripts/mutation_run.p
 
 - With no module it runs the whole pure core; `"songsheets.compose.*"` runs one package.
 - `--tests "tests/unit/test_chords*.py"` (repeatable) replaces one module's default tests.
-- `--function transpose` (repeatable, or `Class.method`) narrows the verdict to those
-  functions. The whole file is still mutated.
+- `--function transpose` (repeatable, or `Class.method`) tries only the mutants in those
+  functions.
+- `--changed-since origin/main` tries only the mutants on lines changed since then, in one
+  run, with every pure-core test file. It cannot be combined with `--function` or `--tests`.
 - `--list` shows each module's default tests.
 
-It exits 1 unless the module produced mutants and every one was killed or pardoned. A run
+| Exit code | Meaning |
+|---|---|
+| 0 | Every mutant was killed or pardoned, or there was nothing to check |
+| 3 | At least one survived |
+| 2 | The run cannot be trusted, or was refused |
+| 1 | The script crashed |
+
+A run
 with the default tests and no `--function`, in which every mutant was scored, writes its
 counts and every mutant not killed to `docs/mutation/<module>.json`, the record of known
 survivors: commit it with the change it reflects. The record holds as of that run. Tests
@@ -332,10 +342,18 @@ run whose tests no longer pass at the end, but it misses a break that was undone
 (`equivalent`, `untestable` or `out_of_scope`) and the explanation are both required, and a
 pardon covers every mutant on its line, so give the expression a line of its own.
 
-On Windows the script splits the test node IDs into chunks under the ~32K command-line
-limit. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`), so
+The script passes the test names to pytest in a file, because they are too long for a Windows
+command line. It runs every mutant with full pytest (`scripts/gremlins_full_pytest.py`), so
 fixtures and parametrized tests really run, and it checks itself on a small known project
 first.
+
+**On a pull request**, the `mutation` job shows each survivor as a warning on its line. The job
+stays green, so read its summary page before merging. For each survivor, write a test that
+fails on the mistake, or pardon it with a reason. A mutant that makes a loop endless runs out
+of time and fails the job: pardon it with `untestable`. A survivor blocks a merge only once the
+conditions in decision 4 of `docs/superpowers/specs/2026-12-23-mutation-pr-check-design.md` are
+met. The summary page counts the modules whose record has no survivors, which is the first
+condition.
 
 Every pure-core module has a record with no survivors. To keep it that way without a long
 run for each new test, check the test by hand first: make the mutant's change in the source,

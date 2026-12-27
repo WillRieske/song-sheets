@@ -16,12 +16,17 @@ TOO_WIDE = "wider than the column and is not cut"
 """The end of both notes about a printed line that is wider than its column."""
 
 
+CHECK_THE_LAYOUT = "check the layout"
+"""The end of every note of column fitting that asks the user to look at the layout."""
+
+
 def is_layout_note(note: str) -> bool:
     """Whether ``note`` is about the layout of a printed line, not about the song source.
 
-    The notes that a lyric line or a chord line is wider than its column.
+    The notes that a lyric line or a chord line is wider than its column, and the notes of
+    column fitting that end in ``check the layout``.
     """
-    return note.endswith(TOO_WIDE)
+    return note.endswith((TOO_WIDE, CHECK_THE_LAYOUT))
 
 
 _OUTSIDE = re.compile(r"^item (\d+) outside the sections")

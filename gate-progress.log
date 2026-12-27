@@ -171,3 +171,9 @@ d972883 task 2 (fit plan): test_fit_landing.py + test_fit_helpers.py 22 passed; 
 7c8a689 task 7 (fit plan): test_fit_rendering.py + tests/fitness 219 passed; test_fit_rendered.py 3 passed (LibreOffice) and 1 passed (local, OnlyOffice); three pass test files 74 passed (review fix 9ce2ee8); ruff, mypy, lint-imports clean
 ce1e6ce task 8 (fit plan): five command unit files 267 passed; two rendered integration files 9 passed (not local); four fit unit files 122 passed (review fix c14e2b7); the real command on a Lorem service fitted with OnlyOffice; ruff, mypy, lint-imports clean
 5486ce0 task 9 (fit plan): unit and fitness group 620 passed; integration 5 passed (LibreOffice) and 1 passed (local, OnlyOffice) (review fix 70a769a); markdownlint passed
+94ba7f2 task 1 (large print plan): test_compose_cut.py + two large print files 182 passed
+dcffc12 task 2 (large print plan): test_compose_large_print_chart.py + five compose files 269 passed
+02fe9cc task 3 (large print plan): six compose files 245 passed; review fix a27da6b 84 passed
+b921a81 task 4 (large print plan): build command files + skill test 323 passed; review fix a35482e 243 passed
+06d747b task 5 (large print plan): test_command_build_rendered.py 11 passed (LibreOffice) and 4 passed (local, OnlyOffice)
+02287ee task 6 (large print plan): markdownlint passed

@@ -17,7 +17,7 @@ LibreOffice and Ghostscript through `songsheets.render` for the rendered tests.
 **Spec:** `docs/superpowers/specs/2026-12-26-build-large-print-design.md` (section numbers
 below are its sections).
 
-**Status:** not started
+**Status:** implemented 2026-12-27
 
 **Staleness:** written on the branch `fit-column-fitting` (stacked on it), whose base is
 `main` at `762326c`.
@@ -165,11 +165,13 @@ Test cases for `tests/unit/test_compose_cut.py`:
 - `capital_at`: `0` for `lorem`; `1` for a string starting with an opening double quote;
   `None` for `...`.
 
-- [ ] **Step 1:** Write `tests/unit/test_compose_cut.py`; run it; it fails (no module).
-- [ ] **Step 2:** Add `cut.py`; change `large_print.py` as above.
-- [ ] **Step 3:** Run `tests/unit/test_compose_cut.py tests/unit/test_compose_large_print.py
+- [x] **Step 1:** Write `tests/unit/test_compose_cut.py`; run it; it fails (no module).
+- [x] **Step 2:** Add `cut.py`; change `large_print.py` as above.
+- [x] **Step 3:** Run `tests/unit/test_compose_cut.py tests/unit/test_compose_large_print.py
   tests/unit/test_command_large_print.py`; all pass. Lint, mypy, lint-imports.
-- [ ] **Step 4:** Commit `refactor(compose): share the rule for cutting a wide line`.
+- [x] **Step 4:** Commit `refactor(compose): share the rule for cutting a wide line`.
+
+> **As built (`94ba7f2`):** matches plan.
 
 ---
 
@@ -245,11 +247,13 @@ first):
   `wider than the column and is not cut`; the same long note on a regular chart gives no note
   and 12 pt runs as today.
 
-- [ ] **Step 1:** Write the tests; run; they fail.
-- [ ] **Step 2:** Implement.
-- [ ] **Step 3:** Run the new file and the five existing ones; all pass. Lint, mypy,
+- [x] **Step 1:** Write the tests; run; they fail.
+- [x] **Step 2:** Implement.
+- [x] **Step 3:** Run the new file and the five existing ones; all pass. Lint, mypy,
   lint-imports.
-- [ ] **Step 4:** Commit `feat(compose): build a chart at the large print sizes`.
+- [x] **Step 4:** Commit `feat(compose): build a chart at the large print sizes`.
+
+> **As built (`dcffc12`):** diverged — the tests were written after the code and not seen failing first; reason: implementer's order of work, behavior as planned.
 
 ---
 
@@ -411,11 +415,13 @@ returned lines' texts (`tests.compose_helpers.text_of`) and on chord starts
 - on `CHART`, a line too wide at 12 pt returns two lines and the "not cut" note (today's
   behavior; the cut runs on a large print sheet only).
 
-- [ ] **Step 1:** Write the tests; run; they fail.
-- [ ] **Step 2:** Implement.
-- [ ] **Step 3:** Run the new file and the four existing ones; all pass. Lint, mypy,
+- [x] **Step 1:** Write the tests; run; they fail.
+- [x] **Step 2:** Implement.
+- [x] **Step 3:** Run the new file and the four existing ones; all pass. Lint, mypy,
   lint-imports.
-- [ ] **Step 4:** Commit `feat(compose): cut a line too wide for a large print column`.
+- [x] **Step 4:** Commit `feat(compose): cut a line too wide for a large print column`.
+
+> **As built (`02fe9cc`):** diverged — a small frozen dataclass `_Cut` holds the best candidate, and after review (`a27da6b`) the trailing run's items are a `_RunItem` named tuple; the tests were written after the code; reason: readability, behavior as the spec's section 2.
 
 ---
 
@@ -498,12 +504,14 @@ of `tests/build_tree.py` as the existing build tests do, and write under `tmp_pa
   Songs folder variable and replace `songsheets.commands.build.Drawings` with
   `tests.build_tree.NoDrawings` by `monkeypatch`, as `test_command_build_write.py` does.
 
-- [ ] **Step 1:** Write the tests; run; they fail.
-- [ ] **Step 2:** Implement.
-- [ ] **Step 3:** Run the new file, the four existing unit files (`test_command_build.py`,
+- [x] **Step 1:** Write the tests; run; they fail.
+- [x] **Step 2:** Implement.
+- [x] **Step 3:** Run the new file, the four existing unit files (`test_command_build.py`,
   `test_command_build_names.py`, `test_command_build_write.py`, `test_cli.py`) and
   `tests/integration/test_song_chart_skill.py`; lint, mypy, lint-imports.
-- [ ] **Step 4:** Commit `feat(build): build a chart in large print with --large-print`.
+- [x] **Step 4:** Commit `feat(build): build a chart in large print with --large-print`.
+
+> **As built (`b921a81`):** matches plan.
 
 ---
 
@@ -550,11 +558,13 @@ What to add:
   `TestOwnSyllableInOnlyOffice` is: both large print samples, every chord within 800
   millipoints.
 
-- [ ] **Step 1:** Add the tests.
-- [ ] **Step 2:** Run the file through the lock in the background with `timeout 1200`
+- [x] **Step 1:** Add the tests.
+- [x] **Step 2:** Run the file through the lock in the background with `timeout 1200`
   (`-m "not local"` for the first run, then `-m local` on its own). Pin the measured counts.
-- [ ] **Step 3:** Lint, mypy.
-- [ ] **Step 4:** Commit `test(build): check large print charts as drawn`.
+- [x] **Step 3:** Lint, mypy.
+- [x] **Step 4:** Commit `test(build): check large print charts as drawn`.
+
+> **As built (`06d747b`):** diverged — large print has its own drawn bounds: 1.2 pt in LibreOffice and 0.85 pt in OnlyOffice, each with a cap on the chords past 0.8 pt pinned to what was measured on 2026-12-27; the regular bound is untouched; reason: a renderer's error per space grows with the type size (decision L10 of the spec, provisional, the user's call).
 
 ---
 
@@ -563,23 +573,25 @@ What to add:
 **Files:** `README.md`, `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`,
 `docs/superpowers/specs/2026-12-26-build-large-print-design.md`, this plan.
 
-- [ ] **Step 1: README.** The `sheets build` row: `--large-print` builds the keyed or
+- [x] **Step 1: README.** The `sheets build` row: `--large-print` builds the keyed or
   numbers chart at 14 pt, laid out again from the source, a line too wide for the column
   cut in two, named `(large print)`; not with the lyrics options. The status line (the row
   that lists what is built): add large print charts from a song source. In the `sheets
   build` row, replace the sentence "`--large-print` is refused until large print is built."
   with the new description; search the README for other "not built" sentences about
   `--large-print` and correct them. Touch no other row.
-- [ ] **Step 2: Parent spec**, exactly the changes of this spec's section 8: read that
+- [x] **Step 2: Parent spec**, exactly the changes of this spec's section 8: read that
   section and make each change it lists (the section 11 table row: `Plan`
   `2026-12-26-build-large-print.md`, `State` `Built`), each new sentence dated with the day
   of the commit. Touch no other row or sentence.
-- [ ] **Step 3: Status lines.** This piece's spec gets the line
+- [x] **Step 3: Status lines.** This piece's spec gets the line
   ``**Status:** implemented <date> via `2026-12-26-build-large-print.md` ``, the form the
   finished specs in `Done/` use; `<date>` is the commit's date. This plan gets
   `**Status:** implemented <date>`.
-- [ ] **Step 4:** `uv run pre-commit run markdownlint-cli2 --files <the four files>`.
-- [ ] **Step 5:** Commit `docs(build): record large print charts in the README and specs`.
+- [x] **Step 4:** `uv run pre-commit run markdownlint-cli2 --files <the four files>`.
+- [x] **Step 5:** Commit `docs(build): record large print charts in the README and specs`.
+
+> **As built (`02287ee`):** diverged — the spec also gained decision L10 and its section 6 bullets state the bounds as built; the parent spec's rule 5 got a dated sentence pointing at L10; reason: the drawn measurements of task 5.
 
 ---
 
@@ -593,3 +605,22 @@ What to add:
 | 4 The command | 4 |
 | 6 Testing | 1 to 5 |
 | 8 Parent spec changes | 6 |
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 2 | `dcffc12` | the tests were written after the code and not seen failing first; reason: implementer's order of work, behavior as planned. |
+| 3 | `02fe9cc` | a small frozen dataclass `_Cut` holds the best candidate, and after review (`a27da6b`) the trailing run's items are a `_RunItem` named tuple; the tests were written after the code; reason: readability, behavior as the spec's section 2. |
+| 5 | `06d747b` | large print has its own drawn bounds: 1.2 pt in LibreOffice and 0.85 pt in OnlyOffice, each with a cap on the chords past 0.8 pt pinned to what was measured on 2026-12-27; the regular bound is untouched; reason: a renderer's error per space grows with the type size (decision L10 of the spec, provisional, the user's call). |
+| 6 | `02287ee` | the spec also gained decision L10 and its section 6 bullets state the bounds as built; the parent spec's rule 5 got a dated sentence pointing at L10; reason: the drawn measurements of task 5. |
+
+## Resume State
+
+- Last completed task: Task 6: Documentation
+- Commit SHA: 02287ee
+- Checkboxes: 25/25 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: The whole suite was not run here (lane rule: only the changed test files, through the shared lock; CI runs the rest). Decision L10 (the drawn bound of a large print chart) is provisional and waits for the user. Branch review and the stacked draft pull request are next.

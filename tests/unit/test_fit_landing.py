@@ -197,6 +197,72 @@ class TestMeasured:
         # Assert
         assert len(found.landings[(0, 0)].rows) == rows
 
+    @pytest.mark.parametrize(
+        ("index", "shift", "rows"),
+        [(0, -4000, 1), (-1, 5500, 1), (-1, 5501, 2)],
+        ids=["first character raised 4000", "last lowered 5500", "last lowered 5501"],
+    )
+    def test_the_row_threshold_is_5500_below_the_row(
+        self, index: int, shift: int, rows: int
+    ) -> None:
+        """When one character of a line is shifted, measured should split rows only past 5500.
+
+        Function under test: :func:`songsheets.fit.landing.measured`
+        """
+        # Arrange
+        document = _plain("lorem")
+        page = simulate(document, rows=10)[0]
+        chars = list(page.chars)
+        chars[index] = replace(chars[index], baseline=chars[index].baseline + shift)
+
+        # Act
+        found = measured(document, (Page(1, tuple(chars)),))
+
+        # Assert
+        assert len(found.landings[(0, 0)].rows) == rows
+
+    def test_a_one_column_page_puts_every_row_in_column_zero(self) -> None:
+        """When the page has one column, measured should give every row column 0.
+
+        Function under test: :func:`songsheets.fit.landing.measured`
+        """
+        # Arrange
+        document = replace(_plain("x" * 130, "lorem"), page=PageSetup(columns=1))
+
+        # Act
+        found = measured(document, simulate(document, rows=10, width=60))
+
+        # Assert
+        rows = [row for landing in found.landings.values() for row in landing.rows]
+        assert len(rows) == 4
+        assert {row.column for row in rows} == {0}
+        assert found.columns == 1
+
+    @pytest.mark.parametrize(
+        ("back", "column"), [(3000, 1), (4000, 0)], ids=["inside the half gap", "past the midpoint"]
+    )
+    def test_a_character_left_of_a_column_edge_is_in_the_nearer_column(
+        self, back: int, column: int
+    ) -> None:
+        """When a character starts left of column 1's edge, measured should use the half gap.
+
+        Function under test: :func:`songsheets.fit.landing.measured`
+        """
+        # Arrange
+        document = _plain("l")
+        page = simulate(document, rows=10)[0]
+        setup = document.page
+        inside = setup.page_width - setup.margin_left - setup.margin_right
+        width = (inside - setup.column_gap) // 2
+        edge = (setup.margin_left + width + setup.column_gap) * 50
+        moved = replace(page.chars[0], left=edge - back, right=edge - back + 1000)
+
+        # Act
+        found = measured(document, (Page(1, (moved,)),))
+
+        # Assert
+        assert found.landings[(0, 0)].first.column == column
+
 
 class TestSlot:
     """Tests of Measured.slot."""

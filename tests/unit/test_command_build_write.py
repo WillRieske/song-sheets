@@ -1271,13 +1271,13 @@ class TestCommandLine:
         # Act & Assert
         assert names.index("build") == names.index("check") + 1
 
-    def test_the_command_runs_and_refuses_large_print(
+    def test_the_command_runs_and_refuses_large_print_with_lyrics(
         self,
         sample_songs: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """When run from the command line, build should write, and refuse --large-print.
+        """When run from the command line, build should write, and refuse --large-print with lyrics.
 
         Function under test: :func:`songsheets.cli.main`
         """
@@ -1287,13 +1287,13 @@ class TestCommandLine:
 
         # Act
         written = cli.main(["build", SONG, "--key", "G", "--lyrics"])
-        refused = cli.main(["build", SONG, "--key", "G", "--large-print"])
+        refused = cli.main(["build", SONG, "--key", "G", "--lyrics", "--large-print"])
 
         # Assert
         assert written == 0
         assert refused == 1
         error = capsys.readouterr().err
-        assert "sheets build: --large-print: large print is not built yet" in error
+        assert "sheets build: --large-print: large print is for charts only" in error
         assert (sample_songs / SONG / KEYED).is_file()
 
     def test_options_are_refused_before_the_songs_folder_is_read(

@@ -63,8 +63,9 @@ class TestCheckOptions:
         ("request_", "message"),
         [
             (
-                Request(SONG, large_print=True, keys=("G",)),
-                "--large-print: large print is not built yet",
+                Request(SONG, large_print=True, keys=("G",), lyrics=True),
+                "--large-print: large print is for charts only; build the lyrics sheets in a "
+                "run of their own",
             ),
             (Request(SONG, keys=("G", "A", "B")), "--key G,A,B: give one key, or two"),
             (Request(SONG, keys=()), "--key: give a key"),

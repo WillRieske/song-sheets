@@ -104,6 +104,7 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
     ),
     "songsheets.compose.chordline": (
         "tests/unit/test_compose_chordline.py",
+        "tests/unit/test_compose_chordline_cut.py",
         "tests/unit/test_frozen_dataclasses.py",
     ),
     "songsheets.compose.combined": (
@@ -111,6 +112,7 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
         "tests/unit/test_compare_documents.py",
         "tests/unit/test_frozen_dataclasses.py",
     ),
+    "songsheets.compose.cut": ("tests/unit/test_compose_cut.py",),
     "songsheets.compose.header": (
         "tests/unit/test_compose_header.py",
         "tests/unit/test_compose_arrange.py",

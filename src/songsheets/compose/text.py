@@ -8,7 +8,7 @@ from songsheets.check import is_label
 from songsheets.compose.model import ComposeError
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
-from songsheets.profile import SheetProfile
+from songsheets.profile import CHART_LARGE_PRINT, PACKET_LARGE_PRINT, SheetProfile
 
 SYMBOL_FONT = "Segoe UI Symbol"
 """The font of the numbers chart's flat sign (rules document 1.3, item 1)."""
@@ -81,6 +81,11 @@ def spacer(sheet: SheetProfile) -> Line:
 def is_blank(line: Line) -> bool:
     """Whether a line has no text, as a spacer has."""
     return not "".join(run.text for run in line.runs)
+
+
+def is_large_print(sheet: SheetProfile) -> bool:
+    """Whether ``sheet`` is one of the two large print profiles (chart or packet)."""
+    return sheet is CHART_LARGE_PRINT or sheet is PACKET_LARGE_PRINT
 
 
 def cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> list[Run]:

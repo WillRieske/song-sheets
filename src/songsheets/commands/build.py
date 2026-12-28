@@ -99,15 +99,22 @@ def check_options(request: Request) -> None:
     (``chart._check_key_count``) for a caller that is not the command line.
 
     Raises:
-        CommandError: ``--large-print`` (not built yet), an empty ``--key``, three or more
-            keys, the same key twice (by pitch; a key that is not a major key is left for
-            ``compose`` to refuse), ``--no-key-change`` with two keys, or ``--as`` with other
-            than one sheet, ``--out``, ``--no-key-change`` or ``--repeat-chorus`` with no sheet
-            asked for, or ``--repeat-chorus`` with lyrics sheets only (it changes charts only).
+        CommandError: ``--large-print`` with a lyrics sheet or with no chart asked for, an empty
+            ``--key``, three or more keys, the same key twice (by pitch; a key that is not a
+            major key is left for ``compose`` to refuse), ``--no-key-change`` with two keys, or
+            ``--as`` with other than one sheet, ``--out``, ``--no-key-change`` or
+            ``--repeat-chorus`` with no sheet asked for, or ``--repeat-chorus`` with lyrics
+            sheets only (it changes charts only).
 
     """
     if request.large_print:
-        raise CommandError("--large-print: large print is not built yet")
+        if request.lyrics or request.congregation:
+            raise CommandError(
+                "--large-print: large print is for charts only; build the lyrics sheets in a "
+                "run of their own"
+            )
+        if request.keys is None and not request.numbers:
+            raise CommandError("--large-print: give --key or --numbers")
     _check_sheets_asked_for(request)
     if request.keys is not None and not request.keys:
         raise CommandError("--key: give a key")
@@ -322,6 +329,19 @@ def _check_built_name(name: str, arrangement: str | None, skip: tuple[str, ...])
         )
 
 
+_REGULAR_NAME = (
+    "sheets check will judge this name as a regular chart; a name like "
+    '"Lorem - G (large print).docx" is judged as large print'
+)
+
+
+def _large_print_name(name: str) -> str:
+    """Return ``name`` with the note ``large print`` added to its notes (or as its only note)."""
+    stem = name.removesuffix(".docx")
+    stem = f"{stem[:-1]}, large print)" if stem.endswith(")") else f"{stem} (large print)"
+    return f"{stem}.docx"
+
+
 _UNREADABLE_NAME = (
     "sheets check will not know what kind of sheet this name is; a name like "
     '"Lorem - G (one key).docx" can be checked'
@@ -402,9 +422,16 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
         try:
             if kind is SheetKind.KEYED:
                 keys = chart_keys(arranged.song, request.keys)
-                built = keyed_chart(arranged.song, request.keys or (), skip=arranged.skip)
+                built = keyed_chart(
+                    arranged.song,
+                    request.keys or (),
+                    skip=arranged.skip,
+                    large_print=request.large_print,
+                )
             elif kind is SheetKind.NUMBERS:
-                built = numbers_chart(arranged.song, skip=arranged.skip)
+                built = numbers_chart(
+                    arranged.song, skip=arranged.skip, large_print=request.large_print
+                )
             elif kind is SheetKind.SLIDE:
                 built = slide_lyrics(found.song, skip=request.skip, folder_charts=charts)
             else:
@@ -430,6 +457,8 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
             target = _name_on_disk(target)
             if _unreadable(request.as_name):
                 notes = (*notes, _UNREADABLE_NAME)
+            elif request.large_print and not kind_from_name(target.name).large_print:
+                notes = (*notes, _REGULAR_NAME)
         else:
             name = sheet_name(
                 start,
@@ -440,6 +469,8 @@ def plan_sheets(found: Found, request: Request, *, echo: Callable[[str], None]) 
                 skip=request.skip,
                 older=older,
             )
+            if request.large_print:
+                name = _large_print_name(name)
             _check_built_name(name, found.song.arrangement, request.skip)
             target = where / name
             if older and not kind.is_chart:
@@ -968,7 +999,11 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--numbers", action="store_true", help="the numbers chart")
     parser.add_argument("--lyrics", action="store_true", help="the slide lyrics sheet")
     parser.add_argument("--congregation", action="store_true", help="the congregation lyrics sheet")
-    parser.add_argument("--large-print", action="store_true", help="large print (not built yet)")
+    parser.add_argument(
+        "--large-print",
+        action="store_true",
+        help="the chart in large print (14 pt), laid out again",
+    )
     parser.add_argument(
         "--skip",
         type=_parts,
@@ -1050,7 +1085,8 @@ COMMAND = Command(
         "_backups and replaces it, as it does a sheet --as wrote and nobody has edited since. "
         "--no-key-change and --repeat-chorus change the song the charts are built from; --out "
         "writes the sheets in another folder for a trial. Nothing is written unless every "
-        "sheet can be."
+        "sheet can be. --large-print builds the keyed or numbers chart at the large print "
+        "sizes, named (large print)."
     ),
     add_arguments=_add_arguments,
     run=_run,

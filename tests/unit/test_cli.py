@@ -18,7 +18,7 @@ from importlib import metadata
 import pytest
 
 from songsheets.cli import COMMANDS, Quiet, build_parser, main, run
-from songsheets.commands import Command, CommandError, import_song
+from songsheets.commands import Command, CommandError, catalog, import_song
 
 
 def add_word(parser: argparse.ArgumentParser) -> None:
@@ -81,6 +81,21 @@ class TestBuildParser:
         # Assert
         assert names.index("import") == names.index("build") + 1
         assert import_song.COMMAND.summary in " ".join(text.split())
+
+    def test_catalog_is_listed_and_follows_import(self) -> None:
+        """When the real commands are listed, build_parser should list catalog right after import.
+
+        Function under test: :func:`songsheets.cli.build_parser`
+        """
+        # Arrange
+        names = [found.name for found in COMMANDS]
+
+        # Act
+        text = build_parser(COMMANDS).format_help()
+
+        # Assert
+        assert names.index("catalog") == names.index("import") + 1
+        assert catalog.COMMAND.summary in " ".join(text.split())
 
     def test_two_commands_with_one_name_are_refused(self) -> None:
         """When two commands share a name, build_parser should raise ValueError naming it.

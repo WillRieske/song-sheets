@@ -73,9 +73,11 @@ repos:
       # .claude/gate.json, which only Claude Code's commit gate reads. This runs them for a
       # commit from a terminal or editor too. Pytest exits 5 when it collects none, which
       # fails the hook: if every `local` test lost its marker, the commit stops.
+      # The `songs_folder` test (the whole real Songs folder, about eight minutes) is left
+      # out, as in gate.json; run it on demand with `-m songs_folder`.
       - id: local-tests
-        name: local tests (pytest -m local)
-        entry: uv run pytest -m local --no-testmon -q -p no:cacheprovider
+        name: local tests (pytest -m "local and not songs_folder")
+        entry: uv run pytest -m "local and not songs_folder" --no-testmon -q -p no:cacheprovider
         language: system
         pass_filenames: false
         always_run: true

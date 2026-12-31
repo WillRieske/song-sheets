@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import replace
 
 import pytest
@@ -24,6 +25,7 @@ from tests.fit_helpers import (
 )
 
 _SPREAD = "added {count} blank lines to spread the page"
+_NO_SAVE = "no column layout saves a page: the page count stayed at {pages}"
 
 
 def _is_blank_paragraph(document: Document, number: int) -> bool:
@@ -187,6 +189,9 @@ class TestFitLyrics:
         # Arrange
         # Lines: 0-2 header, 3-5 stanza, 6 blank, 7-9 stanza, 10 blank, 11 CCLI = 12. Rows 8:
         # four rows run past the column (too many for fix b), and the song starts its group.
+        # The file is two pages, so the planner runs: it plans the song at the top of the
+        # file, one page, but the simulated rows are all one height and the three checking
+        # drawings do not show the plan, so the song stays as it was.
         outline = outline_of([lyrics_song_block("Lorem One", [3, 3])])
         measure = SimMeasure(rows=8)
 
@@ -194,10 +199,13 @@ class TestFitLyrics:
         fitted = fit_lyrics(outline, measure)
 
         # Assert
-        assert fitted.notes == ("Lorem One is too long for one column; check the layout",)
+        assert fitted.notes == (
+            "Lorem One is too long for one column; check the layout",
+            _NO_SAVE.format(pages=2),
+        )
         assert fitted.document == outline.document()
         assert len(fitted.document.paragraphs) == 1
-        assert measure.calls == 1
+        assert measure.calls == 1 + 3
 
     def test_after_a_song_is_given_up_the_spread_still_adds_blanks_that_move_nothing(
         self,
@@ -209,7 +217,9 @@ class TestFitLyrics:
         # Arrange
         # Rows 8. Column 0: reading A 2 rows, hymn 1, reading B 3 = 6; two blanks make 8 and
         # fit. The song (12 lines, with a break) fills column 1 and runs into page 2, as it
-        # did before, so no block starts elsewhere and the song has no more crossings.
+        # did before, so no block starts elsewhere and the song has no more crossings. The
+        # file is two pages, so the planner draws its three checks before the spread (it
+        # saves no page in the simulated rows).
         outline = outline_of(
             [
                 reading_block("Lorem 1:1", 1),
@@ -226,9 +236,10 @@ class TestFitLyrics:
         # Assert
         assert fitted.notes == (
             "Lorem One is too long for one column; check the layout",
+            _NO_SAVE.format(pages=2),
             _SPREAD.format(count=2),
         )
-        assert measure.calls == 2
+        assert measure.calls == 1 + 3 + 1
         assert len(fitted.document.paragraphs) == 8  # A 2, hymn, B 2, two blanks, song
         assert len(fitted.document.paragraphs[-1].lines) == 12
 
@@ -276,9 +287,10 @@ class TestFitLyrics:
         """
         # Arrange
         # Rows 9. Column 0: the hymn 1 row, reading 2 rows, the song (no break) 6 rows = 9.
-        # The one candidate is the reading. With a blank, the song's CCLI line goes to
-        # column 1 of the same page: the page count and every start are the same, but the
-        # song has one crossing where it had none.
+        # The candidates are the reading and the song, which does not start a column. With
+        # a blank, the song's CCLI line goes to column 1 of the same page: the page count
+        # and every start are the same, but the song has one crossing where it had none.
+        # Both k = 2 and k = 1 add that crossing, so the spread draws twice.
         outline = outline_of(
             [
                 hymn_block("Lorem Hymn", "100"),
@@ -309,7 +321,7 @@ class TestFitLyrics:
         # Assert
         assert fitted.notes == ()
         assert fitted.document == outline.document()
-        assert measure.calls == 2
+        assert measure.calls == 3
 
     @pytest.mark.parametrize(
         ("count", "largest"), [(1, 0), (3, 2), (5, 0), (8, 5)], ids=["1-0", "3-2", "5-0", "8-5"]
@@ -417,14 +429,15 @@ class TestFitLyrics:
         Function under test: :func:`songsheets.fit.passes.fit_lyrics`
         """
         # Arrange
-        # The blank would fit (the file is the one of the first test), but the per-block
-        # counts say song 1 loses its one crossing while song 2 gains one: the sum is the same.
+        # The blank would fit (the file is the one of the first test, with songs of nine
+        # rows so that no layout saves a page), but the per-block counts say song 1 loses its
+        # one crossing while song 2 gains one: the sum is the same.
         outline = outline_of(
             [
                 reading_block("Lorem 1:1", 1),
                 hymn_block("Lorem Hymn", "100"),
-                lyrics_song_block("Lorem One", [1]),
-                lyrics_song_block("Lorem Two", [1]),
+                lyrics_song_block("Lorem One", [2, 1]),
+                lyrics_song_block("Lorem Two", [2, 1]),
             ]
         )
         answers = iter([{2: (0, 1), 3: (0, 0)}])
@@ -448,7 +461,7 @@ class TestFitLyrics:
         fitted = fit_lyrics(outline, measure)
 
         # Assert
-        assert fitted.notes == ()
+        assert fitted.notes == (_NO_SAVE.format(pages=2),)
         assert fitted.document == outline.document()
 
     def test_a_file_with_no_text_is_refused_before_any_render(self) -> None:
@@ -463,3 +476,230 @@ class TestFitLyrics:
         with pytest.raises(FitError, match="the file holds no text"):
             fit_lyrics(outline_of([]), measure)
         assert measure.calls == 0
+
+
+def _columns_of(measure: SimMeasure, document: Document, number: int) -> set[int]:
+    """Return the columns (slots) that paragraph ``number`` is drawn in."""
+    drawn = measure(document)
+    found = {
+        drawn.slot(row)
+        for (paragraph, _), landing in drawn.landings.items()
+        if paragraph == number
+        for row in landing.rows
+    }
+    return found
+
+
+def _first_lines(document: Document) -> list[str]:
+    """Return the text of the first line of each paragraph, ``""`` for a blank paragraph."""
+    return [
+        "".join(run.text for run in paragraph.lines[0].runs) for paragraph in document.paragraphs
+    ]
+
+
+class TestFitLyricsCompaction:
+    """Tests of fit_lyrics running the column planner with whole songs."""
+
+    def test_two_short_songs_share_a_column_when_that_saves_a_page(self) -> None:
+        """When two songs fit one column and a page is saved, fit_lyrics should join them.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Each song is about 91 pt with its space after, so two fit a 200 pt column. Roomy:
+        # reading, then one song at the top of each of the next two columns: two pages.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                lyrics_song_block("Lorem One", [2]),
+                lyrics_song_block("Lorem Two", [2]),
+            ]
+        )
+        measure = SimMeasure(points=200)
+        assert measure(outline.document()).page_count == 2
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert "compacted the columns: 2 pages to 1" in fitted.notes
+        assert measure(fitted.document).page_count == 1
+        songs = [p.column_break_before for p in fitted.document.paragraphs if len(p.lines) > 5]
+        assert songs == [False, True]
+
+    def test_the_songs_are_not_joined_when_no_page_is_saved(self) -> None:
+        """When no layout saves a page, fit_lyrics should keep every song at a column's top.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # 120 pt columns hold one song each, so three songs need two pages either way.
+        outline = outline_of(
+            [
+                lyrics_song_block("Lorem One", [2]),
+                lyrics_song_block("Lorem Two", [2]),
+                lyrics_song_block("Lorem Three", [2]),
+            ]
+        )
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(points=120))
+
+        # Assert
+        assert fitted.notes == ("no column layout saves a page: the page count stayed at 2",)
+        assert fitted.document == outline.document()
+
+    def test_no_note_comes_when_the_file_is_one_page(self) -> None:
+        """When the file is one page, fit_lyrics should not say that no layout saves a page.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        outline = outline_of([lyrics_song_block("Lorem One", [1])])
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(points=200))
+
+        # Assert
+        assert fitted.notes == ()
+
+    @pytest.mark.parametrize("seed", range(8))
+    def test_no_song_that_fits_a_column_is_split(self, seed: int) -> None:
+        """When songs are shorter than a column, fit_lyrics should never divide one.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        rng = random.Random(seed)
+        blocks = [reading_block("Lorem 1:1", rng.randint(1, 4))]
+        for number in range(rng.randint(3, 7)):
+            kind = rng.random()
+            if kind < 0.2:
+                blocks.append(hymn_block(f"Lorem Hymn {number}", "100"))
+            elif kind < 0.4:
+                blocks.append(reading_block(f"Lorem {number}:1", rng.randint(1, 5)))
+            else:
+                stanzas = [rng.randint(1, 2) for _ in range(rng.randint(1, 2))]
+                blocks.append(lyrics_song_block(f"Lorem Song {number}", stanzas))
+        measure = SimMeasure(points=rng.choice([150, 200, 250]))
+
+        # Act
+        fitted = fit_lyrics(outline_of(blocks), measure)
+
+        # Assert
+        songs = [
+            number
+            for number, paragraph in enumerate(fitted.document.paragraphs)
+            if len(paragraph.lines) > 5
+        ]
+        assert songs
+        for number in songs:
+            assert len(_columns_of(measure, fitted.document, number)) == 1
+
+    def test_a_song_longer_than_a_column_starts_at_the_top_of_one(self) -> None:
+        """When a song is longer than a column, fit_lyrics should still start it at a column top.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # The last song is about 300 pt in 200 pt columns. Roomy: three pages; the planner
+        # packs the two short songs and starts the long one at the top of a column.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                lyrics_song_block("Lorem Two", [1]),
+                lyrics_song_block("Lorem Three", [1]),
+                lyrics_song_block("Lorem One", [6, 6]),
+            ]
+        )
+        measure = SimMeasure(points=200)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert "Lorem One is too long for one column; check the layout" in fitted.notes
+        assert "compacted the columns: 3 pages to 2" in fitted.notes
+        last = len(fitted.document.paragraphs) - 1
+        assert fitted.document.paragraphs[last].column_break_before
+        assert len(_columns_of(measure, fitted.document, last)) == 2
+
+    def test_a_song_that_starts_under_a_reading_gets_a_blank_line_when_there_is_room(self) -> None:
+        """When a song starts under a reading, fit_lyrics should spread a blank line before it.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # At 150 pt the song fits under the reading with 40 pt to spare, and one more song
+        # needs a column of its own.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                lyrics_song_block("Lorem One", [2]),
+                lyrics_song_block("Lorem Two", [2]),
+            ]
+        )
+        measure = SimMeasure(points=150)
+
+        # Act
+        fitted = fit_lyrics(outline, measure)
+
+        # Assert
+        assert fitted.notes[-1] == "added 1 blank line to spread the page"
+        assert _first_lines(fitted.document) == [
+            "Lorem 1:1 ESV",
+            "lorem ipsum dolor",
+            "",
+            "Lorem One",
+            "Lorem Two",
+        ]
+        assert _blank_paragraphs(fitted.document) == [2]
+
+    def test_a_reading_that_would_split_moves_to_the_next_column(self) -> None:
+        """When a later reading splits across two columns, fit_lyrics should break before it.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 7: reading A 2 rows and the hymn 1 row leave 4 rows, and reading B is 5. The
+        # song has a break, so the file is two pages either way and the move adds none.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                hymn_block("Lorem Hymn", "100"),
+                reading_block("Lorem 2:2", 4),
+                lyrics_song_block("Lorem One", [1]),
+            ]
+        )
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=7))
+
+        # Assert
+        assert fitted.notes[0] == "moved Lorem 2:2 to the next column"
+        moved = fitted.document.paragraphs[_first_lines(fitted.document).index("Lorem 2:2 ESV")]
+        assert moved.column_break_before
+
+    def test_a_move_that_adds_a_page_is_not_kept(self) -> None:
+        """When breaking before a split reading adds a page, fit_lyrics should leave it split.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Rows 7. Unmoved: reading B runs one row into column 1, and reading C follows it
+        # there (one page). Moved: B (5 rows) and C (6 rows) need 11 rows in column 1.
+        outline = outline_of(
+            [
+                reading_block("Lorem 1:1", 1),
+                hymn_block("Lorem Hymn", "100"),
+                reading_block("Lorem 2:2", 4),
+                reading_block("Lorem 3:3", 5),
+            ]
+        )
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=7))
+
+        # Assert
+        assert fitted.notes == ("Lorem 2:2 runs on into the next column; check the layout",)
+        assert fitted.document == outline.document()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from songsheets.compose.header import page_setup
 from songsheets.compose.model import BlockKind, Outline, OutlineBlock
@@ -27,6 +28,7 @@ _AFTER = 160
 _SINGLE = 240
 _MILLIPOINTS = 50
 _CHAR_WIDTH = 1000
+_LINE_HEIGHT = 1149
 
 
 def _paragraph(
@@ -177,14 +179,24 @@ def _footer_chars(document: Document, number: int) -> list[Char]:
 
 
 def simulate(
-    document: Document, *, rows: int, width: int = 60, footer_first: bool = False
+    document: Document,
+    *,
+    rows: int | None = None,
+    points: float | None = None,
+    width: int = 60,
+    footer_first: bool = False,
 ) -> tuple[Page, ...]:
     """Lay ``document`` out in columns of ``rows`` lines and return the pages a render would.
 
+    With ``points`` instead of ``rows`` a column is that many points tall and each row is as
+    tall as OnlyOffice draws it: 1.149 times its largest text, or its break with no text. A
+    paragraph's space after is added too, and dropped at the end of a column.
+
     A line with text is cut into pieces of ``width`` characters and each piece takes a row;
     a line with no text takes a row and draws nothing. A column break starts the next column.
-    Paragraph spacing is ignored.
+    With ``rows``, paragraph spacing is ignored.
     """
+    assert (rows is None) != (points is None)
     setup = document.page
     count = max(setup.columns, 1)
     inside = setup.page_width - setup.margin_left - setup.margin_right
@@ -192,8 +204,8 @@ def simulate(
     first = setup.margin_left * _MILLIPOINTS
     pitch_x = (column_width + setup.column_gap) * _MILLIPOINTS
     top, height, _ = text_area(setup, document.footer)
-    pitch = height // rows
-    page, column, row = 1, 0, 0
+    room = rows if rows is not None else round((points or 0) * 1000)
+    page, column, used = 1, 0, 0
     last_page = 1
     drawn: dict[int, list[Char]] = {}
 
@@ -204,15 +216,23 @@ def simulate(
 
     for paragraph in document.paragraphs:
         if paragraph.column_break_before:
-            page, column, row = next_column()
+            page, column, used = next_column()
         for line in paragraph.lines:
             text = [(letter, run.size) for run in line.runs for letter in run.text]
             pieces = [text[at : at + width] for at in range(0, len(text), width)] or [[]]
+            sizes = [run.size for run in line.runs if run.text.strip()]
+            tall = (
+                1 if rows is not None else round(_LINE_HEIGHT * max(sizes, default=line.break_size))
+            )
             for piece in pieces:
-                if row == rows:
-                    page, column, row = next_column()
+                if used + tall > room:
+                    page, column, used = next_column()
                 last_page = max(last_page, page)
-                baseline = top + (row + 1) * pitch - pitch // 4
+                if rows is not None:
+                    pitch = height // rows
+                    baseline = top + (used + 1) * pitch - pitch // 4
+                else:
+                    baseline = top + used + tall * 4 // 5
                 for index, (letter, size) in enumerate(piece):
                     if letter == " ":
                         continue
@@ -220,7 +240,9 @@ def simulate(
                     drawn.setdefault(page, []).append(
                         Char(letter, left, left + _CHAR_WIDTH, baseline, "ArialMT", size)
                     )
-                row += 1
+                used += tall
+        if points is not None:
+            used += (paragraph.spacing_after or 0) * _MILLIPOINTS
     pages: list[Page] = []
     for number in range(1, last_page + 1):
         body = drawn.get(number, [])
@@ -233,9 +255,17 @@ def simulate(
 class SimMeasure:
     """A ``measure`` for the passes: simulates, measures, and counts its calls."""
 
-    def __init__(self, *, rows: int, width: int = 60, fail_at: int | None = None) -> None:
-        """Remember the column length, the width of a row and the call that fails."""
+    def __init__(
+        self,
+        *,
+        rows: int | None = None,
+        points: float | None = None,
+        width: int = 60,
+        fail_at: int | None = None,
+    ) -> None:
+        """Remember the column length in rows or points, a row's width and the call that fails."""
         self.rows = rows
+        self.points = points
         self.width = width
         self.fail_at = fail_at
         self.calls = 0
@@ -250,5 +280,8 @@ class SimMeasure:
         self.calls += 1
         if self.calls == self.fail_at:
             raise FitError("simulated failure")
-        pages = simulate(document, rows=self.rows, width=self.width)
-        return measured(document, pages)
+        pages = simulate(document, rows=self.rows, points=self.points, width=self.width)
+        found = measured(document, pages)
+        if self.points is None:
+            return found
+        return replace(found, column_height=round(self.points * 1000))

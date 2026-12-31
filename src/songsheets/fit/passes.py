@@ -15,6 +15,20 @@ from songsheets.check import is_chord_line
 from songsheets.compose.model import CHECK_THE_LAYOUT, BlockKind, Outline, OutlineBlock
 from songsheets.compose.text import label_of
 from songsheets.docx_io import Document
+from songsheets.fit.columns import (
+    MAX_INSIDE,
+    ColumnPlan,
+    Place,
+    Rows,
+    Strip,
+    laid_out,
+    own_breaks,
+    plan_columns,
+    read_back,
+    row_height,
+    rows_of,
+    strips,
+)
 from songsheets.fit.landing import FitError, Landing, Measured
 from songsheets.fit.steps import (
     Spot,
@@ -23,6 +37,8 @@ from songsheets.fit.steps import (
     close_heading,
     divided,
     division_points,
+    is_cue_only,
+    is_pair,
     right_column,
     run_together,
     with_break,
@@ -35,8 +51,14 @@ Measure = Callable[[Document], Measured]
 
 FIRST_PASS_RENDERS = 20
 SECOND_PASS_RENDERS = 16
+COMPACT_RENDERS = 8
 SPREAD_RENDERS = 6
 FIT_TIME_LIMIT_S = 300.0
+_SHORTER = (2_000, 8_000, 14_000)
+"""How much shorter than drawn a column is planned, in millipoints, one try after another."""
+
+_AIR_MARGIN = 2_000
+"""How much of a column, in millipoints, stays free under added blank lines."""
 
 _Key = tuple[int, int]
 """A group: its first paragraph's block index, then its offset in that block."""
@@ -109,6 +131,8 @@ class _State:
         self.fix_notes: dict[_Key, list[str]] = {}
         self.stopped = False
         self.last: tuple[Outline, Measured, tuple[str, ...]] | None = None
+        self.first: tuple[Outline, Measured] | None = None
+        self.unmoved: set[int] = set()
 
 
 def _spans(outline: Outline) -> list[range]:
@@ -193,7 +217,7 @@ def _spill(group: range, measured: Measured) -> Spot:
 def parted_pairs(document: Document, measured: Measured) -> list[Spot]:
     """Return each chord line whose words start in another column than it does.
 
-    The next line of the same paragraph must have text and not be a chord line.
+    The two are a pair (:func:`songsheets.fit.steps.is_pair`) of the same paragraph.
     """
     pairs: list[Spot] = []
     for number, paragraph in enumerate(document.paragraphs):
@@ -202,7 +226,7 @@ def parted_pairs(document: Document, measured: Measured) -> list[Spot]:
             under = measured.landings.get((number, index + 1))
             if here is None or under is None:
                 continue
-            if not is_chord_line(line) or is_chord_line(paragraph.lines[index + 1]):
+            if not is_chord_line(line) or not is_pair(line, paragraph.lines[index + 1]):
                 continue
             if measured.slot(here.first) != measured.slot(under.first):
                 pairs.append((number, index))
@@ -316,6 +340,8 @@ def _measure(outline: Outline, meter: _Meter, state: _State) -> Measured:
     """Draw ``outline``, and remember it as the last one drawn."""
     found = meter(outline)
     state.last = (outline, found, tuple(state.notes))
+    if state.first is None:
+        state.first = (outline, found)
     return found
 
 
@@ -375,6 +401,45 @@ def _divide_song(
     return _give_up(key, note, outline, state)
 
 
+def _moved_whole(
+    outline: Outline,
+    measured: Measured,
+    group: range,
+    index: int,
+    meter: _Meter,
+    state: _State,
+) -> Outline | None:
+    """Start a reading that would split at the top of a column, or return None.
+
+    None when it already starts its group, when it is longer than a column, and when the
+    break adds a page; one that added a page is not tried again.
+    """
+    if index in state.unmoved:
+        return None
+    start = _spans(outline)[index].start
+    if not any(spot[0] < start for spot, _ in _landings_of(group, measured)):
+        return None
+    height = sum(
+        strip.height * strip.rows + strip.after
+        for strip in strips(
+            outline, rows_of(outline, measured), measured.column_height, whole_songs=False
+        )
+        if strip.block == index
+    )
+    if height > measured.column_height:
+        return None
+    block = outline.blocks[index]
+    moved = _replaced(outline, index, with_break(block))
+    found = _measure(moved, meter, state)
+    if found.page_count > measured.page_count or _too_long(_spans(moved)[index], found):
+        state.last = (outline, measured, tuple(state.notes))
+        state.unmoved.add(index)
+        return None
+    state.notes.append(f"moved {block.name} to the next column")
+    state.last = (moved, found, tuple(state.notes))
+    return moved
+
+
 def _fix_c(
     outline: Outline,
     measured: Measured,
@@ -407,6 +472,9 @@ def _fix_c(
         return _give_up(key, note, outline, state)
     if block.kind is BlockKind.SONG:
         return _divide_song(outline, measured, group, index, spill, key, state)
+    moved = _moved_whole(outline, measured, group, index, meter, state)
+    if moved is not None:
+        return moved
     for later in range(index + 1, len(outline.blocks)):
         song = outline.blocks[later]
         if song.kind is BlockKind.SONG and spans[later] and spans[later].start in group:
@@ -539,40 +607,27 @@ def _trial(
     elif step == 4 and song and index not in state.trimmed:
         new = without_edge_blanks(block)
         note = f"removed the blank lines at the edges of {name}"
-    elif step == 5 and song:
-        new, note = without_break(block), f"{name} starts under the item before it"
     return None if new is None else (new, note)
 
 
-def _divide_loose_song(outline: Outline, measured: Measured, index: int) -> Outline | None:
-    """Divide song ``index`` before the label its first column ends in front of, or None.
-
-    As in the first pass (spec 3c): the last division point at or before the song's first
-    line in a later column, never the song's first division point.
-    """
-    block = outline.blocks[index]
-    span = _spans(outline)[index]
-    found = _landings_of(span, measured)
-    if not found:
-        return None
-    first = measured.slot(found[0][1].first)
-    later = next((spot for spot, landing in found if measured.slot(landing.last) > first), None)
-    if later is None:
-        return None
-    here = (later[0] - span.start, later[1])
-    usable = [spot for spot in division_points(block)[1:] if spot <= here]
-    if not usable:
-        return None
-    return _replaced(outline, index, divided(block, usable[-1]))
+def _all_trimmed(outline: Outline, state: _State) -> Outline:
+    """Return ``outline`` with every step of the second pass made in every block."""
+    for step in range(1, 5):
+        for index in range(len(outline.blocks)):
+            trial = _trial(outline, step, index, state)
+            if trial is not None:
+                outline = _replaced(outline, index, trial[0])
+    return outline
 
 
 def _second_pass(
     outline: Outline, measured: Measured, meter: _Meter, state: _State
 ) -> tuple[Outline, Measured]:
-    """Try the steps of spec 4 one by one until the page count drops (the chords file).
+    """Try the trims of spec 4 one by one until the page count drops (the chords file).
 
-    The notes of the steps kept are left on ``state``. When no step saves a page, or the
-    render bound or the time limit is reached, every step is undone.
+    One drawing with every trim made comes first: when it saves no page, none is tried. The
+    notes of the steps kept are left on ``state``. When no step saves a page, or the render
+    bound or the time limit is reached, every step is undone.
 
     Raises:
         FitError: A render failed, or its text is not the document's.
@@ -581,28 +636,22 @@ def _second_pass(
     base = crossings_by_block(outline, measured, stanzas=False)
     pages = measured.page_count
     notes, closed, trimmed = list(state.notes), set(state.closed), set(state.trimmed)
-    current, current_measured = outline, measured
-    candidates = 0
-    count = len(outline.blocks)
+    current = outline
     try:
-        for step in range(1, 6):
-            for index in range(count) if step < 5 else reversed(range(count)):
+        whole = _all_trimmed(outline, state)
+        if whole is outline or meter(whole).page_count >= pages:
+            return outline, measured
+        for step in range(1, 5):
+            for index in range(len(outline.blocks)):
                 trial = _trial(current, step, index, state)
                 if trial is None:
                     continue
-                candidates += 1
                 block, note = trial
                 new = _replaced(current, index, block)
                 found = meter(new)
-                if step == 5 and breaks_a_limit(new, found, base, stanzas=False):
-                    new_divided = _divide_loose_song(new, found, index)
-                    if new_divided is None:
-                        continue
-                    new = new_divided
-                    found = meter(new)
                 if breaks_a_limit(new, found, base, stanzas=False):
                     continue
-                current, current_measured = new, found
+                current = new
                 state.notes.append(note)
                 if step == 3:
                     state.closed.add(index)
@@ -612,16 +661,333 @@ def _second_pass(
                     state.notes.append(
                         f"the second pass saved a page: {pages} pages to {found.page_count}"
                     )
-                    return current, current_measured
+                    return current, found
     except _Spent:
         pass
     state.notes[:] = notes
     state.closed, state.trimmed = closed, trimmed
-    if candidates:
-        state.notes.append(
-            f"the second pass was tried and undone: the page count stayed at {pages}"
-        )
     return outline, measured
+
+
+def _without_song_breaks(outline: Outline) -> Outline:
+    """Return ``outline`` with no column break before a song (a chart's own breaks stay)."""
+    blocks = [
+        (without_break(block) or block) if block.kind is BlockKind.SONG else block
+        for block in outline.blocks
+    ]
+    return replace(outline, blocks=tuple(blocks))
+
+
+def _layout_notes(
+    outline: Outline, found: tuple[Strip, ...], plan: ColumnPlan, broken: set[int]
+) -> list[str]:
+    """Say what ``plan`` does to each song and long reading, in file order.
+
+    ``broken`` holds the songs that had a column break before the planner ran.
+    """
+    starts = {start.strip: start for start in plan.starts}
+    notes: list[str] = []
+    ran_on: set[int] = set()
+    for at, strip in enumerate(found):
+        block = outline.blocks[strip.block]
+        start = starts.get(at)
+        if start is None:
+            if strip.place is Place.ITEM and strip.block in broken:
+                notes.append(f"{block.name} starts under the item before it")
+            continue
+        text = (
+            at
+            if not strip.blank
+            else next(later for later in range(at, len(found)) if not found[later].blank)
+        )
+        place = found[text].place
+        line = block.paragraphs[found[text].spot[0]].lines[found[text].spot[1]]
+        if strip.kept or (place is Place.ITEM and not start.row):
+            continue
+        if place is Place.LABEL:
+            notes.append(f"divided {block.name} before {label_of(line)}")
+        elif start.forced:
+            what = "chord line" if is_chord_line(line) else "cue"
+            notes.append(f"divided {block.name} inside a section, before a {what}")
+        elif place is Place.INSIDE:
+            notes.append(f"{block.name} runs on into the next column inside a section")
+        elif strip.block not in ran_on:
+            ran_on.add(strip.block)
+            what = (
+                "is too long for one column"
+                if block.kind is BlockKind.SONG
+                else "runs on into the next column"
+            )
+            notes.append(f"{block.name} {what}; {CHECK_THE_LAYOUT}")
+    return notes
+
+
+_Compacted = tuple[Outline, Measured, list[str]]
+
+
+def _limit(base: Outline, roomy: tuple[Outline, Measured], *, whole_songs: bool) -> int:
+    """Return how many crossings inside a section a plan may have (spec section 3)."""
+    harm, _ = read_back(*roomy, whole_songs=whole_songs, own=own_breaks(base))
+    return max(MAX_INSIDE, harm.inside)
+
+
+def _planned(
+    base: Outline,
+    rows: Rows,
+    roomy: tuple[Outline, Measured],
+    broken: set[int],
+    meter: _Meter,
+    limit: int,
+    *,
+    whole_songs: bool,
+    tries: int = len(_SHORTER),
+) -> _Compacted | None:
+    """Lay ``base`` out as the column planner says and check it by drawing it.
+
+    Return the layout, its measurement and its notes, or None when no plan has fewer pages
+    than ``roomy`` or none is drawn as planned.
+
+    Raises:
+        _Spent: The render bound or the time limit is reached.
+        FitError: A render failed, or its text is not the document's.
+
+    """
+    measured = roomy[1]
+    own = own_breaks(base)
+    for shorter in _SHORTER[:tries]:
+        height = measured.column_height - shorter
+        plan = plan_columns(
+            base, rows, height, measured.columns, whole_songs=whole_songs, limit=limit
+        )
+        if plan is None or plan.pages >= measured.page_count:
+            return None
+        found = strips(base, rows, height, whole_songs=whole_songs)
+        new = laid_out(base, found, plan)
+        drawn = meter(new)
+        harm, sound = read_back(new, drawn, whole_songs=whole_songs, own=own)
+        if sound and harm.inside <= limit and drawn.page_count < measured.page_count:
+            return new, drawn, _layout_notes(base, found, plan, broken)
+    return None
+
+
+def _trimmed_plan(
+    base: Outline,
+    rows: Rows,
+    roomy: tuple[Outline, Measured],
+    broken: set[int],
+    meter: _Meter,
+) -> _Compacted | None:
+    """Plan the columns of a chords file with as few items trimmed as save a page.
+
+    An item gets all its trims or none; the sections come first, then the songs, each in file
+    order. One drawing with every item trimmed gives the rows. When a layout does not pass its
+    check, more items are trimmed, for as long as the drawings of one try last.
+
+    Raises:
+        _Spent: The render bound or the time limit is reached.
+        FitError: A render failed, or its text is not the document's.
+
+    """
+    whole = _all_trimmed(base, _State())
+    order = [
+        index
+        for kind in (BlockKind.SECTION, BlockKind.SONG)
+        for index, block in enumerate(base.blocks)
+        if block.kind is kind and whole.blocks[index] is not block
+    ]
+    if not order:
+        return None
+    drawn = rows_of(whole, meter(whole))
+    started = meter.renders
+    measured = roomy[1]
+    height = measured.column_height - _SHORTER[0]
+    limit = _limit(base, roomy, whole_songs=False)
+    for count in range(1, len(order) + 1):
+        some = set(order[:count])
+        blocks = tuple(
+            whole.blocks[index] if index in some else block
+            for index, block in enumerate(base.blocks)
+        )
+        mixed = replace(base, blocks=blocks)
+        mixed_rows = {key: n for key, n in rows.items() if key[0] not in some}
+        mixed_rows.update({key: n for key, n in drawn.items() if key[0] in some})
+        plan = plan_columns(
+            mixed, mixed_rows, height, measured.columns, whole_songs=False, limit=limit
+        )
+        if plan is not None and plan.pages < measured.page_count:
+            tries = started + len(_SHORTER) - meter.renders
+            if tries <= 0:
+                return None
+            done = _planned(
+                mixed, mixed_rows, roomy, broken, meter, limit, whole_songs=False, tries=tries
+            )
+            if done is not None:
+                trims = _trim_notes(base, sorted(some))
+                return done[0], done[1], [*trims, *done[2]]
+    return None
+
+
+def _trim_notes(base: Outline, indexes: list[int]) -> list[str]:
+    """Return the note of every trim made in the blocks ``indexes``, in the order of spec 4."""
+    notes: list[str] = []
+    outline = base
+    for step in range(1, 5):
+        for index in indexes:
+            trial = _trial(outline, step, index, _State())
+            if trial is not None:
+                outline = _replaced(outline, index, trial[0])
+                notes.append(trial[1])
+    return notes
+
+
+def _wrap_notes(outline: Outline, rows: Rows) -> list[str]:
+    """Name each road map line, label line and cue line of a song that takes two rows or more."""
+    notes: list[str] = []
+    for number, block in enumerate(outline.blocks):
+        if block.kind is not BlockKind.SONG:
+            continue
+        header = True
+        lines = [
+            ((pi, li), line)
+            for pi, p in enumerate(block.paragraphs)
+            for li, line in enumerate(p.lines)
+        ]
+        for at, (spot, line) in enumerate(lines):
+            label = label_of(line)
+            header = header and label is None and not is_chord_line(line)
+            count = rows.get((number, spot), 1)
+            if count < 2:
+                continue
+            if label is not None:
+                what = f"the cue at {label}"
+            elif is_cue_only(line):
+                what = "a cue line"
+            elif header and at > 0 and not line.runs[0].italic:
+                what = "the road map line"
+            else:
+                continue
+            notes.append(
+                f"{block.name}: {what} takes {count} lines; shorter words would save space"
+            )
+    return notes
+
+
+def _column_firsts(measured: Measured) -> list[tuple[int, int]]:
+    """Return each column a line with text starts in, and how many such lines start before it."""
+    firsts: dict[int, int] = {}
+    for count, spot in enumerate(sorted(measured.landings)):
+        firsts.setdefault(measured.slot(measured.landings[spot].first), count)
+    return sorted(firsts.items())
+
+
+def _airy(outline: Outline, measured: Measured, broken: set[int]) -> tuple[Outline, int]:
+    """Return ``outline`` with blank lines above songs that start under an item, and how many.
+
+    ``broken`` holds the songs that had a column break before the planner ran; the others are
+    left alone. In each column that ends at a break, or ends the file, the items from the lowest
+    such song upward get one each while the column has the room (compaction spec, section 5).
+    """
+    spans = _spans(outline)
+    paragraphs = outline.document().paragraphs
+    starts = _starts(outline, measured)
+    used = _used(measured)
+    size = outline.sheet.body_pt
+    line = row_height(size)
+    texts = sorted(measured.landings)
+    firsts = dict(_column_firsts(measured))
+    chosen: list[int] = []
+    for slot in sorted(firsts):  # a column holding only the rest of a line is left alone
+        later = min((count for other, count in firsts.items() if other > slot), default=None)
+        if later is not None:
+            number = texts[later][0]
+            if not paragraphs[number].column_break_before or texts[later - 1][0] == number:
+                continue
+        here = [
+            index
+            for index, start in enumerate(starts)
+            if start == slot and spans[index].start > texts[firsts[slot]][0]
+        ]
+        songs = [
+            index
+            for index in here
+            if index in broken and outline.blocks[index - 1].kind is not BlockKind.SONG
+        ]
+        if not songs:
+            continue
+        # The lowest row's part under its baseline is a quarter of its height at most.
+        free = measured.column_height - used[slot] - line // 4 - _AIR_MARGIN
+        for index in reversed([index for index in here if index <= songs[-1]]):
+            if free < line:
+                break
+            chosen.append(index)
+            free -= line
+    blocks = list(outline.blocks)
+    for index in chosen:
+        blocks[index] = blank_before(blocks[index], size)
+    return replace(outline, blocks=tuple(blocks)), len(chosen)
+
+
+def _with_air(
+    outline: Outline, measured: Measured, broken: set[int], meter: _Meter, notes: list[str]
+) -> tuple[Outline, Measured]:
+    """Add the blank lines of :func:`_airy` when one drawing shows that no column changes.
+
+    When no drawing is left, the layout stays without them and nothing is reported: it is whole.
+    """
+    airy, count = _airy(outline, measured, broken)
+    if not count:
+        return outline, measured
+    try:
+        found = meter(airy)
+    except _Spent:
+        return outline, measured
+    if found.page_count != measured.page_count or _column_firsts(found) != _column_firsts(measured):
+        return outline, measured
+    word = "line" if count == 1 else "lines"
+    notes.append(f"added {count} blank {word} above songs that start under an item")
+    return airy, found
+
+
+def _compact(
+    outline: Outline, measured: Measured, meter: _Meter, state: _State, *, whole_songs: bool
+) -> tuple[Outline, Measured]:
+    """Let the column planner save a page, or leave the roomy layout as it is.
+
+    With ``whole_songs`` (the lyrics file) there are no trims, blank lines or notes on lines
+    that wrap.
+
+    Raises:
+        FitError: A render failed, or its text is not the document's.
+
+    """
+    if state.first is None or measured.page_count < 2:
+        return outline, measured
+    first, drawn = state.first
+    rows = rows_of(first, drawn)
+    base = _without_song_breaks(first)
+    broken = {i for i, block in enumerate(first.blocks) if base.blocks[i] is not block}
+    roomy = (outline, measured)
+    wraps = [] if whole_songs else _wrap_notes(first, rows)
+    done: _Compacted | None = None
+    try:
+        limit = _limit(base, roomy, whole_songs=whole_songs)
+        done = _planned(base, rows, roomy, broken, meter, limit, whole_songs=whole_songs)
+        if done is None and not whole_songs:
+            done = _trimmed_plan(base, rows, roomy, broken, meter)
+    except _Spent as spent:
+        state.notes.extend([spent.note, *wraps])
+        return outline, measured
+    pages = measured.page_count
+    if done is None:
+        state.notes.append(f"no column layout saves a page: the page count stayed at {pages}")
+        state.notes.extend(wraps)
+        return outline, measured
+    new, found, notes = done
+    if not whole_songs:
+        new, found = _with_air(new, found, broken, meter, notes)
+    notes.append(f"compacted the columns: {pages} pages to {found.page_count}")
+    state.notes[:] = [*notes, *wraps]
+    return new, found
 
 
 def _lone_column(
@@ -650,7 +1016,8 @@ def _lone_column(
     block = outline.blocks[index]
     spot = (first[0] - spans[index].start, first[1])
     points = division_points(block)
-    if spot[1] != 0 and spot not in points:
+    line_there = block.paragraphs[spot[0]].lines[spot[1]]
+    if spot[1] != 0 and spot not in points and not is_chord_line(line_there):
         state.notes.append(f"the last page holds one column; {CHECK_THE_LAYOUT}")
         return outline, measured
     moved = _replaced(outline, index, right_column(block, spot, outline.sheet.spacer_pt))
@@ -704,9 +1071,14 @@ def fit_chords(
     meter.allow(FIRST_PASS_RENDERS)
     state = _State()
     fitted, found = _first_pass(outline, meter, state, stanzas=False)
-    if not state.stopped and _second_pass_is_due(found):
-        meter.allow(SECOND_PASS_RENDERS)
-        fitted, found = _second_pass(fitted, found, meter, state)
+    if not state.stopped:
+        pages = found.page_count
+        if _second_pass_is_due(found):
+            meter.allow(SECOND_PASS_RENDERS)
+            fitted, found = _second_pass(fitted, found, meter, state)
+        if found.page_count == pages:
+            meter.allow(COMPACT_RENDERS)
+            fitted, found = _compact(fitted, found, meter, state, whole_songs=False)
     meter.allow(1)
     fitted, found = _lone_column(fitted, found, meter, state)
     return Fitted(fitted.document(), tuple(state.notes), meter.renders)
@@ -722,11 +1094,11 @@ def _starts(outline: Outline, measured: Measured) -> list[int | None]:
 
 
 def _candidates(outline: Outline, measured: Measured) -> list[int]:
-    """Return the readings and hymns that are not the first line of a column (spec 6)."""
+    """Return the readings, hymns and songs that do not start a column (spec 6)."""
     result: list[int] = []
     for index, span in enumerate(_spans(outline)):
         block = outline.blocks[index]
-        if block.kind not in (BlockKind.READING, BlockKind.HYMN):
+        if block.kind not in (BlockKind.READING, BlockKind.HYMN, BlockKind.SONG):
             continue
         found = _landings_of(span, measured)
         if not found:
@@ -814,6 +1186,8 @@ def fit_lyrics(
     state = _State()
     fitted, found = _first_pass(outline, meter, state, stanzas=True)
     if not state.stopped:
+        meter.allow(len(_SHORTER))
+        fitted, found = _compact(fitted, found, meter, state, whole_songs=True)
         meter.allow(SPREAD_RENDERS)
         fitted, found = _spread(fitted, found, meter, state)
     return Fitted(fitted.document(), tuple(state.notes), meter.renders)

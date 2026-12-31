@@ -228,6 +228,8 @@ def _rejoined(paragraphs: Iterable[Paragraph]) -> list[Paragraph]:
     """Put a part that only a column break divided from its song back onto the song.
 
     One spacer goes before a section; chords that go on in the middle of a section get none.
+    The blank paragraph that leaves a column empty between the two parts (rules 3A item 9e)
+    is dropped.
     """
     joined: list[Paragraph] = []
     for paragraph in paragraphs:
@@ -238,6 +240,8 @@ def _rejoined(paragraphs: Iterable[Paragraph]) -> list[Paragraph]:
         goes_on = is_section or (bool(lines) and is_chord_line(lines[0]))
         if joined and paragraph.column_break_before and goes_on:
             gap = [Line((), PACKET.spacer_pt)] if is_section else []
+            if len(joined) > 1 and not _without_blank_end(joined[-1].lines):
+                joined.pop()
             before = _without_blank_end(joined[-1].lines)
             joined[-1] = replace(joined[-1], lines=(*before, *gap, *lines))
         else:

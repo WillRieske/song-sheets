@@ -7,7 +7,7 @@ the test's own temp folder, so a real file on the machine cannot change a result
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -1889,3 +1889,531 @@ class TestPlanServiceTheLyricsSheetJoinsAVerse:
 
         # Assert
         assert notes.count(self.LYRICS_NOTE) == 1
+
+
+def two_hymnal_service(
+    tmp_path: Path,
+    *,
+    first: str = "",
+    second: str = "",
+    options: tuple[str, str] = ("", ""),
+    acronym: bool = True,
+) -> Path:
+    """Make a two-song service; ``first`` and ``second`` are lines for each song source.
+
+    ``options`` follow each song's ``key G``. With ``acronym`` the church's defaults file, above
+    the service folder, prints ``GSC`` as ``GS``.
+    """
+    lines = [
+        "date: 2026-01-04",
+        "",
+        f"song {FIRST_SONG} | key G{options[0]}",
+        f"song {SECOND_SONG} | key G{options[1]}",
+    ]
+    description = make_service(tmp_path, lines=lines)
+    retitle(tmp_path, FIRST_SONG, TITLES[0], extra=first)
+    retitle(tmp_path, SECOND_SONG, TITLES[1], extra=second)
+    if acronym:
+        (tmp_path / "service-defaults.txt").write_text("hymnal-acronym: GSC GS\n", encoding="utf-8")
+    return description
+
+
+TWC_AND_GSC = "TWC,GSC"
+"""The ``--hymnal`` value that lists both hymnals of the Lorem services below."""
+
+
+class TestTwoHymnals:
+    """Tests of :func:`songsheets.commands.service.plan_service`: a service of two hymnals."""
+
+    def test_each_song_prints_its_own_hymnals_acronym(self, tmp_path: Path) -> None:
+        """When two hymnals are listed, plan_service should label each number with its acronym.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(
+            tmp_path,
+            first="{meta: hymnal TWC 496}\n",
+            second="{meta: hymnal GSC 517}\n",
+            options=(" | capo 4", ""),
+        )
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        chords, lyrics = printed_of(plan, 0), printed_of(plan, 1)
+        assert plan.hymnal.names == "TWC, GS"
+        assert f"{TITLES[0]}  (TWC 496)" in chords
+        assert f"{TITLES[1]}  (GS 517)" in chords
+        assert f"{TITLES[0]}  #496" in lyrics
+        assert f"{TITLES[1]}  #517" in lyrics
+        capo = [text for text in chords if "capo 4" in text]
+        assert capo
+        assert not any("TWC" in text or "GS" in text for text in capo)
+
+    @pytest.mark.parametrize(
+        ("listed", "expected"),
+        [("TWC", f"{TITLES[0]}  (496)"), ("GSC", f"{TITLES[1]}  (517)")],
+        ids=["no acronym line needed", "with an acronym line"],
+    )
+    def test_one_hymnal_prints_the_number_alone(
+        self, tmp_path: Path, listed: str, expected: str
+    ) -> None:
+        """When one hymnal is listed, plan_service should print the number with no acronym.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(
+            tmp_path, first="{meta: hymnal TWC 496}\n", second="{meta: hymnal GSC 517}\n"
+        )
+
+        # Act
+        plan = plan_of(description, hymnal=listed)
+
+        # Assert
+        assert expected in printed_of(plan, 0)
+        assert not any("TWC 4" in text or "GS 5" in text for text in printed_of(plan, 0))
+
+    def test_a_source_with_both_uses_the_first_listed_and_names_both(self, tmp_path: Path) -> None:
+        """When a source has a number in both hymnals, plan_service should use the first listed.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(
+            tmp_path, first="{meta: hymnal TWC 496}\n{meta: hymnal GSC 517}\n"
+        )
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert f"{TITLES[0]}  (TWC 496)" in printed_of(plan, 0)
+        note = next(note for note in plan.notes if "TWC 496 is used" in note)
+        assert "GS 517" in note
+
+    @pytest.mark.parametrize("written", ["GS 517", "gsc 517"])
+    def test_a_service_line_can_name_the_hymnal_by_acronym_or_code(
+        self, tmp_path: Path, written: str
+    ) -> None:
+        """When a line says `hymnal GS 517` or `hymnal gsc 517`, plan_service should take it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, options=(f" | hymnal {written}", ""))
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert f"{TITLES[0]}  (GS 517)" in printed_of(plan, 0)
+
+    def test_a_bare_number_is_taken_for_the_hymnal_whose_source_line_has_it(
+        self, tmp_path: Path
+    ) -> None:
+        """When a bare number is in the source for one hymnal, plan_service should take that one.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(
+            tmp_path, first="{meta: hymnal GSC 517}\n", options=(" | hymnal 517", "")
+        )
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert f"{TITLES[0]}  (GS 517)" in printed_of(plan, 0)
+
+    def test_a_bare_number_found_for_neither_hymnal_is_refused(self, tmp_path: Path) -> None:
+        """When a bare number fits neither hymnal, plan_service should say how to write it.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, options=(" | hymnal 517", ""))
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"song 1, .*write hymnal TWC 517"):
+            plan_of(description, hymnal=TWC_AND_GSC)
+
+    def test_a_hymnal_that_is_not_listed_is_refused(self, tmp_path: Path) -> None:
+        """When a line names a hymnal the service does not list, plan_service should refuse.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, options=(" | hymnal XYZ 5", ""))
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="add it to the hymnal: line"):
+            plan_of(description, hymnal=TWC_AND_GSC)
+
+    def test_with_no_hymnal_chosen_the_note_names_the_book(self, tmp_path: Path) -> None:
+        """When no hymnal is chosen, plan_service should say `hymnal GS 517` is not printed.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, options=(" | hymnal GS 517", ""))
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert any("hymnal GS 517 is not printed" in note for note in plan.notes)
+
+    def test_a_title_in_only_the_second_index_gives_its_number_and_no_guess(
+        self, tmp_path: Path
+    ) -> None:
+        """When only the second index has the title, plan_service should use it and not guess.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path)
+        retitle(tmp_path, FIRST_SONG, "Lorem Ipsum Dolor Sit Amet")
+        write_index(tmp_path, "TWC", "2\tLorem ipsum dolor sit amet consectetur\tAMET\n")
+        write_index(tmp_path, "GSC", "517\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert "Lorem Ipsum Dolor Sit Amet  (GS 517)" in printed_of(plan, 0)
+        assert not any("might be hymn" in note for note in plan.notes)
+
+    def test_a_title_in_neither_index_still_gets_the_guess(self, tmp_path: Path) -> None:
+        """When no index has the title, plan_service should still print the guess as a note.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path)
+        retitle(tmp_path, FIRST_SONG, "Lorem Ipsum Dolor Sit Amet")
+        write_index(tmp_path, "TWC", "2\tLorem ipsum dolor sit amet consectetur\tAMET\n")
+        write_index(tmp_path, "GSC", "517\tConsectetur adipiscing\tELIT\n")
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert any("might be hymn 2" in note for note in plan.notes)
+        assert not any(
+            text.startswith("Lorem Ipsum Dolor Sit Amet  (") for text in printed_of(plan, 0)
+        )
+
+    def test_a_number_in_an_unlisted_hymnal_only_gets_a_note_and_the_words(
+        self, tmp_path: Path
+    ) -> None:
+        """When a source has a number only in an unlisted hymnal, plan_service prints its words.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, first="{meta: hymnal ABC 9}\n")
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert any("ABC 9" in note and "not listed" in note for note in plan.notes)
+        assert "Lorem ipsum dolor" in printed_of(plan, 1)
+
+    def test_one_number_from_two_books_is_noted_and_from_one_book_is_not(
+        self, tmp_path: Path
+    ) -> None:
+        """When two songs have one number, plan_service should note it only for two books.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        two = two_hymnal_service(
+            tmp_path / "two", first="{meta: hymnal TWC 5}\n", second="{meta: hymnal GSC 5}\n"
+        )
+        one = two_hymnal_service(
+            tmp_path / "one", first="{meta: hymnal TWC 5}\n", second="{meta: hymnal TWC 5}\n"
+        )
+
+        # Act
+        noted = plan_of(two, hymnal=TWC_AND_GSC).notes
+        quiet = plan_of(one, hymnal=TWC_AND_GSC).notes
+
+        # Assert
+        assert any("songs 1 and 2 are both number 5" in note and "TWC" in note for note in noted)
+        assert not any("both number" in note for note in quiet)
+
+    def test_a_pasted_chart_is_not_given_the_acronym_and_number(self, tmp_path: Path) -> None:
+        """When a chart: song is in a two-hymnal service, plan_service should not label its chart.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| hymnal GS 517"))
+        write_chart(description, lorem_chart())
+        (tmp_path / "service-defaults.txt").write_text("hymnal-acronym: GSC GS\n", encoding="utf-8")
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert not any("(GS 517)" in text for text in printed_of(plan, 0))
+        assert any("pasted chart is not given the hymnal number" in n for n in plan.notes)
+
+    def test_a_faulty_defaults_file_is_a_note_when_the_description_lists_hymnals(
+        self, tmp_path: Path
+    ) -> None:
+        """When the defaults file is faulty, plan_service should note it and still plan.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, acronym=False)
+        text = description.read_text(encoding="utf-8")
+        description.write_text(text.replace("\n\n", "\nhymnal: TWC\n\n", 1), encoding="utf-8")
+        (tmp_path / "service-defaults.txt").write_text("not a setting\n", encoding="utf-8")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert plan.hymnal.names == "TWC"
+        assert any("acronyms were not read" in note for note in plan.notes)
+
+    def test_a_song_with_no_number_has_a_plain_title(self, tmp_path: Path) -> None:
+        """When two hymnals are listed, a song with no number should have a plain title.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, first="{meta: hymnal TWC 496}\n")
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        chords = printed_of(plan, 0)
+        assert any(text.startswith(TITLES[1]) for text in chords)
+        assert not any(text.startswith(f"{TITLES[1]}  (") for text in chords)
+
+    def test_every_number_from_the_first_hymnal_still_carries_its_acronym(
+        self, tmp_path: Path
+    ) -> None:
+        """When all numbers are from TWC but two hymnals are listed, titles keep `(TWC n)`.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(
+            tmp_path, first="{meta: hymnal TWC 496}\n", second="{meta: hymnal TWC 12}\n"
+        )
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        chords = printed_of(plan, 0)
+        assert f"{TITLES[0]}  (TWC 496)" in chords
+        assert f"{TITLES[1]}  (TWC 12)" in chords
+
+    def test_a_source_number_in_the_second_hymnal_beats_an_index_match_in_the_first(
+        self, tmp_path: Path
+    ) -> None:
+        """When the source has a GSC number and the TWC index matches, the source should win.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path)
+        retitle(
+            tmp_path, FIRST_SONG, "Lorem Ipsum Dolor Sit Amet", extra="{meta: hymnal GSC 517}\n"
+        )
+        write_index(tmp_path, "TWC", "7\tLorem ipsum dolor sit amet\tAMET\n")
+
+        # Act
+        plan = plan_of(description, hymnal=TWC_AND_GSC)
+
+        # Assert
+        assert "Lorem Ipsum Dolor Sit Amet  (GS 517)" in printed_of(plan, 0)
+
+
+V_AND_C = ROADMAP_BODY
+"""A first song with Verse 1, Verse 2 and a chorus, whose words appear nowhere else."""
+
+
+def words_service(tmp_path: Path, option: str, body: Sequence[str] = V_AND_C) -> Path:
+    """Make the Lorem service with ``option`` after ``key G`` on the first song, and its body."""
+    return with_first_song(tmp_path, f"key G | {option}", *body)
+
+
+class TestWordsOption:
+    """Tests of :func:`songsheets.commands.service.plan_service`: the ``words`` option."""
+
+    def test_the_words_print_under_the_number_and_the_chart_keeps_every_section(
+        self, tmp_path: Path
+    ) -> None:
+        """When a hymn has `words V2-C`, plan_service should print those words under its number.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = words_service(tmp_path, "capo 2 | hymnal TWC 238 | words V2-C")
+
+        # Act
+        plan = plan_of(description, hymnal="TWC")
+
+        # Assert
+        lyrics, chords = printed_of(plan, 1), printed_of(plan, 0)
+        assert f"{TITLES[0]}  #238" in lyrics
+        assert any("Ullamco laboris" in text for text in lyrics)
+        assert any("Duis aute irure" in text for text in lyrics)
+        assert not any("Quis nostrud" in text for text in lyrics)
+        assert all(
+            any(words in text for text in chords)
+            for words in ("Quis nostrud", "Ullamco laboris", "Duis aute irure")
+        )
+        assert any("capo 2" in text for text in chords)
+        assert f"{TITLES[0]}  (238)" in chords
+
+    def test_the_words_print_for_a_song_with_no_number(self, tmp_path: Path) -> None:
+        """When a song with no number has `words V2-C`, plan_service should print only those.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = words_service(tmp_path, "words V2-C")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        lyrics, chords = printed_of(plan, 1), printed_of(plan, 0)
+        assert any("Ullamco laboris" in text for text in lyrics)
+        assert not any("Quis nostrud" in text for text in lyrics)
+        assert any("Quis nostrud" in text for text in chords)
+
+    def test_a_pasted_chart_is_unchanged_by_words(self, tmp_path: Path) -> None:
+        """When a `chart:` song has words, plan_service should leave its chart as it was.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = with_pasted_chart(tmp_path / "plain", "", *V_AND_C)
+        chosen = with_pasted_chart(tmp_path / "chosen", "| words V2-C", *V_AND_C)
+
+        # Act
+        before, after = plan_of(plain), plan_of(chosen)
+
+        # Assert
+        assert printed_of(after, 0) == printed_of(before, 0)
+        assert not any("Quis nostrud" in text for text in printed_of(after, 1))
+        assert any("Ullamco laboris" in text for text in printed_of(after, 1))
+
+    def test_the_road_map_orders_the_chart_and_not_the_words(self, tmp_path: Path) -> None:
+        """When a line has `roadmap V1-C` and `words V2-C`, each should keep to its own sections.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = words_service(tmp_path, "roadmap V1-C | words V2-C")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        chords, lyrics = printed_of(plan, 0), printed_of(plan, 1)
+        assert any("Quis nostrud" in text for text in chords)
+        assert not any("Ullamco laboris" in text for text in chords)
+        assert any("Ullamco laboris" in text for text in lyrics)
+        assert not any("Quis nostrud" in text for text in lyrics)
+
+    def test_skip_applies_to_the_chart_and_the_words(self, tmp_path: Path) -> None:
+        """When a line has `skip Verse 1` and `words V2-C`, neither file should print Verse 1.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = words_service(tmp_path, "skip Verse 1 | words V2-C")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        everything = printed_of(plan, 0) + printed_of(plan, 1)
+        assert not any("Quis nostrud" in text for text in everything)
+        assert any("Ullamco laboris" in text for text in printed_of(plan, 1))
+
+    @pytest.mark.parametrize("option", ["words V5", "skip Verse 2 | words V2"])
+    def test_a_token_that_names_no_section_or_a_skipped_one_is_refused(
+        self, tmp_path: Path, option: str
+    ) -> None:
+        """When `words` names no section or a skipped one, plan_service should refuse.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = words_service(tmp_path, option)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"song 1, .*words V"):
+            plan_of(description)
+
+    def test_words_on_a_chart_song_with_no_source_needs_a_source(self, tmp_path: Path) -> None:
+        """When a `chart:` song with `words` has no source, plan_service should ask for one.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path, lines=chart_song_lines("| words V1"))
+        write_chart(description, lorem_chart())
+        remove_source(description)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="needs a song source"):
+            plan_of(description)
+
+    def test_a_chorus_named_twice_prints_its_label_once(self, tmp_path: Path) -> None:
+        """When `words C-V2-C` names the chorus twice, plan_service should print `(Chorus)` once.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = words_service(tmp_path, "words C-V2-C")
+
+        # Act
+        lyrics = printed_of(plan_of(description), 1)
+
+        # Assert
+        assert sum("(Chorus)" in text for text in lyrics) == 1
+
+    @pytest.mark.parametrize(
+        ("option", "body"),
+        [
+            ("repeat-chorus", V_AND_C),
+            ("no-key-change", KEY_CHANGE_ROADMAP_BODY),
+        ],
+    )
+    def test_a_chart_option_changes_the_chart_as_it_does_without_words(
+        self, tmp_path: Path, option: str, body: Sequence[str]
+    ) -> None:
+        """When `words` joins `repeat-chorus` or `no-key-change`, the chart should be as before.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        plain = words_service(tmp_path / "plain", option, body)
+        chosen = words_service(tmp_path / "chosen", f"{option} | words V2-C", body)
+
+        # Act
+        before, after = plan_of(plain), plan_of(chosen)
+
+        # Assert
+        assert printed_of(after, 0) == printed_of(before, 0)
+        lyrics = printed_of(after, 1)
+        assert any("Ullamco laboris" in text for text in lyrics)
+        assert any("Duis aute irure" in text for text in lyrics)
+        assert not any("Quis nostrud" in text for text in lyrics)

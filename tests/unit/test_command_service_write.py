@@ -1542,3 +1542,53 @@ class TestMain:
         assert code == 0
         assert capsys.readouterr().out.splitlines()[0] == "hymnal: TWC (--hymnal)"
         assert (description.parent / CHORDS).is_file()
+
+
+class TestRunServiceTwoHymnals:
+    """Tests of :func:`songsheets.commands.service.run_service`: the hymnal line for a list."""
+
+    def test_the_description_lists_the_hymnals_in_the_first_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the description lists two hymnals, run_service should say both, then the source.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        text = description.read_text(encoding="utf-8").replace("hymnal 133", "hymnal TWC 133")
+        description.write_text(text.replace("\n\n", "\nhymnal: TWC, GSC\n\n", 1), encoding="utf-8")
+        (tmp_path / "service-defaults.txt").write_text("hymnal-acronym: GSC GS\n", encoding="utf-8")
+        monkeypatch.setattr("songsheets.service.hymnal.find_defaults", REAL_FIND_DEFAULTS)
+
+        # Act
+        _, said = run(description, tmp_path)
+
+        # Assert
+        assert said[0] == "hymnal: TWC, GS (the service description)"
+
+    def test_the_hymnal_flag_takes_a_list(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When --hymnal TWC,GSC is given, main should say the list and the flag as its source.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        text = description.read_text(encoding="utf-8").replace("hymnal 133", "hymnal TWC 133")
+        description.write_text(text, encoding="utf-8")
+        (tmp_path / "service-defaults.txt").write_text("hymnal-acronym: GSC GS\n", encoding="utf-8")
+        monkeypatch.setattr("songsheets.service.hymnal.find_defaults", REAL_FIND_DEFAULTS)
+        monkeypatch.setenv(SONGS_ENV, str(tmp_path / "Songs"))
+        monkeypatch.setattr(service_module, "page_counts", lambda docx: None)
+
+        # Act
+        code = cli.main(["service", str(description), "--hymnal", "TWC,GSC"])
+
+        # Assert
+        assert code == 0
+        assert capsys.readouterr().out.splitlines()[0] == "hymnal: TWC, GS (--hymnal)"

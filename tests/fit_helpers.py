@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from songsheets.compose.header import page_setup
 from songsheets.compose.model import BlockKind, Outline, OutlineBlock
@@ -16,6 +17,7 @@ __all__ = [
     "date_block",
     "hymn_block",
     "lyrics_song_block",
+    "number_and_words_block",
     "outline_of",
     "reading_block",
     "section_block",
@@ -149,6 +151,14 @@ def hymn_block(title: str, number: str) -> OutlineBlock:
     """Return a hymnal song of a combined lyrics file: its title and number on one line."""
     line = _line(Run(title, 14.0, bold=True), Run(f"  #{number}", 14.0), size=14.0)
     return OutlineBlock(BlockKind.HYMN, title, (_paragraph([line]),))
+
+
+def number_and_words_block(title: str, number: str, stanzas: Sequence[int]) -> OutlineBlock:
+    """Return a numbered song with printed words: its number paragraph, then its words."""
+    hymn = hymn_block(title, number).paragraphs[0]
+    words = lyrics_song_block(title, stanzas, column_break=False).paragraphs[0]
+    first = replace(hymn, column_break_before=True, spacing_after=0)
+    return OutlineBlock(BlockKind.SONG, title, (first, words))
 
 
 def outline_of(blocks: Sequence[OutlineBlock], sheet: SheetProfile = PACKET) -> Outline:

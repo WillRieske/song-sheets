@@ -19,6 +19,7 @@ from songsheets.compose.roadmap import (
     slide_order,
     split_blocks,
     unnamed_sections,
+    words_drop,
 )
 from tests.compose_helpers import CHORUS_AFTER, section, song_of, split_verse
 
@@ -1522,6 +1523,61 @@ class TestUnnamedSections:
 
         # Assert
         assert dropped.names == names
+
+
+class TestWordsDrop:
+    """Tests of :func:`songsheets.compose.roadmap.words_drop`."""
+
+    def test_names_the_sections_the_words_leave_out(self) -> None:
+        """When the words name some sections, words_drop should drop the rest.
+
+        Function under test: :func:`songsheets.compose.roadmap.words_drop`
+        """
+        # Arrange & Act
+        drop = words_drop(THREE_SECTIONS, "V2-C")
+
+        # Assert
+        assert drop == RoadmapDrop(("Verse 1",), ())
+
+    def test_a_token_matched_by_a_guess_gives_its_note(self) -> None:
+        """When a token is a guess, words_drop should return the note it makes.
+
+        Function under test: :func:`songsheets.compose.roadmap.words_drop`
+        """
+        # Arrange & Act
+        drop = words_drop(THREE_SECTIONS, "V1-V2-Chor")
+
+        # Assert
+        assert drop.notes == ("road map token Chor is taken to mean Chorus",)
+
+    def test_a_token_that_names_no_section_raises(self) -> None:
+        """When a token names no section, words_drop should raise.
+
+        Function under test: :func:`songsheets.compose.roadmap.words_drop`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError):
+            words_drop(THREE_SECTIONS, "V5")
+
+    def test_a_token_naming_a_skipped_section_raises(self) -> None:
+        """When a token names a section that skip leaves out, words_drop should raise.
+
+        Function under test: :func:`songsheets.compose.roadmap.words_drop`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError, match="V2 names Verse 2, which skip leaves out"):
+            words_drop(THREE_SECTIONS, "V1-V2", ("Verse 2",))
+
+    def test_a_token_picks_the_chorus_skip_leaves_in(self) -> None:
+        """When one of two choruses is skipped, a C token should pick the other without error.
+
+        Function under test: :func:`songsheets.compose.roadmap.words_drop`
+        """
+        # Arrange & Act
+        drop = words_drop(TWO_CHORUSES, "V1-C", ("Chorus",))
+
+        # Assert
+        assert drop == RoadmapDrop(("Chorus",), ())
 
 
 class TestDoubledNote:

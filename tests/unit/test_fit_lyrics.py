@@ -19,6 +19,7 @@ from tests.fit_helpers import (
     SimMeasure,
     hymn_block,
     lyrics_song_block,
+    number_and_words_block,
     outline_of,
     reading_block,
 )
@@ -198,6 +199,41 @@ class TestFitLyrics:
         assert fitted.document == outline.document()
         assert len(fitted.document.paragraphs) == 1
         assert measure.calls == 1
+
+    def test_a_number_and_its_words_stay_in_one_column_with_no_blank_between(self) -> None:
+        """When a numbered song has words, fit_lyrics should keep both paragraphs together.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # Number line 1 + words (header 3, stanza 2, blank, CCLI) = 8 rows in a column of 10.
+        outline = outline_of(
+            [reading_block("Lorem 1:1", 1), number_and_words_block("Lorem One", "133", [2])]
+        )
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=10))
+
+        # Assert
+        assert fitted.notes == ()
+        kinds = [(p.column_break_before, len(p.lines)) for p in fitted.document.paragraphs]
+        assert kinds[-2:] == [(True, 1), (False, 7)]
+        assert _blank_paragraphs(fitted.document) == []
+
+    def test_a_number_and_words_one_line_too_long_is_reported(self) -> None:
+        """When a numbered song's words overflow a column its blank cannot save, report it.
+
+        Function under test: :func:`songsheets.fit.passes.fit_lyrics`
+        """
+        # Arrange
+        # 1 number line + 12 words lines = 13 rows in a column of 8: too long for fix b.
+        outline = outline_of([number_and_words_block("Lorem One", "133", [3, 3])])
+
+        # Act
+        fitted = fit_lyrics(outline, SimMeasure(rows=8))
+
+        # Assert
+        assert fitted.notes == ("Lorem One is too long for one column; check the layout",)
 
     def test_after_a_song_is_given_up_the_spread_still_adds_blanks_that_move_nothing(
         self,

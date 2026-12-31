@@ -318,7 +318,7 @@ class TestPlanService:
         plan = plan_of(description)
 
         # Assert
-        assert plan.hymnal.code is None
+        assert plan.hymnal.hymnals == ()
         assert not any("(133)" in text for text in printed_of(plan, 0))
         assert not any("#133" in text for text in printed_of(plan, 1))
         assert "Sit amet consectetur" in printed_of(plan, 1)
@@ -338,7 +338,7 @@ class TestPlanService:
         plan = plan_of(description, hymnal="TWC")
 
         # Assert
-        assert plan.hymnal.code == "TWC"
+        assert plan.hymnal.names == "TWC"
         assert any(text.endswith("  (133)") for text in printed_of(plan, 0))
         assert any(text.endswith("  #133") for text in printed_of(plan, 1))
 
@@ -391,9 +391,9 @@ class TestPlanService:
         turned_off = plan_of(description, no_hymnal=True)
 
         # Assert
-        assert chosen.hymnal.code == "TWC"
+        assert chosen.hymnal.names == "TWC"
         assert "service-defaults.txt" in chosen.hymnal.source
-        assert turned_off.hymnal.code is None
+        assert turned_off.hymnal.hymnals == ()
 
     def test_a_relative_description_path_still_finds_the_defaults_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -416,7 +416,7 @@ class TestPlanService:
         plan = plan_service(Path(DESCRIPTION_NAME), songs_of(description))
 
         # Assert
-        assert plan.hymnal.code == "TWC"
+        assert plan.hymnal.names == "TWC"
         assert all(item.target.is_absolute() for item in plan.files)
 
     def test_a_capo_builds_the_lower_chart_and_prints_the_cue(self, tmp_path: Path) -> None:

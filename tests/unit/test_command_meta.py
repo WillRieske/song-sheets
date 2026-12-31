@@ -16,7 +16,7 @@ from songsheets.commands import CommandError
 from songsheets.commands.meta import Details, Edit, plan_edits, read_details, run_meta
 from songsheets.files import lock_path
 from songsheets.profile import SONGS_ENV
-from songsheets.service.hymnal import song_number
+from songsheets.service.hymnal import Hymnal, song_number
 from tests.service_tree import make_songs_tree, write_source
 
 
@@ -773,7 +773,7 @@ class TestMain:
         assert "hymnal added" in capsys.readouterr().out
         text = (songs / "Dolor Sit" / "Dolor Sit.cho").read_text(encoding="utf-8")
         assert "{meta: hymnal TWC 77}" in text
-        assert song_number(read(text), "TWC") == "77"
+        assert song_number(read(text), Hymnal("TWC", "TWC")) == "77"
 
 
 class TestHymnalOption:
@@ -897,7 +897,7 @@ class TestHymnalOption:
         run(songs, read_details(None, None, None, "TWC 77"))
 
         # Assert
-        assert song_number(read(source.read_text(encoding="utf-8")), "TWC") == "77"
+        assert song_number(read(source.read_text(encoding="utf-8")), Hymnal("TWC", "TWC")) == "77"
 
     def test_a_refused_file_means_nothing_is_written(self, songs: Path) -> None:
         """When an arrangement has two lines for the code, run_meta should write nothing.

@@ -366,7 +366,7 @@ class TestParseDescription:
             ),
             pytest.param(
                 ["song Ipsum | key G | hymnal one"],
-                "line 3: hymnal takes a number, not 'one'",
+                "line 3: hymnal takes a number, or a hymnal and a number, not 'one'",
                 id="hymnal in words",
             ),
             pytest.param(
@@ -382,7 +382,7 @@ class TestParseDescription:
             pytest.param(
                 ["song Ipsum | key G | tempo 120"],
                 "line 3: song lines take key, arrangement, capo, note:, chart:, skip, "
-                "roadmap, hymnal, no-key-change, repeat-chorus; "
+                "roadmap, words, hymnal, no-key-change, repeat-chorus; "
                 "not 'tempo'",
                 id="an option songs do not take",
             ),
@@ -433,7 +433,7 @@ class TestParseDescription:
             ),
             pytest.param(
                 ["song Ipsum | key G | hymnal 1" + "\u0663"],
-                "line 3: hymnal takes a number, not '1\u0663'",
+                "line 3: hymnal takes a number, or a hymnal and a number, not '1\u0663'",
                 id="hymnal in Arabic-Indic digits",
             ),
             pytest.param(
@@ -994,7 +994,7 @@ class TestParseDescription:
         # Assert
         assert problems == (
             "line 3: song lines take key, arrangement, capo, note:, chart:, skip, "
-            "roadmap, hymnal, no-key-change, repeat-chorus; "
+            "roadmap, words, hymnal, no-key-change, repeat-chorus; "
             "not 'text:'",
         )
 
@@ -1560,3 +1560,167 @@ class TestReadDescription:
         # Act & Assert
         with pytest.raises(ServiceError, match=r"^service\.txt: not UTF-8 text$"):
             read_description(path)
+
+
+class TestSeveralHymnals:
+    """Tests of the hymnal header and option in :func:`parse_description`."""
+
+    def test_a_header_with_two_hymnals_is_kept_as_written(self) -> None:
+        """When the hymnal header lists two hymnals, parse_description should keep the text.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("hymnal: TWC, GS")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.hymnal == "TWC, GS"
+
+    @pytest.mark.parametrize("value", ["TWC,,GS", "TWC, 1GS"])
+    def test_a_faulty_list_in_the_header_names_the_line(self, value: str) -> None:
+        """When the hymnal header list is faulty, parse_description should name its line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines(f"hymnal: {value}")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert len(problems) == 1
+        assert problems[0].startswith("line 3: hymnal: ")
+
+    @pytest.mark.parametrize(
+        ("option", "book", "number"),
+        [
+            ("hymnal 517", None, "517"),
+            ("hymnal GS 517", "GS", "517"),
+            ("hymnal gsc 517", "GSC", "517"),
+        ],
+    )
+    def test_the_option_gives_a_number_and_maybe_a_hymnal(
+        self, option: str, book: str | None, number: str
+    ) -> None:
+        """When a song line has a hymnal option, parse_description should keep book and number.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = f"date: 2026-01-04\nsong Lorem | key G | {option}\n"
+
+        # Act
+        song = parse_description(text).songs[0]
+
+        # Assert
+        assert (song.hymnal_book, song.hymnal) == (book, number)
+
+    @pytest.mark.parametrize("option", ["hymnal GS", "hymnal GS 517 x", "hymnal 1GS 517"])
+    def test_a_faulty_option_is_an_error(self, option: str) -> None:
+        """When a song line's hymnal option is faulty, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = f"date: 2026-01-04\nsong Lorem | key G | {option}\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert len(problems) == 1
+        assert problems[0].startswith("line 2: hymnal")
+
+
+class TestWordsOption:
+    """Tests of the ``words`` option in :func:`parse_description`."""
+
+    def test_the_road_map_is_kept(self) -> None:
+        """When a song line has words V2-C, parse_description should keep it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines()
+        text = text.replace("key G", "key G | words V2-C")
+
+        # Act
+        song = parse_description(text).songs[0]
+
+        # Assert
+        assert song.words == "V2-C"
+
+    def test_words_without_a_value_is_an_error(self) -> None:
+        """When words has no value, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines().replace("key G", "key G | words")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 2: words has no value",)
+
+    def test_words_on_a_song_the_lyrics_file_leaves_out_is_an_error(self) -> None:
+        """When words is on a song with no lyrics, parse_description should name the line.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        none = "date: 2026-01-04\nlyrics-file: none\nsong Lorem | key G | words V1\n"
+        tail = (
+            "date: 2026-01-04\nlyrics-file: skip last 1 song\n"
+            "song Lorem | key G | words V1\nsong Ipsum | key G | words V1\n"
+        )
+
+        # Act
+        problems = (problems_of(none), problems_of(tail))
+
+        # Assert
+        assert [len(found) for found in problems] == [1, 1]
+        assert problems[0][0].startswith("line 3: words asks for this song's words")
+        assert problems[1][0].startswith("line 4: words asks for this song's words")
+
+    def test_words_before_the_tail_is_allowed(self) -> None:
+        """When words is on a song before the skipped tail, parse_description should accept it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = (
+            "date: 2026-01-04\nlyrics-file: skip last 1 song\n"
+            "song Lorem | key G | words V1\nsong Ipsum | key G\n"
+        )
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.songs[0].words == "V1"
+
+    def test_roadmap_with_chart_and_words_is_an_error_but_words_alone_is_not(self) -> None:
+        """When chart:, words and roadmap are all given, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        both = with_lines().replace("key G", "key G | chart: x | words V1 | roadmap V1")
+        alone = with_lines().replace("key G", "key G | chart: x | words V1")
+
+        # Act
+        problems = problems_of(both)
+        service = parse_description(alone)
+
+        # Assert
+        assert problems == (
+            "line 2: roadmap cannot go with chart: and words, because it would order nothing; "
+            "leave roadmap out",
+        )
+        assert service.songs[0].words == "V1"

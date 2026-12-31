@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 from songsheets.chords import ChordError, Key, key_pitch, parse_key
-from songsheets.service.hymnal import NONE, HymnalError, check_code
+from songsheets.service.hymnal import NONE, HymnalError, check_code, check_codes
 from songsheets.service.model import (
     READING_HEADING,
     Paragraphs,
@@ -39,6 +39,7 @@ _SONG_OPTIONS = (
     "chart:",
     "skip",
     "roadmap",
+    "words",
     "hymnal",
     "no-key-change",
     "repeat-chorus",
@@ -206,7 +207,7 @@ def _header(reader: _Reader, number: int, name: str, value: str) -> None:
         reader.fail(number, f"{name} has no value")
     elif name == "hymnal:" and value.strip().lower() != NONE:
         try:
-            check_code(value, "hymnal")
+            check_codes(value, "hymnal")
         except HymnalError as error:
             reader.fail(number, str(error))
 
@@ -259,9 +260,7 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
         return
     keys = _keys(reader, number, options.get("key"))
     capo = _capo(reader, number, options.get("capo"))
-    hymnal = options.get("hymnal")
-    if hymnal is not None and not (hymnal.isascii() and hymnal.isdecimal()):
-        reader.fail(number, f"hymnal takes a number, not {_shown(hymnal)!r}")
+    book, hymnal = _hymnal(reader, number, options.get("hymnal"))
     skip = tuple(part.strip() for part in options.get("skip", "").split(",") if part.strip())
     if "skip" in options and len(skip) != len(options["skip"].split(",")):
         reader.fail(number, f"skip {_shown(options['skip'])!r} has an empty section name")
@@ -286,10 +285,31 @@ def _song(reader: _Reader, number: int, parts: list[str]) -> None:
             skip=skip,
             roadmap=options.get("roadmap"),
             hymnal=hymnal,
+            hymnal_book=book,
             no_key_change="no-key-change" in options,
             repeat_chorus="repeat-chorus" in options,
+            words=options.get("words"),
         )
     )
+
+
+def _hymnal(reader: _Reader, number: int, value: str | None) -> tuple[str | None, str | None]:
+    """Return the hymnal a ``hymnal`` option names, if any, and its number."""
+    if value is None:
+        return None, None
+    *book, digits = value.split()
+    if len(book) > 1 or not (digits.isascii() and digits.isdecimal()):
+        reader.fail(
+            number, f"hymnal takes a number, or a hymnal and a number, not {_shown(value)!r}"
+        )
+        return None, None
+    if not book:
+        return None, digits
+    try:
+        return check_code(book[0], "hymnal"), digits
+    except HymnalError as error:
+        reader.fail(number, str(error))
+        return None, None
 
 
 def _chart_flags(
@@ -310,6 +330,12 @@ def _chart_flags(
                 f"{flag} cannot go with chart:, which is pasted as it is; leave {flag} out, "
                 "or leave chart: out to build the chart from the song source",
             )
+    if "chart:" in options and "words" in options and "roadmap" in options:
+        reader.fail(
+            number,
+            "roadmap cannot go with chart: and words, because it would order nothing; "
+            "leave roadmap out",
+        )
 
 
 def _keys(reader: _Reader, number: int, value: str | None) -> tuple[Key, ...]:
@@ -458,6 +484,14 @@ def _finish(reader: _Reader) -> Service:
     """Check the description as a whole and return it, or raise every fault found."""
     day = _date(reader)
     lyrics_file, skip_last = _lyrics_file(reader)
+    kept = reader.song_count - skip_last if lyrics_file else 0
+    for item in reader.items:
+        if isinstance(item, SongEntry) and item.words is not None and item.number > kept:
+            reader.fail(
+                item.line,
+                "words asks for this song's words, and the lyrics-file: line leaves them out; "
+                "change one of the two",
+            )
     if reader.song_count == 0:
         reader.problems.append("the description lists no songs")
     readings_from = reader.headers.get("readings-from:")

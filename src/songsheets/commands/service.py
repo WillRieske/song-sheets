@@ -93,17 +93,16 @@ def _read_hymns(songs_root: Path, choice: Choice, notes: list[str]) -> tuple[Hym
     An index that cannot be read is a note, not an error: the service line and the song
     sources still give numbers.
     """
-    if choice.code is None:
+    if not choice.hymnals:
         return ()
-    path = index_path(songs_root, choice.code)
+    code = choice.hymnals[0].code
+    path = index_path(songs_root, code)
     if not path.is_file():
         return ()
     try:
         return read_index(path)
     except (OSError, UnicodeDecodeError) as error:
-        notes.append(
-            f"the {choice.code} index, {path.name}, cannot be read and is not used: {error}"
-        )
+        notes.append(f"the {code} index, {path.name}, cannot be read and is not used: {error}")
         return ()
 
 
@@ -163,7 +162,7 @@ def _number_for(
     hymnal. A song with no source (a ``chart:`` song) has no ``{meta: hymnal ...}`` line and
     is looked up in the index by its name.
     """
-    if choice.code is None:
+    if not choice.hymnals:
         if entry.hymnal is not None:
             notes.append(
                 f"song {entry.number}, {entry.name}: hymnal {entry.hymnal} is not printed, "
@@ -175,12 +174,12 @@ def _number_for(
     number = None
     if source is not None:
         try:
-            number = song_number(source, choice.code)
+            number = song_number(source, choice.hymnals[0])
         except HymnalError as error:
             raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
     if number is not None or not hymns:
         return number
-    return _number_from_index(entry, source, choice.code, hymns, notes)
+    return _number_from_index(entry, source, choice.hymnals[0].code, hymns, notes)
 
 
 def _reading_paragraphs(reading: Reading, numbered: tuple[str, ...] | None) -> tuple[str, ...]:
@@ -824,7 +823,7 @@ def run_service(
         measure=measure,
         fit_note=fit_note,
     )
-    echo(f"hymnal: {plan.hymnal.code or 'none'} ({plan.hymnal.source})")
+    echo(f"hymnal: {plan.hymnal.names} ({plan.hymnal.source})")
     for note in plan.notes:
         if not is_layout_note(note):
             warn(f"note: {note}")

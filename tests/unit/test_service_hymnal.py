@@ -8,12 +8,15 @@ from songsheets.chordpro import read
 from songsheets.service.hymnal import (
     DEFAULTS_NAME,
     Choice,
+    Hymnal,
     HymnalError,
     check_code,
+    check_codes,
     choose,
     find_defaults,
     read_defaults,
     song_number,
+    song_numbers,
 )
 
 LOREM_SOURCE = (
@@ -44,15 +47,15 @@ class TestChoose:
         [
             # 1. the command line wins over everything
             ("ABC", False, "DEF", "TWC", "ABC", "--hymnal"),
-            (None, True, "DEF", "TWC", None, "--no-hymnal"),
+            (None, True, "DEF", "TWC", "none", "--no-hymnal"),
             # 2. then the service description
             (None, False, "DEF", "TWC", "DEF", "the service description"),
-            (None, False, "none", "TWC", None, "the service description"),
+            (None, False, "none", "TWC", "none", "the service description"),
             # 3. then the church's defaults file
             (None, False, None, "TWC", "TWC", DEFAULTS_NAME),
-            (None, False, None, "none", None, DEFAULTS_NAME),
+            (None, False, None, "none", "none", DEFAULTS_NAME),
             # 4. nothing says: no numbers
-            (None, False, None, None, None, "no hymnal is set"),
+            (None, False, None, None, "none", "no hymnal is set"),
         ],
         ids=[
             "flag over description and defaults",
@@ -71,7 +74,7 @@ class TestChoose:
         no_flag: bool,
         described: str | None,
         defaults: str | None,
-        code: str | None,
+        code: str,
         source: str,
     ) -> None:
         """When several places name a hymnal, choose should take the first in the stated order.
@@ -85,7 +88,7 @@ class TestChoose:
         choice = choose(flag=flag, no_flag=no_flag, described=described, folder=folder)
 
         # Assert
-        assert choice.code == code
+        assert choice.names == code
         assert source in choice.source
 
     def test_a_code_is_printed_in_capitals_whatever_its_case(self, tmp_path: Path) -> None:
@@ -100,7 +103,7 @@ class TestChoose:
         choice = choose(flag="twc", no_flag=False, described=None, folder=folder)
 
         # Assert
-        assert choice == Choice("TWC", "--hymnal")
+        assert choice == Choice((Hymnal("TWC", "TWC"),), "--hymnal")
 
     def test_both_flags_together_are_refused(self, tmp_path: Path) -> None:
         """When --hymnal and --no-hymnal are both given, choose should raise HymnalError.
@@ -143,7 +146,7 @@ class TestChoose:
 
     @pytest.mark.parametrize(
         ("flag", "no_flag", "described", "code"),
-        [("TWC", False, None, "TWC"), (None, True, None, None), (None, False, "DEF", "DEF")],
+        [("TWC", False, None, "TWC"), (None, True, None, "none"), (None, False, "DEF", "DEF")],
         ids=["--hymnal", "--no-hymnal", "description"],
     )
     def test_a_malformed_defaults_file_is_not_read_when_an_earlier_place_decides(
@@ -152,9 +155,9 @@ class TestChoose:
         flag: str | None,
         no_flag: bool,
         described: str | None,
-        code: str | None,
+        code: str,
     ) -> None:
-        """When an earlier place decides, choose should not read a malformed defaults file.
+        """When an earlier place decides, choose should not fail on a malformed defaults file.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
@@ -166,7 +169,7 @@ class TestChoose:
         choice = choose(flag=flag, no_flag=no_flag, described=described, folder=folder)
 
         # Assert
-        assert choice.code == code
+        assert choice.names == code
 
     def test_only_the_nearest_defaults_file_is_read(self, tmp_path: Path) -> None:
         """When a nearer file has no hymnal line, choose should not fall back to a farther one.
@@ -181,7 +184,7 @@ class TestChoose:
         choice = choose(flag=None, no_flag=False, described=None, folder=folder)
 
         # Assert
-        assert choice == Choice(None, "no hymnal is set")
+        assert choice == Choice((), "no hymnal is set")
 
     def test_hymnal_none_on_the_command_line_says_to_use_no_hymnal(self, tmp_path: Path) -> None:
         """When --hymnal none is given, choose should raise HymnalError pointing at --no-hymnal.
@@ -222,7 +225,7 @@ class TestChoose:
         choice = choose(flag=None, no_flag=False, described=None, folder=folder)
 
         # Assert
-        assert choice == Choice("NEAR", str(folder.parent / DEFAULTS_NAME))
+        assert choice == Choice((Hymnal("NEAR", "NEAR"),), str(folder.parent / DEFAULTS_NAME))
 
     def test_a_bad_code_in_the_description_is_refused(self, tmp_path: Path) -> None:
         """When the description names a code that is not a short word, choose should raise.
@@ -361,7 +364,7 @@ class TestReadDefaults:
         path.write_text("# Lorem Church\n\n  Hymnal :  TWC  \n", encoding="utf-8-sig")
 
         # Act
-        value = read_defaults(path)
+        value = read_defaults(path).hymnal
 
         # Assert
         assert value == "TWC"
@@ -376,7 +379,7 @@ class TestReadDefaults:
         path.write_text("# nothing yet\n", encoding="utf-8")
 
         # Act
-        value = read_defaults(path)
+        value = read_defaults(path).hymnal
 
         # Assert
         assert value is None
@@ -411,7 +414,7 @@ class TestSongNumber:
         song = read(LOREM_SOURCE)
 
         # Act
-        found = song_number(song, code)
+        found = song_number(song, Hymnal(code, code))
 
         # Assert
         assert found == number
@@ -427,7 +430,7 @@ class TestSongNumber:
 
         # Act & Assert
         with pytest.raises(HymnalError, match="hymnal TWC"):
-            song_number(song, "TWC")
+            song_number(song, Hymnal("TWC", "TWC"))
 
     def test_a_second_line_for_the_same_hymnal_is_refused(self) -> None:
         """When two lines name the same hymnal, song_number should raise HymnalError.
@@ -439,7 +442,7 @@ class TestSongNumber:
 
         # Act & Assert
         with pytest.raises(HymnalError, match=r"a second .* line for TWC"):
-            song_number(song, "TWC")
+            song_number(song, Hymnal("TWC", "TWC"))
 
     @pytest.mark.parametrize("line", ["{meta: hymnal TWC}", "{meta: hymnal}"])
     def test_a_hymnal_line_with_no_number_is_refused(self, line: str) -> None:
@@ -452,7 +455,7 @@ class TestSongNumber:
 
         # Act & Assert
         with pytest.raises(HymnalError, match="write it as"):
-            song_number(song, "TWC")
+            song_number(song, Hymnal("TWC", "TWC"))
 
     def test_a_hymnal_line_inside_a_verse_is_not_found(self) -> None:
         """When a hymnal line sits inside a verse, song_number should not find it.
@@ -470,7 +473,273 @@ class TestSongNumber:
         )
 
         # Act
-        found = song_number(song, "TWC")
+        found = song_number(song, Hymnal("TWC", "TWC"))
 
         # Assert
         assert found is None
+
+
+def lorem_defaults(folder: Path, text: str) -> None:
+    """Write a defaults file with ``text`` in the church folder above the service folder."""
+    (folder.parent.parent / DEFAULTS_NAME).write_text(text, encoding="utf-8")
+
+
+GSC = Hymnal("GSC", "GS")
+TWO = (Hymnal("TWC", "TWC"), Hymnal("GS", "GS"))
+
+
+class TestChooseSeveral:
+    """Tests of :func:`songsheets.service.hymnal.choose` with several hymnals."""
+
+    @pytest.mark.parametrize("value", ["TWC, GS", "twc,gs", "TWC ,GS"])
+    @pytest.mark.parametrize("place", ["flag", "description", "defaults"])
+    def test_a_list_gives_the_hymnals_in_order(
+        self, tmp_path: Path, place: str, value: str
+    ) -> None:
+        """When a place lists two hymnals, choose should return both in the order written.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, value if place == "defaults" else None)
+
+        # Act
+        choice = choose(
+            flag=value if place == "flag" else None,
+            no_flag=False,
+            described=value if place == "description" else None,
+            folder=folder,
+        )
+
+        # Assert
+        assert choice.hymnals == TWO
+        assert choice.names == "TWC, GS"
+
+    @pytest.mark.parametrize(
+        ("flag", "described", "defaults_hymnal"),
+        [("TWC, GS", None, None), (None, "TWC, GS", None), (None, None, "TWC, GSC")],
+        ids=["flag", "description", "defaults"],
+    )
+    def test_the_defaults_file_gives_an_acronym(
+        self, tmp_path: Path, flag: str | None, described: str | None, defaults_hymnal: str | None
+    ) -> None:
+        """When the defaults file has a hymnal-acronym line, choose should print that acronym.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+        lines = ["hymnal-acronym: GSC GS"]
+        if defaults_hymnal is not None:
+            lines.insert(0, f"hymnal: {defaults_hymnal}")
+        lorem_defaults(folder, "\n".join(lines) + "\n")
+
+        # Act
+        choice = choose(flag=flag, no_flag=False, described=described, folder=folder)
+
+        # Assert
+        assert choice.hymnals[1] == GSC
+        assert choice.notes == ()
+
+    @pytest.mark.parametrize("value", ["TWC,,GS", "TWC,", "TWC,twc", "TWC, none"])
+    def test_a_faulty_list_is_refused(self, tmp_path: Path, value: str) -> None:
+        """When a list has an empty place, a repeat or none, choose should raise HymnalError.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+
+        # Act & Assert
+        with pytest.raises(HymnalError):
+            choose(flag=value, no_flag=False, described=None, folder=folder)
+
+    def test_a_hymnal_named_by_code_and_by_acronym_is_named_twice(self, tmp_path: Path) -> None:
+        """When a list names one hymnal by code and by acronym, choose should raise.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+        lorem_defaults(folder, "hymnal-acronym: GSC GS\n")
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match="named twice"):
+            choose(flag="GS, GSC", no_flag=False, described=None, folder=folder)
+
+    @pytest.mark.parametrize("content", ["color: red\n", b"\xff\xfe\x00bad"], ids=["bad", "utf16"])
+    def test_an_unreadable_defaults_file_is_a_note_when_an_earlier_place_decides(
+        self, tmp_path: Path, content: str | bytes
+    ) -> None:
+        """When the defaults file is faulty, choose should use the acronym as the code, with a note.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+        path = folder.parent.parent / DEFAULTS_NAME
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding="utf-8")
+
+        # Act
+        choice = choose(flag="TWC, GS", no_flag=False, described=None, folder=folder)
+
+        # Assert
+        assert choice.hymnals == TWO
+        assert len(choice.notes) == 1
+        assert DEFAULTS_NAME in choice.notes[0]
+
+    def test_no_note_when_the_numbers_are_turned_off(self, tmp_path: Path) -> None:
+        """When hymnals are turned off, choose should not read the defaults file or add a note.
+
+        Function under test: :func:`songsheets.service.hymnal.choose`
+        """
+        # Arrange
+        folder = church(tmp_path, None)
+        lorem_defaults(folder, "color: red\n")
+
+        # Act
+        by_flag = choose(flag=None, no_flag=True, described=None, folder=folder)
+        by_word = choose(flag=None, no_flag=False, described="none", folder=folder)
+
+        # Assert
+        assert by_flag.notes == ()
+        assert by_word.notes == ()
+
+
+class TestReadDefaultsAcronyms:
+    """Tests of :func:`songsheets.service.hymnal.read_defaults` for acronym lines."""
+
+    def test_two_acronym_lines_are_read(self, tmp_path: Path) -> None:
+        """When the file has two hymnal-acronym lines, read_defaults should return both.
+
+        Function under test: :func:`songsheets.service.hymnal.read_defaults`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text("hymnal-acronym: GSC GS\nhymnal-acronym: twc TW\n", encoding="utf-8")
+
+        # Act
+        defaults = read_defaults(path)
+
+        # Assert
+        assert defaults.acronyms == (GSC, Hymnal("TWC", "TW"))
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "hymnal-acronym: GSC\n",
+            "hymnal-acronym: GSC GS X\n",
+            "hymnal-acronym: GSC G-S\n",
+            "hymnal-acronym: GSC GS\nhymnal-acronym: GSC GX\n",
+            "hymnal-acronym: GSC GS\nhymnal-acronym: TWC GSC\n",
+            "hymnal-acronym: GSC GS\nhymnal-acronym: GS TWC\n",
+        ],
+        ids=["one word", "three words", "bad acronym", "same code", "acronym is a code", "reused"],
+    )
+    def test_a_faulty_acronym_line_is_refused_with_its_number(
+        self, tmp_path: Path, text: str
+    ) -> None:
+        """When an acronym line is faulty, read_defaults should raise naming the line.
+
+        Function under test: :func:`songsheets.service.hymnal.read_defaults`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text(text, encoding="utf-8")
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match=r"line [12]"):
+            read_defaults(path)
+
+
+class TestSongNumberSeveral:
+    """Tests of :func:`songsheets.service.hymnal.song_number` and ``song_numbers``."""
+
+    def test_finds_the_line_by_code_or_by_acronym(self) -> None:
+        """When a source has a GSC line and a GS line, song_number should find each.
+
+        Function under test: :func:`songsheets.service.hymnal.song_number`
+        """
+        # Arrange
+        by_code = read("{title: Lorem}\n{meta: hymnal GSC 5}\n")
+        by_acronym = read("{title: Lorem}\n{meta: hymnal gs 6}\n")
+
+        # Act
+        found = (song_number(by_code, GSC), song_number(by_acronym, GSC))
+
+        # Assert
+        assert found == ("5", "6")
+
+    def test_refuses_a_line_for_each(self) -> None:
+        """When a source has a GSC line and a GS line, song_number should raise.
+
+        Function under test: :func:`songsheets.service.hymnal.song_number`
+        """
+        # Arrange
+        song = read("{title: Lorem}\n{meta: hymnal GSC 5}\n{meta: hymnal GS 6}\n")
+
+        # Act & Assert
+        with pytest.raises(HymnalError, match="a second"):
+            song_number(song, GSC)
+
+    def test_song_numbers_returns_every_line_as_written(self) -> None:
+        """When a source has several hymnal lines, song_numbers should return them in order.
+
+        Function under test: :func:`songsheets.service.hymnal.song_numbers`
+        """
+        # Arrange
+        song = read("{title: Lorem}\n{meta: hymnal gsc 5}\n{meta: hymnal TWC 7}\n")
+
+        # Act
+        found = song_numbers(song)
+
+        # Assert
+        assert found == (("gsc", "5"), ("TWC", "7"))
+
+
+class TestChoiceHelpers:
+    """Tests of :class:`songsheets.service.hymnal.Choice`."""
+
+    def test_names_lists_the_acronyms_or_none(self) -> None:
+        """When a choice has hymnals or none, names should list acronyms or say none.
+
+        Function under test: :attr:`songsheets.service.hymnal.Choice.names`
+        """
+        # Arrange
+        some = Choice((Hymnal("TWC", "TWC"), GSC), "x")
+        nothing = Choice((), "x")
+
+        # Act & Assert
+        assert some.names == "TWC, GS"
+        assert nothing.names == "none"
+
+    def test_named_finds_by_code_or_acronym(self) -> None:
+        """When a word is a hymnal's code or acronym, named should return that hymnal.
+
+        Function under test: :meth:`songsheets.service.hymnal.Choice.named`
+        """
+        # Arrange
+        choice = Choice((GSC,), "x")
+
+        # Act & Assert
+        assert choice.named("gsc") == GSC
+        assert choice.named("GS") == GSC
+        assert choice.named("ABC") is None
+
+
+class TestCheckCodes:
+    """Tests of :func:`songsheets.service.hymnal.check_codes`."""
+
+    def test_a_list_is_returned_in_capitals(self) -> None:
+        """When a list holds two codes, check_codes should return them in capitals.
+
+        Function under test: :func:`songsheets.service.hymnal.check_codes`
+        """
+        # Arrange & Act
+        codes = check_codes("twc , gs", "the list")
+
+        # Assert
+        assert codes == ("TWC", "GS")

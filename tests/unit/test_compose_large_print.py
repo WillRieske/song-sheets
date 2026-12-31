@@ -16,9 +16,11 @@ from songsheets.compose.large_print import (
     large_print_outline,
 )
 from songsheets.compose.model import BlockKind
+from songsheets.compose.readings import section_lines
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
 from songsheets.profile import ALLOWANCE, PACKET, PACKET_LARGE_PRINT
+from songsheets.service.model import Reading, ServiceSection
 from tests.chart_helpers import (
     authors,
     ccli,
@@ -1705,3 +1707,48 @@ class TestLargePrintCopy:
             Run(" Lorem  ", size, bold=True, italic=True),
             Run("C", LARGE, bold=True),
         )
+
+
+def reading_file(reference: str, translation: str, heading: str) -> Document:
+    """Return a regular file that holds one reading's heading and its text."""
+    section = ServiceSection(
+        line=1, heading=heading, reading=Reading(reference, translation, text="x")
+    )
+    lines = section_lines(section, ("Lorem ipsum.",), PACKET)
+    return file_of(Paragraph(tuple(lines), spacing_after=160))
+
+
+class TestReadingHeading:
+    """large_print_copy: a reading heading wider than its column at the larger size."""
+
+    def test_a_wide_heading_is_abbreviated_at_the_larger_size_with_a_note(self) -> None:
+        """When a reading heading is too wide at large print, large_print_copy should abbreviate it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = reading_file("2 Corinthians 13:11-14", "LSB", "Responsive Reading")
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        heading = result.document.paragraphs[0].lines[0]
+        assert text_of(heading) == "Responsive Reading: 2 Cor. 13:11-14 LSB"
+        assert [run.size for run in heading.runs] == [14, 14, 10]
+        assert result.notes == ("reading heading abbreviated to fit its column: 2 Cor. 13:11-14",)
+
+    def test_a_heading_that_fits_stays_whole(self) -> None:
+        """When a reading heading fits at large print, large_print_copy should leave it whole.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = reading_file("Psalm 1:1-2", "ESV", "Reading")
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        assert text_of(result.document.paragraphs[0].lines[0]) == "Reading: Psalm 1:1-2 ESV"
+        assert result.notes == ()

@@ -14,6 +14,7 @@ from songsheets.compose.combined import (
     combined_chords,
     combined_lyrics,
     lyrics_block,
+    lyrics_outline,
 )
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CCLI_LICENSE_ENV, PACKET_LYRICS
@@ -548,3 +549,31 @@ class TestLyricsBlock:
 
         # Assert
         assert printed == ["Lorem Ipsum", "", "", "Dolor sit amet"]
+
+
+class TestLyricsOutline:
+    """Tests of :func:`songsheets.compose.combined.lyrics_outline`."""
+
+    def test_a_heading_wider_than_the_column_is_abbreviated_and_noted(self) -> None:
+        """When a reading heading is wider than the column, lyrics_outline should abbreviate it.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_outline`
+        """
+        # Arrange
+        reference = "1 Thessalonians 5:16-18; 2 Corinthians 13:11-14; Philippians 4:4-7"
+        section = ServiceSection(
+            line=1, heading="Lorem", reading=Reading(reference, "NIV", text="x")
+        )
+        part = SectionPart(section, ("Lorem ipsum.",))
+
+        # Act
+        outline = lyrics_outline(DAY, (part,))
+
+        # Assert
+        paragraph = outline.blocks[1].paragraphs[0]
+        assert len(paragraph.lines) == 1
+        heading = paragraph.lines[0]
+        assert text_of(heading).startswith("1 Thess. 5:16-18; 2 Cor. 13:11-14;")
+        assert all(run.bold for run in heading.runs)
+        assert outline.notes
+        assert outline.notes[0].startswith("reading heading abbreviated to fit its column: ")

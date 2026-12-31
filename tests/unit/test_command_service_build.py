@@ -216,6 +216,32 @@ class TestPlanService:
         # Assert
         assert any("Lorem ipsum." in text for text in printed)
 
+    def test_an_abbreviated_reading_heading_is_reported_with_the_chords_file_name(
+        self, tmp_path: Path
+    ) -> None:
+        """When a reading heading is abbreviated, plan_service should report it under the file.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(
+            tmp_path,
+            lines=[
+                "date: 2026-01-04",
+                "",
+                "item Responsive Reading | reading 1 Thessalonians 5:16-18, 23 NIV"
+                " | text: Lorem ipsum.",
+                f"song {FIRST_SONG} | key G",
+            ],
+        )
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        said = f"{NAMES.chords}: reading heading abbreviated to fit its column: "
+        assert any(note.startswith(said) for note in plan.notes)
+
     def test_a_song_with_no_folder_stops_the_run(self, tmp_path: Path) -> None:
         """When a song matches no folder, plan_service should raise CommandError naming it.
 

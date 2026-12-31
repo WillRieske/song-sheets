@@ -6,75 +6,17 @@ nothing to change. No message here quotes a word of a song or a reading.
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping
 from dataclasses import replace
 
 from songsheets.check import is_ccli_line, is_chord_line
 from songsheets.compose.model import BlockKind, OutlineBlock
+from songsheets.compose.references import abbreviated_once
 from songsheets.compose.text import first_run, label_of, line_of, run_width
 from songsheets.docx_io import Line, Paragraph, Run, split_paragraph
 from songsheets.metrics import UnknownCharacterError
 
 Spot = tuple[int, int]
 """A line of a block: its paragraph's index in the block, then its own index in the paragraph."""
-
-_NUMBERED = {
-    "Samuel": "Sam.",
-    "Chronicles": "Chron.",
-    "Corinthians": "Cor.",
-    "Thessalonians": "Thess.",
-    "Timothy": "Tim.",
-    "Peter": "Pet.",
-}
-BOOKS: Mapping[str, str] = {
-    "Genesis": "Gen.",
-    "Exodus": "Ex.",
-    "Leviticus": "Lev.",
-    "Numbers": "Num.",
-    "Deuteronomy": "Deut.",
-    "Joshua": "Josh.",
-    "Judges": "Judg.",
-    **{f"{n} {name}": f"{n} {short}" for name, short in _NUMBERED.items() for n in (1, 2)},
-    "Nehemiah": "Neh.",
-    "Esther": "Esth.",
-    "Psalms": "Ps.",
-    "Psalm": "Ps.",
-    "Proverbs": "Prov.",
-    "Ecclesiastes": "Eccles.",
-    "Song of Solomon": "Song of Sol.",
-    "Isaiah": "Isa.",
-    "Jeremiah": "Jer.",
-    "Lamentations": "Lam.",
-    "Ezekiel": "Ezek.",
-    "Daniel": "Dan.",
-    "Hosea": "Hos.",
-    "Obadiah": "Obad.",
-    "Micah": "Mic.",
-    "Nahum": "Nah.",
-    "Habakkuk": "Hab.",
-    "Zephaniah": "Zeph.",
-    "Haggai": "Hag.",
-    "Zechariah": "Zech.",
-    "Malachi": "Mal.",
-    "Matthew": "Matt.",
-    "Romans": "Rom.",
-    "Galatians": "Gal.",
-    "Ephesians": "Eph.",
-    "Philippians": "Phil.",
-    "Colossians": "Col.",
-    "Philemon": "Philem.",
-    "Hebrews": "Heb.",
-    "James": "Jas.",
-    "Revelation": "Rev.",
-}
-"""Each book name the fitting abbreviates, and its traditional abbreviation (spec 4)."""
-
-_BOOK = re.compile(
-    "(?:^ *|; )("
-    + "|".join(re.escape(name) for name in sorted(BOOKS, key=len, reverse=True))
-    + ")(?!\\w)"
-)
 
 
 def _text(line: Line) -> str:
@@ -267,12 +209,9 @@ def abbreviated(block: OutlineBlock, column_width: int) -> OutlineBlock | None:
     changed = False
     try:
         while _width(replace(heading, runs=runs[:3])) > column_width:
-            found = _BOOK.search(reference.text)
-            if found is None:
+            text = abbreviated_once(reference.text)
+            if text is None:
                 break
-            text = (
-                reference.text[: found.start(1)] + BOOKS[found[1]] + reference.text[found.end(1) :]
-            )
             reference = replace(reference, text=text)
             runs = (runs[0], reference, *runs[2:])
             changed = True

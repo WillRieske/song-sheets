@@ -547,6 +547,7 @@ def plan_service(
             outlines.append((names.lyrics, lyrics_outline(service.date, parts), fit_lyrics))
         planned = []
         for name, outline, fit in outlines:
+            notes.extend(f"{name}: {note}" for note in outline.notes)
             document, found, renders = fitted_document(outline, fit, measure, fit_note)
             report, layout = split_layout_notes(found)
             notes.extend(f"{name}: {note}" for note in layout)

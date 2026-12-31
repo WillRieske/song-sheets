@@ -122,6 +122,8 @@ class Outline:
     footer: Footer | None
     default_size: float
     sheet: SheetProfile
+    notes: tuple[str, ...] = ()
+    """What the build has to tell the user."""
 
     def document(self) -> Document:
         """Return the file: every block's paragraphs, in order."""

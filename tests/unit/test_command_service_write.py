@@ -1096,6 +1096,34 @@ class TestRunServiceLayoutNotes:
         assert said[heading + 1].endswith("wider than the column and is not cut")
         assert sum("wider than" in line for line in said) == 1
 
+    def test_a_heading_wider_than_its_column_is_printed_under_the_heading(
+        self, tmp_path: Path
+    ) -> None:
+        """When a reading heading cannot be shortened, run_service should print its layout note.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        reference = "Lorem 1:2; Lorem 3:4; Lorem 5:6; Lorem 7:8; Lorem 9:10; Lorem 11:12"
+        description = make_service(
+            tmp_path,
+            lines=[
+                "date: 2026-01-04",
+                "",
+                f"item Responsive Reading | reading {reference} NIV | text: Lorem ipsum.",
+                f"song {FIRST_SONG} | key G",
+            ],
+        )
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 0
+        heading = said.index(LAYOUT)
+        assert said[heading + 1].endswith("; check the layout")
+        assert "reading heading wider than its column" in said[heading + 1]
+
     def test_no_heading_when_there_is_none(self, tmp_path: Path) -> None:
         """When no line is too wide, run_service should print no layout heading.
 

@@ -11,6 +11,7 @@ from songsheets.check import check_document, kind_from_name
 from songsheets.compose.combined import (
     SectionPart,
     SongPart,
+    chords_outline,
     combined_chords,
     license_footer,
     long_date,
@@ -395,3 +396,64 @@ class TestLicenseFooter:
         with pytest.raises(ComposeError) as raised:
             license_footer(sheet)
         assert str(raised.value) == "the packet sheet has no footer sizes"
+
+
+def reading_of(reference: str, translation: str) -> SectionPart:
+    """Return a bare reading everyone reads a line of, so its heading is ``Responsive Reading``."""
+    reading = Reading(reference, translation, text="x")
+    section = ServiceSection(line=1, heading="Reading", reading=reading)
+    return SectionPart(section, ("All: Lorem ipsum.",))
+
+
+class TestChordsOutline:
+    """Tests of :func:`songsheets.compose.combined.chords_outline`."""
+
+    def test_a_heading_that_fits_stays_whole_with_no_note(self) -> None:
+        """When a reading heading fits its column, chords_outline should leave it whole.
+
+        Function under test: :func:`songsheets.compose.combined.chords_outline`
+        """
+        # Arrange
+        part = reading_of("2 Corinthians 13:11-14", "LSB")
+
+        # Act
+        outline = chords_outline(DAY, (part,))
+
+        # Assert
+        heading = outline.blocks[1].paragraphs[0].lines[0]
+        assert text_of(heading) == "Responsive Reading: 2 Corinthians 13:11-14 LSB"
+        assert outline.notes == ()
+
+    def test_a_heading_too_wide_is_abbreviated_and_noted(self) -> None:
+        """When a reading heading is too wide, chords_outline should abbreviate it and say so.
+
+        Function under test: :func:`songsheets.compose.combined.chords_outline`
+        """
+        # Arrange
+        part = reading_of("1 Thessalonians 5:16-18, 23", "NIV")
+
+        # Act
+        outline = chords_outline(DAY, (part,))
+
+        # Assert
+        heading = outline.blocks[1].paragraphs[0].lines[0]
+        assert text_of(heading) == "Responsive Reading: 1 Thess. 5:16-18, 23 NIV"
+        assert outline.notes == (
+            "reading heading abbreviated to fit its column: 1 Thess. 5:16-18, 23",
+        )
+
+    def test_combined_chords_returns_the_notes(self) -> None:
+        """When a reading heading is abbreviated, combined_chords should return the note.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange
+        part = reading_of("1 Thessalonians 5:16-18, 23", "NIV")
+
+        # Act
+        built = combined_chords(DAY, (part,))
+
+        # Assert
+        assert built.notes == (
+            "reading heading abbreviated to fit its column: 1 Thess. 5:16-18, 23",
+        )

@@ -137,6 +137,7 @@ PURE_CORE: dict[str, tuple[str, ...]] = {
         "tests/unit/test_compose_combined_chords.py",
     ),
     "songsheets.compose.readings": ("tests/unit/test_compose_readings.py",),
+    "songsheets.compose.references": ("tests/unit/test_compose_references.py",),
     "songsheets.compose.roadmap": (
         "tests/unit/test_compose_roadmap.py",
         "tests/unit/test_compose_lyrics.py",

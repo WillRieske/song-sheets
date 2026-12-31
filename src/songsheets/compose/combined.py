@@ -16,6 +16,7 @@ from songsheets.compose.model import (
     OutlineBlock,
 )
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
+from songsheets.compose.references import fitted_heading
 from songsheets.compose.text import check_text, line_of
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
 from songsheets.profile import PACKET, PACKET_LYRICS, SheetProfile, ccli_license
@@ -101,7 +102,8 @@ def combined_chords(
             holds text a Word file cannot hold.
 
     """
-    return Built(chords_outline(day, parts, sheet).document(), ())
+    outline = chords_outline(day, parts, sheet)
+    return Built(outline.document(), outline.notes)
 
 
 def chords_outline(
@@ -119,9 +121,14 @@ def chords_outline(
     """
     blocks = [OutlineBlock(BlockKind.DATE, "the date", (_date_paragraph(day, sheet),))]
     songs = 0
+    notes: list[str] = []
     for part in parts:
         if isinstance(part, SectionPart):
-            paragraph = _paragraph(section_lines(part.section, part.paragraphs, sheet))
+            lines = section_lines(part.section, part.paragraphs, sheet)
+            if part.section.reading is not None:
+                lines[0], found = fitted_heading(lines[0], 1, sheet.column_width)
+                notes.extend(found)
+            paragraph = _paragraph(lines)
             blocks.append(OutlineBlock(BlockKind.SECTION, part.section.heading, (paragraph,)))
             continue
         if not part.chart.paragraphs:
@@ -143,6 +150,7 @@ def chords_outline(
         license_footer(sheet),
         sheet.cue_pt or sheet.body_pt,
         sheet,
+        tuple(notes),
     )
 
 
@@ -205,7 +213,8 @@ def combined_lyrics(
             number is not a whole number, or a part holds text a Word file cannot hold.
 
     """
-    return Built(lyrics_outline(day, parts, sheet).document(), ())
+    outline = lyrics_outline(day, parts, sheet)
+    return Built(outline.document(), outline.notes)
 
 
 def lyrics_outline(
@@ -223,6 +232,7 @@ def lyrics_outline(
     """
     size = sheet.body_pt
     blocks = [OutlineBlock(BlockKind.DATE, "the date", (_date_paragraph(day, sheet),))]
+    notes: list[str] = []
     for part in parts:
         if isinstance(part, SectionPart):
             reading = part.section.reading
@@ -234,7 +244,8 @@ def lyrics_outline(
                 check_text(part.section.heading, "a section heading")
                 heading = line_of([Run(part.section.heading, size, bold=True)], size)
                 paragraphs.append(replace(_paragraph([heading]), spacing_after=0))
-            reference = lyrics_heading(reading, sheet)
+            reference, found = fitted_heading(lyrics_heading(reading, sheet), 0, sheet.column_width)
+            notes.extend(found)
             paragraphs.append(replace(_paragraph([reference]), spacing_after=0))
             paragraphs.append(_paragraph(text_lines(part.paragraphs, sheet)))
             blocks.append(OutlineBlock(BlockKind.READING, reading.reference, tuple(paragraphs)))
@@ -253,4 +264,6 @@ def lyrics_outline(
             block = lyrics_block(part.lyrics).paragraphs[0]
             paragraph = _paragraph(block.lines, column_break=True)
             blocks.append(OutlineBlock(BlockKind.SONG, part.entry.name, (paragraph,)))
-    return Outline(tuple(blocks), page_setup(sheet), license_footer(sheet), size, sheet)
+    return Outline(
+        tuple(blocks), page_setup(sheet), license_footer(sheet), size, sheet, tuple(notes)
+    )

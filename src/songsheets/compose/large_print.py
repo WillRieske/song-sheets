@@ -25,7 +25,7 @@ from songsheets.compose.model import (
     Outline,
     OutlineBlock,
 )
-from songsheets.compose.references import fitted_heading, reference_run
+from songsheets.compose.references import REFERENCE_RUN, fitted_heading, is_reading_heading
 from songsheets.compose.text import (
     cue_runs,
     first_run,
@@ -603,9 +603,9 @@ def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], froz
             titles.add(len(large))
             large += _fitted_title(line, authors, notes)
             used = 1 if authors is None else 2
-        elif (reference := reference_run(line)) is not None:
+        elif is_reading_heading(line):
             heading = _with_runs(line, _large_runs(line.runs))
-            fitted, said = fitted_heading(heading, reference, PACKET_LARGE_PRINT.column_width)
+            fitted, said = fitted_heading(heading, REFERENCE_RUN, PACKET_LARGE_PRINT.column_width)
             large.append(fitted)
             notes.extend(said)
         elif _is_passage_note(line):

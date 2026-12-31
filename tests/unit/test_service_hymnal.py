@@ -117,7 +117,7 @@ class TestChoose:
         with pytest.raises(HymnalError, match="--hymnal and --no-hymnal"):
             choose(flag="TWC", no_flag=True, described=None, folder=folder)
 
-    @pytest.mark.parametrize("code", ["", "T W C", "TWC!", "1TWC", "ABCDEFGHIJKLM"])
+    @pytest.mark.parametrize("code", ["", "TWC!", "1TWC", "ABCDEFGHIJKLM"])
     def test_a_code_that_is_not_a_short_word_is_refused(self, tmp_path: Path, code: str) -> None:
         """When a hymnal code is not letters and digits, choose should raise HymnalError.
 
@@ -237,9 +237,9 @@ class TestChoose:
 
         # Act & Assert
         with pytest.raises(HymnalError, match="the service description: the hymnal code"):
-            choose(flag=None, no_flag=False, described="T W C", folder=folder)
+            choose(flag=None, no_flag=False, described="1TWC", folder=folder)
 
-    @pytest.mark.parametrize("value", ["T W C", ""], ids=["spaced code", "empty value"])
+    @pytest.mark.parametrize("value", ["1TWC", ""], ids=["digit first", "empty value"])
     def test_a_bad_code_in_the_defaults_file_is_refused(self, tmp_path: Path, value: str) -> None:
         """When the defaults file holds a bad hymnal code, choose should raise naming the file.
 
@@ -762,8 +762,9 @@ class TestCheckCodesRefusals:
             ("TWC,,GS", "empty place"),
             ("TWC, twc", "named twice"),
             ("TWC, none", "is not a hymnal code"),
+            ("TWC GS", "separate its hymnals with commas"),
         ],
-        ids=["trailing comma", "middle gap", "written twice", "none in a list"],
+        ids=["trailing comma", "middle gap", "written twice", "none in a list", "no comma"],
     )
     def test_a_faulty_list_is_refused(self, value: str, fragment: str) -> None:
         """When a list has an empty place, a repeat or none, check_codes should raise.

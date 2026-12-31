@@ -2050,7 +2050,38 @@ class TestTwoHymnals:
         description = two_hymnal_service(tmp_path, options=(" | hymnal XYZ 5", ""))
 
         # Act & Assert
-        with pytest.raises(CommandError, match="add it to the hymnal: line"):
+        with pytest.raises(CommandError, match=r'list it too: --hymnal "TWC, GS, XYZ"'):
+            plan_of(description, hymnal=TWC_AND_GSC)
+
+    def test_a_hymnal_not_listed_by_the_description_names_its_line(self, tmp_path: Path) -> None:
+        """When the description's hymnal line omits a named hymnal, plan_service should say so.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(tmp_path, options=(" | hymnal XYZ 5", ""))
+        edit_description(description, "date: 2026-01-04", "date: 2026-01-04\nhymnal: TWC, GSC")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"list it too, with the line hymnal: TWC, GS, XYZ"):
+            plan_of(description)
+
+    def test_a_bare_number_in_both_hymnals_is_refused_naming_both_ways(
+        self, tmp_path: Path
+    ) -> None:
+        """When a bare number is in the source for both hymnals, plan_service should refuse.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = two_hymnal_service(
+            tmp_path,
+            first="{meta: hymnal TWC 5}\n{meta: hymnal GSC 5}\n",
+            options=(" | hymnal 5", ""),
+        )
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"write hymnal TWC 5 or hymnal GS 5"):
             plan_of(description, hymnal=TWC_AND_GSC)
 
     def test_with_no_hymnal_chosen_the_note_names_the_book(self, tmp_path: Path) -> None:
@@ -2110,7 +2141,7 @@ class TestTwoHymnals:
     def test_a_number_in_an_unlisted_hymnal_only_gets_a_note_and_the_words(
         self, tmp_path: Path
     ) -> None:
-        """When a source has a number only in an unlisted hymnal, plan_service prints its words.
+        """When a number is only in an unlisted hymnal, plan_service should print its words.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -2203,7 +2234,7 @@ class TestTwoHymnals:
     def test_every_number_from_the_first_hymnal_still_carries_its_acronym(
         self, tmp_path: Path
     ) -> None:
-        """When all numbers are from TWC but two hymnals are listed, titles keep `(TWC n)`.
+        """When all numbers are from TWC but two are listed, plan_service should keep `(TWC n)`.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """

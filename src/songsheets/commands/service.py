@@ -181,10 +181,11 @@ def _line_hymnal(entry: SongEntry, source: chordpro.Song | None, choice: Choice)
     if entry.hymnal_book is not None:
         named = choice.named(entry.hymnal_book)
         if named is None:
-            raise HymnalError(
-                f"{entry.hymnal_book} is not a hymnal of this service; add it to the hymnal: "
-                f"line (hymnal: {choice.names}, {entry.hymnal_book})"
-            )
+            listed = f"{choice.names}, {entry.hymnal_book}"
+            fault = f"{entry.hymnal_book} is not a hymnal of this service; list it too"
+            if choice.source == "--hymnal":
+                raise HymnalError(f'{fault}: --hymnal "{listed}"')
+            raise HymnalError(f"{fault}, with the line hymnal: {listed} in the service description")
         return named
     if len(choice.hymnals) == 1:
         return choice.hymnals[0]
@@ -1151,7 +1152,10 @@ COMMAND = Command(
         "service-defaults.txt file in the service folder or the nearest folder above it; "
         "otherwise none. 'hymnal: none' turns numbers off at that level. Each of these places "
         "may list several hymnals, separated by commas; titles then carry the hymnal's "
-        "acronym, as in (GS 517). The columns of the "
+        "acronym, as in (GS 517). A 'hymnal-acronym: GSC GS' line in service-defaults.txt "
+        "sets the acronym printed for a hymnal code. A song line may carry the options "
+        "'hymnal GS 517' (a number, with the hymnal if the service lists several) and "
+        "'words V2-C' (the road map of the lyrics). The columns of the "
         "two combined files are fitted by drawing them (OnlyOffice, else LibreOffice) before "
         "they are written; --no-fit skips that, and a fitting that fails never stops the build."
     ),

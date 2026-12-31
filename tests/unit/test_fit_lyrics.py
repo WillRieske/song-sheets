@@ -221,7 +221,7 @@ class TestFitLyrics:
         assert _blank_paragraphs(fitted.document) == []
 
     def test_a_number_and_words_one_line_too_long_is_reported(self) -> None:
-        """When a numbered song's words overflow a column its blank cannot save, report it.
+        """When a numbered song's words overflow a column, fit_lyrics should report it.
 
         Function under test: :func:`songsheets.fit.passes.fit_lyrics`
         """

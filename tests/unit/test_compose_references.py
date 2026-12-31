@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from songsheets.compose.readings import section_lines
-from songsheets.compose.references import abbreviated_once, fitted_heading, reference_run
+from songsheets.compose.references import abbreviated_once, fitted_heading, is_reading_heading
 from songsheets.compose.text import line_of, run_width
 from songsheets.docx_io import Line, Run
 from songsheets.profile import PACKET
@@ -235,8 +235,8 @@ class TestFittedHeading:
         assert notes == ()
 
 
-class TestReferenceRun:
-    """Tests of :func:`songsheets.compose.references.reference_run`."""
+class TestIsReadingHeading:
+    """Tests of :func:`songsheets.compose.references.is_reading_heading`."""
 
     @pytest.mark.parametrize(
         "line",
@@ -247,16 +247,16 @@ class TestReferenceRun:
         ],
         ids=["no note", "a note", "a label split over two runs"],
     )
-    def test_a_reading_heading_has_its_reference_at_run_one(self, line: Line) -> None:
-        """When a line is a reading heading, reference_run should return the reference's index.
+    def test_a_reading_heading_is_told_by_its_look(self, line: Line) -> None:
+        """When a line is a reading heading, is_reading_heading should return True.
 
-        Function under test: :func:`songsheets.compose.references.reference_run`
+        Function under test: :func:`songsheets.compose.references.is_reading_heading`
         """
         # Arrange & Act
-        found = reference_run(line)
+        found = is_reading_heading(line)
 
         # Assert
-        assert found == 1
+        assert found is True
 
     @pytest.mark.parametrize(
         "line",
@@ -275,13 +275,13 @@ class TestReferenceRun:
         ],
         ids=["only a note", "a title", "a chord line", "fewer than three runs", "not capitals"],
     )
-    def test_any_other_line_has_no_reference(self, line: Line) -> None:
-        """When a line is not a reading heading, reference_run should return None.
+    def test_any_other_line_is_not_a_reading_heading(self, line: Line) -> None:
+        """When a line is not a reading heading, is_reading_heading should return False.
 
-        Function under test: :func:`songsheets.compose.references.reference_run`
+        Function under test: :func:`songsheets.compose.references.is_reading_heading`
         """
         # Arrange & Act
-        found = reference_run(line)
+        found = is_reading_heading(line)
 
         # Assert
-        assert found is None
+        assert found is False

@@ -10,6 +10,9 @@ from songsheets.docx_io import Line, Run
 from songsheets.metrics import UnknownCharacterError
 from songsheets.profile import PACKET
 
+REFERENCE_RUN = 1
+"""The run of a labeled reading heading that holds its reference."""
+
 _SPARE = 1_000
 """The point kept free, in millipoints: a line measured here and drawn elsewhere differ a little."""
 
@@ -122,18 +125,18 @@ def fitted_heading(line: Line, reference: int, column_width: int) -> tuple[Line,
     return replace(line, runs=kept), tuple(notes)
 
 
-def reference_run(line: Line) -> int | None:
-    """Return the index of the reference in a finished file's reading heading, else None.
+def is_reading_heading(line: Line) -> bool:
+    """Return whether ``line`` is a finished file's reading heading.
 
     The heading is told by its look (rules 3A item 4): a bold label that ends in a colon, the
-    reference in regular type, then a translation's code at its own size. The index is into
-    the line's runs with neighbors of one format joined.
+    reference in regular type, then a translation's code at its own size. The reference is
+    the run at ``REFERENCE_RUN``, counting the line's runs with neighbors of one format joined.
     """
     runs = merge_runs(line.runs)
     if len(runs) < 3:
-        return None
+        return False
     label, reference, translation = runs[:3]
-    is_heading = (
+    return (
         label.bold
         and label.text.rstrip().endswith(":")
         and not (reference.bold or reference.italic)
@@ -141,4 +144,3 @@ def reference_run(line: Line) -> int | None:
         and translation.size == PACKET.translation_pt
         and _TRANSLATION.fullmatch(translation.text.strip()) is not None
     )
-    return 1 if is_heading else None

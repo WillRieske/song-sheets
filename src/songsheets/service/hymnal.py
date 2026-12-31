@@ -110,13 +110,17 @@ def check_codes(value: str, where: str) -> tuple[str, ...]:
     """Return the hymnals of a comma-separated list in capitals.
 
     Raises:
-        HymnalError: A place between commas is empty, or one of them is not a hymnal code
-            (:func:`check_code`), or one is written twice.
+        HymnalError: A place between commas is empty or holds two words, or one of them is not
+            a hymnal code (:func:`check_code`), or one is written twice.
 
     """
     parts = [part.strip() for part in value.split(",")]
     if len(parts) > 1 and "" in parts:
         raise HymnalError(f"{where}: {value!r} has an empty place in its list of hymnals")
+    if any(len(part.split()) > 1 for part in parts):
+        raise HymnalError(
+            f"{where}: {value!r} must separate its hymnals with commas, such as TWC, GS"
+        )
     codes = tuple(check_code(part, where) for part in parts)
     _refuse_twice(codes, where)
     return codes

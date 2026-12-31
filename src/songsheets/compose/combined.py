@@ -16,7 +16,7 @@ from songsheets.compose.model import (
     OutlineBlock,
 )
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
-from songsheets.compose.references import fitted_heading
+from songsheets.compose.references import REFERENCE_RUN, fitted_heading
 from songsheets.compose.text import check_text, line_of
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
 from songsheets.profile import PACKET, PACKET_LYRICS, SheetProfile, ccli_license
@@ -130,7 +130,7 @@ def chords_outline(
         if isinstance(part, SectionPart):
             lines = section_lines(part.section, part.paragraphs, sheet)
             if part.section.reading is not None:
-                lines[0], found = fitted_heading(lines[0], 1, sheet.column_width)
+                lines[0], found = fitted_heading(lines[0], REFERENCE_RUN, sheet.column_width)
                 notes.extend(found)
             paragraph = _paragraph(lines)
             blocks.append(OutlineBlock(BlockKind.SECTION, part.section.heading, (paragraph,)))

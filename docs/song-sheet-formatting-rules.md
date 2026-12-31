@@ -442,7 +442,8 @@ One document for a whole service: the readings and the song charts in order.
    title, a timing note). A section that has a Scripture reading prints as a **reading
    heading**: the bold 12 pt label with a colon (`CTW:`, `Benediction:`, or `Reading:` for a
    reading with no section of its own), then the reference in regular 12 pt with the book
-   name spelled out (`Psalm 97:10, 12`; abbreviated only to save a line, item 9c), then
+   name spelled out (`Psalm 97:10, 12`; abbreviated only where the heading is wider than
+   its column, item 9c), then
    the translation in 10 pt (`CSB`), then any
    reader or timing note in regular 12 pt. A reading that has a part for the congregation
    (a line starting with `All:`, item 5) is called a **responsive reading**: with no section
@@ -456,10 +457,14 @@ One document for a whole service: the readings and the song charts in order.
    service, at regular (12 pt) size, with no column break inside it. The CCLI line leaves
    out `CCLI License # <number>`, which is in the footer (1.5).
 6a. **Hymnal number.** When the congregation sings from a hymnal, the song's number follows
-   its title in regular 12 pt, two spaces after it: `Lorem Ipsum  (140)`.
+   its title in regular 12 pt, two spaces after it: `Lorem Ipsum  (140)`. In a service that
+   uses two hymnals the number carries the hymnal's acronym, in this packet and in its
+   large print copy: `Lorem Ipsum  (TWC 496)`, `Dolor Sit  (GS 517)`. The acronym goes on
+   the title line, never on the road map line. (Acronym added 2026-12-31.)
 6b. **Keeping the title on one line.** A title never wraps. If the title and hymnal number
    don't fit on one line, move the number to the start of the authors line, `(130)` in
-   regular 12 pt and a space before the authors. If the title alone still doesn't fit, set
+   regular 12 pt and a space before the authors; an acronym moves with its number,
+   `(TWC 130)`. If the title alone still doesn't fit, set
    it in bold 14 pt instead of 16.
 7. **Sections with no reading** (`Prayer`, `Communion`, `Sermon`): the bold 12 pt heading of
    item 4, one per line, with any supplemental text after it.
@@ -491,7 +496,12 @@ One document for a whole service: the readings and the song charts in order.
      bulletin's Scripture and song panel. (Added 2026-12-21.)
      **Abbreviated Scripture reference:** where a reading heading is too long for one line,
      abbreviate a book name in its reference (`Luke 2:20; 2 Cor. 5:19` for
-     `Luke 2:20; 2 Corinthians 5:19`) so it stays on one line. (Added 2026-12-23.)
+     `Luke 2:20; 2 Corinthians 5:19`) so it stays on one line. (Added 2026-12-23.) This is
+     done in every file where the heading is too long, whether or not it saves a page: the
+     packet, its large print copy and the lyrics file (item 11). A heading that fits keeps
+     the full name, so one reading may be spelled out in the packet and abbreviated in large
+     print: `Responsive Reading: 2 Cor. 13:11-14 LSB`. With several books, abbreviate only
+     as many as it takes. (Added 2026-12-31.)
    - **9d. Limits.** A chord line is never separated from the lyric line under it, by a
      column or a page. Try not to split a verse across a page boundary; it is allowed when
      that is what saves the page. No line inside a song's sections is removed.
@@ -527,8 +537,12 @@ One document for a whole service: the readings and the song charts in order.
       space to save a page; here space is added because no page can be saved.
     - **11c. No slide-only notes.** A lyrics file handed to the congregation leaves out notes
       meant for whoever builds the slides, such as `[instrumental: blank slide]` (3.1 item 6).
+    - **11d. A hymnal song.** A song sung from a hymnal is one line, its title and number
+      (`Lorem Ipsum  #140`), with no words. Where the congregation sings part of it from the
+      sheet, those sections are printed under that line as a song printed in full (11a); the
+      title-and-number line then starts the column. (Added 2026-12-31.)
 
-    (Added 2026-12-09.)
+    (11a to 11c added 2026-12-09.)
 
 ---
 

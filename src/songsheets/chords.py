@@ -42,6 +42,7 @@ QUALITIES: tuple[str, ...] = (
     "m",
     "2",
     "6",
+    "6-9",
     "7",
     "9",
     "11",
@@ -453,7 +454,7 @@ class Piece:
 
 
 _SMALL_WORDS = ("sus", "maj", "add", "dim", "aug")
-_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+"]))
+_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+(?:-\d+)?"]))
 
 
 def typeset(chord: Chord) -> tuple[Piece, ...]:

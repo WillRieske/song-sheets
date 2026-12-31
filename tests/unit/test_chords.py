@@ -34,7 +34,19 @@ DEGREE_SIGN = chr(0xB0)
 NOTE_NAMES = tuple(letter + accidental for letter in LETTERS for accidental in ("", "#", "b"))
 NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
-NEW_QUALITIES = ("5", "add2", "add4", "add11", "madd9", "m13", "maj13", "7b9", "7#9", "9sus4")
+NEW_QUALITIES = (
+    "5",
+    "6-9",
+    "add2",
+    "add4",
+    "add11",
+    "madd9",
+    "m13",
+    "maj13",
+    "7b9",
+    "7#9",
+    "9sus4",
+)
 
 
 def _pitch(note: str) -> int:
@@ -175,6 +187,7 @@ class TestParseLetters:
             ("E#", Chord("E#")),
             ("F" + SHARP_SIGN + "m7", Chord("F#", "m7")),
             ("A/C" + SHARP_SIGN, Chord("A", "", "C#")),
+            ("C6-9", Chord("C", "6-9")),
             ("Cmadd9", Chord("C", "madd9")),
             ("Cadd2", Chord("C", "add2")),
             ("Cadd4", Chord("C", "add4")),
@@ -1121,6 +1134,7 @@ class TestTypeset:
                 (Piece("Am", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
             ),
             (Chord("C", "5"), (Piece("C", NORMAL), Piece("5", SUPERSCRIPT))),
+            (Chord("C", "6-9"), (Piece("C", NORMAL), Piece("6-9", SUPERSCRIPT))),
             (
                 Chord("b7", "", "b6"),
                 (FLAT_PIECE, Piece("7/", NORMAL), FLAT_PIECE, Piece("6", NORMAL)),

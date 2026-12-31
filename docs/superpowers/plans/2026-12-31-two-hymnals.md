@@ -19,7 +19,7 @@ a `words` option, and `compose.combined` prints a number and words as one block.
 **Spec:** `docs/superpowers/specs/2026-12-31-two-hymnals-design.md` (section numbers below are
 its sections).
 
-**Status:** plan written
+**Status:** implemented 2026-12-31
 
 **Staleness:** written on `main` at `ecbd367`. If `feat/fit-hand-compaction` lands first, check
 the two `fit` edits of Task 3 and `compose/large_print.py` again (`/review-plan`).
@@ -87,7 +87,7 @@ the two `fit` edits of Task 3 and `compose/large_print.py` again (`/review-plan`
   `song_number(song: Song, hymnal: Hymnal) -> str | None`;
   `SongEntry.hymnal_book: str | None`, `SongEntry.words: str | None`. `Choice.code` is gone.
 
-- [ ] **Step 1: Write the failing tests.** Cases:
+- [x] **Step 1: Write the failing tests.** Cases:
   - `choose`: `TWC, GS`, `twc,gs` and `TWC ,GS` give two hymnals in order, from each of the three
     places; a defaults file with `hymnal: TWC, GS` and `hymnal-acronym: GSC GS` gives
     `Hymnal("GSC", "GS")` second; so do `hymnal: TWC, GSC` and a description's `TWC, GS` with
@@ -118,8 +118,8 @@ the two `fit` edits of Task 3 and `compose/large_print.py` again (`/review-plan`
     `test_command_service_build.py` `.hymnal.code` (near lines 321, 341, 394 and 419); in
     `test_command_meta.py` (near lines 776 and 900) `song_number(..., "TWC")` takes
     `Hymnal("TWC", "TWC")`.
-- [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write `service/hymnal.py`.** Replace `Choice`, `read_defaults`, `choose` and
+- [x] **Step 2: Run them and see them fail.**
+- [x] **Step 3: Write `service/hymnal.py`.** Replace `Choice`, `read_defaults`, `choose` and
   `song_number`; keep `check_code`, `find_defaults`, `DEFAULTS_NAME` and `NONE`. Update the
   module docstring (several hymnals, acronyms), import `Sequence` from `collections.abc`, and set
   `__all__` to `DEFAULTS_NAME`, `NONE`, `Choice`, `Defaults`, `Hymnal`, `HymnalError`,
@@ -350,11 +350,11 @@ def song_number(song: Song, hymnal: Hymnal) -> str | None:
     return number
 ```
 
-- [ ] **Step 4: `service/model.py`.** Add to `SongEntry`, after `hymnal`:
+- [x] **Step 4: `service/model.py`.** Add to `SongEntry`, after `hymnal`:
   `hymnal_book: str | None = None` (the hymnal a `hymnal GS 517` option names, in capitals) and,
   last, `words: str | None = None` (the road map of the words the lyrics file prints). Document
   both in the class docstring. `Service.hymnal`'s docstring gains `TWC, GS`.
-- [ ] **Step 5: `service/description.py`.** Import `check_codes`; `_header` calls
+- [x] **Step 5: `service/description.py`.** Import `check_codes`; `_header` calls
   `check_codes(value, "hymnal")`. Add `"words"` to `_SONG_OPTIONS` after `"roadmap"`. In `_song`
   replace the hymnal check with `book, hymnal = _hymnal(reader, number, options.get("hymnal"))`
   and pass `hymnal_book=book, words=options.get("words")`.
@@ -394,13 +394,15 @@ In `_finish`, after `_lyrics_file`:
             )
 ```
 
-- [ ] **Step 6: Keep `commands/service.py` working** with one hymnal, so this task stands on its
+- [x] **Step 6: Keep `commands/service.py` working** with one hymnal, so this task stands on its
   own: `_read_hymns` and `_number_for` use `choice.hymnals[0]` when `choice.hymnals`, the echo
   is `f"hymnal: {plan.hymnal.names} ({plan.hymnal.source})"`. Task 5 replaces this.
-- [ ] **Step 7: Run** `tests/unit/test_service_*.py tests/unit/test_command_service_*.py
+- [x] **Step 7: Run** `tests/unit/test_service_*.py tests/unit/test_command_service_*.py
   tests/unit/test_command_meta.py tests/unit/test_frozen_dataclasses.py
   tests/unit/test_hymnal_precedence_documented.py`, then the static checks. All pass.
-- [ ] **Step 8: Commit** `feat(service): read several hymnals, their acronyms and the words option`.
+- [x] **Step 8: Commit** `feat(service): read several hymnals, their acronyms and the words option`.
+
+> **As built (`d6bda09`):** matches plan.
 
 ### Task 2: The acronym on title lines, and in the large print copy
 
@@ -416,7 +418,7 @@ In `_finish`, after `_lyrics_file`:
 - Produces: `packet_chart(..., hymnal="GS 517")` and `with_hymnal(header, "GS 517", sheet)`
   print `(GS 517)`; a bare number prints as today.
 
-- [ ] **Step 1: Write the failing tests.** Cases:
+- [x] **Step 1: Write the failing tests.** Cases:
   - `with_hymnal`: `GS 517` gives the title, two spaces, `(GS 517)` in regular body type; with a
     title that fits with `(130)` but not with `(TWC 130)`, the number and acronym start the
     authors line; with no composer they are a line of their own. Refused: `gs 517`, `GS517x`,
@@ -430,8 +432,8 @@ In `_finish`, after `_lyrics_file`:
     `Spot("Lorem (Ipsum 23)")`; the outline's song block is named without `(GS 311)`.
   - `run_large_print` end to end on a chords file whose title has `(GS 311)`, with a
     `large-print.json` naming the bare title: returns 0.
-- [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write the code.** In `header.py`, above `with_hymnal`:
+- [x] **Step 2: Run them and see them fail.**
+- [x] **Step 3: Write the code.** In `header.py`, above `with_hymnal`:
 
 ```python
 _HYMNAL_LABEL = re.compile(r"(?:[A-Z][A-Z0-9]{0,11} )?[0-9]+")
@@ -449,8 +451,10 @@ _HYMNAL_NUMBER = re.compile(r"\s*\(((?:[A-Z][A-Z0-9]{0,11} )?[0-9]+)\)\s*$")
 
 Its three uses need no other change: group 1 is what stands in the parentheses.
 
-- [ ] **Step 4: Run** the four test files and the static checks. All pass.
-- [ ] **Step 5: Commit** `feat(compose): print and read a hymnal's acronym with the number`.
+- [x] **Step 4: Run** the four test files and the static checks. All pass.
+- [x] **Step 5: Commit** `feat(compose): print and read a hymnal's acronym with the number`.
+
+> **As built (`839083b`):** matches plan.
 
 ### Task 3: Shorten a reading heading that is too wide
 
@@ -471,7 +475,7 @@ Its three uses need no other change: group 1 is what stands in the parentheses.
   -> tuple[Line, tuple[str, ...]]`; `references.reference_run(line: Line) -> int | None`;
   `Outline.notes: tuple[str, ...] = ()`.
 
-- [ ] **Step 1: Write the failing tests.** Cases:
+- [x] **Step 1: Write the failing tests.** Cases:
   - `abbreviated_once`: `2 Corinthians 13:11-14` with a space at each end gives `2 Cor. 13:11-14`
     with the same spaces; `Luke 2:20; 2 Corinthians 5:19` gives `Luke 2:20; 2 Cor. 5:19`;
     `Romans 8:1; Psalm 1:1` gives `Rom. 8:1; Psalm 1:1`; `John 14:19` and `Lorem 1:2` give None.
@@ -500,8 +504,8 @@ Its three uses need no other change: group 1 is what stands in the parentheses.
     `check the layout` prints under `check the layout:` (`run_service`).
   - `test_fit_steps.py`: import `BOOKS` from `songsheets.compose.references`; the rest of its
     tests pass unchanged.
-- [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write `compose/references.py`.** Move `_NUMBERED`, `BOOKS` and `_BOOK` from
+- [x] **Step 2: Run them and see them fail.**
+- [x] **Step 3: Write `compose/references.py`.** Move `_NUMBERED`, `BOOKS` and `_BOOK` from
   `fit/steps.py` as they are (the `BOOKS` docstring: `Each book name a reading heading
   abbreviates, and its traditional abbreviation (rules 3A item 9c).`).
 
@@ -600,7 +604,7 @@ def reference_run(line: Line) -> int | None:
     return 1 if is_heading else None
 ```
 
-- [ ] **Step 4: Use it.**
+- [x] **Step 4: Use it.**
   - `model.py`: `Outline` gains a last field `notes: tuple[str, ...] = ()` (what the build has to
     tell the user).
   - `combined.py`, `chords_outline`: `lines = section_lines(...)`; when `part.section.reading` is
@@ -626,12 +630,14 @@ def reference_run(line: Line) -> int | None:
 - `scripts/mutation_run.py`: `"songsheets.compose.references":
   ("tests/unit/test_compose_references.py",)` after `readings`.
 
-- [ ] **Step 5: Run** `tests/unit/test_compose_*.py`, `tests/unit/test_fit_*.py`,
+- [x] **Step 5: Run** `tests/unit/test_compose_*.py`, `tests/unit/test_fit_*.py`,
   `tests/unit/test_command_large_print.py`, `tests/unit/test_command_service_*.py`,
   `tests/unit/test_mutation_run.py`, `tests/fitness/`,
   `tests/integration/test_command_service_rendered.py` and
   `tests/integration/test_fit_rendered.py`, then the static checks. All pass.
-- [ ] **Step 6: Commit** `feat(compose): abbreviate the book name in a reading heading too wide`.
+- [x] **Step 6: Commit** `feat(compose): abbreviate the book name in a reading heading too wide`.
+
+> **As built (`42a315e`):** diverged — the abbreviated-heading tests use `1 Thessalonians 5:16-18, 23`, not `23-24`; reason: the plan's example is 0.2 pt too wide even when abbreviated (controller's ruling).
 
 ### Task 4: A number and chosen words in the lyrics file
 
@@ -647,7 +653,7 @@ def reference_run(line: Line) -> int | None:
   "--skip") -> RoadmapDrop`; `lyrics_outline` prints a `SongPart` with a number **and** `lyrics`
   as one `BlockKind.SONG` block of two paragraphs.
 
-- [ ] **Step 1: Write the failing tests.** Cases:
+- [x] **Step 1: Write the failing tests.** Cases:
   - `words_drop`: `V2-C` on a song with two verses and a chorus drops `Verse 1`; a token matched
     by a guess gives its note; `V5` raises; `V2` with `skip=("Verse 2",)` raises
     `V2 names Verse 2, which skip leaves out`; `C` with one of two choruses skipped picks the
@@ -671,8 +677,8 @@ def number_and_words_block(title: str, number: str, stanzas: Sequence[int]) -> O
     return OutlineBlock(BlockKind.SONG, title, (first, words))
 ```
 
-- [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write the code.** In `roadmap.py`, after `unnamed_sections`:
+- [x] **Step 2: Run them and see them fail.**
+- [x] **Step 3: Write the code.** In `roadmap.py`, after `unnamed_sections`:
 
 ```python
 def words_drop(
@@ -715,9 +721,11 @@ present checks (title text, whole number) and the line; with `column_break` the 
 `combined_lyrics`, `lyrics_outline` and `SongPart` to say: a song with both is its
 title-and-number line and then its words, two paragraphs, the first starting a column.
 
-- [ ] **Step 4: Run** the three files and the static checks. All pass. If a fitting step treats
+- [x] **Step 4: Run** the three files and the static checks. All pass. If a fitting step treats
   the two-paragraph song wrongly, report it with the failing case; do not change `fit/passes.py`.
-- [ ] **Step 5: Commit** `feat(compose): print a hymnal number and chosen words together`.
+- [x] **Step 5: Commit** `feat(compose): print a hymnal number and chosen words together`.
+
+> **As built (`d7e91d6`):** matches plan.
 
 ### Task 5: Wire it into `sheets service`
 
@@ -732,7 +740,7 @@ title-and-number line and then its words, two paragraphs, the first starting a c
   `.words` (Task 1); a label such as `GS 517` for `packet_chart` (Task 2); `words_drop` and a
   `SongPart` with both number and lyrics (Task 4).
 
-- [ ] **Step 1: Write the failing tests** in a new class `TestTwoHymnals` and a new class
+- [x] **Step 1: Write the failing tests** in a new class `TestTwoHymnals` and a new class
   `TestWordsOption`. Cases, each through `plan_service`:
   - Two hymnals with the acronym line, one song with a TWC and one with a GSC source line: chords
     titles `... (TWC 496)` and `... (GS 517)`, with the first song's `capo 4` line holding no
@@ -763,8 +771,8 @@ title-and-number line and then its words, two paragraphs, the first starting a c
     without `words`, and the printed words are verse 2 and the chorus.
   - `run_service`: the first echoed line is `hymnal: TWC, GS (the service description)`, and with
     `--hymnal TWC,GS` through the parser it is `hymnal: TWC, GS (--hymnal)`.
-- [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Write the numbers.** Replace `_read_hymns`, `_number_from_index` and
+- [x] **Step 2: Run them and see them fail.**
+- [x] **Step 3: Write the numbers.** Replace `_read_hymns`, `_number_from_index` and
   `_number_for`:
 
 ```python
@@ -887,7 +895,7 @@ def _number_for(
 `_song_part` turns a `HymnalError` into `CommandError(f"{label}: {error}")`: add it to the
 `except` tuple there. The class docstrings and `_parts` pass `indexes` in place of `hymns`.
 
-- [ ] **Step 4: Write the words, and use both in `_song_part`.**
+- [x] **Step 4: Write the words, and use both in `_song_part`.**
 
 ```python
 def _chosen_words(
@@ -968,15 +976,17 @@ def _same_number_notes(parts: Sequence[SectionPart | SongPart]) -> list[str]:
 
 `plan_service` starts its notes with `[*service.warnings, *choice.notes]`.
 
-- [ ] **Step 5: Help texts.** `--hymnal`: metavar `<code>[,<code>]`, help `print hymnal numbers
+- [x] **Step 5: Help texts.** `--hymnal`: metavar `<code>[,<code>]`, help `print hymnal numbers
   for this hymnal, such as TWC, or for several, such as TWC,GS (overrides the service
   description and the church's service-defaults.txt)`. In `COMMAND.description` say after the
   list of places that each may list several hymnals, separated by commas, and that titles then
   carry the hymnal's acronym. `tests/unit/test_hymnal_precedence_documented.py` must still pass.
-- [ ] **Step 6: Run** `tests/unit/test_command_service_*.py tests/unit/test_hymnal_*.py
+- [x] **Step 6: Run** `tests/unit/test_command_service_*.py tests/unit/test_hymnal_*.py
   tests/unit/test_cli.py tests/integration/test_command_service_rendered.py`, then the static
   checks. All pass.
-- [ ] **Step 7: Commit** `feat(service): number songs from two hymnals and print chosen words`.
+- [x] **Step 7: Commit** `feat(service): number songs from two hymnals and print chosen words`.
+
+> **As built (`ed31446`):** matches plan.
 
 ### Task 6: The documents
 
@@ -988,20 +998,30 @@ def _same_number_notes(parts: Sequence[SectionPart | SongPart]) -> list[str]:
 - Test: `tests/unit/test_hymnal_precedence_documented.py`,
   `tests/unit/test_profile_rules_document.py`, `tests/unit/test_check_rules_document.py`
 
-- [ ] **Step 1: Rules document.** Item 4: the book name is spelled out unless the heading is wider
+- [x] **Step 1: Rules document.** Item 4: the book name is spelled out unless the heading is wider
   than its column. 6a: with two hymnals in a service the number carries the hymnal's acronym,
   `Lorem Ipsum  (TWC 496)`, `Dolor Sit  (GS 517)`, in the chords file and the large print copy; it
   never goes on the road map line; one hymnal keeps `(140)` (added 2026-12-31). 6b: `(TWC 130)`
   moves whole. 9c: the tools now abbreviate such a heading in every file it overflows, whether
   or not that saves a page, one book name at a time, and say so (added 2026-12-31). 11: a new
   item 11d for a song with a number and printed words.
-- [ ] **Step 2: README.** The `sheets service` and `sheets large-print` rows; "Hymnal numbers"
+- [x] **Step 2: README.** The `sheets service` and `sheets large-print` rows; "Hymnal numbers"
   (lists, the `hymnal-acronym` line, how a number is found, `hymnal GS 517`, titles, and that the
   lyrics file keeps `#311`); the option table (`words`, `hymnal`); the layout file section (a
   title's acronym is left out too).
-- [ ] **Step 3: Parent spec.** Section 4.4's option rows (`hymnal`, new `words`, `chart:`), "Which
+- [x] **Step 3: Parent spec.** Section 4.4's option rows (`hymnal`, new `words`, `chart:`), "Which
   hymnal", "What prints" and the defaults file; the `sheets service` row of 4.3; the row in
   section 11; each dated 2026-12-31 and pointing at this piece's spec. Column-fitting spec:
   section 4 step 2 and F8 (where the table is; the build now abbreviates first).
-- [ ] **Step 4: Run** the three test files and `npx markdownlint-cli2` on the four documents.
-- [ ] **Step 5: Commit** `docs: record two hymnals, the words option and shortened headings`.
+- [x] **Step 4: Run** the three test files and `npx markdownlint-cli2` on the four documents.
+- [x] **Step 5: Commit** `docs: record two hymnals, the words option and shortened headings`.
+
+> **As built (`749324b`):** matches plan.
+
+## Divergence index
+
+<!-- generated by plan_map.py --write-index; do not edit -->
+
+| Task | SHA | Divergence |
+|---|---|---|
+| 3 | `42a315e` | the abbreviated-heading tests use `1 Thessalonians 5:16-18, 23`, not `23-24`; reason: the plan's example is 0.2 pt too wide even when abbreviated (controller's ruling). |

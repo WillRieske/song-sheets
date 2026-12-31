@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31
 
-**Status:** plan written (`2026-12-31-two-hymnals.md`)
+**Status:** implemented 2026-12-31 via `2026-12-31-two-hymnals.md`
 
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (section 4.4: the grammar, the song
 options, "Which hymnal, and when numbers print", the combined lyrics file; section 12.4). It also

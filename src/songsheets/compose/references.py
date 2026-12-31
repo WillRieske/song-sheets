@@ -1,11 +1,11 @@
 """A reading heading kept to one line by abbreviating its book names (rules 3A items 4 and 9c)."""
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
 from songsheets.compose.model import CHECK_THE_LAYOUT
-from songsheets.compose.text import merge_runs, run_width
+from songsheets.compose.text import merge_runs, runs_width
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import UnknownCharacterError
 from songsheets.profile import PACKET
@@ -82,11 +82,6 @@ def abbreviated_once(reference: str) -> str | None:
     return reference[: found.start(1)] + BOOKS[found[1]] + reference[found.end(1) :]
 
 
-def _width(runs: Iterable[Run]) -> int:
-    """Return the width of ``runs`` together, in millipoints."""
-    return sum(run_width(run) for run in runs)
-
-
 def _shorter(runs: tuple[Run, ...], reference: int) -> Iterator[tuple[Run, ...]]:
     """Yield ``runs`` with one more book name of the reference abbreviated each time."""
     while (text := abbreviated_once(runs[reference].text)) is not None:
@@ -106,12 +101,12 @@ def fitted_heading(line: Line, reference: int, column_width: int) -> tuple[Line,
     room = column_width - _SPARE
     head = reference + 2
     try:
-        if _width(line.runs) <= room:
+        if runs_width(line.runs) <= room:
             return line, ()
         tried = list(_shorter(line.runs, reference))
-        kept = next((runs for runs in tried if _width(runs) <= room), None)
-        if kept is None and _width(line.runs[:head]) > room:
-            kept = next((runs for runs in tried if _width(runs[:head]) <= room), None)
+        kept = next((runs for runs in tried if runs_width(runs) <= room), None)
+        if kept is None and runs_width(line.runs[:head]) > room:
+            kept = next((runs for runs in tried if runs_width(runs[:head]) <= room), None)
             if kept is None:
                 kept = tried[-1] if tried else line.runs
         if kept is None:
@@ -120,7 +115,7 @@ def fitted_heading(line: Line, reference: int, column_width: int) -> tuple[Line,
         notes = []
         if kept != line.runs:
             notes.append(f"reading heading abbreviated to fit its column: {name}")
-        if _width(kept[:head]) > room:
+        if runs_width(kept[:head]) > room:
             notes.append(f"reading heading wider than its column: {name}; {CHECK_THE_LAYOUT}")
     except UnknownCharacterError:
         return line, ()

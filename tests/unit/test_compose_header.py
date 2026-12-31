@@ -562,25 +562,30 @@ class TestWithHymnal:
         ]
         assert result[1:] == header[1:]
 
+    @staticmethod
+    def title_filling_the_column(fits_with: str | None, overflows_with: str) -> str:
+        """Return the shortest Lorem title that ``overflows_with`` makes too wide for the column.
+
+        When ``fits_with`` is given, the title must also fit the column with that ending.
+        """
+        room = PACKET.column_width
+        words = ["Lorem"]
+        while True:
+            title = " ".join(words)
+            width = text_width(title, PACKET.title_pt, Face.BOLD)
+            fits = fits_with is None or width + text_width(fits_with, PACKET.body_pt) <= room
+            if fits and (width + text_width(overflows_with, PACKET.body_pt) > room):
+                return title
+            assert width <= room
+            words.append("Lorem")
+
     def test_an_acronym_that_does_not_fit_starts_the_authors_line(self) -> None:
         """When only the acronym makes the line too wide, with_hymnal should move both.
 
         Function under test: :func:`songsheets.compose.header.with_hymnal`
         """
         # Arrange
-        room = PACKET.column_width
-        words = ["Lorem"]
-        while True:
-            title = " ".join(words)
-            width = text_width(title, PACKET.title_pt, Face.BOLD)
-            if (
-                width + text_width("  (130)", PACKET.body_pt)
-                <= room
-                < (width + text_width("  (TWC 130)", PACKET.body_pt))
-            ):
-                break
-            assert width <= room
-            words.append("Lorem")
+        title = self.title_filling_the_column("  (130)", "  (TWC 130)")
         header = title_lines(
             song_of(f"{{title: {title}}}", "{composer: Dolor Sit}"),
             PACKET,
@@ -600,14 +605,7 @@ class TestWithHymnal:
         Function under test: :func:`songsheets.compose.header.with_hymnal`
         """
         # Arrange
-        room = PACKET.column_width
-        words = ["Lorem"]
-        while True:
-            title = " ".join(words)
-            width = text_width(title, PACKET.title_pt, Face.BOLD)
-            if width + text_width("  (TWC 130)", PACKET.body_pt) > room:
-                break
-            words.append("Lorem")
+        title = self.title_filling_the_column(None, "  (TWC 130)")
         header = title_lines(song_of(f"{{title: {title}}}"), PACKET, authors_break_italic=False)
 
         # Act

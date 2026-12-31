@@ -16,7 +16,7 @@ from songsheets.compose.combined import (
     license_footer,
     long_date,
 )
-from songsheets.compose.model import ComposeError
+from songsheets.compose.model import CHECK_THE_LAYOUT, ComposeError
 from songsheets.compose.packet import packet_chart
 from songsheets.docx_io import Document, Line, Paragraph, Run, from_bytes, to_bytes
 from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, PACKET_LARGE_PRINT, SheetProfile
@@ -456,4 +456,21 @@ class TestChordsOutline:
         # Assert
         assert built.notes == (
             "reading heading abbreviated to fit its column: 1 Thess. 5:16-18, 23",
+        )
+
+    def test_combined_chords_returns_both_notes_for_a_heading_still_too_wide(self) -> None:
+        """When a heading is too wide even abbreviated, combined_chords should return both notes.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange
+        part = reading_of("1 Thessalonians 5:16-18, 23-24", "NIV")
+
+        # Act
+        built = combined_chords(DAY, (part,))
+
+        # Assert
+        assert built.notes == (
+            "reading heading abbreviated to fit its column: 1 Thess. 5:16-18, 23-24",
+            f"reading heading wider than its column: 1 Thess. 5:16-18, 23-24; {CHECK_THE_LAYOUT}",
         )

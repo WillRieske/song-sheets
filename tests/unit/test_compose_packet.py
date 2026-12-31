@@ -204,7 +204,7 @@ class TestPacketChart:
         ]
 
     def test_a_hymnal_acronym_stays_out_of_the_road_map_line(self) -> None:
-        """When the hymnal has an acronym and the song a capo cue, the road map line has no acronym.
+        """When a hymnal has an acronym, packet_chart should keep it off the road map line.
 
         Function under test: :func:`songsheets.compose.packet.packet_chart`
         """

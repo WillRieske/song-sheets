@@ -567,7 +567,9 @@ class TestChooseSeveral:
         with pytest.raises(HymnalError, match="named twice"):
             choose(flag="GS, GSC", no_flag=False, described=None, folder=folder)
 
-    @pytest.mark.parametrize("content", ["color: red\n", b"\xff\xfe\x00bad"], ids=["bad", "utf16"])
+    @pytest.mark.parametrize(
+        "content", ["color: red\n", b"\xff\xfe\x00bad"], ids=["bad", "not-utf8"]
+    )
     def test_an_unreadable_defaults_file_is_a_note_when_an_earlier_place_decides(
         self, tmp_path: Path, content: str | bytes
     ) -> None:
@@ -590,6 +592,7 @@ class TestChooseSeveral:
         assert choice.hymnals == TWO
         assert len(choice.notes) == 1
         assert DEFAULTS_NAME in choice.notes[0]
+        assert "were not read" in choice.notes[0]
 
     def test_no_note_when_the_numbers_are_turned_off(self, tmp_path: Path) -> None:
         """When hymnals are turned off, choose should not read the defaults file or add a note.
@@ -628,19 +631,19 @@ class TestReadDefaultsAcronyms:
         assert defaults.acronyms == (GSC, Hymnal("TWC", "TW"))
 
     @pytest.mark.parametrize(
-        "text",
+        ("text", "line"),
         [
-            "hymnal-acronym: GSC\n",
-            "hymnal-acronym: GSC GS X\n",
-            "hymnal-acronym: GSC G-S\n",
-            "hymnal-acronym: GSC GS\nhymnal-acronym: GSC GX\n",
-            "hymnal-acronym: GSC GS\nhymnal-acronym: TWC GSC\n",
-            "hymnal-acronym: GSC GS\nhymnal-acronym: GS TWC\n",
+            ("hymnal-acronym: GSC\n", 1),
+            ("hymnal-acronym: GSC GS X\n", 1),
+            ("hymnal-acronym: GSC G-S\n", 1),
+            ("hymnal-acronym: GSC GS\nhymnal-acronym: GSC GX\n", 2),
+            ("hymnal-acronym: GSC GS\nhymnal-acronym: TWC GSC\n", 2),
+            ("hymnal-acronym: GSC GS\nhymnal-acronym: GS TWC\n", 2),
         ],
         ids=["one word", "three words", "bad acronym", "same code", "acronym is a code", "reused"],
     )
     def test_a_faulty_acronym_line_is_refused_with_its_number(
-        self, tmp_path: Path, text: str
+        self, tmp_path: Path, text: str, line: int
     ) -> None:
         """When an acronym line is faulty, read_defaults should raise naming the line.
 
@@ -651,7 +654,7 @@ class TestReadDefaultsAcronyms:
         path.write_text(text, encoding="utf-8")
 
         # Act & Assert
-        with pytest.raises(HymnalError, match=r"line [12]"):
+        with pytest.raises(HymnalError, match=rf"line {line}\b"):
             read_defaults(path)
 
 
@@ -700,8 +703,8 @@ class TestSongNumberSeveral:
         assert found == (("gsc", "5"), ("TWC", "7"))
 
 
-class TestChoiceHelpers:
-    """Tests of :class:`songsheets.service.hymnal.Choice`."""
+class TestChoiceNames:
+    """Tests of :attr:`songsheets.service.hymnal.Choice.names`."""
 
     def test_names_lists_the_acronyms_or_none(self) -> None:
         """When a choice has hymnals or none, names should list acronyms or say none.
@@ -715,6 +718,10 @@ class TestChoiceHelpers:
         # Act & Assert
         assert some.names == "TWC, GS"
         assert nothing.names == "none"
+
+
+class TestChoiceNamed:
+    """Tests of :meth:`songsheets.service.hymnal.Choice.named`."""
 
     def test_named_finds_by_code_or_acronym(self) -> None:
         """When a word is a hymnal's code or acronym, named should return that hymnal.
@@ -743,3 +750,26 @@ class TestCheckCodes:
 
         # Assert
         assert codes == ("TWC", "GS")
+
+
+class TestCheckCodesRefusals:
+    """Tests of the refusals of :func:`songsheets.service.hymnal.check_codes`."""
+
+    @pytest.mark.parametrize(
+        ("value", "fragment"),
+        [
+            ("TWC,", "empty place"),
+            ("TWC,,GS", "empty place"),
+            ("TWC, twc", "named twice"),
+            ("TWC, none", "is not a hymnal code"),
+        ],
+        ids=["trailing comma", "middle gap", "written twice", "none in a list"],
+    )
+    def test_a_faulty_list_is_refused(self, value: str, fragment: str) -> None:
+        """When a list has an empty place, a repeat or none, check_codes should raise.
+
+        Function under test: :func:`songsheets.service.hymnal.check_codes`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(HymnalError, match=fragment):
+            check_codes(value, "the list")

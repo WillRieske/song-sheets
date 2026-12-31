@@ -1579,8 +1579,12 @@ class TestSeveralHymnals:
         # Assert
         assert service.hymnal == "TWC, GS"
 
-    @pytest.mark.parametrize("value", ["TWC,,GS", "TWC, 1GS"])
-    def test_a_faulty_list_in_the_header_names_the_line(self, value: str) -> None:
+    @pytest.mark.parametrize(
+        ("value", "fragment"),
+        [("TWC,,GS", "empty place"), ("TWC, 1GS", "hymnal code")],
+        ids=["empty place", "bad code"],
+    )
+    def test_a_faulty_list_in_the_header_names_the_line(self, value: str, fragment: str) -> None:
         """When the hymnal header list is faulty, parse_description should name its line.
 
         Function under test: :func:`songsheets.service.description.parse_description`
@@ -1594,6 +1598,7 @@ class TestSeveralHymnals:
         # Assert
         assert len(problems) == 1
         assert problems[0].startswith("line 3: hymnal: ")
+        assert fragment in problems[0]
 
     @pytest.mark.parametrize(
         ("option", "book", "number"),
@@ -1619,8 +1624,16 @@ class TestSeveralHymnals:
         # Assert
         assert (song.hymnal_book, song.hymnal) == (book, number)
 
-    @pytest.mark.parametrize("option", ["hymnal GS", "hymnal GS 517 x", "hymnal 1GS 517"])
-    def test_a_faulty_option_is_an_error(self, option: str) -> None:
+    @pytest.mark.parametrize(
+        ("option", "fragment"),
+        [
+            ("hymnal GS", "takes a number"),
+            ("hymnal GS 517 x", "takes a number"),
+            ("hymnal 1GS 517", "hymnal code"),
+        ],
+        ids=["no number", "extra word", "bad code"],
+    )
+    def test_a_faulty_option_is_an_error(self, option: str, fragment: str) -> None:
         """When a song line's hymnal option is faulty, parse_description should raise.
 
         Function under test: :func:`songsheets.service.description.parse_description`
@@ -1634,6 +1647,7 @@ class TestSeveralHymnals:
         # Assert
         assert len(problems) == 1
         assert problems[0].startswith("line 2: hymnal")
+        assert fragment in problems[0]
 
 
 class TestWordsOption:

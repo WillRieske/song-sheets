@@ -120,6 +120,11 @@ def run_width(run: Run) -> int:
     return text_width(run.text, run.size, face, superscript=run.superscript)
 
 
+def runs_width(runs: Iterable[Run]) -> int:
+    """Return the width of ``runs`` together, in millipoints."""
+    return sum(run_width(run) for run in runs)
+
+
 def first_words(text: str, count: int = 2) -> str:
     """Return the first ``count`` words of ``text``, with `` ...`` when it has more."""
     words = text.split()

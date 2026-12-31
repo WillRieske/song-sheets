@@ -437,14 +437,20 @@ class TestLargePrintCopy:
         assert text_of(paragraphs[0].lines[-1]) == "Lorem"
 
     @pytest.mark.parametrize(
-        "layout",
+        ("layout", "starts"),
         [
-            Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum")),)),
-            Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum (GS 311)")),)),
-            Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum", "Verse 2")),)),
+            (Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum")),)), "Lorem Ipsum  (GS 311)"),
+            (
+                Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum (GS 311)")),)),
+                "Lorem Ipsum  (GS 311)",
+            ),
+            (Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum", "Verse 2")),)), "Verse 2"),
         ],
+        ids=["title", "title with acronym", "line"],
     )
-    def test_column_breaks_find_a_title_with_a_hymnal_acronym(self, layout: Layout) -> None:
+    def test_column_breaks_find_a_title_with_a_hymnal_acronym(
+        self, layout: Layout, starts: str
+    ) -> None:
         """When a title ends with an acronym and number, large_print_copy should still find it.
 
         Function under test: :func:`songsheets.compose.large_print.large_print_copy`
@@ -457,7 +463,7 @@ class TestLargePrintCopy:
         paragraphs = large_print_copy(packet, layout).document.paragraphs
 
         # Assert
-        assert any(p.column_break_before for p in paragraphs)
+        assert [text_of(p.lines[0]) for p in paragraphs if p.column_break_before] == [starts]
         assert text_of(paragraphs[0].lines[0]) == "Lorem Ipsum  (GS 311)"
 
     def test_an_acronym_that_is_too_wide_moves_to_the_authors_line(self) -> None:

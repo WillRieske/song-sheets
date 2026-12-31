@@ -70,11 +70,7 @@ BOOKS: Mapping[str, str] = {
 }
 """Each book name a reading heading abbreviates, and its traditional abbreviation (3A 9c)."""
 
-_BOOK = re.compile(
-    "(?:^ *|; )("
-    + "|".join(re.escape(name) for name in sorted(BOOKS, key=len, reverse=True))
-    + ")(?!\\w)"
-)
+_BOOK = re.compile("(?:^ *|; )(" + "|".join(map(re.escape, BOOKS)) + ")(?!\\w)")
 
 
 def abbreviated_once(reference: str) -> str | None:

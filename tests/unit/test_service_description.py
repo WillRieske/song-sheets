@@ -1645,9 +1645,10 @@ class TestSeveralHymnals:
         [
             ("hymnal GS", "takes a number"),
             ("hymnal GS 517 x", "takes a number"),
+            ("hymnal Lorem Ipsum 517", "takes a number"),
             ("hymnal 1GS 517", "hymnal code"),
         ],
-        ids=["no number", "extra word", "bad code"],
+        ids=["no number", "extra word", "a name of two words", "bad code"],
     )
     def test_a_faulty_option_is_an_error(self, option: str, fragment: str) -> None:
         """When a song line's hymnal option is faulty, parse_description should raise.

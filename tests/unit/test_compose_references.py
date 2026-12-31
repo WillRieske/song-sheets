@@ -62,8 +62,14 @@ class TestAbbreviatedOnce:
             (" 2 Corinthians 13:11-14 ", " 2 Cor. 13:11-14 "),
             ("Luke 2:20; 2 Corinthians 5:19", "Luke 2:20; 2 Cor. 5:19"),
             ("Romans 8:1; Psalm 1:1", "Rom. 8:1; Psalm 1:1"),
+            ("Psalms 1:1", "Ps. 1:1"),
         ],
-        ids=["spaces at both ends", "the second book of two", "only the first book"],
+        ids=[
+            "spaces at both ends",
+            "the second book of two",
+            "only the first book",
+            "a name that starts with another",
+        ],
     )
     def test_the_first_book_name_is_abbreviated(self, reference: str, expected: str) -> None:
         """When a reference has a book name to abbreviate, abbreviated_once should do one.
@@ -185,6 +191,22 @@ class TestFittedHeading:
         assert fitted == line
         assert notes == ()
 
+    def test_a_heading_before_a_long_note_is_abbreviated_only_until_it_fits(self) -> None:
+        """When a long note wraps anyway, fitted_heading should stop once the heading fits.
+
+        Function under test: :func:`songsheets.compose.references.fitted_heading`
+        """
+        # Arrange
+        line = heading("Romans 8:1; Psalm 1:1", LONG_NOTE)
+        column = column_for(heading("Rom. 8:1; Psalm 1:1"))
+
+        # Act
+        fitted, notes = fitted_heading(line, 1, column)
+
+        # Assert
+        assert fitted == heading("Rom. 8:1; Psalm 1:1", LONG_NOTE)
+        assert notes == ("reading heading abbreviated to fit its column: Rom. 8:1; Psalm 1:1",)
+
     def test_a_heading_too_wide_even_abbreviated_says_so_twice(self) -> None:
         """When abbreviating cannot fit the heading, fitted_heading should add a layout note.
 
@@ -272,8 +294,23 @@ class TestIsReadingHeading:
                 [Run("Lorem:", 12, bold=True), Run(" Lorem 1:2 ", 12), Run("lorem", 10)],
                 12,
             ),
+            line_of(
+                [
+                    Run("Lorem:", 12, bold=True),
+                    Run(" Lorem 1:2 ", 12, italic=True),
+                    Run("ESV", 10),
+                ],
+                12,
+            ),
         ],
-        ids=["only a note", "a title", "a chord line", "fewer than three runs", "not capitals"],
+        ids=[
+            "only a note",
+            "a title",
+            "a chord line",
+            "fewer than three runs",
+            "not capitals",
+            "an italic middle",
+        ],
     )
     def test_any_other_line_is_not_a_reading_heading(self, line: Line) -> None:
         """When a line is not a reading heading, is_reading_heading should return False.

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 import random
 from collections.abc import Callable
 from dataclasses import replace
+from unittest import mock
 
 import pytest
 
@@ -13,10 +15,15 @@ from songsheets.compose.model import BlockKind, Outline, OutlineBlock
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.fit import FitError
 from songsheets.fit import passes as passes_module
+from songsheets.fit.columns import MAX_INSIDE, own_breaks, read_back
 from songsheets.fit.landing import Landing, Measured, Row
 from songsheets.fit.passes import (
+    Fitted,
+    Measure,
+    _all_trimmed,
     _edit_blocks,
     _first_pass,
+    _lone_column,
     _Meter,
     _second_pass,
     _second_pass_is_due,
@@ -38,7 +45,7 @@ from tests.fit_helpers import (
     song_block,
 )
 
-_UNDONE = "the second pass was tried and undone: the page count stayed at {pages}"
+_NO_LAYOUT = "no column layout saves a page: the page count stayed at {pages}"
 _SAVED = "the second pass saved a page: {before} pages to {after}"
 _STOPPED_BY_TIME = "column fitting stopped after 400 seconds; check the layout"
 _MOVED = "the last page's one column was moved to the right"
@@ -53,6 +60,18 @@ def _tight(
     trimmed = without_edge_blanks(block)
     assert trimmed is not None
     return trimmed
+
+
+def _fit(outline: Outline, measure: Measure, *, clock: Callable[[], float] | None = None) -> Fitted:
+    """Run fit_chords with the whole move of a split reading (spec 6) switched off.
+
+    The scenarios below are built on rows and run on as they are; a reading moved to the top
+    of a column would change the layout the trims of spec 4 start from.
+    """
+    with mock.patch.object(passes_module, "_moved_whole", lambda *args, **kwargs: None):
+        if clock is None:
+            return fit_chords(outline, measure)
+        return fit_chords(outline, measure, clock=clock)
 
 
 def _measured(rows: list[tuple[int, int, int]], pages: int) -> Measured:
@@ -303,7 +322,7 @@ class TestSecondPassIsDue:
 
 
 class TestSecondPass:
-    """Tests of the second pass, through fit_chords."""
+    """Tests of the trims of the second pass, through fit_chords and _second_pass."""
 
     def test_a_reading_is_run_together_first_and_the_pass_stops_when_a_page_is_saved(
         self,
@@ -317,7 +336,7 @@ class TestSecondPass:
         measure = SimMeasure(rows=rows)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = _fit(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -326,7 +345,8 @@ class TestSecondPass:
             _SAVED.format(before=3, after=2),
         )
         assert measure(fitted.document).page_count == 2
-        assert fitted.renders == 2
+        # One render for the first pass, one with every trim made, one for the reading.
+        assert fitted.renders == 3
 
     def test_the_first_reading_is_not_enough_and_the_second_is(self) -> None:
         """When two readings must be joined, fit_chords should join both and stop.
@@ -338,7 +358,7 @@ class TestSecondPass:
         measure = SimMeasure(rows=rows)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = _fit(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -347,8 +367,8 @@ class TestSecondPass:
             "ran the reading together: Scripture",
             _SAVED.format(before=3, after=2),
         )
-        # One render for the first pass, one for each reading; no later step is drawn.
-        assert measure.calls == 3
+        # One render for the first pass, one with every trim made, one for each reading.
+        assert measure.calls == 4
         assert measure(fitted.document).page_count == 2
 
     def test_a_heading_close_up_saves_the_page_when_readings_are_not_enough(self) -> None:
@@ -361,7 +381,7 @@ class TestSecondPass:
         measure = SimMeasure(rows=rows)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = _fit(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -371,8 +391,8 @@ class TestSecondPass:
             "started the text on the heading's line: Sec3",
             _SAVED.format(before=3, after=2),
         )
-        # One render for the first pass and one for each of the three headings.
-        assert measure.calls == 4
+        # One render for the first pass, one with every trim made, one for each of three headings.
+        assert measure.calls == 5
         assert measure(fitted.document).page_count == 2
 
     def test_a_wide_heading_is_abbreviated_when_that_saves_a_page(self) -> None:
@@ -385,7 +405,7 @@ class TestSecondPass:
         measure = SimMeasure(rows=rows)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        fitted = _fit(outline, measure)
 
         # Assert
         assert fitted.notes == (
@@ -394,91 +414,39 @@ class TestSecondPass:
             _SAVED.format(before=3, after=2),
         )
         assert "Reading: 1 Thess. 1:1; 2 Thess. 2:2; Deut. 3:3 ESV" in _texts(fitted.document)
-        assert measure.calls == 2
-
-    def test_a_song_starts_under_the_item_before_it_when_that_saves_a_page(self) -> None:
-        """When removing a song's break saves a page, fit_chords should remove it and say so.
-
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
-        """
-        # Arrange
-        outline, rows = _break_outline()
-        measure = SimMeasure(rows=rows)
-
-        # Act
-        fitted = fit_chords(outline, measure)
-
-        # Assert
-        assert fitted.notes == (
-            "Lorem C starts under the item before it",
-            _SAVED.format(before=2, after=1),
-        )
-        assert [p.column_break_before for p in fitted.document.paragraphs] == [
-            False,
-            False,
-            True,
-            False,
-        ]
-        assert measure.calls == 2
-        assert measure(fitted.document).page_count == 1
-
-    def test_a_song_that_crosses_a_columns_end_is_divided_before_a_label(self) -> None:
-        """When a song without its break crosses a column end, fit_chords should divide it.
-
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
-        """
-        # Arrange
-        # ``Lorem E`` first loses its break and stays in slot 4 (``Lorem D`` is full). Then
-        # ``Lorem D`` loses its break: it starts at row 3 of slot 2, so its lines 0 to 6 take
-        # rows 3 to 9 and its chord line (7) is in slot 3, not at a division point. It is
-        # divided before ``Chorus`` (line 6): the second part is lines 6 to 9 in slot 3, rows 0
-        # to 3, and ``Lorem E`` follows at rows 4 to 6. 2 pages.
-        outline, rows = _divide_outline()
-        measure = SimMeasure(rows=rows)
-
-        # Act
-        fitted = fit_chords(outline, measure)
-
-        # Assert
-        assert fitted.notes == (
-            "Lorem E starts under the item before it",
-            "Lorem D starts under the item before it",
-            _SAVED.format(before=3, after=2),
-        )
-        # One render for the first pass, one for E, and two for D (the second after dividing).
-        assert measure.calls == 4
-        after = measure(fitted.document)
-        assert after.page_count == 2
-        parts = [p for p in fitted.document.paragraphs if p.lines and p.lines[0].runs]
-        chorus = next(p for p in parts if _texts_of(p)[0] == "Chorus")
-        assert chorus.column_break_before
-        assert not parted_pairs(fitted.document, after)
-
-    def test_a_step_that_would_part_a_pair_is_dropped_and_the_next_one_tried(self) -> None:
-        """When a step breaks a limit and cannot be divided, fit_chords should drop it.
-
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
-        """
-        # Arrange
-        outline, rows = _dropped_outline()
-        measure = SimMeasure(rows=rows)
-
-        # Act
-        fitted = fit_chords(outline, measure)
-
-        # Assert
-        assert fitted.notes == (
-            "Lorem D starts under the item before it",
-            _SAVED.format(before=3, after=2),
-        )
-        # One render for the first pass, one for E (dropped, not divided), one for D.
         assert measure.calls == 3
-        breaks = [p.column_break_before for p in fitted.document.paragraphs]
-        assert breaks == [False, False, True, True, False, True]
-        assert not parted_pairs(fitted.document, measure(fitted.document))
+
+    def test_a_file_whose_trims_all_together_save_no_page_tries_none_of_them(self) -> None:
+        """When the draw with every trim made keeps the page count, no trim should be tried.
+
+        Function under test: :func:`songsheets.fit.passes._second_pass`
+        """
+        # Arrange
+        # Rows 10, songs with the blank lines at their edges: trimming all three saves rows
+        # but no column, so the page count stays at 2.
+        blocks = [
+            date_block(),
+            song_block("Lorem A", [("Verse 1", 1)], column_break=False),
+            song_block("Lorem B", [("Verse 1", 1)]),
+            song_block("Lorem C", [("Verse 1", 1)]),
+        ]
+        measure = SimMeasure(rows=10)
+        first, first_measured = _pass_after_first(outline_of(blocks), measure)
+        meter = _Meter(measure, lambda: 0.0)
+        meter.allow(16)
+        state = _State()
+
+        # Act
+        result, result_measured = _second_pass(first, first_measured, meter, state)
+
+        # Assert
+        assert (result, result_measured) == (first, first_measured)
+        assert state.notes == []
+        # The draw with every trim made, and no more.
+        assert meter.renders == 1
 
     def test_nothing_that_saves_a_page_leaves_the_first_pass_layout(self) -> None:
-        """When no step saves a page, the second pass should undo all and say so once.
+        """When no step saves a page, the second pass should undo all and add no note.
 
         Function under test: :func:`songsheets.fit.passes._second_pass`
         """
@@ -495,45 +463,47 @@ class TestSecondPass:
 
         # Assert
         assert (result, result_measured) == (first, first_measured)
-        assert state.notes == [_UNDONE.format(pages=2)]
-        # One render each for the two songs' steps; both are dropped.
-        assert meter.renders == 2
+        assert state.notes == []
+        # The songs have no blank lines at their edges: there is no trim, so nothing is drawn.
+        assert meter.renders == 0
 
     def test_the_bound_stops_the_pass_and_undoes_it(self) -> None:
-        """When more than 16 steps do not save a page, fit_chords should stop after 16 renders.
+        """When more than 16 renders do not save a page, _second_pass should stop at 16.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._second_pass`
         """
         # Arrange
-        # Rows 20. The date is in slot 0 and each of 17 songs (title, authors, blank, CCLI)
-        # in a column of its own, slots 1 to 17: 9 pages, the last holding two short songs.
-        # Step 4 has 17 candidates; each one is kept and saves nothing.
+        # Rows 9: the date and 17 sections of a heading and one text line are 35 rows, 4
+        # columns and 2 pages. Closing a heading saves a row; 18 rows are 2 columns, 1 page,
+        # but only when all 17 headings are closed. The draw with every trim made takes one
+        # render and each heading one more, so 15 of them are tried before the bound.
         blocks = [date_block()]
-        blocks += [song_block(f"Lorem {n:02d}", []) for n in range(17)]
+        blocks += [section_block(f"Sec{n:02d}", text=["Lorem ipsum."]) for n in range(17)]
         outline = outline_of(blocks)
-        measure = SimMeasure(rows=20)
+        measure = SimMeasure(rows=9)
+        found = measure(outline.document())
+        meter = _Meter(measure, lambda: 0.0)
+        meter.allow(16)
+        state = _State()
 
         # Act
-        fitted = fit_chords(outline, measure)
+        result, result_measured = _second_pass(outline, found, meter, state)
 
         # Assert
-        assert fitted.notes == (_UNDONE.format(pages=9),)
-        assert fitted.document == outline.document()
-        assert measure.calls == 1 + 16
-        assert fitted.renders == 17
+        assert found.page_count == 2
+        assert (result, result_measured) == (outline, found)
+        assert state.notes == []
+        assert meter.renders == 16
 
     def test_a_section_closed_in_the_first_pass_is_not_a_candidate_again(self) -> None:
-        """When the first pass closed a heading, the second pass should not close it again.
+        """When the first pass closed a heading, the trims of the second pass should skip it.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._all_trimmed`
         """
         # Arrange
         # Rows 10. Date 1 + ``Sec`` (heading and two lines) 3 + ``Lorem A`` 8 = 12 rows: only
-        # A's CCLI line is drawn past the column. The first pass closes ``Sec`` (11 rows, the
-        # CCLI line still past) and trims ``Lorem A`` (9 rows). ``Lorem B`` and ``Lorem C``
-        # (title, authors, blank, CCLI) are in slots 1 and 2: 2 pages. The second pass skips
-        # ``Sec`` (closed) and ``Lorem A`` (trimmed); it trims B and C (3 lines each), then C
-        # goes under B at rows 3 to 5: 1 page.
+        # A's CCLI line is drawn past the column. The first pass closes ``Sec`` and trims
+        # ``Lorem A``; ``Lorem B`` and ``Lorem C`` are in slots 1 and 2: 2 pages.
         blocks = [
             date_block(),
             section_block("Sec", text=["Lorem ipsum one.", "Lorem ipsum two."]),
@@ -541,22 +511,23 @@ class TestSecondPass:
             song_block("Lorem B", []),
             song_block("Lorem C", []),
         ]
-        measure = SimMeasure(rows=10)
+        first, _, _, state = _first_pass_state(outline_of(blocks), 10)
 
         # Act
-        fitted = fit_chords(outline_of(blocks), measure)
+        whole = _all_trimmed(first, state)
 
         # Assert
-        assert fitted.notes == (
+        assert state.notes == [
             "started the text on the heading's line: Sec",
             "removed the blank lines at the edges of Lorem A",
-            "removed the blank lines at the edges of Lorem B",
-            "removed the blank lines at the edges of Lorem C",
-            "Lorem C starts under the item before it",
-            _SAVED.format(before=2, after=1),
-        )
-        # Three renders in the first pass; two trims and the break in the second.
-        assert measure.calls == 6
+        ]
+        assert [whole.blocks[n] == first.blocks[n] for n in range(5)] == [
+            True,
+            True,
+            True,
+            False,
+            False,
+        ]
 
     def test_a_pass_with_no_candidate_adds_no_note(self) -> None:
         """When no step has anything to change, the second pass should say nothing.
@@ -729,45 +700,6 @@ class TestSecondPassPerBlock:
             for index, (pairs, other) in after.items()
         )
 
-    def test_a_removed_break_that_is_divided_and_still_breaks_a_limit_is_undone(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """When a song's removed break and its division still break a limit, both are undone.
-
-        Function under test: :func:`songsheets.fit.passes._second_pass`
-        """
-        # Arrange
-        # Rows 12, songs without edge blank lines. The first pass gives 2 renders. In the
-        # second, the last song without its break is parted; dividing it does not help, and
-        # the song before it is tried next (one more render): 3 renders, nothing kept.
-        blocks = [date_block()]
-        for number, sections in enumerate(
-            [[("Verse 1", 2), ("Verse 2", 1)], [("Verse 1", 1), ("Verse 2", 1)]]
-        ):
-            blocks.append(_tight(f"Lorem {number}", sections, column_break=number > 0))
-        first, found, meter, state = _first_pass_state(outline_of(blocks), 12)
-        notes = list(state.notes)
-        used = meter.renders
-        divided: list[bool] = []
-        original = passes_module._divide_loose_song
-
-        def spy(outline: Outline, measured: Measured, index: int) -> Outline | None:
-            result = original(outline, measured, index)
-            divided.append(result is not None)
-            return result
-
-        monkeypatch.setattr(passes_module, "_divide_loose_song", spy)
-        meter.allow(16)
-
-        # Act
-        result, _ = _second_pass(first, found, meter, state)
-
-        # Assert
-        assert divided == [True]
-        assert result == first
-        assert meter.renders - used == 3
-        assert state.notes == [*notes, _UNDONE.format(pages=found.page_count)]
-
     def test_a_render_that_fails_in_the_second_pass_comes_out_of_fit_chords(self) -> None:
         """When the measure raises FitError during the second pass, fit_chords should not catch it.
 
@@ -791,7 +723,7 @@ class TestSecondPassPerBlock:
         """
         # Arrange
         outline, rows = _reading_outline()
-        first, found, meter, state = _first_pass_state(outline, rows)
+        first, _, meter, state = _first_pass_state(outline, rows)
         reads = itertools.count()
         # The clock reads 0 for the start and each first-pass render, then 400 s.
         times = lambda: 0.0 if next(reads) <= meter.renders else 400.0  # noqa: E731
@@ -801,7 +733,7 @@ class TestSecondPassPerBlock:
 
         # Assert
         assert fitted.document == first.document()
-        assert fitted.notes == (*state.notes, _UNDONE.format(pages=found.page_count))
+        assert fitted.notes == (*state.notes, _STOPPED_BY_TIME)
         assert fitted.renders == meter.renders
 
 
@@ -841,11 +773,33 @@ def _random_outline(rng: random.Random) -> tuple[Outline, int]:
     return outline_of(blocks), rng.randint(8, 20)
 
 
+def _check_random(outline: Outline, measure: Callable[[], SimMeasure], *, by_height: bool) -> int:
+    """Fit ``outline`` with a fresh ``measure()`` and assert the limits; return the notes' count.
+
+    No pair is parted, the crossings inside a section are at most the larger of two and the
+    first pass's layout, and at most 45 drawings were made. Whether the drawn layout keeps
+    every "never" is judged only when the lines are laid out by height, as the planner counts.
+    """
+    meter = _Meter(measure(), lambda: 0.0)
+    meter.allow(20)
+    first, found = _first_pass(_with_song_breaks(outline), meter, _State(), stanzas=False)
+    own = own_breaks(outline)
+    roomy = read_back(first, found, whole_songs=False, own=own)[0]
+    fitted = fit_chords(outline, measure())
+    drawn = measure()(fitted.document)
+    harm, sound = read_back(_rebuilt(outline, fitted.document), drawn, whole_songs=False, own=own)
+    assert fitted.renders <= 45
+    assert not parted_pairs(fitted.document, drawn)
+    assert sound or not by_height
+    assert harm.inside <= max(MAX_INSIDE, roomy.inside)
+    return sum(note.startswith("compacted the columns") for note in fitted.notes)
+
+
 class TestFitChordsRandomFiles:
     """A seeded run of fit_chords over random files."""
 
-    def test_no_song_is_left_with_more_crossings_than_the_first_pass_gives(self) -> None:
-        """When fit_chords fits random files, no song should gain a crossing of either kind.
+    def test_no_file_gets_a_parted_pair_or_more_inside_crossings_than_allowed(self) -> None:
+        """When fit_chords fits random files, it should part no pair and hold the limit.
 
         Function under test: :func:`songsheets.fit.passes.fit_chords`
         """
@@ -855,16 +809,29 @@ class TestFitChordsRandomFiles:
 
         # Act & Assert
         for outline, rows in files:
-            first, found, _, _ = _first_pass_state(outline, rows)
-            base = crossings_by_block(first, found, stanzas=False)
-            fitted = fit_chords(outline, SimMeasure(rows=rows))
-            drawn = SimMeasure(rows=rows)(fitted.document)
-            after = crossings_by_block(_rebuilt(outline, fitted.document), drawn, stanzas=False)
-            assert fitted.renders <= 37
-            assert all(
-                after[index][0] <= base[index][0] and after[index][1] <= base[index][1]
-                for index in base
+            _check_random(outline, functools.partial(SimMeasure, rows=rows), by_height=False)
+
+    def test_the_same_holds_when_the_columns_are_laid_out_by_height(self) -> None:
+        """When the renderer lays lines out by height, compacted files should hold the limits too.
+
+        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        """
+        # Arrange
+        # A column is 14.5 points a row of 12 pt text and 3 more, as the planner counts. 33 of
+        # these 45 files are compacted, so the planner's layouts are what is checked.
+        rng = random.Random(20261227)
+        files = [_random_outline(rng) for _ in range(45)]
+
+        # Act
+        compacted = [
+            _check_random(
+                outline, functools.partial(SimMeasure, points=rows * 14.5 + 3), by_height=True
             )
+            for outline, rows in files
+        ]
+
+        # Assert
+        assert sum(compacted) == 33
 
 
 def _texts(document: Document) -> list[str]:
@@ -904,6 +871,21 @@ class _Bumped(SimMeasure):
         return found
 
 
+def _lone(
+    outline: Outline, measure: SimMeasure, *, clock: Callable[[], float] = lambda: 0.0
+) -> tuple[Outline, list[str], int]:
+    """Draw ``outline`` once, run :func:`_lone_column` with one render allowed, and report.
+
+    Return the outline it gives, its notes, and the renders the move itself took.
+    """
+    first = measure(outline.document())
+    meter = _Meter(measure, clock)
+    meter.allow(1)
+    state = _State()
+    result, _ = _lone_column(outline, first, meter, state)
+    return result, state.notes, meter.renders
+
+
 class TestLoneColumn:
     """Tests of the lone last column, through fit_chords."""
 
@@ -920,8 +902,11 @@ class TestLoneColumn:
         fitted = fit_chords(outline, measure)
 
         # Assert
-        assert fitted.notes == (_MOVED,)
-        assert measure.calls == 2
+        assert fitted.notes == (_NO_LAYOUT.format(pages=2), _MOVED)
+        # One render for the first pass; three plans drawn and refused, as the rows of the
+        # simulated renderer are not the heights the planner counts; one with every trim made
+        # and three more plans; one for the move.
+        assert measure.calls == 9
         after = measure(fitted.document)
         assert after.page_count == 2
         # Paragraph 3 is the spacer with the break; the song's title is line 0 of paragraph 4.
@@ -969,14 +954,15 @@ class TestLoneColumn:
         fitted = fit_chords(outline, measure)
 
         # Assert
-        assert fitted.notes == ()
+        assert fitted.notes == (_NO_LAYOUT.format(pages=2),)
         assert fitted.document == outline.document()
-        assert measure.calls == 1
+        # One render for the first pass, three plans, one with every trim made, three plans.
+        assert measure.calls == 8
 
     def test_a_last_page_that_starts_in_the_middle_of_a_section_is_reported(self) -> None:
-        """When the last page starts mid-section, fit_chords should say to check the layout.
+        """When the last page starts mid-section, _lone_column should say to check the layout.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._lone_column`
         """
         # Arrange
         # Rows 8. The date and ``Prayer`` (heading and 19 lines) are 21 rows: 8 in slot 0, 8 in
@@ -984,54 +970,78 @@ class TestLoneColumn:
         outline = outline_of(
             [date_block(), section_block("Prayer", text=[f"Lorem ipsum {n}." for n in range(19)])]
         )
-        measure = SimMeasure(rows=8)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        result, notes, renders = _lone(outline, SimMeasure(rows=8))
 
         # Assert
-        assert fitted.notes == (
-            "Prayer runs on into the next column; check the layout",
-            _ONE_COLUMN,
+        assert notes == [_ONE_COLUMN]
+        assert result == outline
+        assert renders == 0
+
+    def test_a_last_page_that_starts_at_a_chord_line_moves_to_the_right(self) -> None:
+        """When the last page starts at a chord line inside a section, _lone_column should move it.
+
+        Function under test: :func:`songsheets.fit.passes._lone_column`
+        """
+        # Arrange
+        # Rows 4. Two dates and ``Lorem A`` (title, authors, blank, ``Verse 1``, two pairs,
+        # blank, CCLI: 10 lines) are 12 rows: slots 0 and 1 are page 1, and slot 2 holds the
+        # second pair's chord line and the three rows after it, alone in the left column.
+        outline = outline_of(
+            [
+                date_block(),
+                date_block(),
+                song_block("Lorem A", [("Verse 1", 2)], column_break=False),
+            ]
         )
-        assert fitted.document == outline.document()
-        assert measure.calls == 1
+        measure = SimMeasure(rows=4)
+
+        # Act
+        result, notes, renders = _lone(outline, measure)
+
+        # Assert
+        assert notes == [_MOVED]
+        assert renders == 1
+        after = measure(result.document())
+        assert after.page_count == 2
+        # The song's paragraph after the spacer that carries the break starts the right column.
+        assert after.landings[(len(result.document().paragraphs) - 1, 0)].first.column == 1
+        assert after.landings[(len(result.document().paragraphs) - 1, 0)].first.page == 2
 
     def test_a_move_that_adds_a_page_is_undone(self) -> None:
-        """When the move would add a page, fit_chords should keep the layout as it was.
+        """When the move would add a page, _lone_column should keep the layout as it was.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._lone_column`
         """
         # Arrange
         outline, rows = _lone_outline()
-        measure = _Bumped(rows=rows)
 
         # Act
-        fitted = fit_chords(outline, measure)
+        result, notes, renders = _lone(outline, _Bumped(rows=rows))
 
         # Assert
-        assert fitted.notes == ()
-        assert fitted.document == outline.document()
-        assert measure.calls == 2
+        assert notes == []
+        assert result == outline
+        assert renders == 1
 
     def test_a_move_that_runs_out_of_time_leaves_the_layout_with_no_note(self) -> None:
-        """When the time limit ends the move, fit_chords should leave the layout as it was.
+        """When the time limit ends the move, _lone_column should leave the layout as it was.
 
-        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        Function under test: :func:`songsheets.fit.passes._lone_column`
         """
         # Arrange
-        # The clock reads 0 for the start and the first render, then 400 s.
-        times = itertools.chain([0.0, 0.0], itertools.repeat(400.0))
+        # The clock reads 0 for the start, then 400 s.
+        times = itertools.chain([0.0], itertools.repeat(400.0))
         outline, rows = _lone_outline()
-        measure = SimMeasure(rows=rows)
 
         # Act
-        fitted = fit_chords(outline, measure, clock=lambda: next(times))
+        result, notes, renders = _lone(outline, SimMeasure(rows=rows), clock=lambda: next(times))
 
         # Assert
-        assert fitted.notes == ()
-        assert fitted.document == outline.document()
-        assert measure.calls == 1
+        assert notes == []
+        assert result == outline
+        assert renders == 0
 
     def test_a_first_pass_stopped_by_time_skips_the_second_pass_but_not_the_move(self) -> None:
         """When the time limit stopped the first pass, fit_chords should skip the second pass.

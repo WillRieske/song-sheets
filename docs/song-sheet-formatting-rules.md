@@ -477,16 +477,20 @@ One document for a whole service: the readings and the song charts in order.
      column and keep it in one column where it can. Push it there with a column break first;
      blank lines (small ones for fine adjustment) are also allowed. Close up gaps (a spacer,
      the space between paragraphs) when a song is a line or two too long for its column. A
-     song too long for one column is divided at a section label.
+     song too long for one column is divided at a section label. A reading that would split
+     across two columns starts at the top of a column too, unless that adds a page. (Added
+     2026-12-31.)
    - **9b. Second pass: decide whether to shorten.** If the last page is less than half full
      and there is white space earlier in the document, trim space a little at a time to try
      to bring the page count down by one. If that cannot be done without mangling the sheet,
-     stop and keep the first-pass layout.
+     stop and keep the first-pass layout. Whatever the last page holds, the columns may be
+     compacted as 9f says when that saves a page. (Added 2026-12-31.)
    - **9c. What to trim.** Line breaks inside readings are the prime candidates: run a
      reading's lines together as prose, and put a lead-in sentence on the same line as the
      quotation. A reading the congregation reads together may have its short lines joined
      too. After that, as needed: let a song start under the item before it instead of at the
-     top of a column; close the line between a service section's heading and its text (the
+     top of a column, and let a long song run on into the next column instead of breaking the
+     column at a label (9f); close the line between a service section's heading and its text (the
      reading or note then starts on the heading's own line); and close the small blank lines
      at the edges of a song's chart (the spacer after its header lines and the spacer before
      its CCLI line). **Two short lines joined with a semicolon:** where a song's CCLI song
@@ -505,12 +509,26 @@ One document for a whole service: the readings and the song charts in order.
    - **9d. Limits.** A chord line is never separated from the lyric line under it, by a
      column or a page. Try not to split a verse across a page boundary; it is allowed when
      that is what saves the page. No line inside a song's sections is removed.
+     **Also never** (added 2026-12-31): a section label, with its cue, at the foot of a column
+     without its first line of words; when a chord line would be parted from its words there,
+     the column breaks before the label. A song's title and header without its first section's
+     first line. Songs run on inside a section at most twice in one file.
    - **9e. One column on the last page goes on the right.** When the last page holds only
      one column of text, and that text cannot reasonably be compacted into the page before
      it, the preferred layout puts it in the right-hand column: add one more column break in
      front of it, so the left column is empty. It sits better on the music stand there.
      Look for this after the second pass: tidying earlier pages (9c) can be what brings the
      last page down to one column. (Added 2026-12-17.)
+   - **9f. Compacting the columns.** When it saves a page, a song does not have to start at the
+     top of a column and a long song does not have to be divided at a label. Of the layouts 9d
+     allows, take the best by this order, each rule before all those under it: the fewest pages;
+     the fewest songs that start under another song; the fewest places where a song runs on
+     inside a section; the fewest places where a song is divided at a label; the fewest songs
+     that start under a reading or a service section. So a column break stays wherever it costs
+     no page. Where such a column has room left, put a blank line at the text size above the
+     song's title, then above the items before it, from the song upward. A road map note or a
+     cue that wraps onto a second line is worth shortening by hand. (Added 2026-12-31, from
+     the user's hand layout of a large print packet.)
 10. **Large print packet** (`<m-d-yy> chords (large print).docx`): the same document at the
    large print sizes of 2.6, with the same page setup. Every chart in it is laid out again
    at 14 pt (2.6), not just enlarged. A chord/lyric pair wider than the 3.8 in column
@@ -529,7 +547,9 @@ One document for a whole service: the readings and the song charts in order.
     **Footer:** as the packet's (item 1).
 
     - **11a. A song printed in full starts at the top of a column** and is not split across
-      columns, as in the first pass of item 9. Use a column break.
+      columns, as in the first pass of item 9. Use a column break. When it saves a page, a song
+      may start under the item before it, as 9f says, so long as the whole song stays in that
+      column. (Added 2026-12-31.)
     - **11b. Use the page evenly.** When the file's page count is already as low as it can
       go and there is room to spare, spread the items out instead of leaving the white space
       in one block at the end: put one blank line (at the text size) before each reading

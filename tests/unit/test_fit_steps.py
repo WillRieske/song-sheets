@@ -16,12 +16,15 @@ from songsheets.fit.steps import (
     close_heading,
     divided,
     division_points,
+    is_cue_only,
+    is_pair,
     right_column,
     run_together,
     with_break,
     without_break,
     without_edge_blanks,
 )
+from tests.chart_helpers import ccli, chord_line, label, lyric, spacer
 from tests.fit_helpers import date_block, lyrics_song_block, section_block, song_block
 
 
@@ -739,3 +742,126 @@ class TestRightColumn:
         # Assert
         assert [p.column_break_before for p in result.paragraphs] == [True, True]
         assert len(result.paragraphs) == 2
+
+
+def _cue(text: str) -> Line:
+    """Return a line of one cue run: bold and italic."""
+    return Line((Run(text, 11.0, bold=True, italic=True),), 12.0)
+
+
+class TestIsCueOnly:
+    """Tests of :func:`songsheets.fit.steps.is_cue_only`."""
+
+    def test_a_line_of_bold_italic_words_is_a_cue(self) -> None:
+        """When every worded run is bold and italic, is_cue_only should say yes.
+
+        Function under test: :func:`songsheets.fit.steps.is_cue_only`
+        """
+        # Arrange
+        line = _cue("repeat to Lorem")
+
+        # Act
+        result = is_cue_only(line)
+
+        # Assert
+        assert result
+
+    def test_a_run_of_spaces_beside_the_cue_is_ignored(self) -> None:
+        """When a plain run holds only spaces, is_cue_only should still say yes.
+
+        Function under test: :func:`songsheets.fit.steps.is_cue_only`
+        """
+        # Arrange
+        line = Line((Run("  ", 12.0), Run("Lorem", 11.0, bold=True, italic=True)), 12.0)
+
+        # Act
+        result = is_cue_only(line)
+
+        # Assert
+        assert result
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            label("Verse 1", "Lorem"),
+            lyric("lorem ipsum", "Lorem"),
+            chord_line("G"),
+            lyric("lorem ipsum"),
+            spacer(),
+            Line((Run("   ", 11.0, bold=True, italic=True),), 12.0),
+        ],
+        ids=["label with cue", "lyric with cue", "chords", "words", "blank", "spaces only"],
+    )
+    def test_any_other_line_is_not_a_cue(self, line: Line) -> None:
+        """When a line has a plain or bold-only word, or no word, is_cue_only should say no.
+
+        Function under test: :func:`songsheets.fit.steps.is_cue_only`
+        """
+        # Arrange / Act
+        result = is_cue_only(line)
+
+        # Assert
+        assert not result
+
+
+class TestIsPair:
+    """Tests of :func:`songsheets.fit.steps.is_pair`."""
+
+    @pytest.mark.parametrize(
+        "line", [chord_line("G   C"), _cue("repeat to Lorem")], ids=["chords", "cue"]
+    )
+    def test_chords_or_a_cue_over_words_are_a_pair(self, line: Line) -> None:
+        """When words are directly under chords or a cue, is_pair should say yes.
+
+        Function under test: :func:`songsheets.fit.steps.is_pair`
+        """
+        # Arrange
+        under = lyric("lorem ipsum dolor")
+
+        # Act
+        result = is_pair(line, under)
+
+        # Assert
+        assert result
+
+    @pytest.mark.parametrize(
+        "under",
+        [
+            spacer(),
+            chord_line("C"),
+            _cue("repeat to Lorem"),
+            label("Chorus"),
+            ccli("CCLI Song # 0"),
+        ],
+        ids=["blank", "chords", "cue", "label", "ccli"],
+    )
+    def test_chords_over_a_line_with_no_words_are_not_a_pair(self, under: Line) -> None:
+        """When the line under chords holds no words of the song, is_pair should say no.
+
+        Function under test: :func:`songsheets.fit.steps.is_pair`
+        """
+        # Arrange
+        line = chord_line("G   C")
+
+        # Act
+        result = is_pair(line, under)
+
+        # Assert
+        assert not result
+
+    @pytest.mark.parametrize(
+        "line", [lyric("lorem ipsum"), label("Verse 1"), spacer()], ids=["words", "label", "blank"]
+    )
+    def test_a_line_that_is_not_chords_or_a_cue_has_no_pair(self, line: Line) -> None:
+        """When the upper line is neither chords nor a cue, is_pair should say no.
+
+        Function under test: :func:`songsheets.fit.steps.is_pair`
+        """
+        # Arrange
+        under = lyric("lorem ipsum dolor")
+
+        # Act
+        result = is_pair(line, under)
+
+        # Assert
+        assert not result

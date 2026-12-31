@@ -9,7 +9,7 @@ import pytest
 
 from tests.fitness.import_rules import SRC
 
-_PURE = ("landing.py", "steps.py", "passes.py")
+_PURE = ("landing.py", "steps.py", "passes.py", "columns.py")
 _FORBIDDEN = {"subprocess", "tempfile", "pathlib", "os", "shutil"}
 _ALLOWED_RENDER = "songsheets.render.positions"
 

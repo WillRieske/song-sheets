@@ -854,6 +854,34 @@ class TestLargePrintCopy:
         assert [text_of(line) for line in whole.lines[3:6]] == ["Lorem", "", "Verse 2"]
         assert whole.lines[4].break_size == PACKET_LARGE_PRINT.spacer_pt
 
+    @pytest.mark.parametrize(
+        ("rest", "joined"),
+        [
+            ((label("Verse 2"), chord_line("C"), lyric("Dolor")), ["Lorem", "", "Verse 2"]),
+            ((chord_line("C"), lyric("Dolor")), ["Lorem", "C", "Dolor"]),
+        ],
+        ids=["a section", "inside a section"],
+    )
+    def test_a_song_divided_by_an_empty_column_comes_back_as_one_song(
+        self, rest: tuple[Line, ...], joined: list[str]
+    ) -> None:
+        """When an empty column divides a song, large_print_copy should join the two parts.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        lines = (title("Lorem Ipsum"), label("Verse 1"), chord_line("G"), lyric("Lorem"))
+        empty_column = Paragraph((Line((), 16),), column_break_before=True)
+        packet = file_of(Paragraph(lines), empty_column, Paragraph(rest, column_break_before=True))
+
+        # Act
+        (whole,) = large_print_copy(packet, Layout()).document.paragraphs
+
+        # Assert
+        assert [text_of(line) for line in whole.lines[3 : 3 + len(joined)]] == joined
+        assert not whole.column_break_before
+        assert text_of(whole.lines[-1]) == "Dolor"
+
     def test_a_break_inside_a_section_is_closed_up(self) -> None:
         """When a section goes on after a break, large_print_copy should join it with no blank line.
 

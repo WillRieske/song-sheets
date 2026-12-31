@@ -4,6 +4,10 @@
 
 **Status:** implemented 2026-12-27 via `2026-12-26-fit-column-fitting.md`
 
+**Amended 2026-12-31** by `2026-12-31-fit-hand-compaction-design.md`: the column planner takes the place of the
+second pass's step 5, a reading that would split moves to the next column, the lyrics file is
+compacted too, and the bounds are 45 and 29 renders. The places are marked below.
+
 **Parent spec:** `2026-11-21-song-sheet-tooling-design.md` (section 4.4 "Fitting in two
 passes", "Findings from the 2026-12-20 service" and "Laying out the combined lyrics file";
 the `fit` row of section 4.2; the `sheets service` and `sheets large-print` rows of section
@@ -224,7 +228,9 @@ again):
      section, before a chord line`; otherwise the song is left to run on and the report says
      `<song> is too long for one column and has no section label to divide at; check the
      layout`. That group is not looked at again.
-   - **A section, a reading or the date**: text that wraps into the next column is allowed.
+   - **A section, a reading or the date**: (2026-12-31: a section or reading that fits in one
+     column and is not first in its group moves to the next column first, unless that adds a
+     page.) Text that wraps into the next column is allowed.
      The group is left as it is, with `<name> runs on into the next column; check the
      layout`, and not looked at again.
 3. A **parted pair** inside a group that is otherwise not too long cannot happen (a group
@@ -267,7 +273,7 @@ keeps every step made so far.
 | 2 | **A book name is abbreviated** in a reading heading that is wider than the column (measured with `metrics`): the first book name in its reference that the table below abbreviates, then the next, until it fits or none is left. | `abbreviated the reference of <heading>` |
 | 3 | **Close-up a** of the first pass, for each section not yet closed. | as in the first pass |
 | 4 | **Close-up b**, for each song whose edge blank lines are still there. | as in the first pass |
-| 5 | **A song starts under the item before it**: its column break is removed. Songs are taken from the last to the first, since the last page is the one to empty. The first song has no break to remove. | `<song> starts under the item before it` |
+| 5 | (2026-12-31: replaced by the column planner.) **A song starts under the item before it**: its column break is removed. Songs are taken from the last to the first, since the last page is the one to empty. The first song has no break to remove. | `<song> starts under the item before it` |
 
 The second step of the parent's list, "where a song's CCLI song line and license line are
 printed apart, join them with a semicolon", has nothing to act on in these files: a combined
@@ -322,6 +328,9 @@ A lyrics song is never divided (decision F16). A song that is not the first bloc
 group is still moved to the next column, which changes no paragraph. A song that starts its
 group and is longer than a column is left to run on, with `<song> is too long for one
 column; check the layout`, and its group is not looked at again.
+
+(2026-12-31: before the spreading, the column planner of `2026-12-31-fit-hand-compaction-design.md`
+may start a song under the item before it when that saves a page.)
 
 **Spreading the page.** There is no trimming pass and no lone-last-column step. After the
 first pass, the candidates are every `READING` and `HYMN` block that is not the first line of
@@ -429,7 +438,7 @@ piece). `cli.py` (no new command).
 | F11 | `sheets large-print` fits only when no layout file is found. | The parent keeps the layout file "until `fit` can choose"; a layout a person wrote must still win. |
 | F12 | Findings 3 to 6 of the 2026-12-20 service are not built here: (3) is what the passes do after every change; (4) and (6) are already in `compose.large_print`; (5), a blank line one point smaller, is left to the layout file. | Named so nobody takes them as forgotten. |
 | F13 | The column starts of the 2026-11-22 and 2026-12-06 services in the parent's section 12 are not measured again here. | They need the user's own service files; the rows get a dated remark instead. |
-| F14 | `fit` never splits a verse: a song crosses a column or a page only directly before a section label. | The parent and rules 9d allow a verse split across a page when that is what saves the page. That is a judgment about how a verse reads, so it is left to a person; `fit` is stricter than the rule, not against it. |
+| F14 | (Replaced 2026-12-31 by H5 of the compaction spec.) `fit` never splits a verse: a song crosses a column or a page only directly before a section label. | The parent and rules 9d allow a verse split across a page when that is what saves the page. That is a judgment about how a verse reads, so it is left to a person; `fit` is stricter than the rule, not against it. |
 | F15 | The large print copy of a fitted regular file keeps that file's close-ups: a heading closed onto its text, removed edge blank lines, a reading run together, an abbreviated book. | `sheets large-print` reads the finished file by design, so that an edit made there carries over; it cannot tell a close-up from an edit. |
 | F16 | In the combined lyrics file `fit` never divides a song. A song longer than a column runs on and is reported. | Dividing makes the song two paragraphs. The bulletin command tells a song by a paragraph whose first line is all bold, so it would not read the second part as the song's words (found in the review of the build, 2026-12-27). Rules 11a asks that a song not be split across columns; when a song is longer than a column that cannot be had without a change to the bulletin command, which is the user's call. |
 

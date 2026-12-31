@@ -80,7 +80,10 @@ class PacketOptions:
     """What a chart gains when it is printed inside a combined chords file (rules 3A)."""
 
     hymnal: str | None = None
-    """The hymnal number, printed after the title: ``Lorem  (140)`` (3A item 6a)."""
+    """The hymnal number, printed after the title: ``Lorem  (140)`` (3A item 6a).
+
+    The number may have the hymnal's acronym in front of it: ``GS 517`` prints ``(GS 517)``.
+    """
     cues: tuple[str, ...] = ()
     """Cues for the road map line, such as ``capo 3 (Bb)``, printed in bold italic."""
     minor: tuple[bool, ...] = ()

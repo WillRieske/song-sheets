@@ -33,7 +33,8 @@ def packet_chart(
 ) -> Built:
     """Build the keyed chart of ``song`` for a combined chords file.
 
-    It is the keyed chart at the packet's sizes, with the hymnal number after the title,
+    It is the keyed chart at the packet's sizes, with the hymnal number after the title (the
+    number may have the hymnal's acronym in front: ``hymnal="GS 517"``),
     ``cues`` (a capo cue, a note) on the road map line, and a CCLI line that stops before
     the license number, which a combined file prints in its footer. A song that changes key
     is built as one paragraph, with no column break between the keys: where a song starts

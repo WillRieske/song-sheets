@@ -542,7 +542,85 @@ class TestWithHymnal:
         assert [(run.text, run.size) for run in result[0].runs] == [("Lorem", 16), ("  (7)", 12)]
         assert result[1:] == header[1:]
 
-    @pytest.mark.parametrize("hymnal", ["14o", "\u0663", "", " 3", "-3", "1.5"])
+    def test_adds_the_acronym_and_number_to_the_title_when_they_fit(self) -> None:
+        """When title and acronym with number fit, with_hymnal should end the title with them.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        header = title_lines(
+            song_of("{title: Lorem}", "{composer: Dolor Sit}"), PACKET, authors_break_italic=False
+        )
+
+        # Act
+        result = with_hymnal(header, "GS 517", PACKET)
+
+        # Assert
+        assert [(run.text, run.size, run.bold) for run in result[0].runs] == [
+            ("Lorem", 16, True),
+            ("  (GS 517)", 12, False),
+        ]
+        assert result[1:] == header[1:]
+
+    def test_an_acronym_that_does_not_fit_starts_the_authors_line(self) -> None:
+        """When only the acronym makes the line too wide, with_hymnal should move both.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        room = PACKET.column_width
+        words = ["Lorem"]
+        while True:
+            title = " ".join(words)
+            width = text_width(title, PACKET.title_pt, Face.BOLD)
+            if (
+                width + text_width("  (130)", PACKET.body_pt)
+                <= room
+                < (width + text_width("  (TWC 130)", PACKET.body_pt))
+            ):
+                break
+            assert width <= room
+            words.append("Lorem")
+        header = title_lines(
+            song_of(f"{{title: {title}}}", "{composer: Dolor Sit}"),
+            PACKET,
+            authors_break_italic=True,
+        )
+
+        # Act
+        result = with_hymnal(header, "TWC 130", PACKET)
+
+        # Assert
+        assert result[0] == header[0]
+        assert [run.text for run in result[1].runs] == ["(TWC 130) ", "Dolor Sit"]
+
+    def test_an_acronym_that_does_not_fit_and_no_authors_gets_a_line_of_its_own(self) -> None:
+        """When the song has no composer, with_hymnal should give the acronym a line of its own.
+
+        Function under test: :func:`songsheets.compose.header.with_hymnal`
+        """
+        # Arrange
+        room = PACKET.column_width
+        words = ["Lorem"]
+        while True:
+            title = " ".join(words)
+            width = text_width(title, PACKET.title_pt, Face.BOLD)
+            if width + text_width("  (TWC 130)", PACKET.body_pt) > room:
+                break
+            words.append("Lorem")
+        header = title_lines(song_of(f"{{title: {title}}}"), PACKET, authors_break_italic=False)
+
+        # Act
+        result = with_hymnal(header, "TWC 130", PACKET)
+
+        # Assert
+        assert len(result) == 2
+        assert [run.text for run in result[1].runs] == ["(TWC 130)"]
+
+    @pytest.mark.parametrize(
+        "hymnal",
+        ["14o", "\u0663", "", " 3", "-3", "1.5", "gs 517", "GS517x", "GS  517", "1GS 517", "GS"],
+    )
     def test_a_number_that_is_not_digits_is_refused(self, hymnal: str) -> None:
         """When the hymnal number is not a whole number, with_hymnal should raise ComposeError.
 

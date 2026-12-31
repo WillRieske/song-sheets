@@ -66,7 +66,8 @@ _SIZES = {
     PACKET.spacer_pt: PACKET_LARGE_PRINT.spacer_pt,
     PACKET.ccli_pt: PACKET_LARGE_PRINT.ccli_pt,
 }
-_HYMNAL_NUMBER = re.compile(r"\s*\((\d+)\)\s*$")
+_HYMNAL_NUMBER = re.compile(r"\s*\(((?:[A-Z][A-Z0-9]{0,11} )?[0-9]+)\)\s*$")
+"""A title's hymnal number, with the hymnal's acronym when the service uses two hymnals."""
 
 
 class LayoutError(ComposeError):

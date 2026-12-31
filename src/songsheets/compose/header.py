@@ -197,6 +197,9 @@ def closing_lines(
     return ended
 
 
+_HYMNAL_LABEL = re.compile(r"(?:[A-Z][A-Z0-9]{0,11} )?[0-9]+")
+"""What goes in the parentheses after a title: a number, or an acronym and a number."""
+
 _HYMNAL_GAP = "  "
 _CUE_GAP = "  "
 _SMALL_TITLE_PT = 14.0
@@ -206,18 +209,20 @@ _SMALL_TITLE_PT = 14.0
 def with_hymnal(header: list[Line], hymnal: str, sheet: SheetProfile) -> list[Line]:
     """Return a chart's title and authors lines with the hymnal number added (3A items 6a, 6b).
 
-    The number follows the title two spaces on, in regular body type. A title is meant to
-    stay on one line: when title and number are wider than the column, the number starts the
-    authors line instead (or a line of its own when the song has no composer), and when the
-    title alone is wider than the column it is set at 14 pt; a title wider even then is left
-    to wrap. ``header`` is what :func:`title_lines` returns: its title is one run.
+    The number may have the hymnal's acronym in front of it (``GS 517``); it is printed in
+    parentheses as given. The number follows the title two spaces on, in regular body type. A
+    title is meant to stay on one line: when title and number are wider than the column, the
+    number starts the authors line instead (or a line of its own when the song has no
+    composer), and when the title alone is wider than the column it is set at 14 pt; a title
+    wider even then is left to wrap. ``header`` is what :func:`title_lines` returns: its
+    title is one run.
 
     Raises:
-        ComposeError: ``hymnal`` is not a whole number, or the title holds a character that
-            neither font has a width for.
+        ComposeError: ``hymnal`` is not a whole number (with an optional acronym), or the
+            title holds a character that neither font has a width for.
 
     """
-    if not (hymnal.isascii() and hymnal.isdigit()):
+    if _HYMNAL_LABEL.fullmatch(hymnal) is None:
         raise ComposeError(f"hymnal {hymnal}: the hymnal number must be a whole number")
     title = header[0]
     text = title.runs[0].text  # title_lines builds the title as exactly one run

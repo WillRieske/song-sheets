@@ -189,6 +189,34 @@ class TestPacketChart:
         assert (lines[0].runs[0].text, lines[0].runs[0].size) == (LONG_TITLE, 14)
         assert lines[1].runs[0].text == "(130) "
 
+    def test_a_hymnal_acronym_follows_the_title_in_the_parentheses(self) -> None:
+        """When the hymnal has an acronym, packet_chart should print it with the number.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange & Act
+        title = lines_of(hymnal="GS 517")[0]
+
+        # Assert
+        assert [(run.text, run.size, run.bold) for run in title.runs] == [
+            ("Lorem Ipsum", 16, True),
+            ("  (GS 517)", 12, False),
+        ]
+
+    def test_a_hymnal_acronym_stays_out_of_the_road_map_line(self) -> None:
+        """When the hymnal has an acronym and the song a capo cue, the road map line has no acronym.
+
+        Function under test: :func:`songsheets.compose.packet.packet_chart`
+        """
+        # Arrange & Act
+        lines = lines_of(hymnal="GS 517", cues=("Capo 2",))
+
+        # Assert
+        road_map = [text_of(line) for line in lines if "Capo 2" in text_of(line)]
+        assert len(road_map) == 1
+        assert "V1" in road_map[0]
+        assert "GS" not in road_map[0]
+
     def test_no_hymnal_number_leaves_the_title_alone(self) -> None:
         """When the hymnal number is None, packet_chart should print the title as it is.
 

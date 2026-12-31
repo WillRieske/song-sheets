@@ -13,7 +13,9 @@ from songsheets.compose.large_print import (
     LayoutError,
     Spot,
     large_print_copy,
+    large_print_outline,
 )
+from songsheets.compose.model import BlockKind
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
 from songsheets.profile import ALLOWANCE, PACKET, PACKET_LARGE_PRINT
@@ -431,6 +433,74 @@ class TestLargePrintCopy:
         assert [text_of(p.lines[0]) for p in paragraphs] == ["Lorem Ipsum  (140)", "Verse 2"]
         assert all(p.column_break_before for p in paragraphs)
         assert text_of(paragraphs[0].lines[-1]) == "Lorem"
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum")),)),
+            Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum (GS 311)")),)),
+            Layout(column_breaks=(ColumnBreak(Spot("Lorem Ipsum", "Verse 2")),)),
+        ],
+    )
+    def test_column_breaks_find_a_title_with_a_hymnal_acronym(self, layout: Layout) -> None:
+        """When a title ends with an acronym and number, large_print_copy should still find it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        body = (label("Verse 1"), chord_line("G"), spacer(), label("Verse 2"), chord_line("C"))
+        packet = file_of(song(*body, heading=numbered_title("Lorem Ipsum", "GS 311")))
+
+        # Act
+        paragraphs = large_print_copy(packet, layout).document.paragraphs
+
+        # Assert
+        assert any(p.column_break_before for p in paragraphs)
+        assert text_of(paragraphs[0].lines[0]) == "Lorem Ipsum  (GS 311)"
+
+    def test_an_acronym_that_is_too_wide_moves_to_the_authors_line(self) -> None:
+        """When a title and its acronym are too wide, large_print_copy should move both.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(song(heading=numbered_title("Lorem Ipsum Dolor Sit Amet", "GS 311")))
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        assert texts(result.document)[:2] == ["Lorem Ipsum Dolor Sit Amet", "(GS 311) Dolor Sit"]
+
+    def test_a_title_keeps_its_own_parentheses(self) -> None:
+        """When a title ends in parentheses that are not a hymnal label, it should be found whole.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(song(heading=title("Lorem (Ipsum 23)")))
+        layout = Layout(column_breaks=(ColumnBreak(Spot("Lorem (Ipsum 23)")),))
+
+        # Act
+        paragraphs = large_print_copy(packet, layout).document.paragraphs
+
+        # Assert
+        assert text_of(paragraphs[0].lines[0]) == "Lorem (Ipsum 23)"
+        assert paragraphs[0].column_break_before
+
+    def test_the_outline_names_a_song_without_its_acronym(self) -> None:
+        """When a title has an acronym and number, large_print_outline should leave them out.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_outline`
+        """
+        # Arrange
+        packet = file_of(song(heading=numbered_title("Lorem Ipsum", "GS 311")))
+
+        # Act
+        outline, _ = large_print_outline(packet, Layout())
+
+        # Assert
+        assert [(b.kind, b.name) for b in outline.blocks] == [(BlockKind.SONG, "Lorem Ipsum")]
 
     def test_a_break_to_the_right_column(self) -> None:
         """When a break asks for the right column, large_print_copy should leave one column empty.

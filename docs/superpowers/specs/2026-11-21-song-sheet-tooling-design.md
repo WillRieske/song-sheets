@@ -792,6 +792,11 @@ is not yet known; it is measured when `fit` is planned, and those rows are corre
 
 Built 2026-12-27: `fit` is the two passes above as one render-and-adjust loop, and the numbers (what counts as "a line or two", the 37 and 26 renders and the 300 seconds), the lone last column and what is not built (the CCLI semicolon join among it) are in `2026-12-26-fit-column-fitting-design.md`. In the combined lyrics file a song is never divided (decision F16): dividing it makes two paragraphs, and the bulletin command would not read the second as the song's words.
 
+Changed 2026-12-31: whether a page can be saved by letting songs start under the item before
+them and run on into the next column is worked out by a column planner, whatever the last page
+holds, and checked by one render (`2026-12-31-fit-hand-compaction-design.md`). It takes the place
+of the song step of the second pass. The bounds are 45 and 29 renders.
+
 **Large print from the finished file** (built 2026-12-23). `sheets large-print <chords.docx>`
 makes the large print copy from the regular combined file, not from the song sources. It takes
 the place of the session scripts `build_large_print` and `lp_1220`, whose results it was compared
@@ -818,7 +823,8 @@ line and may drop the word 'then'.
 user's hand edits to the 2026-12-13 lyrics file, added 2026-12-09).
 
 1. A song printed in full starts at the top of a column, with a column break, and is not
-   split across columns: the first pass above.
+   split across columns: the first pass above. (Changed 2026-12-31: when it saves a page, a
+   song may start under the item before it, whole in its column.)
 2. The second pass runs the other way. When the page count is already as low as it can go
    and there is room to spare, `fit` adds space instead of trimming it: one blank line at
    the text size before each reading's reference line and each hymn title, so the white
@@ -1910,6 +1916,7 @@ checker). Plans are in `docs/superpowers/plans/`.
 | `sheets hymnal-index` (a hymnal's index from saved hymnary.org pages) | 5 | `2026-12-17-song-sheets-service-command.md` | Built; parser checked on real TWC pages (2026-12-18) |
 | Corrections after the first real service | 2, 3, 5 | `2026-12-21-first-service-corrections.md` | Built |
 | `fit` (column fitting) | 6 | `2026-12-26-fit-column-fitting.md` | Built |
+| `fit`: compacting the columns the way it is done by hand | 6 | `2026-12-31-fit-hand-compaction.md` | Built |
 | Large print of a finished combined chords file (`sheets large-print`, section 4.4) | 7 | none: ported from the session scripts on 2026-12-23 | Built |
 | Large print laid out from a song source (`build --large-print`) | 7 | `2026-12-26-build-large-print.md` | Built |
 | The `song-chart` skill, and the test that keeps it in step with the commands | 9 | `2026-12-24-song-chart-skill.md` | Built |
@@ -2186,8 +2193,8 @@ mistakes made on 2026-12-05.
 | A combined file one line too long for its column, with a section heading and its reading text on separate lines | `fit` starts the reading text on the heading's line and reports it; no song moves column |
 | The same, still too long after that | the spacer after a song's header lines and the one before its CCLI line are removed, and reported; no line inside a section is removed |
 | Lorem service whose first-pass layout ends on a page less than half full, with white space earlier and a reading typed as several short lines | second pass: the reading's lines are run together first, and reported; if that is not enough, the other steps of the second pass are used; trimming stops as soon as the page count has dropped by one |
-| The same, where no trimming within the limits drops the page count | the first-pass layout is written, every song at the top of a column, and the output says the second pass was tried and undone |
-| A first-pass layout whose last page is half full or more | no second pass; nothing is trimmed |
+| The same, where no trimming within the limits drops the page count | the first-pass layout is written, every song at the top of a column, and the output says that no column layout saves a page (wording changed 2026-12-31) |
+| A first-pass layout whose last page is half full or more | no second pass; nothing is trimmed (since 2026-12-31 the column planner still runs, and trims only when that saves a page) |
 | Any combined file after either pass | no chord line is the last line of a column or page with its lyric line at the top of the next |
 | A second pass that could save the page only by splitting a verse across a page boundary | allowed, and reported with the verse's label; splits at a section label are tried first |
 | 2026-12-06 service, regular size, from its service description | 3 pages; songs numbered in service order: page 1 left song 1, right song 2; page 2 left song 3, right song 4 with no bridge and `capo 3 (Bb)`; page 3 song 5 verses 1-2 left, verse 3 right; each title followed by its hymnal number (Not measured again with `fit`, 2026-12-27; decision F13 of `2026-12-26-fit-column-fitting-design.md`.) |

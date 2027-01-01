@@ -132,10 +132,11 @@ class TestPlanService:
         lyrics = fitted.files[1]
         assert lyrics.target.name == LYRICS
         assert lyrics.data != plain.files[1].data
-        assert lyrics.renders == 2
-        assert len(lyrics.fit_notes) == 1
-        assert lyrics.fit_notes[0].startswith("added ")
-        assert lyrics.fit_notes[0].endswith("to spread the page")
+        # The first drawing, the planner's one drawing, and the spread's one.
+        assert lyrics.renders == 3
+        assert lyrics.fit_notes[-2] == "compacted the columns: 2 pages to 1"
+        assert lyrics.fit_notes[-1].startswith("added ")
+        assert lyrics.fit_notes[-1].endswith("to spread the page")
 
     def test_a_song_too_long_for_its_column_changes_the_chords_file(self, tmp_path: Path) -> None:
         """When a chart is longer than a column, plan_service should fit it and say how.
@@ -211,7 +212,7 @@ class TestPlanService:
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
         # Act
-        fitted = plan_of(tmp_path, SimMeasure(rows=3))
+        fitted = plan_of(tmp_path, SimMeasure(rows=2))
 
         # Assert
         named = [note for note in fitted.notes if note.startswith(f"{LYRICS}: ")]
@@ -316,8 +317,9 @@ class TestRunService:
         at = next(
             i for i, line in enumerate(warned) if line.startswith(f"column fitting, {LYRICS}")
         )
-        assert warned[at] == f"column fitting, {LYRICS} (2 renders):"
-        assert warned[at + 1].startswith("  added ")
+        assert warned[at] == f"column fitting, {LYRICS} (3 renders):"
+        assert warned[at + 1].startswith("  ")
+        assert warned[at + 3].startswith("  added ")
 
     def test_a_layout_note_is_printed_under_check_the_layout(self, tmp_path: Path) -> None:
         """When fitting asks for a look, run_service should list it with the file's name.
@@ -338,7 +340,7 @@ class TestRunService:
         Function under test: :func:`songsheets.commands.service.run_service`
         """
         # Act
-        warned = run_of(tmp_path, SimMeasure(rows=3))
+        warned = run_of(tmp_path, SimMeasure(rows=2))
 
         # Assert
         at = warned.index("check the layout:")

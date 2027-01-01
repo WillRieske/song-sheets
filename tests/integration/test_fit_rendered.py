@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -18,6 +19,7 @@ from songsheets.compose.model import Outline
 from songsheets.compose.packet import packet_chart
 from songsheets.docx_io import Document
 from songsheets.fit import Measured, fit_chords, measuring
+from songsheets.fit.columns import MAX_INSIDE, own_breaks, read_back
 from songsheets.fit.passes import parted_pairs
 from songsheets.profile import CCLI_LICENSE_ENV
 from songsheets.service.model import Reading, ServiceSection
@@ -26,7 +28,7 @@ from tests.compose_helpers import LICENSE, entry, song_of
 pytestmark = pytest.mark.xdist_group(name="render")
 
 DAY = date(2026, 1, 4)
-MAX_RENDERS = 37
+MAX_RENDERS = 45
 
 
 @pytest.fixture(autouse=True)
@@ -92,6 +94,48 @@ def _title_spot(outline: Outline, name: str) -> tuple[int, int]:
 def _long_outline() -> Outline:
     """Return a file of the date and one song of 12 sections of 4 pairs: longer than a column."""
     return chords_outline(DAY, (_song_part(1, "Lorem", sections=12, pairs=4),))
+
+
+def _roomy_outline() -> Outline:
+    """Return a file of a reading and five songs that each need a column of their own.
+
+    Each song is two verses of two pairs, about half a column: the first layout puts every
+    song at the top of a column and uses three pages; the columns hold two songs each.
+    """
+    names = ("Lorem", "Ipsum", "Dolor", "Sit", "Amet")
+    songs = [_song_part(number, name, sections=2, pairs=2) for number, name in enumerate(names, 1)]
+    return chords_outline(DAY, (_reading_part(), *songs))
+
+
+def _refitted(outline: Outline, document: Document) -> Outline:
+    """Return ``outline`` with the paragraphs of ``document``, which has the same count."""
+    assert len(document.paragraphs) == len(outline.document().paragraphs)
+    blocks = []
+    at = 0
+    for block in outline.blocks:
+        count = len(block.paragraphs)
+        blocks.append(replace(block, paragraphs=document.paragraphs[at : at + count]))
+        at += count
+    return replace(outline, blocks=tuple(blocks))
+
+
+def _compact_and_check(engine: render.Engine) -> None:
+    """Fit ``_roomy_outline`` with ``engine`` and check what the compaction promises."""
+    outline = _roomy_outline()
+    with measuring(engine) as measure:
+        roomy = measure(outline.document())
+        fitted = fit_chords(outline, measure)
+        again = measure(fitted.document)
+    assert roomy.page_count > 1
+    assert again.page_count < roomy.page_count
+    assert any(note.startswith("compacted the columns: ") for note in fitted.notes)
+    assert parted_pairs(fitted.document, again) == []
+    harm, sound = read_back(
+        _refitted(outline, fitted.document), again, whole_songs=False, own=own_breaks(outline)
+    )
+    assert sound
+    assert harm.inside <= MAX_INSIDE
+    assert fitted.renders <= MAX_RENDERS
 
 
 def _fit_and_check(engine: render.Engine) -> tuple[Measured, list[str], int]:
@@ -161,6 +205,14 @@ class TestFitChordsWithLibreOffice:
         assert any(note.startswith("divided Lorem before ") for note in notes)
         assert renders <= MAX_RENDERS
 
+    def test_a_service_the_roomy_layout_puts_on_more_pages_is_compacted(self) -> None:
+        """When songs share columns, fit_chords should use fewer pages and part no pair.
+
+        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        """
+        # Arrange / Act / Assert
+        _compact_and_check(render.Engine.LIBREOFFICE)
+
 
 @pytest.mark.local
 class TestFitChordsWithOnlyOffice:
@@ -177,3 +229,11 @@ class TestFitChordsWithOnlyOffice:
         # Assert
         assert any(note.startswith("divided Lorem before ") for note in notes)
         assert renders <= MAX_RENDERS
+
+    def test_a_service_the_roomy_layout_puts_on_more_pages_is_compacted(self) -> None:
+        """When OnlyOffice draws songs that share columns, fit_chords should save pages.
+
+        Function under test: :func:`songsheets.fit.passes.fit_chords`
+        """
+        # Arrange / Act / Assert
+        _compact_and_check(render.Engine.ONLYOFFICE)

@@ -346,7 +346,9 @@ class TestFirstPass:
 
         # Assert
         assert fitted.notes == ("CTW runs on into the next column; check the layout",)
-        assert measure.calls == 1
+        # The first render, and one with the section at the top of a column (spec 6): it is
+        # longer than a column there too, so the break is taken out again.
+        assert measure.calls == 2
 
     def test_a_section_that_runs_on_moves_the_song_after_it(self) -> None:
         """When a section runs on and a song follows in its group, _first_pass should move it.
@@ -371,7 +373,9 @@ class TestFirstPass:
             "moved Lorem One to the next column",
             "CTW runs on into the next column; check the layout",
         )
-        assert measure.calls == 2
+        # The first render, the section at the top of a column (taken out again: it is longer
+        # than a column) and the song moved.
+        assert measure.calls == 3
         assert _breaks(fitted.document) == [False, False, True]
 
     def test_a_failed_render_raises_fit_error(self) -> None:
@@ -485,7 +489,8 @@ class TestFirstPass:
         # Arrange
         # Date 1 + CTW 11 = 12 lines in 9 rows: three run on, too many for fix a, and the
         # song has a break, so the group is given up with a note. The song is 10 lines in
-        # 9 rows: one spills, so fix b would follow, but only one render is allowed.
+        # 9 rows: one spills, so fix b would follow, but only two renders are allowed: the
+        # first and the section at the top of a column (spec 6), which is taken out again.
         outline = outline_of(
             [
                 date_block(),
@@ -495,7 +500,7 @@ class TestFirstPass:
         )
         measure = SimMeasure(rows=9)
         meter = _Meter(measure, lambda: 0.0)
-        meter.allow(1)
+        meter.allow(2)
         state = _State()
 
         # Act
@@ -504,7 +509,7 @@ class TestFirstPass:
         # Assert
         assert state.notes == [
             "CTW runs on into the next column; check the layout",
-            "column fitting stopped after 1 renders; check the layout",
+            "column fitting stopped after 2 renders; check the layout",
         ]
         assert fitted is outline
         assert state.stopped

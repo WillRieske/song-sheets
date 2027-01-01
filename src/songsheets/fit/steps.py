@@ -82,9 +82,31 @@ def _text(line: Line) -> str:
     return "".join(run.text for run in line.runs)
 
 
-def _is_blank(line: Line) -> bool:
+def is_blank(line: Line) -> bool:
     """Whether a line has no text but spaces."""
     return not _text(line).strip(" ")
+
+
+def is_cue_only(line: Line) -> bool:
+    """Whether a line has words and every one of them is a cue's: bold and italic."""
+    worded = [run for run in line.runs if run.text.strip()]
+    return bool(worded) and all(run.bold and run.italic for run in worded)
+
+
+def is_pair(line: Line, under: Line) -> bool:
+    """Whether ``line`` holds chords or a cue for the words of the line directly ``under`` it.
+
+    A chord line over an instrumental line, a cue, a label, a CCLI line or a blank line has no
+    words, so the two are not a pair.
+    """
+    return (
+        (is_chord_line(line) or is_cue_only(line))
+        and not is_blank(under)
+        and not is_chord_line(under)
+        and not is_cue_only(under)
+        and label_of(under) is None
+        and not is_ccli_line(under)
+    )
 
 
 def _is_all_line(line: Line) -> bool:
@@ -97,7 +119,7 @@ def _first_with_text(block: OutlineBlock) -> Spot | None:
     """Return the first line of the block that has text."""
     for pi, paragraph in enumerate(block.paragraphs):
         for li, line in enumerate(paragraph.lines):
-            if not _is_blank(line):
+            if not is_blank(line):
                 return (pi, li)
     return None
 
@@ -112,7 +134,7 @@ def division_points(block: OutlineBlock) -> tuple[Spot, ...]:
         for li, line in enumerate(paragraph.lines):
             if (pi, li) == first:
                 continue
-            if pi > 0 and li > 0 and all(_is_blank(above) for above in paragraph.lines[:li]):
+            if pi > 0 and li > 0 and all(is_blank(above) for above in paragraph.lines[:li]):
                 continue
             is_point = label_of(line) is not None
             if is_point:
@@ -168,8 +190,8 @@ def _header_blank(block: OutlineBlock) -> int | None:
     if len(block.paragraphs) != 1:
         return None
     lines = block.paragraphs[0].lines
-    index = next((i for i, line in enumerate(lines) if _is_blank(line)), None)
-    if index is None or all(_is_blank(later) for later in lines[index + 1 :]):
+    index = next((i for i, line in enumerate(lines) if is_blank(line)), None)
+    if index is None or all(is_blank(later) for later in lines[index + 1 :]):
         return None
     above = lines[:index]
     if any(label_of(line) is not None or is_chord_line(line) for line in above):
@@ -191,10 +213,10 @@ def without_edge_blanks(block: OutlineBlock) -> OutlineBlock | None:
         paragraphs[0] = replace(first, lines=first.lines[:index] + first.lines[index + 1 :])
         changed = True
     last = paragraphs[-1]
-    texted = [i for i, line in enumerate(last.lines) if not _is_blank(line)]
+    texted = [i for i, line in enumerate(last.lines) if not is_blank(line)]
     if texted and is_ccli_line(last.lines[texted[-1]]):
         above = texted[-1] - 1
-        if above >= 0 and _is_blank(last.lines[above]):
+        if above >= 0 and is_blank(last.lines[above]):
             lines = last.lines[:above] + last.lines[above + 1 :]
             paragraphs[-1] = replace(last, lines=lines)
             changed = True

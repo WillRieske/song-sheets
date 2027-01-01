@@ -123,3 +123,114 @@ class TestSimMeasure:
         # Assert
         assert failed
         assert measure.calls == 2
+
+
+def _tall_document() -> Document:
+    """Return a document of a 12 pt line with 8 pt after it, a 24 pt line and a blank line."""
+    big = Line((Run("x", 24.0),), 24.0)
+    small = Line((Run("x", 12.0),), 12.0)
+    blank = Line((), 7.0)
+    return Document(
+        (
+            Paragraph((small,), spacing_after=160),
+            Paragraph((big, blank, small)),
+        ),
+        PageSetup(),
+    )
+
+
+class TestSimulateByHeight:
+    """Tests of simulate with ``points``."""
+
+    def test_a_column_takes_lines_by_their_height_and_the_space_after(self) -> None:
+        """When a column is 35.5 pt tall, simulate should count 8 pt after the first paragraph.
+
+        Function under test: :func:`tests.fit_helpers.simulate`
+        """
+        # Arrange
+        small = Line((Run("x", 12.0),), 12.0)
+        document = Document(
+            (Paragraph((small,), spacing_after=160), Paragraph((small,))), PageSetup()
+        )
+
+        # Act
+        tight = measured(document, simulate(document, points=35.5))
+        roomy = measured(document, simulate(document, points=35.6))
+
+        # Assert
+        assert tight.landings[(1, 0)].first.column == 1
+        assert roomy.landings[(1, 0)].first.column == 0
+
+    def test_a_line_is_1_149_times_its_largest_text(self) -> None:
+        """When a 24 pt line is first, simulate should give it 27.576 pt, and a 12 pt one 13.788.
+
+        Function under test: :func:`tests.fit_helpers.simulate`
+        """
+        # Arrange
+        big = Line((Run("x", 24.0),), 24.0)
+        small = Line((Run("x", 12.0),), 12.0)
+        document = Document((Paragraph((big, small)),), PageSetup())
+
+        # Act
+        short = measured(document, simulate(document, points=41.3))
+        wide = measured(document, simulate(document, points=41.4))
+
+        # Assert
+        assert short.landings[(0, 1)].first.column == 1
+        assert wide.landings[(0, 1)].first.column == 0
+
+    def test_a_blank_line_is_as_tall_as_its_break(self) -> None:
+        """When a blank line has a 7 pt break, simulate should give it 8.043 pt.
+
+        Function under test: :func:`tests.fit_helpers.simulate`
+        """
+        # Arrange
+        document = _tall_document()
+        # 12 pt line and 8 pt after, 24 pt line, then the blank line, then a 12 pt line.
+        before = 13.788 + 8.0 + 27.576
+
+        # Act
+        fits = measured(document, simulate(document, points=before + 8.043 + 13.788 + 0.01))
+        short = measured(document, simulate(document, points=before + 8.043 + 13.788 - 0.01))
+
+        # Assert
+        assert fits.landings[(1, 2)].first.column == 0
+        assert short.landings[(1, 2)].first.column == 1
+
+    def test_exactly_one_of_rows_and_points_is_given(self) -> None:
+        """When both or neither of rows and points are given, simulate should refuse.
+
+        Function under test: :func:`tests.fit_helpers.simulate`
+        """
+        # Arrange
+        document = _document([5])
+
+        # Act
+        outcomes = []
+        for arguments in ({}, {"rows": 3, "points": 30.0}):
+            try:
+                simulate(document, **arguments)  # type: ignore[arg-type]
+                outcomes.append("ran")
+            except AssertionError:
+                outcomes.append("refused")
+
+        # Assert
+        assert outcomes == ["refused", "refused"]
+
+
+class TestSimMeasureByHeight:
+    """Tests of SimMeasure with ``points``."""
+
+    def test_it_reports_the_column_height_in_millipoints(self) -> None:
+        """When ``points`` is 150, SimMeasure should report a column 150000 millipoints tall.
+
+        Function under test: :class:`tests.fit_helpers.SimMeasure`
+        """
+        # Arrange
+        measure = SimMeasure(points=150.0)
+
+        # Act
+        found = measure(_document([5]))
+
+        # Assert
+        assert found.column_height == 150_000

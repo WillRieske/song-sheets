@@ -15,7 +15,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from songsheets.check import is_ccli_line, is_chord_line, is_label
-from songsheets.compose.chordline import sheet_widths
+from songsheets.chords import Chord, ChordError, parse_letters, parse_numbers, typeset
+from songsheets.compose.chordline import sheet_widths, styled_runs
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import (
     TOO_WIDE,
@@ -323,8 +324,43 @@ class _Mark:
     spaces: int
 
 
-def _marks(line: Line) -> list[_Mark]:
-    """Return what a regular chord line holds, each mark where it belongs at large print size."""
+def _chord_of(text: str) -> Chord | None:
+    """Return ``text`` read as a chord, letters first, then numbers; None when it is neither."""
+    for parse in (parse_letters, parse_numbers):
+        try:
+            return parse(text)
+        except ChordError:
+            continue
+    return None
+
+
+_NOT_A_CHORD = re.compile(r"\||[xX][0-9]+")
+"""Marks a chord line may hold that are no chord: a bar and a repeat count."""
+
+
+def _mark_runs(runs: Sequence[Run], where: str, notes: list[str]) -> list[Run]:
+    """Return one mark of a chord line at large print size: a chord in the chord style.
+
+    A mark that is no chord, a bar and a repeat count aside, keeps the fallback mapping and
+    adds a note naming ``where`` (once).
+    """
+    text = "".join(run.text for run in runs)
+    chord = _chord_of(text)
+    if chord is not None:
+        return list(styled_runs(typeset(chord), _LARGE))
+    if not _NOT_A_CHORD.fullmatch(text):
+        message = f"{where}: a chord could not be read and kept its old sizes"
+        if message not in notes:
+            notes.append(message)
+    return _large_runs(runs)
+
+
+def _marks(line: Line, notes: list[str]) -> list[_Mark]:
+    """Return what a regular chord line holds, each mark where it belongs at large print size.
+
+    A mark that is not a chord is named in ``notes`` by the line's first words.
+    """
+    where = first_words(_text(line))
     found: list[tuple[int, bool, int, list[Run]]] = []
     x = 0
     spaces = 0
@@ -347,7 +383,9 @@ def _marks(line: Line) -> list[_Mark]:
             x += run_width(piece)
     return [
         _Mark(
-            merge_runs(_large_runs(_trimmed(runs))),
+            merge_runs(
+                _large_runs(_trimmed(runs)) if is_cue else _mark_runs(_trimmed(runs), where, notes)
+            ),
             round(at * _BODY / PACKET.body_pt),
             is_cue,
             spaces,
@@ -546,13 +584,74 @@ def _fitted_title(title: Line, authors: Line | None, notes: list[str]) -> list[L
     return [line, *below]
 
 
+def _chord_groups(runs: Sequence[Run]) -> list[list[Run]]:
+    """Divide a stretch of bold runs that is no one chord into the chords that touch in it.
+
+    Each group is the longest text, from where the last one ended, that reads as a chord; it
+    may end only before a capital letter or a digit in a root size run that is not superscript
+    (where a new chord can start). Text that no such cut makes read is left as one group.
+    """
+    text = "".join(run.text for run in runs)
+    cuts: list[int] = []
+    position = 0
+    for run in runs:
+        if run.size == PACKET.body_pt and not run.superscript:
+            cuts += [
+                position + at
+                for at, letter in enumerate(run.text)
+                if letter.isdigit() or (letter.isalpha() and letter.isupper())
+            ]
+        position += len(run.text)
+    groups: list[list[Run]] = []
+    start = 0
+    while start < len(text):
+        later = [cut for cut in cuts if cut > start]
+        ends = [*later, len(text)]
+        end = next((e for e in reversed(ends) if _chord_of(text[start:e])), None)
+        if end is None:
+            end = ends[0]
+        groups.append(_slice(runs, start, end))
+        start = end
+    return groups
+
+
+def _chords_of_note(note: Line, where: str, notes: list[str]) -> list[Run]:
+    """Return a passage note's runs at 14 pt, each chord restyled whole (spec 4.2)."""
+    large: list[Run] = []
+    stretch: list[Run] = []
+
+    def close() -> None:
+        """Style the stretch of bold, not italic runs that ended, and start a new one."""
+        if not stretch:
+            return
+        text = "".join(run.text for run in stretch)
+        if _chord_of(text) is not None or _NOT_A_CHORD.fullmatch(text):
+            large.extend(_mark_runs(stretch, where, notes))
+        else:
+            for group in _chord_groups(stretch):
+                large.extend(_mark_runs(group, where, notes))
+        stretch.clear()
+
+    for run in note.runs:
+        if run.bold and not run.italic:
+            stretch.append(run)
+        else:
+            close()
+            large.extend(_large_runs([run]))
+    close()
+    return large
+
+
 def _fitted_note(note: Line, notes: list[str]) -> Line:
     """Return a passage note at 14 pt, or at the regular size when that is too wide (2.7)."""
-    large = _with_runs(note, _large_runs(note.runs))
+    where = first_words(_text(note))
+    scratch: list[str] = []
+    large = _with_runs(note, _chords_of_note(note, where, scratch))
     if _width(large.runs) <= _WIDEST:
+        notes.extend(scratch)
         return large
     regular = _with_runs(note, note.runs)
-    notes.append(f"note set at {PACKET.body_pt:g} pt: {first_words(_text(note))}")
+    notes.append(f"note set at {PACKET.body_pt:g} pt: {where}")
     _note_if_wide(regular, "note", notes)
     return regular
 
@@ -571,7 +670,8 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
     if len(below) > 1 and _is_lyric(below[1]):
         return None
     chords = below[0]
-    marks = _marks(chords)
+    scratch: list[str] = []
+    marks = _marks(chords, scratch)
     text = _text(cue)
     size = PACKET_LARGE_PRINT.cue_pt or _BODY
     for words in dict.fromkeys((text, text.removesuffix(" then"))):
@@ -581,6 +681,7 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
         ]
         runs = [*head, *_chord_run(marks, []).runs]
         if _width(runs) <= _WIDEST:
+            notes.extend(scratch)
             if words != text:
                 notes.append(f"'then' dropped to fit one line: {first_words(text)}")
             return _with_runs(chords, runs)
@@ -624,10 +725,10 @@ def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], froz
         elif is_chord_line(line) or (_is_cue_only(line) and not _is_repeat_cue(line)):
             in_song = in_section = True
             if below is not None and _is_lyric(below):
-                large += _fitted_pair(_marks(line), below, notes)
+                large += _fitted_pair(_marks(line, notes), below, notes)
                 used = 2
             else:
-                large.append(_chord_run(_marks(line), notes))
+                large.append(_chord_run(_marks(line, notes), notes))
         elif in_section and not in_reading and _is_lyric(line) and not is_ccli_line(line):
             large += _fitted_pair((), line, notes)
         else:

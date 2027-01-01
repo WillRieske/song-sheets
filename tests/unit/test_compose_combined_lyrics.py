@@ -465,7 +465,7 @@ class TestCombinedLyricsChurch:
         outline = lyrics_outline(DAY, (), church=name.strip())
 
         # Assert
-        assert outline.notes == ("the date line is wider than the column",)
+        assert outline.notes == ("the date line is wider than the column and is not cut",)
         assert combined_lyrics(DAY, (), church=name.strip()).notes == outline.notes
 
     def test_no_church_gives_no_notes(self) -> None:

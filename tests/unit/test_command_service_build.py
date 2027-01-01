@@ -26,6 +26,7 @@ from songsheets.service.hymnal_index import index_path
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import shortcut_name
 from tests.compose_helpers import license_words_in, song_of, texts
+from tests.service_defaults import defaults_only_inside_the_temp_folder  # noqa: F401
 from tests.service_folder import (
     BODIES,
     DESCRIPTION_NAME,
@@ -36,23 +37,10 @@ from tests.service_folder import (
 )
 from tests.service_tree import write_source
 
-pytestmark = pytest.mark.usefixtures("lorem_license")
+pytestmark = pytest.mark.usefixtures("lorem_license", "defaults_only_inside_the_temp_folder")
 
 NAMES = combined_file_names(date(2026, 1, 4))
 SHORTCUTS = [shortcut_name(1, FIRST_SONG), shortcut_name(2, SECOND_SONG)]
-
-
-@pytest.fixture(autouse=True)
-def defaults_only_inside_the_temp_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Ignore a ``service-defaults.txt`` found outside ``tmp_path``; keep the ones inside it."""
-    real = defaults_module.find
-    inside = tmp_path.resolve()
-
-    def find(folder: Path) -> Path | None:
-        found = real(folder)
-        return found if found is not None and inside in found.resolve().parents else None
-
-    monkeypatch.setattr(defaults_module, "find", find)
 
 
 def songs_of(description: Path) -> Path:
@@ -523,7 +511,7 @@ class TestPlanService:
         plan = plan_of(description)
 
         # Assert
-        wide = "the date line is wider than the column"
+        wide = "the date line is wider than the column and is not cut"
         assert f"{NAMES.chords}: {wide}" in plan.notes
         assert f"{NAMES.lyrics}: {wide}" in plan.notes
 

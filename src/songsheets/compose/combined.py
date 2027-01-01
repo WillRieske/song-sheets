@@ -9,6 +9,7 @@ from datetime import date
 
 from songsheets.compose.header import page_setup
 from songsheets.compose.model import (
+    TOO_WIDE,
     BlockKind,
     Built,
     ComposeError,
@@ -85,7 +86,7 @@ def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line,
     """
     if sheet.date_pt is None or sheet.church_pt is None:
         raise ComposeError(f"the {sheet.name} sheet has no date size")
-    if church is None:
+    if not church or not church.strip():
         return line_of([Run(long_date(day), sheet.date_pt)], sheet.date_pt), ()
     check_text(church, "the church's name")
     widest = sheet.column_width - _DRAWN_MARGIN
@@ -99,7 +100,7 @@ def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line,
         down += 1
     notes: tuple[str, ...] = ()
     if not fits:
-        notes = ("the date line is wider than the column",)
+        notes = (f"the date line is {TOO_WIDE}",)
     elif down:
         notes = (f"the date line is set at {date_pt:g} pt and {name_pt:g} pt to fit the column",)
     return line_of(runs, date_pt), notes

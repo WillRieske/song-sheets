@@ -95,6 +95,8 @@ class TestLongDate:
         assert text == "January 4, 2026"
 
 
+DRAWN_MARGIN = 1_000
+"""The margin ``date_line`` keeps between a measured line and the column."""
 CHURCH = "Lorem Ipsum Church"
 ON = date(2027, 1, 10)
 
@@ -114,7 +116,7 @@ def overflowing_name(sheet: SheetProfile, down: int) -> str:
             Run(long_date(ON), sheet.date_pt - down),
             Run("  " + name, sheet.church_pt - down),
         ]
-        if sum(run_width(run) for run in runs) > sheet.column_width:
+        if sum(run_width(run) for run in runs) > sheet.column_width - DRAWN_MARGIN:
             return name
     raise AssertionError("no name is wide enough")
 
@@ -196,7 +198,20 @@ class TestDateLine:
 
         # Assert
         assert [run.size for run in line.runs] == [10, 8]
-        assert notes == ("the date line is wider than the column",)
+        assert notes == ("the date line is wider than the column and is not cut",)
+
+    @pytest.mark.parametrize("church", ["", "   "])
+    def test_an_empty_name_is_no_church(self, church: str) -> None:
+        """When the name is empty or only spaces, date_line should give the date alone.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange & Act
+        line, notes = date_line(ON, church, PACKET)
+
+        # Assert
+        assert line == Line((Run("January 10, 2027", 12),), 12)
+        assert notes == ()
 
     def test_a_character_a_word_file_cannot_hold_is_refused(self) -> None:
         """When the name holds a control character, date_line should raise ComposeError.

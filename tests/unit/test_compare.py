@@ -73,11 +73,24 @@ def verse(chords_text: str = "G      C     D", words: str = WORDS) -> Document:
 
 
 def rows_of(
-    document: Document, *, second_column_from: int | None = None, pitch: int = COLUMN_PITCH
+    document: Document,
+    *,
+    second_column_from: int | None = None,
+    pitch: int = COLUMN_PITCH,
+    exact_spelling: bool = False,
 ) -> tuple[Row, ...]:
     """Return a chart's rows, drawn by the helper instead of a renderer."""
     pages = drawn(document, second_column_from=second_column_from, pitch=pitch)
-    return chart_rows(document, pages, "Lorem - G.docx")
+    return chart_rows(document, pages, "Lorem - G.docx", exact_spelling=exact_spelling)
+
+
+def intro_line(chords_text: str) -> Line:
+    """Return a note line as a chart prints one: italic words, then bold chords."""
+    return Line(
+        runs=(Run("Intro: ", 11.0, italic=True), Run(chords_text, 12.0, bold=True)),
+        break_size=12.0,
+        break_bold=True,
+    )
 
 
 def words_row(
@@ -455,6 +468,71 @@ class TestChartRows:
         # Assert
         words = [row for row in rows if row.kind is RowKind.WORDS]
         assert [mark.name for mark in words[0].marks] == expected
+
+    @pytest.mark.parametrize(
+        ("printed", "expected"),
+        [
+            ("C6-9  G", ["C6-9", "G"]),
+            ("C69  G", ["C69", "G"]),
+            ("C6-9/E  G", ["C6-9/E", "G"]),
+            ("16-9  5", ["16-9", "5"]),
+        ],
+    )
+    def test_exact_spelling_names_a_6_9_chord_as_printed(
+        self, printed: str, expected: list[str]
+    ) -> None:
+        """When exact_spelling is asked for, chart_rows should name a 6-9 chord as it is printed.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line(printed), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document, exact_spelling=True)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [(mark.name, mark.chord) for mark in words[0].marks] == [
+            (name, True) for name in expected
+        ]
+
+    def test_exact_spelling_makes_c6_9_and_c69_one_chord_added_and_one_removed(self) -> None:
+        """When exact_spelling is asked for, C6-9 over C69 should compare as two different chords.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        build = lorem(label("Verse 1"), chord_line("C69   G"), lyric(WORDS))
+        existing = lorem(label("Verse 1"), chord_line("C6-9  G"), lyric(WORDS))
+
+        # Act
+        result = compare_rows(
+            rows_of(build, exact_spelling=True), rows_of(existing, exact_spelling=True)
+        )
+
+        # Assert
+        assert [note.name for note in result.added] == ["C6-9"]
+        assert [note.name for note in result.removed] == ["C69"]
+        assert result.over() == ()
+
+    @pytest.mark.parametrize("chords_text", ["C6-9", "C6-9 G"])
+    def test_exact_spelling_makes_a_note_with_a_6_9_chord_differ(self, chords_text: str) -> None:
+        """When a note line prints C6-9 and the build C69, exact_spelling should show a difference.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        build = lorem(intro_line(chords_text.replace("6-9", "69")), lyric(WORDS))
+        existing = lorem(intro_line(chords_text), lyric(WORDS))
+
+        # Act
+        result = compare_rows(
+            rows_of(build, exact_spelling=True), rows_of(existing, exact_spelling=True)
+        )
+
+        # Assert
+        assert not result.same
 
     def test_only_a_chord_and_a_bar_outside_a_cue_are_chord_marks(self) -> None:
         """When a chord line has every kind of word, chart_rows should flag only chords as chords.
@@ -1853,3 +1931,18 @@ class TestCompareFiles:
             CompareError, match=re.escape(f"{reference}: the file is larger than 10")
         ):
             compare_files(reference, sheet, chart=True, draw=_never_drawn)
+
+    def test_c6_9_and_c69_are_the_same_chord(self, tmp_path: Path) -> None:
+        """When one chart prints C6-9 and the other C69, compare_files should call them the same.
+
+        Function under test: :func:`songsheets.compare.compare_files`
+        """
+        # Arrange
+        old = _write_docx(tmp_path, "Lorem - old.docx", verse("C6-9  G"))
+        new = _write_docx(tmp_path, "Lorem - new.docx", verse("C69   G"))
+
+        # Act
+        result = compare_files(new, old, chart=True, draw=lambda path: drawn(read_docx(path)))
+
+        # Assert
+        assert result.same

@@ -48,6 +48,7 @@ from songsheets.check import (
     numbered_lines,
     strip_notes,
 )
+from songsheets.compose.chordline import Spelling, chord_runs
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run, read_docx
 from tests import chart_helpers as house
 from tests.docx_helpers import FIXTURES, copy_sample
@@ -743,6 +744,23 @@ class TestAllowedFormats:
         assert {Format(18, bold=True), Format(14), Format(7)} <= found
         assert Format(12, bold=True, italic=True, superscript=True) in found
         assert Format(12) not in found
+
+    @pytest.mark.parametrize("kind", [KEYED, LARGE_KEYED], ids=["regular", "large-print"])
+    def test_a_6_sharp_4_chord_is_printed_in_allowed_formats(self, kind: Kind) -> None:
+        """When F6#4 is printed on a chart, every run of it should be in allowed_formats.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Arrange
+        profile = kind.profile
+        runs = chord_runs("F6#4", Spelling("G", "G"), profile)
+
+        # Act
+        allowed = allowed_formats(kind)
+
+        # Assert
+        assert [run.text for run in runs] == ["F", "6#4"]
+        assert {Format.of(run) for run in runs} <= allowed
 
     def test_large_print_chart_allows_each_chord_format(self) -> None:
         """When a large print chart is asked for, allowed_formats should give the chord style's.
@@ -3447,6 +3465,7 @@ class TestIsChordLine:
             ("C | G x2", True, True),
             ("C6-9  G", True, True),
             ("C69  G", True, True),
+            ("F6#4  D6#4", True, True),
             ("16-9  5", True, True),
             ("G  D", False, False),
             ("Verse 1", True, False),

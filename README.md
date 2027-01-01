@@ -35,6 +35,7 @@ Design approved, building in progress.
   These options and `--out` are refused when no sheet is asked for, and `--repeat-chorus` when
   no chart is.
   A 6-9 chord is written `69` on every sheet (`6-9` is still read from a source or a chart).
+  A 6#4 chord (`F6#4`) is read and printed as it is written, its `6#4` one superscript run.
   On lyrics sheets, a chord line whose only words are a repeat count (`[C] | [G] x2`) prints
   nothing.
   A verse that changes key half way is two sections of the same label in the source: a chart

@@ -194,6 +194,16 @@ REGULAR_CHORD_RUNS = [
         (flat_sign(), bold("3/"), flat_sign(), bold("7")),
     ),
     ("C69", (bold("C"), bold("69", superscript=True)), (bold("1"), bold("69", superscript=True))),
+    (
+        "F6#4",
+        (bold("F"), bold("6#4", superscript=True)),
+        (bold("4"), bold("6#4", superscript=True)),
+    ),
+    (
+        "D6#4",
+        (bold("D"), bold("6#4", superscript=True)),
+        (bold("2"), bold("6#4", superscript=True)),
+    ),
     ("N.C.", (bold("N.C."),), (bold("N.C."),)),
 ]
 """Each chord name with the runs a regular chart prints: in C keyed, then in numbers."""
@@ -233,6 +243,7 @@ LARGE_PRINT_ROWS = [
     ("F#9", (large("F"), large("#", 16, superscript=True), large("9", 15, superscript=True))),
     ("F#7", (large("F"), large("#7", 15, superscript=True))),
     ("C69", (large("C"), large("69", 15, superscript=True))),
+    ("F6#4", (large("F"), large("6#4", 15, superscript=True))),
 ]
 """Each row of the design's 2.5 for a keyed chart, as runs after joining."""
 

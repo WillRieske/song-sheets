@@ -46,6 +46,7 @@ QUALITIES: tuple[str, ...] = (
     "2",
     "6",
     "69",
+    "6#4",
     "7",
     "9",
     "11",
@@ -452,7 +453,10 @@ class Role(enum.Enum):
     ALTERATION_WORD = "alteration word"
     """``sus``, ``maj``, ``add``, ``dim`` or ``aug``."""
     ALTERATION_NUMBER = "alteration number"
-    """An alteration's digits, and a sharp or flat among them: ``7``, ``69``, ``7b9``."""
+    """An alteration's digits, and a sharp or flat among them: ``7``, ``69``, ``7b9``, ``6#4``.
+
+    ``6#4`` is one piece, its sharp kept inside it.
+    """
     SLASH = "slash"
     """The slash before a bass."""
     BASS = "bass"
@@ -483,7 +487,7 @@ class Piece:
 
 
 _SMALL_WORDS = ("sus", "maj", "add", "dim", "aug")
-_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+"]))
+_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "6#4", "[#b]", r"\d+"]))
 
 
 def typeset(chord: Chord) -> tuple[Piece, ...]:

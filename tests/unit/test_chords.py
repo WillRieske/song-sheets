@@ -41,6 +41,7 @@ MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
 NEW_QUALITIES = (
     "5",
     "69",
+    "6#4",
     "add2",
     "add4",
     "add11",
@@ -193,6 +194,8 @@ class TestParseLetters:
             ("A/C" + SHARP_SIGN, Chord("A", "", "C#")),
             ("C69", Chord("C", "69")),
             ("C6-9", Chord("C", "69")),
+            ("F6#4", Chord("F", "6#4")),
+            ("D6#4", Chord("D", "6#4")),
             ("Cmadd9", Chord("C", "madd9")),
             ("Cadd2", Chord("C", "add2")),
             ("Cadd4", Chord("C", "add4")),
@@ -345,6 +348,7 @@ class TestParseNumbers:
             ("b77b9", Chord("b7", "7b9")),
             ("169", Chord("1", "69")),
             ("16-9", Chord("1", "69")),
+            ("46#4", Chord("4", "6#4")),
         ],
     )
     def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
@@ -797,6 +801,22 @@ class TestToLetters:
 
         # Assert
         assert result == expected
+
+    @pytest.mark.parametrize("key", KEYS)
+    def test_never_transposes_the_digits_or_sharp_of_a_6_sharp_4(self, key: str) -> None:
+        """When a 6#4 chord is put in a key, to_letters should keep 6#4 as written.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = parse_numbers("46#4")
+
+        # Act
+        result = to_letters(chord, key)
+
+        # Assert
+        assert result.quality == "6#4"
+        assert result.root == to_letters(parse_numbers("4"), key).root
 
     @pytest.mark.parametrize("key", KEYS)
     def test_never_transposes_digits_in_the_quality(self, key: str) -> None:
@@ -1254,6 +1274,13 @@ class TestTypeset:
             ),
             (Chord("C", "5"), (Piece("C", ROOT), Piece("5", NUM))),
             (Chord("C", "69"), (Piece("C", ROOT), Piece("69", NUM))),
+            (Chord("F", "6#4"), (Piece("F", ROOT), Piece("6#4", NUM))),
+            (Chord("D", "6#4"), (Piece("D", ROOT), Piece("6#4", NUM))),
+            (Chord("4", "6#4"), (Piece("4", ROOT), Piece("6#4", NUM))),
+            (
+                Chord("F#", "6#4"),
+                (Piece("F", ROOT), Piece("#", ACC), Piece("6#4", NUM)),
+            ),
             (
                 Chord("b7", "", "b6"),
                 (
@@ -1520,6 +1547,7 @@ class TestPieceLook:
             (Piece("m", MINOR), (13, False)),
             (Piece("maj", WORD), (15, True)),
             (Piece("7", NUM), (15, True)),
+            (Piece("6#4", NUM), (15, True)),
             (Piece("/", SLASH), (14, False)),
             (Piece("B", BASS), (13, False)),
             (Piece("#", BASS_ACC), (14, True)),
@@ -1553,6 +1581,7 @@ class TestPieceLook:
             (Piece("maj", WORD), (10, False)),
             (Piece("A", ROOT), (12, False)),
             (Piece("7", NUM), (12, True)),
+            (Piece("6#4", NUM), (12, True)),
             (FLAT_ROOT, (12, False)),
             (FLAT_BASS, (12, False)),
             (FLAT_NUMBER, (12, True)),

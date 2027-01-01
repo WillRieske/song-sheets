@@ -202,6 +202,7 @@ words before any label; importing one puts those words in a `Verse` section and 
 | `sus`, `maj`, `add`, `dim`, `aug` with no number | `5sus` | `Dsus` | the word is bold **10 pt**, on the line, not superscript | the word is **superscript**, bold 15 pt |
 | `sus4`, `add9`, `maj7` and the like | `5sus` + `4`, `4add` + `9`, `4maj` + `7` | `Dsus` + `4`, `Aadd` + `9`, `Fmaj` + `7` | the word bold 10 pt on the line, then the number **superscript** at 12 pt | the word and the number both **superscript**, bold 15 pt |
 | 6-9 chord | `1` + `69` | `C` + `69` | the `69` is **superscript**, bold 12 pt | superscript, bold 15 pt |
+| 6#4 chord | `4` + `6#4` | `F` + `6#4` | the `6#4`, sharp included, is **one superscript run**, bold 12 pt | superscript, bold 15 pt |
 | A bare added number | `6m` + `2` | `Am` + `2` | the number **superscript** at 12 pt | superscript, bold 15 pt |
 | Two chords in one bar | `2m \| 6m  4` | `Am \| Em  C` | a bar line with one space each side | the same |
 | Sharp or flat | n/a | `F` + `#`, `B` + `b` | the `#` or lowercase `b` is **superscript**, bold 12 pt | superscript, bold 15 pt (16 pt when set apart, item 0b) |

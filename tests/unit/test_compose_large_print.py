@@ -1956,6 +1956,44 @@ class TestLargePrintCopy:
         ]
         assert result.notes == ()
 
+    def test_a_6_sharp_4_chord_of_a_chord_line_is_restyled_whole(self) -> None:
+        """When a chord line holds F6#4, large_print_copy should set it as F and a 15 pt 6#4.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chords = regular_chords("F6#4", "D6#4")
+
+        # Act
+        line = chord_line_of(chords, lyric("Lorem ipsum"))
+
+        # Assert
+        assert [(text, size, raised) for text, size, raised, _ in chord_parts(line)] == [
+            ("F", 14, False),
+            ("6#4", 15, True),
+            ("D", 14, False),
+            ("6#4", 15, True),
+        ]
+
+    def test_a_6_sharp_4_chord_of_a_passage_note_is_read_whole(self) -> None:
+        """When a note holds [F6#4], large_print_copy should style it as one chord, with no note.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = regular_note("Interlude: [F6#4] | [G]")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size, r.superscript) for r in line.runs[2:4]] == [
+            ("F", 14, False),
+            ("6#4", 15, True),
+        ]
+        assert result.notes == ()
+
     def test_two_chords_that_touch_are_styled_each_as_its_own(self) -> None:
         """When a note holds [G][D/F#], large_print_copy should style G and D/F# separately.
 

@@ -1,52 +1,100 @@
 {
   "target": "songsheets.compose.large_print",
   "summary": {
-    "total": 237,
-    "zapped": 232,
+    "total": 294,
+    "zapped": 283,
     "unscored": 0,
-    "survived": 0,
+    "survived": 4,
     "error": 0,
     "timeout": 0,
-    "pardoned": 5,
-    "unresolved": 0
+    "pardoned": 7,
+    "unresolved": 4
   },
   "not_zapped": [
     {
-      "gremlin_id": "large_print_g127",
+      "gremlin_id": "large_print_g012",
+      "status": "survived",
+      "line_number": 180,
+      "source": "elif not blocks:",
+      "operator": "boolean",
+      "description": "not x to x"
+    },
+    {
+      "gremlin_id": "large_print_g045",
+      "status": "survived",
+      "line_number": 290,
+      "source": "if len(joined) > 1 and not _without_blank_end(joined[-1].lines):",
+      "operator": "comparison",
+      "description": "> to >="
+    },
+    {
+      "gremlin_id": "large_print_g047",
+      "status": "survived",
+      "line_number": 290,
+      "source": "if len(joined) > 1 and not _without_blank_end(joined[-1].lines):",
+      "operator": "boundary",
+      "description": "boundary shift +/-1"
+    },
+    {
+      "gremlin_id": "large_print_g050",
+      "status": "survived",
+      "line_number": 290,
+      "source": "if len(joined) > 1 and not _without_blank_end(joined[-1].lines):",
+      "operator": "boolean",
+      "description": "and to or"
+    },
+    {
+      "gremlin_id": "large_print_g156",
       "status": "pardoned",
-      "line_number": 448,
+      "line_number": 603,
+      "source": "target = words_width if first.at >= words_width else first.at",
+      "operator": "comparison",
+      "description": ">= to >"
+    },
+    {
+      "gremlin_id": "large_print_g157",
+      "status": "pardoned",
+      "line_number": 603,
+      "source": "target = words_width if first.at >= words_width else first.at",
+      "operator": "comparison",
+      "description": ">= to <"
+    },
+    {
+      "gremlin_id": "large_print_g173",
+      "status": "pardoned",
+      "line_number": 633,
       "source": "space = run_width(Run(\" \", _BODY, bold=True))",
       "operator": "boolean",
       "description": "True to False"
     },
     {
-      "gremlin_id": "large_print_g211",
+      "gremlin_id": "large_print_g268",
       "status": "pardoned",
-      "line_number": 651,
+      "line_number": 920,
       "source": "return False",
       "operator": "boolean",
       "description": "False to True"
     },
     {
-      "gremlin_id": "large_print_g212",
+      "gremlin_id": "large_print_g269",
       "status": "pardoned",
-      "line_number": 651,
+      "line_number": 920,
       "source": "return False",
       "operator": "return",
       "description": "return value to None"
     },
     {
-      "gremlin_id": "large_print_g218",
+      "gremlin_id": "large_print_g275",
       "status": "pardoned",
-      "line_number": 658,
+      "line_number": 927,
       "source": "return False",
       "operator": "boolean",
       "description": "False to True"
     },
     {
-      "gremlin_id": "large_print_g219",
+      "gremlin_id": "large_print_g276",
       "status": "pardoned",
-      "line_number": 658,
+      "line_number": 927,
       "source": "return False",
       "operator": "return",
       "description": "return value to None"

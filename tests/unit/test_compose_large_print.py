@@ -8,6 +8,7 @@ from datetime import date
 import pytest
 
 from songsheets.check import Kind, Sheet, check_document
+from songsheets.compose import large_print as large
 from songsheets.compose.chordline import Spelling, chord_runs, note_line
 from songsheets.compose.combined import date_line
 from songsheets.compose.large_print import (
@@ -87,6 +88,17 @@ def built(*body: Line, layout: Layout | None = None) -> tuple[list[str], tuple[s
 def set_limit(monkeypatch: pytest.MonkeyPatch, name: str, millipoints: int) -> None:
     """Set the module's limit ``name``, so that a test can stand exactly on it."""
     monkeypatch.setattr(f"songsheets.compose.large_print.{name}", millipoints)
+
+
+TAIL_WORDS = "Lorem ipsum dolor sit amet consectet"
+TAIL_OVER = {0: "G", 17: "D", 27: "Bm"}
+CLOSED_UP = "Lorem ipsum ...: chords after the last word closed up"
+MOVED_UNDER = "chords moved under the line: Lorem ipsum ..."
+
+
+def tail_run(tail: str, over: dict[int, str] | None = None) -> Line:
+    """Return a regular chord line over ``TAIL_WORDS`` with the text ``tail`` after its chords."""
+    return chord_line(text_of(chords(TAIL_WORDS, over or TAIL_OVER)) + tail)
 
 
 IN_C = Spelling("C", "C")
@@ -427,6 +439,154 @@ class TestLargePrintCopy:
         # Assert
         assert lines[1].endswith("|")
         assert lines[3] == "G#m7 | F#m7 | C#m7"
+
+    def test_a_tail_of_chords_after_the_last_word_is_closed_up_to_fit(self) -> None:
+        """When closing up the tail makes the chord line fit, large_print_copy should do so.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        # As typed, the last A goes under the line; closed up, with two spaces before the bar
+        # and one after it, everything fits on the chord line.
+        run = tail_run("        A     | A")
+
+        # Act
+        lines, notes = built(label("Verse 1"), run, lyric(TAIL_WORDS))
+
+        # Assert
+        assert len(lines) == 3
+        assert lines[1].endswith("Bm         A  | A")
+        assert notes == (CLOSED_UP,)
+
+    def test_a_tail_that_fits_as_typed_is_not_changed(self) -> None:
+        """When the tail fits the column, large_print_copy should leave the chord line alone.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        run = tail_run("   | A")
+
+        # Act
+        lines, notes = built(label("Verse 1"), run, lyric(TAIL_WORDS))
+
+        # Assert
+        assert len(lines) == 3
+        assert lines[1].endswith("Bm    | A")
+        assert notes == ()
+
+    def test_a_closed_up_tail_leaves_the_chords_over_the_words(self) -> None:
+        """When the tail is closed up, large_print_copy should not move a chord over a word.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        plain = chord_line_of(tail_run(""), lyric(TAIL_WORDS))
+
+        # Act
+        closed = chord_line_of(tail_run("        A     | A"), lyric(TAIL_WORDS))
+
+        # Assert
+        assert dict(chord_starts(closed))["G"] == dict(chord_starts(plain))["G"]
+        for name in ("D", "Bm"):
+            assert dict(chord_starts(closed))[name] == dict(chord_starts(plain))[name]
+
+    def test_a_tail_of_chords_with_no_bar_is_closed_up(self) -> None:
+        """When the tail has no bar, large_print_copy should close it up with one space between.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        run = tail_run("            A     E     D")
+
+        # Act
+        lines, notes = built(label("Verse 1"), run, lyric(TAIL_WORDS))
+
+        # Assert
+        assert len(lines) == 3
+        assert lines[1].endswith("Bm          A E D")
+        assert notes == (CLOSED_UP,)
+
+    def test_a_turnaround_too_wide_closed_up_keeps_its_first_bar_on_top(self) -> None:
+        """When the closed up tail is too wide, large_print_copy should move it after one bar.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        # The bar at 34 and Fmaj at 36 both start within the last word's width, so the chord
+        # line used to end "| Fmaj" with "| G6" alone under the words.
+        run = tail_run(" | G6", {**TAIL_OVER, 34: "|", 36: "Fmaj"})
+
+        # Act
+        lines, notes = built(label("Verse 1"), run, lyric(TAIL_WORDS))
+
+        # Assert
+        assert lines[1].endswith("Bm        |")
+        assert lines[3] == "Fmaj | G6"
+        assert notes == (MOVED_UNDER,)
+
+    def test_a_tail_that_starts_with_a_chord_moves_whole(self) -> None:
+        """When the tail starts with a chord, large_print_copy should move all of it under.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        run = tail_run("  A | Fmaj | G6 | A | D | A")
+
+        # Act
+        lines, notes = built(label("Verse 1"), run, lyric(TAIL_WORDS))
+
+        # Assert
+        assert lines[1].endswith("Bm")
+        assert lines[3] == "A | Fmaj | G6 | A | D | A"
+        assert notes == (MOVED_UNDER,)
+
+    def test_closing_up_is_tried_at_the_column_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """When the column is as wide as a closed up line, large_print_copy should use it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        body = (tail_run("        A     | A"), lyric(TAIL_WORDS))
+
+        def chord_line_at(limit: int) -> Line:
+            set_limit(monkeypatch, "_WIDEST", limit)
+            return chord_line_of(*body)
+
+        def width(line: Line) -> int:
+            return sum(map(run_width, line.runs))
+
+        spaced = width(chord_line_of(*body))
+
+        # Act
+        at_spaced = chord_line_at(spaced)
+        fewer = chord_line_at(spaced - 1)
+        at_fewest = chord_line_at(width(fewer))
+        fewest = chord_line_at(width(fewer) - 1)
+
+        # Assert
+        assert text_of(at_spaced).endswith("A  | A")
+        assert text_of(at_fewest).endswith("A | A")
+        assert all(run.bold for run in at_spaced.runs) and at_spaced.break_bold
+        assert text_of(fewer).endswith("A | A")
+        assert width(fewer) == spaced - run_width(Run(" ", LARGE, bold=True))
+        assert text_of(fewest).endswith("Bm")  # one less and the tail goes under the line
+
+    def test_a_fine_space_before_the_tail_is_bold(self) -> None:
+        """When the tail's first gap needs a fine space, large_print_copy should draw it bold.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        fine_found = False
+
+        # Act
+        for spaces in range(1, 12):
+            line = chord_line_of(tail_run(" " * spaces + "A     | A"), lyric(TAIL_WORDS))
+            fine_found = fine_found or any(0 < run.size < LARGE for run in line.runs)
+            assert all(run.bold for run in line.runs)
+
+        # Assert
+        assert fine_found
 
     def test_a_line_that_cannot_be_cut_is_reported(self) -> None:
         """When no cut makes both halves fit, large_print_copy should leave the line and say so.
@@ -1458,7 +1618,7 @@ class TestLargePrintCopy:
         # Act
         lines, _ = built(
             label("Verse 1"),
-            chord_line("G" + " " * 35 + "C    D    Em    Am    F    G    C"),
+            chord_line("G" + " " * 35 + "C    D    Em    Am    F    G    C    Bm    E    Dm    A"),
             lyric(words),
         )
 
@@ -1682,7 +1842,7 @@ class TestLargePrintCopy:
         before = "Am" + " " * 20
         place = round(run_width(Run(before, BODY, bold=True)) * LARGE / BODY)
         assert place == run_width(Run(f"{words}  ", LARGE))
-        under = "C  G#m7 | F#m7 | C#m7 | B | E"
+        under = "C  G#m7 | F#m7 | C#m7 | B | E | A | D"
 
         # Act
         lines, _ = built(label("Verse 1"), chord_line(f"{before}{under}"), lyric(words))
@@ -2509,3 +2669,132 @@ class TestDateLineAndAcronymTogether:
         )
         assert text_of(document.paragraphs[1].lines[0]) == "Lorem Ipsum  (GS 311)"
         assert result.notes == ()
+
+
+class TestSplitTail:
+    """Tests of the division of a chord line into the marks over the words and its tail."""
+
+    LAST_START = run_width(Run("Lorem ipsum dolor sit amet ", LARGE))
+    RUNS = (Run(TAIL_WORDS, LARGE),)
+    EDGE = 240_000
+
+    @staticmethod
+    def mark(name: str, at: int) -> large._Mark:
+        """Return a chord named ``name`` starting ``at`` millipoints in."""
+        return large._Mark((Run(name, LARGE, bold=True),), at, False, 1)
+
+    def split(self, marks: list[large._Mark]) -> tuple[list[str], list[str]]:
+        """Return the names on each side of the split, at the edge ``EDGE``."""
+        over, tail = large._split_tail(marks, self.RUNS, self.EDGE)
+        return [m.runs[0].text for m in over], [m.runs[0].text for m in tail]
+
+    def test_the_chord_at_the_last_word_ends_the_marks_over_the_words(self) -> None:
+        """When a chord starts at the last word, _split_tail should start the tail after it.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        marks = [self.mark("G", 0), self.mark("Bm", self.LAST_START), self.mark("E", 200_000)]
+
+        # Act
+        result = self.split(marks)
+
+        # Assert
+        assert result == (["G", "Bm"], ["E"])
+
+    def test_a_chord_just_within_the_same_place_belongs_to_the_last_word(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a chord is exactly the same-place distance before the word, it is its chord.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        set_limit(monkeypatch, "_SAME_PLACE", 3_000)
+        near = self.mark("Bm", self.LAST_START - 3_000)
+        far = self.mark("C", self.LAST_START - 3_001)
+        rest = self.mark("E", 200_000)
+
+        # Act
+        with_near = self.split([near, rest])
+        with_far = self.split([far, rest])
+
+        # Assert
+        assert with_near == (["Bm"], ["E"])
+        assert with_far == (["C", "E"], [])
+
+    def test_a_chord_exactly_at_the_edge_is_still_the_last_words_chord(self) -> None:
+        """When a chord starts at the edge, _split_tail should count it, and not one past it.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        at_edge = [self.mark("A", self.EDGE), self.mark("E", self.EDGE + 1)]
+        past_edge = [self.mark("A", self.EDGE + 1), self.mark("E", self.EDGE + 2)]
+
+        # Act
+        first = self.split(at_edge)
+        second = self.split(past_edge)
+
+        # Assert
+        assert first == (["A"], ["E"])
+        assert second == ([], ["A", "E"])
+
+    def test_a_bar_at_the_edge_is_kept_with_the_marks_over_the_words(self) -> None:
+        """When no chord is at the last word, _split_tail should keep a bar at the edge above.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        bar = large._Mark((Run("|", LARGE, bold=True),), self.EDGE, False, 1)
+        marks = [self.mark("G", 0), bar, self.mark("A", self.EDGE + 1)]
+
+        # Act
+        result = self.split(marks)
+
+        # Assert
+        assert result == (["G", "|"], ["A"])
+
+    def test_a_mark_at_the_same_place_as_the_chord_of_the_last_word_is_in_its_tail(self) -> None:
+        """When a bar starts where that chord does, _split_tail should put it in the tail.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        bar = large._Mark((Run("|", LARGE, bold=True),), self.EDGE, False, 1)
+        marks = [self.mark("A", self.EDGE), bar, self.mark("E", self.EDGE + 5)]
+
+        # Act
+        result = self.split(marks)
+
+        # Assert
+        assert result == (["A"], ["|", "E"])
+
+    def test_with_no_chord_at_the_last_word_the_marks_past_the_edge_are_the_tail(self) -> None:
+        """When no chord belongs to the last word, _split_tail should split at the edge.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        marks = [self.mark("G", 0), self.mark("D", 50_000), self.mark("A", self.EDGE + 1)]
+
+        # Act
+        result = self.split(marks)
+
+        # Assert
+        assert result == (["G", "D"], ["A"])
+
+    def test_a_bar_is_never_the_chord_of_the_last_word(self) -> None:
+        """When the only mark at the last word is a bar, _split_tail should not anchor on it.
+
+        Function under test: :func:`songsheets.compose.large_print._split_tail`
+        """
+        # Arrange
+        bar = large._Mark((Run("|", LARGE, bold=True),), self.LAST_START, False, 1)
+        marks = [self.mark("G", 0), bar, self.mark("E", 200_000)]
+
+        # Act
+        over, tail = large._split_tail(marks, self.RUNS, self.EDGE)
+
+        # Assert
+        assert (len(over), len(tail)) == (3, 0)

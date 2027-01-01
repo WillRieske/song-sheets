@@ -1,31 +1,191 @@
 {
   "target": "songsheets.compose.chordline",
   "summary": {
-    "total": 89,
-    "zapped": 87,
+    "total": 189,
+    "zapped": 167,
     "unscored": 0,
-    "survived": 0,
+    "survived": 18,
     "error": 0,
     "timeout": 0,
-    "pardoned": 2,
-    "unresolved": 0
+    "pardoned": 4,
+    "unresolved": 18
   },
   "not_zapped": [
     {
-      "gremlin_id": "chordline_g054",
+      "gremlin_id": "chordline_g035",
+      "status": "survived",
+      "line_number": 226,
+      "source": "if width <= sheet.column_width:",
+      "operator": "comparison",
+      "description": "<= to <"
+    },
+    {
+      "gremlin_id": "chordline_g060",
+      "status": "survived",
+      "line_number": 294,
+      "source": "if mark.annotation and mark.index >= len(words):",
+      "operator": "comparison",
+      "description": ">= to >"
+    },
+    {
+      "gremlin_id": "chordline_g076",
       "status": "pardoned",
-      "line_number": 253,
-      "source": "for item, placed in zip(items, layout.chords, strict=True):",
+      "line_number": 346,
+      "source": "for item, spot, placed in zip(items, spots, layout.chords, strict=True):",
       "operator": "boolean",
       "description": "True to False"
     },
     {
-      "gremlin_id": "chordline_g067",
+      "gremlin_id": "chordline_g091",
       "status": "pardoned",
-      "line_number": 303,
+      "line_number": 399,
+      "source": "report_width=False,",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "chordline_g126",
+      "status": "pardoned",
+      "line_number": 470,
+      "source": "report_width=False,",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "chordline_g131",
+      "status": "survived",
+      "line_number": 509,
+      "source": "_, whole = _laid_out(line, spelling, sheet, where, [], report_width=False, has_room=True)",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "chordline_g132",
+      "status": "survived",
+      "line_number": 509,
+      "source": "_, whole = _laid_out(line, spelling, sheet, where, [], report_width=False, has_room=True)",
+      "operator": "boolean",
+      "description": "True to False"
+    },
+    {
+      "gremlin_id": "chordline_g134",
+      "status": "survived",
+      "line_number": 513,
+      "source": "if start == 0:",
+      "operator": "boundary",
+      "description": "boundary shift +/-1"
+    },
+    {
+      "gremlin_id": "chordline_g135",
+      "status": "survived",
+      "line_number": 513,
+      "source": "if start == 0:",
+      "operator": "boundary",
+      "description": "boundary shift +/-1"
+    },
+    {
+      "gremlin_id": "chordline_g139",
+      "status": "survived",
+      "line_number": 522,
+      "source": "chords=tuple(mark for mark in line.chords if mark.index < start),",
+      "operator": "comparison",
+      "description": "< to <="
+    },
+    {
+      "gremlin_id": "chordline_g142",
+      "status": "survived",
+      "line_number": 530,
+      "source": "if mark.index >= start",
+      "operator": "comparison",
+      "description": ">= to >"
+    },
+    {
+      "gremlin_id": "chordline_g144",
+      "status": "survived",
+      "line_number": 537,
+      "source": "first, spelling, sheet, f\"{where} (first half)\", notes_first, report_width=False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "chordline_g145",
+      "status": "survived",
+      "line_number": 540,
+      "source": "second, spelling, sheet, f\"{where} (second half)\", notes_second, report_width=False",
+      "operator": "boolean",
+      "description": "False to True"
+    },
+    {
+      "gremlin_id": "chordline_g146",
+      "status": "survived",
+      "line_number": 542,
+      "source": "if max(left, right) > sheet.column_width:",
+      "operator": "comparison",
+      "description": "> to >="
+    },
+    {
+      "gremlin_id": "chordline_g159",
+      "status": "pardoned",
+      "line_number": 602,
       "source": "for (is_cue, item_runs), gap in zip(items, gaps, strict=True):",
       "operator": "boolean",
       "description": "True to False"
+    },
+    {
+      "gremlin_id": "chordline_g167",
+      "status": "survived",
+      "line_number": 636,
+      "source": "if not is_large_print(sheet):",
+      "operator": "boolean",
+      "description": "not x to x"
+    },
+    {
+      "gremlin_id": "chordline_g169",
+      "status": "survived",
+      "line_number": 639,
+      "source": "if _line_width(line) > sheet.column_width:",
+      "operator": "comparison",
+      "description": "> to >="
+    },
+    {
+      "gremlin_id": "chordline_g170",
+      "status": "survived",
+      "line_number": 639,
+      "source": "if _line_width(line) > sheet.column_width:",
+      "operator": "comparison",
+      "description": "> to <"
+    },
+    {
+      "gremlin_id": "chordline_g171",
+      "status": "survived",
+      "line_number": 642,
+      "source": "if _line_width(line) > sheet.column_width:",
+      "operator": "comparison",
+      "description": "> to >="
+    },
+    {
+      "gremlin_id": "chordline_g172",
+      "status": "survived",
+      "line_number": 642,
+      "source": "if _line_width(line) > sheet.column_width:",
+      "operator": "comparison",
+      "description": "> to <"
+    },
+    {
+      "gremlin_id": "chordline_g173",
+      "status": "survived",
+      "line_number": 644,
+      "source": "return line",
+      "operator": "return",
+      "description": "return value to None"
+    },
+    {
+      "gremlin_id": "chordline_g174",
+      "status": "survived",
+      "line_number": 649,
+      "source": "return runs_width(line.runs)",
+      "operator": "return",
+      "description": "return value to None"
     }
   ]
 }

@@ -517,6 +517,18 @@ def _capitalized(runs: Sequence[Run]) -> list[Run]:
     return [*_slice(runs, 0, at), capital, *_slice(runs, at + 1)]
 
 
+def _words_end(runs: Sequence[Run]) -> int:
+    """Return the index, in the text of ``runs``, where the words end (a cue is not words)."""
+    text = "".join(run.text for run in runs)
+    end = 0
+    position = 0
+    for run in runs:
+        position += len(run.text)
+        if run.text.strip() and not (run.bold and run.italic):
+            end = position
+    return len(text[:end].rstrip(" "))
+
+
 def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
     """Return where a lyric line is best cut: the ends of the space between its two halves.
 
@@ -525,13 +537,7 @@ def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
     the line. None when no cut leaves two halves that fit.
     """
     text = "".join(run.text for run in runs)
-    words_end = 0
-    position = 0
-    for run in runs:
-        position += len(run.text)
-        if run.text.strip() and not (run.bold and run.italic):
-            words_end = position
-    words_end = len(text[:words_end].rstrip(" "))
+    words_end = _words_end(runs)
     whole = runs_width(runs)
     best: tuple[bool, int, tuple[int, int]] | None = None
     for space in re.finditer(r" +", text[:words_end]):
@@ -547,6 +553,73 @@ def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
     return None if best is None else best[2]
 
 
+def _is_bar(mark: _Mark) -> bool:
+    """Whether a mark is a bar line."""
+    return mark.runs[0].text == "|"
+
+
+def _is_chord(mark: _Mark) -> bool:
+    """Whether a mark is a chord: not a cue and not a bar."""
+    return not mark.is_cue and not _is_bar(mark)
+
+
+def _split_tail(
+    marks: Sequence[_Mark], runs: Sequence[Run], edge: int
+) -> tuple[list[_Mark], list[_Mark]]:
+    """Divide a chord line into the marks up to the last word's chord, and its tail.
+
+    The chord that belongs to the last word is the first chord that starts at or after the
+    start of that word (less ``_SAME_PLACE``) and no further past the words than ``edge``. The
+    tail is every mark after it: a turnaround, or the bars and chords that follow. With no such
+    chord the marks that start past ``edge`` are the tail.
+    """
+    text = "".join(run.text for run in runs)[: _words_end(runs)]
+    last_start = runs_width(_slice(runs, 0, text.rfind(" ") + 1))
+    for number, mark in enumerate(marks):
+        if _is_chord(mark) and last_start - _SAME_PLACE <= mark.at <= edge:
+            return list(marks[: number + 1]), list(marks[number + 1 :])
+    return _split_at(marks, edge)
+
+
+def _split_at(marks: Sequence[_Mark], edge: int) -> tuple[list[_Mark], list[_Mark]]:
+    """Divide a chord line into the marks that start up to ``edge`` and those that start past it."""
+    return [mark for mark in marks if mark.at <= edge], [mark for mark in marks if mark.at > edge]
+
+
+def _closed_up(over: Sequence[_Mark], tail: Sequence[_Mark], words_width: int) -> Line | None:
+    """Return the chord line with its tail closed up, or None when it is still too wide.
+
+    The marks over the words keep their places. The tail is laid out again with the fewest
+    spaces: first with two spaces before each bar and one after it (the way a person closes
+    up a line), then with the fewest the rules allow (``_least_spaces``). Its first mark
+    starts no nearer than two spaces (or the least) after the chord before it, and not before
+    the end of the words when it was past them.
+    """
+    widths = sheet_widths(PACKET_LARGE_PRINT)
+    for bar_spaces in (MIN_CHORD_GAP_SPACES, 0):
+        runs: list[Run] = list(_chord_line(over).runs)
+        first = tail[0]
+        # gremlin: pardon[equivalent] a mark at the end of the words is there either way
+        target = words_width if first.at >= words_width else first.at
+        gap = fill_gap(
+            max(0, target - runs_width(runs)),
+            widths,
+            min_spaces=max(bar_spaces, _least_spaces(first)),
+        )
+        runs.append(Run(" " * gap.spaces, _BODY, bold=True))
+        if gap.fine_pt is not None:
+            runs.append(Run(" ", gap.fine_pt, bold=True))
+        runs.extend(first.runs)
+        for mark in tail[1:]:
+            spaces = max(_least_spaces(mark), bar_spaces if _is_bar(mark) else 0)
+            runs.append(Run(" " * spaces, _BODY, bold=True))
+            runs.extend(mark.runs)
+        line = line_of(runs, _BODY, break_bold=True)
+        if runs_width(line.runs) <= _WIDEST:
+            return line
+    return None
+
+
 def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[Line]:
     """Return a lyric line under its chords (or with none), in one pair, or two when too wide."""
     runs = _large_runs(lyric.runs)
@@ -559,11 +632,18 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
         # gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
         space = run_width(Run(" ", _BODY, bold=True))
         edge = runs_width(runs) + space
-        over = [mark for mark in marks if mark.at <= edge]
-        past = [mark for mark in marks if mark.at > edge]
-        if past and past[0].runs[0].text == "|":  # a bar stays with the chords it closes
-            closed = _chord_line([*over, past[0]])
-            if runs_width(closed.runs) <= _WIDEST:
+        over, past = _split_tail(marks, runs, edge)
+        if over and any(_is_chord(mark) for mark in past):
+            words_width = runs_width(_slice(runs, 0, _words_end(runs)))
+            closed = _closed_up(over, past, words_width)
+            if closed is not None:
+                notes.append(f"{name}: chords after the last word closed up")
+                return [closed, words]
+        else:
+            over, past = _split_at(marks, edge)
+        if past and _is_bar(past[0]):  # a bar stays with the chords it closes
+            closed_line = _chord_line([*over, past[0]])
+            if runs_width(closed_line.runs) <= _WIDEST:
                 over.append(past.pop(0))
         if over and any(not mark.is_cue for mark in past):
             notes.append(f"chords moved under the line: {name}")

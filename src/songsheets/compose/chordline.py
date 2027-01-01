@@ -9,7 +9,7 @@ from bisect import bisect_right
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import NamedTuple
+from typing import Literal, NamedTuple, get_args
 
 from songsheets import chordpro
 from songsheets.chords import Piece, parse_letters, piece_look, to_numbers, transpose, typeset
@@ -35,6 +35,9 @@ from songsheets.profile import (
     ChordStyle,
     SheetProfile,
 )
+
+_CloseUp = Literal["spaced bars", "fewest"]
+"""How chords after the last word are closed up: two spaces before each bar, or the fewest."""
 
 
 @dataclass(frozen=True)
@@ -223,6 +226,9 @@ def _lyric_lines(
     if width <= sheet.column_width:
         notes.extend(trial)
         return printed
+    closed = _closed_up(line, spelling, sheet, where, notes)
+    if closed is not None:
+        return closed
     moved = _run_under(line, spelling, sheet, where, notes)
     if moved is not None:
         return moved
@@ -261,12 +267,17 @@ def _laid_out(
     report_width: bool = True,
     has_room: bool | None = None,
     cues: list[tuple[int, str]] | None = None,
+    close_up: _CloseUp | None = None,
 ) -> tuple[tuple[Line, ...], int]:
     """Lay one source line out; return the printed lines and the width they need.
 
     The width is the wider of the chord line and the lyric line (end-of-line cues included).
     ``report_width`` False leaves the "wider than the column" note out; ``has_room`` goes to
-    ``layout_line``; ``cues`` replaces the end-of-line cues the line itself gives.
+    ``layout_line``; ``cues`` replaces the end-of-line cues the line itself gives. ``close_up``
+    lays the chords and bars after the last word out again with the fewest spaces: the first
+    starts where ``layout_line`` puts a chord past the words that is wanted at the end of the
+    words, and each later one is one space after the one before it, a bar with two spaces
+    before it when ``close_up`` is ``"spaced bars"``.
     """
     body = sheet.body_pt
     large = is_large_print(sheet)
@@ -310,6 +321,8 @@ def _laid_out(
             spots.append(ChordSpot(width, offset, word, break_at))
         else:
             past = words_width + (item.index - len(words)) * space
+            if close_up is not None:
+                past = 0 if any(spot.word is None for spot in spots) else words_width
             spots.append(ChordSpot(width, past, None))
     spec = LineSpec(
         lyric=words,
@@ -330,12 +343,18 @@ def _laid_out(
     runs: list[Run] = list(lead or ())
     # layout_line returns one Placed per spot, and there is one spot per item (placement.py).
     # gremlin: pardon[equivalent] layout.chords has one entry per item, so strict never trips
-    for item, placed in zip(items, layout.chords, strict=True):
-        runs.append(Run(" " * placed.gap.spaces, body, bold=True))
+    for item, spot, placed in zip(items, spots, layout.chords, strict=True):
+        spaces = placed.gap.spaces
+        if close_up == "spaced bars" and spot.word is None and item.runs[0].text == "|":
+            spaces = max(spaces, MIN_CHORD_GAP_SPACES)
+        runs.append(Run(" " * spaces, body, bold=True))
         if placed.gap.fine_pt is not None:
             runs.append(Run(" ", placed.gap.fine_pt, bold=True))
         runs.extend(item.runs)
-    return (line_of(runs, body, break_bold=True), line_of(lyric_runs, body)), wide
+    chord_line = line_of(runs, body, break_bold=True)
+    if close_up is not None:
+        wide = max(runs_width(chord_line.runs), lyric_width)
+    return (chord_line, line_of(lyric_runs, body)), wide
 
 
 class _RunItem(NamedTuple):
@@ -344,6 +363,71 @@ class _RunItem(NamedTuple):
     at: int
     order: int
     token: str
+
+
+def _has_tail_chord(line: chordpro.Line) -> bool:
+    """Whether a line has a chord (not a bar or a cue) after its last word."""
+    words = line.lyric.rstrip(" |")
+    return any(mark.index >= len(words) and not mark.annotation for mark in line.chords)
+
+
+def _closed_up(
+    line: chordpro.Line,
+    spelling: Spelling,
+    sheet: SheetProfile,
+    where: str,
+    notes: list[str],
+) -> tuple[Line, ...] | None:
+    """Return the line with its chords after the last word closed up, or None if still too wide.
+
+    Only a line that has a chord after the last word is closed up (the chords and bars after
+    the words are laid out again with the fewest spaces, see ``_laid_out``); the chords over
+    the words keep their syllables. Two spaces before each bar is tried first, as a person
+    closing up a line leaves them, then the fewest spaces the rules allow.
+    """
+    if not _has_tail_chord(line):
+        return None
+    for close_up in get_args(_CloseUp):
+        scratch: list[str] = []
+        printed, width = _laid_out(
+            line,
+            spelling,
+            sheet,
+            where,
+            scratch,
+            # gremlin: pardon[equivalent] the note is only added to a line wider than the column
+            report_width=False,
+            close_up=close_up,
+        )
+        if width <= sheet.column_width:
+            notes.extend(scratch)
+            notes.append(f"{where}: chords after the last word closed up")
+            return printed
+    return None
+
+
+def _without_run(line: chordpro.Line, kept: _RunItem | None) -> chordpro.Line:
+    """Return ``line`` without its trailing run, except the bar ``kept``."""
+    lyric = line.lyric
+    words = lyric.rstrip(" |")
+    tail = "".join(
+        "|" if kept is not None and kept.order == 1 and index == kept.at else " "
+        for index in range(len(words), len(lyric))
+    )
+    bar = next(
+        (
+            mark
+            for mark in line.chords
+            if kept is not None
+            and kept.order == 0
+            and mark.annotation
+            and mark.text == "|"
+            and mark.index == kept.at
+        ),
+        None,
+    )
+    chords = tuple(mark for mark in line.chords if mark.index < len(words))
+    return replace(line, lyric=words + tail, chords=(*chords, *([bar] if bar else [])))
 
 
 def _run_under(
@@ -357,7 +441,8 @@ def _run_under(
 
     The trailing run is the chords and bars after the last word (spec 2.1). The result is the
     line without the run, then a chord-only line of the run; the end-of-line cues keep the
-    spaces the full line gave them.
+    spaces the full line gave them. When the run starts with a bar and a chord follows it, the
+    bar stays on the chord line if it fits there, so the chord-only line starts with a chord.
     """
     lyric = line.lyric
     words = lyric.rstrip(" |")
@@ -372,29 +457,34 @@ def _run_under(
     if not run:
         return None
     run.sort(key=lambda found: (found.at, found.order))
-    without = replace(
-        line,
-        lyric=words + lyric[len(words) :].replace("|", " "),
-        chords=tuple(mark for mark in line.chords if mark.index < len(words)),
-    )
-    scratch: list[str] = []
-    printed, width = _laid_out(
-        without, spelling, sheet, where, scratch, report_width=False, cues=_end_cues(line)
-    )
-    if width > sheet.column_width:
-        return None
-    under = chords_only_line(
-        chordpro.Line(
-            kind=chordpro.LineKind.CHORDS_ONLY, tokens=tuple(found.token for found in run)
-        ),
-        spelling,
-        sheet,
-        where,
-        notes,
-    )
-    notes.extend(scratch)
-    notes.append(f"{where}: chords after the last word moved under the line")
-    return (*printed, under)
+    keeps_bar = len(run) > 1 and run[0].token == "|" and run[1].token != "|"
+    for kept in ([run[0]] if keeps_bar else []) + [None]:
+        scratch: list[str] = []
+        printed, width = _laid_out(
+            _without_run(line, kept),
+            spelling,
+            sheet,
+            where,
+            scratch,
+            # gremlin: pardon[equivalent] the note is only added to a line wider than the column
+            report_width=False,
+            cues=_end_cues(line),
+        )
+        if width <= sheet.column_width:
+            moved = run[1:] if kept else run
+            under = chords_only_line(
+                chordpro.Line(
+                    kind=chordpro.LineKind.CHORDS_ONLY, tokens=tuple(found.token for found in moved)
+                ),
+                spelling,
+                sheet,
+                where,
+                notes,
+            )
+            notes.extend(scratch)
+            notes.append(f"{where}: chords after the last word moved under the line")
+            return (*printed, under)
+    return None
 
 
 @dataclass(frozen=True)

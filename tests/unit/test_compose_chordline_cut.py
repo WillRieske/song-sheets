@@ -4,13 +4,16 @@ Spec ``2026-12-26-build-large-print-design.md`` section 2. Widths are at 14 pt o
 print chart (column 288000 millipoints), measured with ``metrics.text_width``.
 """
 
+import pytest
+
 from songsheets.chordpro import Line as SourceLine
 from songsheets.compose.chordline import Spelling, lyric_lines
 from songsheets.compose.model import TOO_WIDE
 from songsheets.compose.sections import sections
+from songsheets.compose.text import runs_width
 from songsheets.docx_io import Line
 from songsheets.metrics import text_width
-from songsheets.profile import CHART, CHART_LARGE_PRINT
+from songsheets.profile import CHART, CHART_LARGE_PRINT, SheetProfile
 from tests.compose_helpers import chord_starts, song_of, text_of
 
 IN_G = Spelling("G", "G")
@@ -358,6 +361,294 @@ class TestLyricLinesLargePrint:
         assert notes[0].startswith(f"{WHERE} (second half): Chord 2 sits ")
         assert "adipiscing" not in notes[0]
         assert notes[-1] == f"{WHERE}: cut in two for the column"
+
+
+WORDS = "Lorem ipsum [D]dolor sit amet, [Bm]consectet"
+"""A line of 37 characters, 14 pt wide; the words alone fit the column with room to spare."""
+CLOSED_UP = f"{WHERE}: chords after the last word closed up"
+MOVED_UNDER = f"{WHERE}: chords after the last word moved under the line"
+
+
+def narrowed(monkeypatch: pytest.MonkeyPatch, width: int) -> None:
+    """Make every sheet's column ``width`` millipoints wide, so a test can stand on the limit."""
+    monkeypatch.setattr(SheetProfile, "column_width", property(lambda _: width))
+
+
+class TestChordsAfterTheLastWord:
+    """Tests of the chords and bars after the last word on a large print line (spec 2.1)."""
+
+    def test_a_tail_that_fits_is_left_as_typed(self) -> None:
+        """When the chords after the last word fit, lyric_lines should change nothing.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS} [A] | [A]", notes)
+
+        # Assert
+        assert len(lines) == 2
+        assert text_of(lines[0]).endswith("Bm           A | A")
+        assert notes == []
+
+    def test_a_tail_is_closed_up_when_that_makes_the_line_fit(self) -> None:
+        """When closing up the tail makes the chord line fit, lyric_lines should print one pair.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        # Typed five spaces apart, the tail "A | A" passes the column; closed up it fits, with
+        # two spaces before the bar and one after it.
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS}     [A]     | [A]", notes)
+
+        # Assert
+        assert texts_of(lines)[1] == "Lorem ipsum dolor sit amet, consectet"
+        assert len(lines) == 2
+        assert text_of(lines[0]).endswith("Bm          A  | A")
+        assert notes == [CLOSED_UP]
+
+    def test_a_closed_up_tail_keeps_its_chords_over_the_words(self) -> None:
+        """When the tail is closed up, lyric_lines should leave each chord over its syllable.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        plain = printed("[G]Lorem ipsum [D]dolor sit amet, [Bm]consectet")[0]
+
+        # Act
+        lines = printed(f"[G]{WORDS}     [A]     | [A]")
+
+        # Assert
+        for name in ("G", "D", "Bm"):
+            assert start_of(lines[0], name) == start_of(plain, name)
+
+    def test_a_tail_of_chords_with_no_bar_is_closed_up(self) -> None:
+        """When the tail has no bar, lyric_lines should close it up with one space between.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS}     [A]      [E]    [D]", notes)
+
+        # Assert
+        assert len(lines) == 2
+        assert text_of(lines[0]).endswith("Bm          A E D")
+        assert notes == [CLOSED_UP]
+
+    def test_a_tail_too_wide_even_closed_up_moves_from_its_first_bar(self) -> None:
+        """When the closed up tail is too wide, lyric_lines should keep the first bar on top.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS} | [Fmaj] | [G6] | [A] | [D] | [A] | [D]", notes)
+
+        # Assert
+        assert len(lines) == 3
+        assert text_of(lines[0]).endswith("Bm           |")
+        assert text_of(lines[2]) == "Fmaj | G6 | A | D | A | D"
+        assert notes == [MOVED_UNDER]
+
+    def test_a_tail_that_starts_with_a_chord_moves_whole(self) -> None:
+        """When the tail starts with a chord, lyric_lines should move all of it under the line.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS} [A] | [Fmaj] | [G6] | [A] | [D] | [A]", notes)
+
+        # Assert
+        assert len(lines) == 3
+        assert text_of(lines[0]).endswith("Bm")
+        assert text_of(lines[2]) == "A | Fmaj | G6 | A | D | A"
+        assert notes == [MOVED_UNDER]
+
+    def test_a_tail_of_bars_only_keeps_the_old_way(self) -> None:
+        """When the tail has no chord, lyric_lines should move all its bars under the line.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS} | | | | | | | | |", notes)
+
+        # Assert
+        assert len(lines) == 3
+        assert text_of(lines[2]).startswith("|")
+        assert notes == [MOVED_UNDER]
+
+    def test_a_lone_bar_after_the_words_moves_under_the_line(self) -> None:
+        """When a single bar is all that is too wide, lyric_lines should move it under the line.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed("[G]Lorem ipsum dolor sit amet, consectetur adipi |", notes)
+
+        # Assert
+        assert texts_of(lines)[1:] == ["Lorem ipsum dolor sit amet, consectetur adipi", "|"]
+        assert notes == [MOVED_UNDER]
+
+    def test_a_bar_and_one_chord_after_the_words_keep_the_bar_on_top(self) -> None:
+        """When a bar then one chord are too wide, lyric_lines should move only the chord.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed("[G]Lorem ipsum dolor sit amet, consectetur adi | [A]", notes)
+
+        # Assert
+        assert text_of(lines[0]).endswith("|")
+        assert text_of(lines[2]) == "A"
+        assert notes == [MOVED_UNDER]
+
+    def test_bars_alone_are_not_closed_up(self) -> None:
+        """When only bars follow the words, lyric_lines should move them all, not close them up.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS}     |     |     |", notes)
+
+        # Assert
+        assert texts_of(lines)[2:] == ["| | |"]
+        assert notes == [MOVED_UNDER]
+
+    def test_a_chord_at_the_end_of_the_words_is_a_tail_chord(self) -> None:
+        """When a chord sits right after the last letter, lyric_lines should close up its tail.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+
+        # Act
+        lines = printed(f"[G]{WORDS}[A]       |       |       |", notes)
+
+        # Assert
+        assert len(lines) == 2
+        assert notes == [CLOSED_UP]
+
+    def test_a_chord_at_the_end_of_the_words_moves_under_with_the_tail(self) -> None:
+        """When a tail starting at the last letter is too wide, lyric_lines should move it whole.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = f"[G]{WORDS}[A] | [Fmaj] | [G6] | [A] | [D] | [A] | [D]"
+
+        # Act
+        lines = printed(text)
+
+        # Assert
+        assert text_of(lines[0]).endswith("Bm")
+        assert text_of(lines[2]) == "A | Fmaj | G6 | A | D | A | D"
+
+    def test_a_bar_mark_after_the_words_stays_on_top_like_a_bar_character(self) -> None:
+        """When the run starts with a ``[*|]`` bar, lyric_lines should keep it on top too.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        run = "[Fmaj] {bar} [G6] {bar} [A] {bar} [D] {bar} [A] {bar} [D]"
+        by_mark = printed(f"[G]{WORDS} [*|] " + run.format(bar="[*|]"))
+        by_character = printed(f"[G]{WORDS} | " + run.format(bar="|"))
+
+        # Act
+        lines = by_mark
+
+        # Assert
+        assert text_of(lines[0]) == text_of(by_character[0])
+        assert text_of(lines[2]) == "Fmaj | G6 | A | D | A | D"
+
+    def test_the_first_bar_stays_on_top_only_while_the_line_fits_with_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the column is exactly as wide as the line with its bar, the bar stays on top.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = f"[G]{WORDS} | [Fmaj] | [G6] | [A] | [D] | [A] | [D]"
+        with_bar = runs_width(printed(text)[0].runs)
+
+        # Act
+        narrowed(monkeypatch, with_bar)
+        fits = printed(text)
+        narrowed(monkeypatch, with_bar - 1)
+        too_wide = printed(text)
+
+        # Assert
+        assert text_of(fits[0]).endswith("|") and text_of(fits[2]).startswith("Fmaj")
+        assert text_of(too_wide[0]).endswith("Bm") and text_of(too_wide[2]).startswith("| Fmaj")
+
+    def test_the_closing_up_is_preferred_then_least_then_under_at_the_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the column is as wide as a layout, lyric_lines should use it; one less, the next.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        text = f"[G]{WORDS}     [A]     | [A]"
+        spaced = runs_width(printed(text)[0].runs)
+        narrowed(monkeypatch, spaced - 1)
+        least = runs_width(printed(text)[0].runs)
+
+        # Act
+        at_least = printed(text)
+        narrowed(monkeypatch, least - 1)
+        under = printed(text)
+        narrowed(monkeypatch, spaced)
+        at_spaced = printed(text)
+
+        # Assert
+        assert text_of(at_spaced[0]).endswith("A  | A")
+        assert text_of(at_least[0]).endswith("A | A")
+        assert len(at_least) == 2
+        assert len(under) == 3 and text_of(under[2]) == "A | A"
+
+    def test_a_regular_sheet_is_not_closed_up_or_moved(self) -> None:
+        """When a regular sheet has a long tail, lyric_lines should lay it out as typed.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+        tail = " | [A] | [D]" * 8
+        line = source_line(f"[G]{WORDS} [A]{tail}")
+
+        # Act
+        lines = lyric_lines(line, IN_G, CHART, WHERE, notes)
+
+        # Assert
+        assert len(lines) == 2
+        assert not any("closed up" in note or "moved under" in note for note in notes)
 
 
 class TestLyricLinesRegular:

@@ -508,7 +508,7 @@ Spec section 4.2.
 - Produces: `_mark_runs(runs: Sequence[Run], where: str, notes: list[str]) -> list[Run]`,
   used by Task 3 only.
 
-- [ ] **Step 1: Write the failing tests** (`large_print_copy` on a small regular packet
+- [x] **Step 1: Write the failing tests** (`large_print_copy` on a small regular packet
   built with the file's existing helpers):
   - A chord line `Abmaj7` over a lyric: the chord's runs are spec 2.5's row.
   - `G/B`, `D/F#`, `Am7`, `F#9` on one chord line: each is its 2.5 row, and each still sits
@@ -532,9 +532,9 @@ Spec section 4.2.
     10 pt on the line), with the existing `note set at 12 pt` note.
   - A cue on a chord line (`1st time only`) is unchanged by this task.
 
-- [ ] **Step 2: Run them and see them fail.**
+- [x] **Step 2: Run them and see them fail.**
 
-- [ ] **Step 3: Implement.** `_marks` takes `notes` and a `where` (the line's first words)
+- [x] **Step 3: Implement.** `_marks` takes `notes` and a `where` (the line's first words)
   and calls `_mark_runs` for a mark that is not a cue, in place of `_large_runs`:
 
   ```python
@@ -579,9 +579,11 @@ Spec section 4.2.
   letter or a digit, and style each group that reads; what still does not read keeps the
   fallback and the note. The 12 pt fallback below it is unchanged.
 
-- [ ] **Step 4: Run the tests and see them pass;** then the four checks.
+- [x] **Step 4: Run the tests and see them pass;** then the four checks.
 
-- [ ] **Step 5: Commit.** `feat(large-print): style each chord of a packet by its parts`
+- [x] **Step 5: Commit.** `feat(large-print): style each chord of a packet by its parts`
+
+> **As built (`3830973`):** diverged — touching chords in a note are divided at characters (`_chord_groups`), since the regular file merges them into one run; the unreadable-mark tests use a non-breaking space between two chords, because a line holding `G(hold)` is no chord line; `_large_runs` is the plain size map again and the chord-word fallback is `_fallback_runs`, used only by `_mark_runs`; the example `.docx` was rebuilt again; reason: what the regular file really holds, and a task review finding.
 
 ---
 
@@ -1052,3 +1054,4 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
 |---|---|---|
 | 1 | `4b66556` | `importers.marks.note_text` also adds the `6-9 was written 69` note (it takes `notes` and `where`; `importers/chart.py` passes them); reason: task review finding, a note line rewrote the chord silently. |
 | 2 | `591b1a6` | the large print example `.docx` in `docs/examples/large-print` was rebuilt here, not in Task 8 (a test compares against it), and the cap of chords OnlyOffice draws over the allowance on the keyed large print sample went from 6 to 7 (worst 0.84 pt, inside the unchanged 0.85 pt bound); reason: both follow from the new chord widths; the cap change waits for the user to confirm. |
+| 3 | `3830973` | touching chords in a note are divided at characters (`_chord_groups`), since the regular file merges them into one run; the unreadable-mark tests use a non-breaking space between two chords, because a line holding `G(hold)` is no chord line; `_large_runs` is the plain size map again and the chord-word fallback is `_fallback_runs`, used only by `_mark_runs`; the example `.docx` was rebuilt again; reason: what the regular file really holds, and a task review finding. |

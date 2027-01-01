@@ -17,7 +17,8 @@ from songsheets.compose.model import (
     OutlineBlock,
 )
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
-from songsheets.compose.text import check_text, first_words, line_of, run_width
+from songsheets.compose.references import REFERENCE_RUN, fitted_heading
+from songsheets.compose.text import DRAWN_MARGIN, check_text, first_words, line_of, runs_width
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
 from songsheets.profile import PACKET, PACKET_LYRICS, SheetProfile, ccli_license
 from songsheets.service.model import ServiceSection, SongEntry
@@ -38,7 +39,11 @@ class SectionPart:
 
 @dataclass(frozen=True)
 class SongPart:
-    """A song line with its chart for the combined chords file and its slide lyrics, if any."""
+    """A song line with its chart for the combined chords file and its slide lyrics, if any.
+
+    A song with a hymnal number and ``lyrics`` is its title-and-number line and then its
+    words: two paragraphs, the first starting a column.
+    """
 
     entry: SongEntry
     chart: Document
@@ -69,8 +74,6 @@ def license_footer(sheet: SheetProfile) -> Footer:
 
 _NAME_FLOOR_PT = 8
 """The church name on the date line is never set smaller than this."""
-DRAWN_MARGIN = 1_000
-"""A measured line may be this many millipoints narrower than the same line drawn."""
 
 
 def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line, tuple[str, ...]]:
@@ -95,7 +98,7 @@ def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line,
         date_pt, name_pt = sheet.date_pt - down, sheet.church_pt - down
         runs = [Run(long_date(day), date_pt), Run("  " + church, name_pt)]
         try:
-            fits = sum(run_width(run) for run in runs) <= widest
+            fits = runs_width(runs) <= widest
         except ValueError as error:
             raise ComposeError(f"the church's name {first_words(church)}: {error}") from error
         if fits or name_pt <= _NAME_FLOOR_PT:
@@ -168,12 +171,17 @@ def chords_outline(
             holds text a Word file cannot hold.
 
     """
-    date_paragraph, notes = _date_paragraph(day, church, sheet)
+    date_paragraph, date_notes = _date_paragraph(day, church, sheet)
     blocks = [OutlineBlock(BlockKind.DATE, "the date", (date_paragraph,))]
     songs = 0
+    notes = list(date_notes)
     for part in parts:
         if isinstance(part, SectionPart):
-            paragraph = _paragraph(section_lines(part.section, part.paragraphs, sheet))
+            lines = section_lines(part.section, part.paragraphs, sheet)
+            if part.section.reading is not None:
+                lines[0], found = fitted_heading(lines[0], REFERENCE_RUN, sheet.column_width)
+                notes.extend(found)
+            paragraph = _paragraph(lines)
             blocks.append(OutlineBlock(BlockKind.SECTION, part.section.heading, (paragraph,)))
             continue
         if not part.chart.paragraphs:
@@ -195,7 +203,7 @@ def chords_outline(
         license_footer(sheet),
         sheet.cue_pt or sheet.body_pt,
         sheet,
-        notes,
+        tuple(notes),
     )
 
 
@@ -248,11 +256,12 @@ def combined_lyrics(
     bulletin command reads a paragraph whose first line is all bold and that has more
     lines after it as a song. A section with no reading is not printed.
 
-    A song with a hymnal number is always one line of title and number, **whether or not
+    A song with a hymnal number is always a line of title and number, **whether or not
     it is in the skipped tail of ``lyrics-file: skip last N songs``**: only a song's words
     are governed by that setting, and the bulletin command takes a hymnal song's printed
-    title from this line. A hymnal song's words are never printed. Any other song with
-    ``lyrics`` is printed whole, starting a column. ``lyrics`` must be a slide lyrics sheet
+    title from this line. A hymnal song with ``lyrics`` is that line and then its words, two
+    paragraphs, the first starting a column. Any other song with ``lyrics`` is printed whole,
+    starting a column. ``lyrics`` must be a slide lyrics sheet
     built with ``with_license=False``. A reading whose section is not ``in_lyrics`` is left
     out, whatever its heading.
 
@@ -265,6 +274,28 @@ def combined_lyrics(
     return Built(outline.document(), outline.notes)
 
 
+def _title_and_number(part: SongPart, size: float, *, column_break: bool) -> Paragraph:
+    """Return the one-line paragraph of a hymnal song's bold title and its number.
+
+    With ``column_break`` the paragraph starts a column and has no space after it, so the
+    number stands directly above the song's words.
+
+    Raises:
+        ComposeError: The title holds text a Word file cannot hold, or the number is not whole.
+
+    """
+    check_text(part.entry.name, "a song's title")
+    number = part.entry.hymnal or ""
+    if not (number.isascii() and number.isdigit()):
+        raise ComposeError(
+            f"song {part.entry.number}, {part.entry.name}: hymnal {number!r}: the "
+            "hymnal number must be a whole number"
+        )
+    runs = [Run(part.entry.name, size, bold=True), Run(f"  #{number}", size)]
+    paragraph = _paragraph([line_of(runs, size)], column_break=column_break)
+    return replace(paragraph, spacing_after=0) if column_break else paragraph
+
+
 def lyrics_outline(
     day: date,
     parts: Sequence[SectionPart | SongPart],
@@ -273,8 +304,9 @@ def lyrics_outline(
 ) -> Outline:
     """Return the combined lyrics file as blocks; see :func:`combined_lyrics` for what is in it.
 
-    A reading is one block named by its reference, a hymnal song a block named by the song,
-    any other song with words a block named by the song.
+    A reading is one block named by its reference, a hymnal song with no words a block named by
+    the song, any song with words a block named by the song: a hymnal song's is its
+    title-and-number line and then its words, two paragraphs, the first starting a column.
 
     Raises:
         ComposeError: The license number is not set, the sheet has no date size, a hymnal
@@ -282,8 +314,9 @@ def lyrics_outline(
 
     """
     size = sheet.body_pt
-    date_paragraph, notes = _date_paragraph(day, church, sheet)
+    date_paragraph, date_notes = _date_paragraph(day, church, sheet)
     blocks = [OutlineBlock(BlockKind.DATE, "the date", (date_paragraph,))]
+    notes = list(date_notes)
     for part in parts:
         if isinstance(part, SectionPart):
             reading = part.section.reading
@@ -295,23 +328,20 @@ def lyrics_outline(
                 check_text(part.section.heading, "a section heading")
                 heading = line_of([Run(part.section.heading, size, bold=True)], size)
                 paragraphs.append(replace(_paragraph([heading]), spacing_after=0))
-            reference = lyrics_heading(reading, sheet)
+            reference, found = fitted_heading(lyrics_heading(reading, sheet), 0, sheet.column_width)
+            notes.extend(found)
             paragraphs.append(replace(_paragraph([reference]), spacing_after=0))
             paragraphs.append(_paragraph(text_lines(part.paragraphs, sheet)))
             blocks.append(OutlineBlock(BlockKind.READING, reading.reference, tuple(paragraphs)))
-        elif part.entry.hymnal is not None:
-            check_text(part.entry.name, "a song's title")
-            number = part.entry.hymnal
-            if not (number.isascii() and number.isdigit()):
-                raise ComposeError(
-                    f"song {part.entry.number}, {part.entry.name}: hymnal {number!r}: the "
-                    "hymnal number must be a whole number"
-                )
-            runs = [Run(part.entry.name, size, bold=True), Run(f"  #{number}", size)]
-            paragraph = _paragraph([line_of(runs, size)])
-            blocks.append(OutlineBlock(BlockKind.HYMN, part.entry.name, (paragraph,)))
-        elif part.lyrics is not None:
-            block = lyrics_block(part.lyrics).paragraphs[0]
-            paragraph = _paragraph(block.lines, column_break=True)
-            blocks.append(OutlineBlock(BlockKind.SONG, part.entry.name, (paragraph,)))
-    return Outline(tuple(blocks), page_setup(sheet), license_footer(sheet), size, sheet, notes)
+        elif part.entry.hymnal is not None or part.lyrics is not None:
+            song: list[Paragraph] = []
+            if part.entry.hymnal is not None:
+                song.append(_title_and_number(part, size, column_break=part.lyrics is not None))
+            if part.lyrics is not None:
+                block = lyrics_block(part.lyrics).paragraphs[0]
+                song.append(_paragraph(block.lines, column_break=not song))
+            kind = BlockKind.HYMN if part.lyrics is None else BlockKind.SONG
+            blocks.append(OutlineBlock(kind, part.entry.name, tuple(song)))
+    return Outline(
+        tuple(blocks), page_setup(sheet), license_footer(sheet), size, sheet, tuple(notes)
+    )

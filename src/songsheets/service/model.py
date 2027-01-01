@@ -80,6 +80,9 @@ class SongEntry:
     ``number`` is the song's place among the service's songs, from 1. ``keys`` holds the
     service key, or two keys for a song that changes key, as written (a minor key such as
     ``Em`` included). ``roadmap`` replaces the song source's road map for this service.
+    ``hymnal`` is the number a ``hymnal 517`` or ``hymnal GS 517`` option gives, and
+    ``hymnal_book`` the hymnal that option names, in capitals, or None when it names none.
+    ``words`` is the road map of the words the lyrics file prints for the song, or None.
     """
 
     line: int
@@ -93,8 +96,10 @@ class SongEntry:
     skip: tuple[str, ...] = ()
     roadmap: str | None = None
     hymnal: str | None = None
+    hymnal_book: str | None = None
     no_key_change: bool = False
     repeat_chorus: bool = False
+    words: str | None = None
 
     @property
     def chart_keys(self) -> tuple[str, ...]:
@@ -163,7 +168,7 @@ class Service:
     lyrics_file: bool = True
     skip_last: int = 0
     hymnal: str | None = None
-    """The description's ``hymnal:`` line as written (``TWC``, ``none``), or None without one."""
+    """The description's ``hymnal:`` line as written (``TWC``, ``TWC, GS``, ``none``), or None."""
     warnings: tuple[str, ...] = ()
     church: str | None = None
     """The description's ``church:`` line (the church's name), or None without one."""

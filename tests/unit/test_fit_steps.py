@@ -7,10 +7,10 @@ from dataclasses import replace
 import pytest
 
 from songsheets.compose.model import BlockKind, OutlineBlock
+from songsheets.compose.references import BOOKS
 from songsheets.compose.text import run_width
 from songsheets.docx_io import Line, Paragraph, Run
 from songsheets.fit.steps import (
-    BOOKS,
     abbreviated,
     blank_before,
     close_heading,

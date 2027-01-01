@@ -16,6 +16,7 @@ from songsheets.compose.combined import (
     lyrics_block,
     lyrics_outline,
 )
+from songsheets.compose.model import BlockKind
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CCLI_LICENSE_ENV, PACKET_LYRICS
 from songsheets.service.model import Reading, ServiceSection
@@ -215,11 +216,8 @@ class TestCombinedLyrics:
         assert [p.column_break_before for p in (text, hymnal)] == [False, False]
         assert [p.spacing_after for p in (text, hymnal)] == [160, 160]
 
-    @pytest.mark.parametrize("words", [None, lyrics()], ids=["skipped", "with words"])
-    def test_a_hymnal_song_is_only_its_title_and_number_even_if_it_has_words(
-        self, words: Document | None
-    ) -> None:
-        """When a song has a hymnal number, combined_lyrics should print that line and no words.
+    def test_a_hymnal_song_with_no_words_is_only_its_title_and_number(self) -> None:
+        """When a hymnal song has no words, combined_lyrics should print its line and no words.
 
         A hymnal song in the skipped tail of ``lyrics-file: skip last N songs`` (no words
         given) still gets its line: the bulletin command reads the printed title from it.
@@ -227,13 +225,49 @@ class TestCombinedLyrics:
         Function under test: :func:`songsheets.compose.combined.combined_lyrics`
         """
         # Arrange
-        parts = (SongPart(entry(1, "Amet Consectetur", hymnal="133"), EMPTY, words),)
+        parts = (SongPart(entry(1, "Amet Consectetur", hymnal="133"), EMPTY, None),)
 
         # Act
         printed = texts(combined_lyrics(DAY, parts).document)
 
         # Assert
         assert printed == ["January 4, 2026", "Amet Consectetur  #133"]
+
+    def test_a_hymnal_song_with_words_is_its_number_line_and_then_its_words(self) -> None:
+        """When a hymnal song has words, combined_lyrics should print the number, then words.
+
+        The number line starts a column and has no space after it; the words' paragraph
+        starts no column, its first line all bold, with 8 points after it.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        parts = (SongPart(entry(1, "Amet Consectetur", hymnal="133"), EMPTY, lyrics()),)
+
+        # Act
+        paragraphs = combined_lyrics(DAY, parts).document.paragraphs
+
+        # Assert
+        number, words = paragraphs[1], paragraphs[2]
+        assert [text_of(line) for line in number.lines] == ["Amet Consectetur  #133"]
+        assert text_of(words.lines[0]) == "Lorem Ipsum"
+        assert all(run.bold for run in words.lines[0].runs)
+        assert [p.column_break_before for p in (number, words)] == [True, False]
+        assert [p.spacing_after for p in (number, words)] == [0, 160]
+
+    def test_a_number_only_line_has_8_points_after_it(self) -> None:
+        """When a hymnal song has no words, combined_lyrics should leave 8 points after it.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange
+        parts = (SongPart(entry(1, "Amet Consectetur", hymnal="133"), EMPTY),)
+
+        # Act
+        paragraph = combined_lyrics(DAY, parts).document.paragraphs[1]
+
+        # Assert
+        assert (paragraph.column_break_before, paragraph.spacing_after) == (False, 160)
 
     def test_a_song_with_no_hymnal_number_and_no_words_prints_nothing(self) -> None:
         """When a song has neither a hymnal number nor words, combined_lyrics should leave it out.
@@ -591,3 +625,49 @@ class TestLyricsBlock:
 
         # Assert
         assert printed == ["Lorem Ipsum", "", "", "Dolor sit amet"]
+
+
+class TestLyricsOutline:
+    """Tests of :func:`songsheets.compose.combined.lyrics_outline`."""
+
+    def test_a_heading_wider_than_the_column_is_abbreviated_and_noted(self) -> None:
+        """When a reading heading is wider than the column, lyrics_outline should abbreviate it.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_outline`
+        """
+        # Arrange
+        reference = "1 Thessalonians 5:16-18; 2 Corinthians 13:11-14; Philippians 4:4-7"
+        section = ServiceSection(
+            line=1, heading="Lorem", reading=Reading(reference, "NIV", text="x")
+        )
+        part = SectionPart(section, ("Lorem ipsum.",))
+
+        # Act
+        outline = lyrics_outline(DAY, (part,))
+
+        # Assert
+        paragraph = outline.blocks[1].paragraphs[0]
+        assert len(paragraph.lines) == 1
+        heading = paragraph.lines[0]
+        assert text_of(heading).startswith("1 Thess. 5:16-18; 2 Cor. 13:11-14;")
+        assert all(run.bold for run in heading.runs)
+        assert outline.notes
+        assert outline.notes[0].startswith("reading heading abbreviated to fit its column: ")
+
+    def test_a_hymnal_song_with_words_is_one_song_block_of_two_paragraphs(self) -> None:
+        """When a hymnal song has words, lyrics_outline should make one SONG block of two.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_outline`
+        """
+        # Arrange
+        parts = (SongPart(entry(1, "Amet Consectetur", hymnal="133"), EMPTY, lyrics()),)
+
+        # Act
+        block = lyrics_outline(DAY, parts).blocks[1]
+
+        # Assert
+        assert (block.kind, block.name, len(block.paragraphs)) == (
+            BlockKind.SONG,
+            "Amet Consectetur",
+            2,
+        )

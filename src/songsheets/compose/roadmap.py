@@ -405,6 +405,26 @@ def unnamed_sections(
     return RoadmapDrop(dropped, tuple(resolver.notes))
 
 
+def words_drop(
+    song: Song, words: str, skip: tuple[str, ...] = (), option: str = "--skip"
+) -> RoadmapDrop:
+    """Return the sections a service line's ``words`` never names, and the notes it makes.
+
+    As :func:`unnamed_sections`, but a token whose section ``skip`` leaves out is an error: a
+    section asked for by name must not go missing.
+
+    Raises:
+        ComposeError: such a token, or as :func:`unnamed_sections`.
+
+    """
+    skipped = skipped_sections(song, skip, option)
+    names = section_names(song)
+    for token, found in resolved_tokens(Resolver(song, skipped=skipped), words):
+        if found is not None and found.section in skipped:
+            raise ComposeError(f"{token.text} names {names[found.section]}, which skip leaves out")
+    return unnamed_sections(song, words, skip, option)
+
+
 def named_groups(song: Song, skipped: frozenset[int]) -> frozenset[int] | None:
     """Return the groups the road map names, or None when it has none or cannot be read.
 

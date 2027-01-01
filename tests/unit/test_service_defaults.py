@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from songsheets.service.defaults import DEFAULTS_NAME, Defaults, DefaultsError, find, read
+from songsheets.service.hymnal import Hymnal
 
 
 def church(root: Path, text: str | None = "hymnal: TWC\n") -> Path:
@@ -201,3 +202,45 @@ class TestRead:
             read(path)
         assert str(caught.value).startswith(f"{path}, line {number}: ")
         assert why in str(caught.value)
+
+    def test_two_acronym_lines_are_read(self, tmp_path: Path) -> None:
+        """When the file has two hymnal-acronym lines, read should return both.
+
+        Function under test: :func:`songsheets.service.defaults.read`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text("hymnal-acronym: GSC GS\nhymnal-acronym: twc TW\n", encoding="utf-8")
+
+        # Act
+        defaults = read(path)
+
+        # Assert
+        assert defaults.acronyms == (Hymnal("GSC", "GS"), Hymnal("TWC", "TW"))
+
+    @pytest.mark.parametrize(
+        ("text", "line"),
+        [
+            ("hymnal-acronym: GSC\n", 1),
+            ("hymnal-acronym: GSC GS X\n", 1),
+            ("hymnal-acronym: GSC G-S\n", 1),
+            ("hymnal-acronym: GSC GS\nhymnal-acronym: GSC GX\n", 2),
+            ("hymnal-acronym: GSC GS\nhymnal-acronym: TWC GSC\n", 2),
+            ("hymnal-acronym: GSC GS\nhymnal-acronym: GS TWC\n", 2),
+        ],
+        ids=["one word", "three words", "bad acronym", "same code", "acronym is a code", "reused"],
+    )
+    def test_a_faulty_acronym_line_is_refused_with_its_number(
+        self, tmp_path: Path, text: str, line: int
+    ) -> None:
+        """When an acronym line is faulty, read should raise naming the file and the line.
+
+        Function under test: :func:`songsheets.service.defaults.read`
+        """
+        # Arrange
+        path = tmp_path / DEFAULTS_NAME
+        path.write_text(text, encoding="utf-8")
+
+        # Act & Assert
+        with pytest.raises(DefaultsError, match=rf"line {line}\b"):
+            read(path)

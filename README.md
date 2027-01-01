@@ -12,7 +12,7 @@ Design approved, building in progress.
 | Build step (spec section 11) | State |
 |---|---|
 | 1. Repository setup and pure library (`metrics`, `chords`, `chordpro`, `placement`, `profile`, `docx_io`) | Done |
-| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets large-print` (a piece of step 7: the large print copy of a finished combined chords file) and `sheets build --large-print` (the rest of step 7: a large print chart laid out from a song source), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). Column fitting (`fit`, 2026-12-27) is built: `sheets service` and `sheets large-print` draw the files and change their columns until songs sit whole in them. Then the corrections after the first real service (import puts chords on syllables and reads more of a chart; `build` and `service` can play a song in one key or print the chorus each time the road map comes to it). Then the `song-chart` skill (a piece of step 9). The design document's section 11 table lists each piece |
+| 2–10. File safety, building, importing, catalog dry run, services, column fitting, large print, rule checker, skills, real catalog run | In progress. Built so far, as libraries: file safety (`files`), rendering to PDF (`render`), building single-song charts and lyrics sheets (`compose`), importing one file (`importers`) and reading a service description (`service`), comparing two sheets (`compare`). Built as commands: `sheets check` (step 8, and step 2's `--against` and `--pages`), `sheets build` (step 2; the congregation lyrics sheet's chorus is now regular type, not bold), `sheets import` (step 3), `sheets meta` (step 2), `sheets paragraphs` (a piece of step 5), `sheets large-print` (a piece of step 7: the large print copy of a finished combined chords file) and `sheets build --large-print` (the rest of step 7: a large print chart laid out from a song source), `sheets service` and `sheets hymnal-index` (the rest of step 5 that needs no column fitting: the combined chords and lyrics files and the shortcuts). Column fitting (`fit`, 2026-12-27) is built: `sheets service` and `sheets large-print` draw the files and change their columns until songs sit whole in them. Then the corrections after the first real service (import puts chords on syllables and reads more of a chart; `build` and `service` can play a song in one key or print the chorus each time the road map comes to it). Then the `song-chart` skill (a piece of step 9). Then services that sing from two hymnals (2026-12-31). The design document's section 11 table lists each piece |
 
 ## How it works
 
@@ -72,8 +72,8 @@ Run them with `uv run sheets <command>`; `uv run sheets --help` lists them.
 | `sheets catalog --dry-run [--report <file>]` | Walks every song folder and reports what converting the catalog to ChordPro would do. It writes nothing in the Songs folder. The report is printed, or written to `--report`, which must be outside the Songs folder. For each folder it gives the file the conversion would read and why, the key, the section labels, the road map tokens and how each was matched, what the importer guessed, changed or left out, the round trip, each other chart and whether its chords are the same or would become an arrangement, and every subfolder. It starts with totals: how many song sources and arrangements the real run would write. It never prints a line of a song's words. Without `--dry-run` it refuses: the real run is not built yet. Needs `SONGSHEETS_SONGS` and `SONGSHEETS_CCLI_LICENSE`. Details: `2026-12-26-catalog-dry-run-design.md`. |
 | `sheets paragraphs <notes file> [4-6]` | Numbers the paragraphs of a service's notes file (`.docx`, `.md` or `.txt`; blank ones are skipped; Markdown is read as plain text) and prints each one's number, first two words and a short hash. With a paragraph number or range, prints the line a service description takes, such as `paragraphs 4-6 @3f9a`. Reads the file and changes nothing |
 | `sheets meta <song> [--arrangement <name>] [--ccli N] [--copyright TEXT] [--composer TEXT] [--hymnal "CODE N"]` | Sets a song source's CCLI number, copyright, composer or hymnal number (`--hymnal "TWC 77"` changes that hymnal's `{meta: hymnal}` line, or adds one) after copying the source into `_backups`, changing only those lines; the song's arrangement files that hold a line get the same change. Built Word files are not changed: build again. |
-| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code> \| --no-hymnal] [--no-fit]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`), and take `no-key-change` and `repeat-chorus`. Layout warnings print after every other note, under `check the layout:`. Fits the columns of both Word files (2026-12-27): it draws each file, then changes the layout and draws again. The first pass fixes a column that runs too long (it closes a heading up onto its text, trims blank lines at a song's edges, moves a song to the next column or divides it before a section label). It also moves a reading that would split to the next column. When the last page is less than half full, the second pass trims readings and blank lines if that saves a page. Otherwise a column planner (2026-12-31) looks for a layout with fewer pages: songs start under the item before them and run on into the next column, at most twice inside a section, and a chord line never parts from its words. When no layout saves a page, every song stays at the top of a column. After compacting, columns with room get blank lines above such songs, and road map lines and cues that wrap are named, so they can be shortened. The lone-last-column step moves a lone left column of the last page to the right. A chords file takes at most 45 renders and a lyrics file at most 29. A song of the lyrics file is never divided; it starts under the item before it only when it fits there whole and saves a page. It draws with OnlyOffice; when that is missing it uses LibreOffice and says so, and when neither works the files are written unfitted with a note. For each file it prints `column fitting, <file> (<n> renders):` and what it changed. Fitting never stops a build. `--no-fit` skips it. The pages still need a look. |
-| `sheets large-print <chords.docx> [--layout <file.json>] [--overwrite] [--discard-edits] [--no-fit]` | Makes the large print copy of a regular combined chords file, beside it, as `<file> (large print).docx`. It works from the finished file, so a pasted chart or an edit made there carries over. Sizes follow the rules document (2.6); each chord is placed again over its syllable, and a line too wide for its column is cut in two. A `large-print.json` beside the file says where columns break and which gaps close (see "The large print layout file"). With no `large-print.json` it fits the copy's columns as `sheets service` does and prints the same `column fitting, <file> (<n> renders):` lines; `--no-fit` builds the copy unfitted, and a layout file always wins. Fitting never stops the build, and the pages still need a look. Prints which lines it cut, moved or set smaller, then the page count as OnlyOffice draws it. A copy already there is handled as `sheets service` handles its files: replaced only with `--overwrite`, after a backup, and one edited by hand only with `--discard-edits` too. Refuses a file that holds what the copy would lose, such as a bulleted list. Exit status 0 when it wrote the copy or found it the same, 1 when it stopped |
+| `sheets service <service.txt> [--overwrite] [--discard-edits] [--hymnal <code>[,<code>] \| --no-hymnal] [--no-fit]` | Reads a service description and writes the combined chords file, the combined lyrics file and one shortcut per song in the service's folder. Never imports a song, except that a `chart:` song needs no song source unless the lyrics file must print its words. Judges every file first and writes only when none is blocked: a file edited by hand stops the run unless both flags are given (`--discard-edits` without `--overwrite` is refused), a file it could not replace (Read-only) or a folder it cannot list for lock files stops the run before anything is written, and every replaced file is copied into `_backups` first. Prints the hymnal used and each Word file's page count as OnlyOffice draws it (LibreOffice if it is missing), and warns when neither gives one. Needs `SONGSHEETS_SONGS`, as a full path. Exit status 0 when it wrote or found everything the same, 1 when it stopped. A song line may set the song's road map for the service (`roadmap V1-V1-C`) and a minor key (`key Em`, `key C#m`), and take `no-key-change` and `repeat-chorus`. A service may use several hymnals; the number on a title then carries the hymnal's acronym, `(TWC 496)` (see "Hymnal numbers"). `words V2-C` on a song line prints those sections in the lyrics file, a hymnal song's too. A reading heading wider than its column gets its book name abbreviated (`1 Cor.`), with a note. Layout warnings print after every other note, under `check the layout:`. Fits the columns of both Word files (2026-12-27): it draws each file, then changes the layout and draws again. The first pass fixes a column that runs too long (it closes a heading up onto its text, trims blank lines at a song's edges, moves a song to the next column or divides it before a section label). It also moves a reading that would split to the next column. When the last page is less than half full, the second pass trims readings and blank lines if that saves a page. Otherwise a column planner (2026-12-31) looks for a layout with fewer pages: songs start under the item before them and run on into the next column, at most twice inside a section, and a chord line never parts from its words. When no layout saves a page, every song stays at the top of a column. After compacting, columns with room get blank lines above such songs, and road map lines and cues that wrap are named, so they can be shortened. The lone-last-column step moves a lone left column of the last page to the right. A chords file takes at most 45 renders and a lyrics file at most 29. A song of the lyrics file is never divided; it starts under the item before it only when it fits there whole and saves a page. It draws with OnlyOffice; when that is missing it uses LibreOffice and says so, and when neither works the files are written unfitted with a note. For each file it prints `column fitting, <file> (<n> renders):` and what it changed. Fitting never stops a build. `--no-fit` skips it. The pages still need a look. |
+| `sheets large-print <chords.docx> [--layout <file.json>] [--overwrite] [--discard-edits] [--no-fit]` | Makes the large print copy of a regular combined chords file, beside it, as `<file> (large print).docx`. It works from the finished file, so a pasted chart or an edit made there carries over. Sizes follow the rules document (2.6); each chord is placed again over its syllable, a line too wide for its column is cut in two, and a reading heading too wide for it gets its book name abbreviated. A `large-print.json` beside the file says where columns break and which gaps close (see "The large print layout file"). With no `large-print.json` it fits the copy's columns as `sheets service` does and prints the same `column fitting, <file> (<n> renders):` lines; `--no-fit` builds the copy unfitted, and a layout file always wins. Fitting never stops the build, and the pages still need a look. Prints which lines it cut, moved or set smaller, then the page count as OnlyOffice draws it. A copy already there is handled as `sheets service` handles its files: replaced only with `--overwrite`, after a backup, and one edited by hand only with `--discard-edits` too. Refuses a file that holds what the copy would lose, such as a bulleted list. Exit status 0 when it wrote the copy or found it the same, 1 when it stopped |
 | `sheets hymnal-index <CODE> --from <page>... [--overwrite]` | Makes a hymnal's index of hymn numbers from listing pages you saved from hymnary.org in a browser (never goes on line itself), in `<Songs>/__About, Other/Hymnals/<CODE>.tsv`. Replaces an index that differs only with `--overwrite`, after a backup. Needs `SONGSHEETS_SONGS`. `<CODE>` is a short word (a letter, then letters or digits, 12 in all at most; not `none`), and a saved page must be UTF-8. The listing parser was checked on 2026-12-18 against three real TWC pages saved from hymnary.org (all 300 hymns read, none skipped) |
 
 ## The `song-chart` skill
@@ -137,12 +137,13 @@ caught here. The design is
 ## Hymnal numbers
 
 A service prints hymnal numbers, in either combined file, only when a hymnal is chosen, by
-its short code. `sheets service` takes the first place that says anything:
+its short code. A service that sings from two books lists both, separated by commas
+(`hymnal: TWC, GS`). `sheets service` takes the first place that says anything:
 
 | Order | Where | Written as | Turns numbers off with |
 |---|---|---|---|
-| 1 | The command line | `--hymnal TWC` | `--no-hymnal` |
-| 2 | The service description | a line `hymnal: TWC` | `hymnal: none` |
+| 1 | The command line | `--hymnal TWC`, or `--hymnal TWC,GS` | `--no-hymnal` |
+| 2 | The service description | a line `hymnal: TWC`, or `hymnal: TWC, GS` | `hymnal: none` |
 | 3 | The church's defaults file | `service-defaults.txt` in the service folder or any folder above it, holding `hymnal: TWC` | `hymnal: none` |
 | 4 | Nothing says | | no numbers are printed |
 
@@ -158,19 +159,36 @@ repository:
 # nearest file of this name at or above a service folder.
 # A line in a service's own description overrides the same setting here.
 hymnal: TWC
+# The code in song sources, then the acronym to print
+hymnal-acronym: GSC GS
 church: Lorem Ipsum Church
 ```
 
-The file is read on every `sheets service` run, so a fault in it (a line that is not
-`name: value`, a name other than `hymnal` or `church`, a name given twice, an empty value)
-stops the run and names the file and the line. A line that starts with `#` is a comment, and
-so is one in a service description.
+A `hymnal-acronym` line is needed only for a hymnal whose printed acronym is not its code.
+Either word then names the hymnal wherever you write one. The file is read on every
+`sheets service` run, whatever chose the hymnals, so a fault in it (a line that is not
+`name: value`, a name other than `hymnal`, `hymnal-acronym` or `church`, a name given twice
+(`hymnal-acronym` may repeat), an empty value, a faulty acronym line) stops the run and names
+the file and the line. A line that starts with `#` is a comment, and so is one in a service
+description.
 
 A song's number comes from its song source, one line per hymnal the song is in:
 
 ```text
 {meta: hymnal TWC 133}
+{meta: hymnal GSC 311}
 ```
+
+**With several hymnals,** a song takes its number from the first listed hymnal its source
+has a number in, and a note says when it has more than one. To choose, name the hymnal on
+the song's line: `song Lorem Ipsum | key G | hymnal GS 311`. A number with no hymnal
+(`hymnal 311`) is taken only when the song source says which book it is in; otherwise the
+run stops, since a guess could send people to the wrong page.
+
+**What prints.** With one hymnal a title reads `Lorem Ipsum  (133)`. With two or more listed,
+every number carries its acronym, `Lorem Ipsum  (TWC 133)`, in the chords file and so in the
+large print copy. The lyrics file prints `Lorem Ipsum  #133` either way, because the bulletin
+command reads that line.
 
 A hymnal code is a short word: a letter, then letters or digits, up to 12 in all. A bad
 `hymnal:` line in a service description is reported with its line number. A hymnal's index
@@ -227,7 +245,8 @@ Column breaks are a person's choice for one Sunday, so they live beside that Sun
 
 `comment` is text, or a list of texts, and is ignored; any other value stops the command.
 
-`song` is the title without its hymnal number, and `line` is how the line starts; with no
+`song` is the title without its hymnal number (`(311)` or `(GS 311)`), and `line` is how the
+line starts; with no
 `line`, the entry means the title. `right_column` skips one column, which puts a lone last column
 on the right of its page (rules document 3A item 9e). `small_spacer_above` and `no_spacer_above`
 shrink or remove the blank line above a line, and `no_gap_after` closes the gap after its
@@ -243,10 +262,13 @@ These go on a service description's lines, after the song or item, separated by 
 | On | Option | What it does |
 |---|---|---|
 | `song` | `no-key-change` | Builds the chart in the song's first key throughout, as `build --no-key-change`: no cue, one column. It takes one key (`key A \| no-key-change`); `key A,A` is refused, and so is `key F#,Gb` |
+| `song` | `words V2-C` | Prints only these sections, in this order, as the song's words in the lyrics file. A song with a hymnal number keeps its title-and-number line and has them under it, for a song sung partly from the hymnal and partly from the sheet. The chart is not changed. It is refused on a song that `lyrics-file:` leaves out, and a section that `skip` drops cannot be asked for |
+| `song` | `hymnal 311`, `hymnal GS 311` | The song's number, and with several hymnals the book it is in (see "Hymnal numbers") |
 | `song` | `repeat-chorus` | Prints the chorus each time the road map comes to it, as `build --repeat-chorus`. It is refused on a source with no road map, and on one that changes key unless `no-key-change` is given too |
 | `item` with a reading, or `reading` | `not-in-lyrics` | Keeps the reading out of the combined lyrics file. The chords file still prints it. It cannot go with `lyrics-heading`, and an `item` with no reading cannot take it |
 
-Both song options are errors on a `chart:` line, which pastes an existing chart.
+`no-key-change` and `repeat-chorus` are errors on a `chart:` line, which pastes an existing
+chart. `words` is not: it chooses what the lyrics file prints from the song source.
 
 ## What import changes
 

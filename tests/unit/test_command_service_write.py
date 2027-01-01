@@ -29,7 +29,7 @@ from songsheets.profile import SONGS_ENV
 from songsheets.service import defaults as defaults_module
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import ShortcutState, judge_shortcut, shortcut_bytes
-from tests.service_folder import FIRST_SONG, make_service
+from tests.service_folder import FIRST_SONG, edit_description, make_service
 from tests.service_tree import write_source
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
@@ -1096,6 +1096,34 @@ class TestRunServiceLayoutNotes:
         assert said[heading + 1].endswith("wider than the column and is not cut")
         assert sum("wider than" in line for line in said) == 1
 
+    def test_a_heading_wider_than_its_column_is_printed_under_the_heading(
+        self, tmp_path: Path
+    ) -> None:
+        """When a reading heading cannot be shortened, run_service should print its layout note.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        reference = "Lorem 1:2; Lorem 3:4; Lorem 5:6; Lorem 7:8; Lorem 9:10; Lorem 11:12"
+        description = make_service(
+            tmp_path,
+            lines=[
+                "date: 2026-01-04",
+                "",
+                f"item Responsive Reading | reading {reference} NIV | text: Lorem ipsum.",
+                f"song {FIRST_SONG} | key G",
+            ],
+        )
+
+        # Act
+        code, said = run(description, tmp_path)
+
+        # Assert
+        assert code == 0
+        heading = said.index(LAYOUT)
+        assert said[heading + 1].endswith("; check the layout")
+        assert "reading heading wider than its column" in said[heading + 1]
+
     def test_no_heading_when_there_is_none(self, tmp_path: Path) -> None:
         """When no line is too wide, run_service should print no layout heading.
 
@@ -1514,3 +1542,52 @@ class TestMain:
         assert code == 0
         assert capsys.readouterr().out.splitlines()[0] == "hymnal: TWC (--hymnal)"
         assert (description.parent / CHORDS).is_file()
+
+
+class TestRunServiceTwoHymnals:
+    """Tests of :func:`songsheets.commands.service.run_service`: the hymnal line for a list."""
+
+    def test_the_description_lists_the_hymnals_in_the_first_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the description lists two hymnals, run_service should say both, then the source.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        edit_description(description, "hymnal 133", "hymnal TWC 133")
+        edit_description(description, "\n\n", "\nhymnal: TWC, GSC\n\n")
+        (tmp_path / "service-defaults.txt").write_text("hymnal-acronym: GSC GS\n", encoding="utf-8")
+        monkeypatch.setattr("songsheets.service.defaults.find", REAL_FIND_DEFAULTS)
+
+        # Act
+        _, said = run(description, tmp_path)
+
+        # Assert
+        assert said[0] == "hymnal: TWC, GS (the service description)"
+
+    def test_the_hymnal_flag_takes_a_list(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """When --hymnal TWC,GSC is given, main should say the list and the flag as its source.
+
+        Function under test: :func:`songsheets.cli.main`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        edit_description(description, "hymnal 133", "hymnal TWC 133")
+        (tmp_path / "service-defaults.txt").write_text("hymnal-acronym: GSC GS\n", encoding="utf-8")
+        monkeypatch.setattr("songsheets.service.defaults.find", REAL_FIND_DEFAULTS)
+        monkeypatch.setenv(SONGS_ENV, str(tmp_path / "Songs"))
+        monkeypatch.setattr(service_module, "page_counts", lambda docx: None)
+
+        # Act
+        code = cli.main(["service", str(description), "--hymnal", "TWC,GSC"])
+
+        # Assert
+        assert code == 0
+        assert capsys.readouterr().out.splitlines()[0] == "hymnal: TWC, GS (--hymnal)"

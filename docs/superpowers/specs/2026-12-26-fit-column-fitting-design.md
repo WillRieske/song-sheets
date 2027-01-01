@@ -270,7 +270,7 @@ keeps every step made so far.
 | Order | Step (one per item, in file order) | Report |
 |---|---|---|
 | 1 | **A reading is run together.** Neighboring text lines of one reading become one line, a space between, verse numbers kept as superscripts. A line that starts with `All:` is never joined to the line before it and no line is joined onto it, so each change of speaker still starts a line. A reading with nothing to join is no step. | `ran the reading together: <heading>` |
-| 2 | **A book name is abbreviated** in a reading heading that is wider than the column (measured with `metrics`): the first book name in its reference that the table below abbreviates, then the next, until it fits or none is left. | `abbreviated the reference of <heading>` |
+| 2 | **A book name is abbreviated** in a reading heading that is wider than the column (measured with `metrics`): the first book name in its reference that the table below abbreviates, then the next, until it fits or none is left. Since 2026-12-31 the build does this before fitting (`2026-12-31-two-hymnals-design.md` section 5), so this step seldom finds anything to do. | `abbreviated the reference of <heading>` |
 | 3 | **Close-up a** of the first pass, for each section not yet closed. | as in the first pass |
 | 4 | **Close-up b**, for each song whose edge blank lines are still there. | as in the first pass |
 | 5 | (2026-12-31: replaced by the column planner.) **A song starts under the item before it**: its column break is removed. Songs are taken from the last to the first, since the last page is the one to empty. The first song has no break to remove. | `<song> starts under the item before it` |
@@ -292,7 +292,8 @@ may be split across pages only at a division point.
 
 ### Book abbreviations
 
-`fit/steps.py` holds one table, the traditional abbreviations with a period, which the rules
+`compose/references.py` (until 2026-12-31 `fit/steps.py`) holds one table, the traditional
+abbreviations with a period, which the rules
 document's own example follows (`2 Cor.`): Gen., Ex., Lev., Num., Deut., Josh., Judg.,
 1 Sam., 2 Sam., 1 Chron., 2 Chron., Neh., Esth., Ps. (for `Psalm` and `Psalms`), Prov.,
 Eccles., Song of Sol. (for `Song of Solomon`), Isa., Jer., Lam., Ezek., Dan., Hos., Obad.,

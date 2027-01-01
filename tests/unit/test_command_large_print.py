@@ -276,6 +276,29 @@ class TestRunLargePrint:
         assert read_docx(packet.with_name(COPY_NAME)).paragraphs[0].column_break_before
         assert said[0] == f"layout: {LAYOUT_NAME}"
 
+    def test_a_title_with_a_hymnal_acronym_is_found_by_its_bare_title(self, tmp_path: Path) -> None:
+        """When a title ends with an acronym and number, run_large_print should find the song.
+
+        Function under test: :func:`songsheets.commands.large_print.run_large_print`
+        """
+        # Arrange
+        lines = (
+            Line((Run("Lorem Ipsum", 16, bold=True), Run("  (GS 311)", 12)), 14, break_bold=True),
+            Line((Run("Verse 1", 12, bold=True),), 12, break_bold=True),
+            Line((Run("Lorem ipsum dolor", 12),), 12),
+        )
+        path = tmp_path / PACKET_NAME
+        path.write_bytes(to_bytes(Document((Paragraph(lines, spacing_after=160),), PageSetup())))
+        held = {"column_breaks": [{"song": "Lorem Ipsum"}]}
+        path.with_name(LAYOUT_NAME).write_text(json.dumps(held), encoding="utf-8")
+
+        # Act
+        code, _ = run(path)
+
+        # Assert
+        assert code == 0
+        assert read_docx(path.with_name(COPY_NAME)).paragraphs[0].column_break_before
+
     def test_a_copy_edited_by_hand_is_kept(self, packet: Path) -> None:
         """When the copy was edited, run_large_print should stop even with --overwrite.
 

@@ -28,7 +28,7 @@ from songsheets.compose import (
 )
 from songsheets.compose.combined import SectionPart, SongPart, chords_outline, lyrics_outline
 from songsheets.compose.packet import packet_chart, pasted_chart
-from songsheets.compose.roadmap import unnamed_sections
+from songsheets.compose.roadmap import unnamed_sections, words_drop
 from songsheets.compose.sections import dropped_notes, rest_of, section_names, skipped_sections
 from songsheets.docx_io import Document, DocxError, from_bytes, read_docx, to_bytes
 from songsheets.fit import (
@@ -43,7 +43,7 @@ from songsheets.fit import (
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
 from songsheets.service import defaults
 from songsheets.service.description import read_description
-from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
+from songsheets.service.hymnal import Choice, Hymnal, HymnalError, choose, song_number, song_numbers
 from songsheets.service.hymnal_index import Hymn, find, index_path, opening, read_index
 from songsheets.service.model import (
     Reading,
@@ -88,24 +88,31 @@ class Plan:
     hymnal: Choice
 
 
-def _read_hymns(songs_root: Path, choice: Choice, notes: list[str]) -> tuple[Hymn, ...]:
-    """Return the chosen hymnal's index, or ``()`` when none is chosen or it has no file.
+Numbered = tuple[Hymnal, str]
+"""A song's hymnal and its number there."""
+
+Indexes = tuple[tuple[Hymnal, tuple[Hymn, ...]], ...]
+"""Each listed hymnal that has an index file, with its hymns, in the listed order."""
+
+
+def _read_indexes(songs_root: Path, choice: Choice, notes: list[str]) -> Indexes:
+    """Return the indexes of the listed hymnals; one with no file is left out.
 
     An index that cannot be read is a note, not an error: the service line and the song
     sources still give numbers.
     """
-    if choice.code is None:
-        return ()
-    path = index_path(songs_root, choice.code)
-    if not path.is_file():
-        return ()
-    try:
-        return read_index(path)
-    except (OSError, UnicodeDecodeError) as error:
-        notes.append(
-            f"the {choice.code} index, {path.name}, cannot be read and is not used: {error}"
-        )
-        return ()
+    found: list[tuple[Hymnal, tuple[Hymn, ...]]] = []
+    for hymnal in choice.hymnals:
+        path = index_path(songs_root, hymnal.code)
+        if not path.is_file():
+            continue
+        try:
+            found.append((hymnal, read_index(path)))
+        except (OSError, UnicodeDecodeError) as error:
+            notes.append(
+                f"the {hymnal.code} index, {path.name}, cannot be read and is not used: {error}"
+            )
+    return tuple(found)
 
 
 def _number_from_index(
@@ -114,11 +121,14 @@ def _number_from_index(
     code: str,
     hymns: tuple[Hymn, ...],
     notes: list[str],
+    guesses: list[str],
 ) -> str | None:
     """Look a song's title up in the hymnal's index; only an exact match gives a number.
 
     The run proposes and never writes: a number taken from the index comes with the line to
     add to the song source, and a title that only starts a first line comes with a guess.
+    The guesses go to ``guesses``, not ``notes``: they are kept only when no listed hymnal
+    gives the song a number.
     """
     title = (source.title or "").strip() if source is not None else ""
     match = find(title or entry.name, hymns)
@@ -139,49 +149,104 @@ def _number_from_index(
         )
     elif match.guess is not None:
         guess = match.guess
-        notes.append(
+        guesses.append(
             f"{where}: might be hymn {guess.number} ({opening(guess.first_line)}...); add "
             f"{{meta: hymnal {code} {guess.number}}} to the song source to use it"
         )
     elif match.note is not None:
-        notes.append(f"{where}: {match.note}")
+        guesses.append(f"{where}: {match.note}")
     return match.number
+
+
+def _source_numbers(source: chordpro.Song | None, choice: Choice) -> list[Numbered]:
+    """Return the song source's number in each listed hymnal that has one, in listed order.
+
+    Raises:
+        HymnalError: as :func:`songsheets.service.hymnal.song_number`.
+
+    """
+    if source is None:
+        return []
+    numbers = ((hymnal, song_number(source, hymnal)) for hymnal in choice.hymnals)
+    return [(hymnal, number) for hymnal, number in numbers if number is not None]
+
+
+def _line_hymnal(entry: SongEntry, source: chordpro.Song | None, choice: Choice) -> Hymnal:
+    """Return the hymnal a service line's number belongs to.
+
+    Raises:
+        HymnalError: The line names a hymnal the service does not list, or names none and
+            neither the list nor the song source settles which one is meant.
+
+    """
+    if entry.hymnal_book is not None:
+        named = choice.named(entry.hymnal_book)
+        if named is None:
+            listed = f"{choice.names}, {entry.hymnal_book}"
+            fault = f"{entry.hymnal_book} is not a hymnal of this service; list it too"
+            if choice.source == "--hymnal":
+                raise HymnalError(f'{fault}: --hymnal "{listed}"')
+            raise HymnalError(f"{fault}, with the line hymnal: {listed} in the service description")
+        return named
+    if len(choice.hymnals) == 1:
+        return choice.hymnals[0]
+    fits = [hymnal for hymnal, number in _source_numbers(source, choice) if number == entry.hymnal]
+    if len(fits) == 1:
+        return fits[0]
+    ways = " or ".join(f"hymnal {hymnal.acronym} {entry.hymnal}" for hymnal in choice.hymnals)
+    raise HymnalError(f"hymnal {entry.hymnal} does not say which hymnal; write {ways}")
 
 
 def _number_for(
     entry: SongEntry,
     source: chordpro.Song | None,
     choice: Choice,
-    hymns: tuple[Hymn, ...],
+    indexes: Indexes,
     notes: list[str],
-) -> str | None:
-    """Return the hymnal number to print for a song, or None (design section 4.4).
+) -> Numbered | None:
+    """Return the hymnal and number to print for a song, or None (two-hymnals spec section 1).
 
-    With no hymnal chosen, nothing is printed, and a number typed on the service line is
-    reported, not used. With one chosen, the service line's number comes first, then the
-    song source's ``{meta: hymnal <CODE> <n>}`` line, then the hymnal's index, by an exact
-    match of the song's title to a hymn's first line. A song with none of these is not in the
-    hymnal. A song with no source (a ``chart:`` song) has no ``{meta: hymnal ...}`` line and
-    is looked up in the index by its name.
+    With no hymnal chosen nothing is printed, and a number typed on the service line is
+    reported. Otherwise the first of: the service line's number; the song source's, in the
+    first listed hymnal it has one for; an exact match of the title in a listed hymnal's index.
+    A song with no source (a ``chart:`` song) is looked up in the indexes by its name.
+
+    Raises:
+        HymnalError: as :func:`_line_hymnal` and ``service.hymnal.song_number``.
+
     """
-    if choice.code is None:
+    where = f"song {entry.number}, {entry.name}"
+    if not choice.hymnals:
         if entry.hymnal is not None:
+            written = " ".join(part for part in (entry.hymnal_book, entry.hymnal) if part)
             notes.append(
-                f"song {entry.number}, {entry.name}: hymnal {entry.hymnal} is not printed, "
-                f"because no hymnal is chosen ({choice.source})"
+                f"{where}: hymnal {written} is not printed, because no hymnal is chosen "
+                f"({choice.source})"
             )
         return None
     if entry.hymnal is not None:
-        return entry.hymnal
-    number = None
-    if source is not None:
-        try:
-            number = song_number(source, choice.code)
-        except HymnalError as error:
-            raise CommandError(f"song {entry.number}, {entry.name}: {error}") from error
-    if number is not None or not hymns:
-        return number
-    return _number_from_index(entry, source, choice.code, hymns, notes)
+        return _line_hymnal(entry, source, choice), entry.hymnal
+    found = _source_numbers(source, choice)
+    if found:
+        names = [f"{hymnal.acronym} {number}" for hymnal, number in found]
+        if len(names) > 1:
+            notes.append(
+                f"{where}: is in {' and '.join(names)}; {names[0]} is used; write "
+                f"hymnal {names[1]} on its line for the other"
+            )
+        return found[0]
+    guesses: list[str] = []
+    for hymnal, hymns in indexes:
+        number = _number_from_index(entry, source, hymnal.code, hymns, notes, guesses)
+        if number is not None:
+            return hymnal, number
+    notes.extend(guesses)
+    if source is not None and (others := song_numbers(source)):
+        written = " and ".join(f"{code} {number}" for code, number in others)
+        notes.append(
+            f"{where}: its source has {written}, and that hymnal is not listed for this service"
+        )
+    return None
 
 
 def _reading_paragraphs(reading: Reading, numbered: tuple[str, ...] | None) -> tuple[str, ...]:
@@ -279,20 +344,46 @@ def _for_the_chart(
     return arranged.song, (), arranged, notes
 
 
+def _chosen_words(
+    source: chordpro.Song, entry: SongEntry
+) -> tuple[chordpro.Song, tuple[str, ...], tuple[str, ...]]:
+    """Return the song a ``words`` option prints, its skip list and the notes of its tokens.
+
+    ``source`` is the song as written: the line's ``roadmap`` orders the chart, not these words.
+
+    Raises:
+        ComposeError: a token names no section, or one ``skip`` leaves out; the message starts
+            with the option.
+
+    """
+    assert entry.words is not None  # only called for a line with the option
+    option = f"words {entry.words}"
+    try:
+        drop = words_drop(source, entry.words, entry.skip, "skip")
+    except ComposeError as error:
+        raise ComposeError(f"{option}: {error}") from error
+    skip = entry.skip + tuple(name for name in drop.names if name not in entry.skip)
+    notes = tuple(f"{option}: {note}" for note in drop.notes)
+    return replace(source, roadmap=entry.words), skip, notes
+
+
 def _song_part(
     song: ResolvedSong,
     in_lyrics_file: bool,
     choice: Choice,
-    hymns: tuple[Hymn, ...],
+    indexes: Indexes,
     notes: list[str],
 ) -> SongPart:
     """Build one song's chart, and its slide lyrics when the lyrics file prints its words.
 
-    A song with a number in the chosen hymnal is sung from the hymnal, so the lyrics file
-    prints its title and number and not its words. The song part always carries the
-    number, so that title-and-number line is printed even for a hymn in the skipped tail
-    of ``lyrics-file: skip last N songs``: only the words follow ``skip last N``. A pasted
-    chart is pasted as it is and is not given the number; a note says so.
+    A song with a number in a listed hymnal is sung from the hymnal, so the lyrics file
+    prints its title and number and not its words, unless the line has a ``words`` option:
+    then the words it names follow the number (the chart is not changed by it). The song part
+    always carries the number, so that title-and-number line is printed even for a hymn in
+    the skipped tail of ``lyrics-file: skip last N songs``: only the words follow
+    ``skip last N``. With two or more hymnals listed the chart's number carries the hymnal's
+    acronym, ``(GS 517)``. A pasted chart is pasted as it is and is not given the number; a
+    note says so.
 
     A ``chart:`` song may have no song source: its chart is pasted, and the song folder's name
     gives the title of its title-and-number line. The lyrics file needs the source only when
@@ -316,12 +407,17 @@ def _song_part(
     skipped: frozenset[int] | None = None  # the skip list checked against the source as written
     try:
         source = None if song.source is None else chordpro.read_file(song.source)
+        written = source
         if source is not None and source.is_minor:
             problem = minor_key_problem(entry.keys)
             if problem is not None:
                 raise CommandError(f"{label}: {problem}")
-        number = _number_for(entry, source, choice, hymns, notes)
-        print_words = in_lyrics_file and number is None
+        numbered = _number_for(entry, source, choice, indexes, notes)
+        number = None if numbered is None else numbered[1]
+        shown = number
+        if numbered is not None and len(choice.hymnals) > 1:
+            shown = f"{numbered[0].acronym} {number}"
+        print_words = in_lyrics_file and (number is None or entry.words is not None)
         if source is not None and entry.roadmap is None and (song.chart is None or print_words):
             # refuses a skip name in a service line's words
             skipped = skipped_sections(source, skip, "skip")
@@ -350,7 +446,7 @@ def _song_part(
                 chart_song,
                 entry.chart_keys,
                 skip=chart_skip,
-                hymnal=number,
+                hymnal=shown,
                 cues=cues,
                 minor=entry.minor,
             )
@@ -361,22 +457,44 @@ def _song_part(
         lyrics_joins: tuple[str, ...] = ()
         if print_words:
             assert source is not None  # checked above
+            if entry.words is not None:
+                assert written is not None  # checked above, as source
+                source, skip, said = _chosen_words(written, entry)
+                skipped = None
+                notes.extend(f"{label}: {note}" for note in said)
             lyrics = slide_lyrics(source, skip=skip, with_license=False).document
             if song.chart is not None or not entry.no_key_change:
                 # a chart that is pasted or keeps both keys has no note of the lyrics sheet's join
                 if skipped is None:  # a road map changed the source and the skip list
                     skipped = skipped_sections(source, skip, "skip")
                 lyrics_joins = join_notes(source, skipped, " on the lyrics sheet")
-    except (ComposeError, DocxError, chordpro.ChordProError, OSError) as error:
+    except (ComposeError, DocxError, chordpro.ChordProError, HymnalError, OSError) as error:
         raise CommandError(f"{label}: {error}") from error
     notes.extend(f"{label}: {replaced.get(note, note)}" for note in (*built.notes, *lyrics_joins))
     title = (source.title or "").strip() if source is not None else ""
     title = title or (entry.name if source is not None else song.folder.name)
-    return SongPart(replace(entry, name=title, hymnal=number), built.document, lyrics)
+    book = None if numbered is None or len(choice.hymnals) < 2 else numbered[0].acronym
+    entry = replace(entry, name=title, hymnal=number, hymnal_book=book)
+    return SongPart(entry, built.document, lyrics)
+
+
+def _same_number_notes(parts: Sequence[SectionPart | SongPart]) -> list[str]:
+    """Return a note for each number two songs have in two hymnals.
+
+    The bulletin command finds a hymnal song's printed title by its number alone.
+    """
+    songs = [p.entry for p in parts if isinstance(p, SongPart) and p.entry.hymnal is not None]
+    return [
+        f"songs {first.number} and {second.number} are both number {first.hymnal}, in "
+        f"{first.hymnal_book} and {second.hymnal_book}; check their titles in the bulletin"
+        for index, first in enumerate(songs)
+        for second in songs[index + 1 :]
+        if first.hymnal == second.hymnal and first.hymnal_book != second.hymnal_book
+    ]
 
 
 def _parts(
-    resolved: ResolvedService, choice: Choice, hymns: tuple[Hymn, ...], notes: list[str]
+    resolved: ResolvedService, choice: Choice, indexes: Indexes, notes: list[str]
 ) -> list[SectionPart | SongPart]:
     """Return the service's sections and songs in order, each built."""
     numbered: tuple[str, ...] | None = None
@@ -394,8 +512,9 @@ def _parts(
             texts = _reading_paragraphs(reading, numbered) if reading is not None else ()
             parts.append(SectionPart(item, texts))
         else:
-            parts.append(_song_part(item, seen < words_for, choice, hymns, notes))
+            parts.append(_song_part(item, seen < words_for, choice, indexes, notes))
             seen += 1
+    notes.extend(_same_number_notes(parts))
     return parts
 
 
@@ -558,13 +677,14 @@ def plan_service(
             described=service.hymnal,
             default=settings.hymnal,
             default_source="" if path is None else str(path),
+            acronyms=settings.acronyms,
         )
     except HymnalError as error:
         raise CommandError(str(error)) from error
     church = service.church or settings.church
     notes = list(service.warnings)
-    hymns = _read_hymns(songs_root, choice, notes)
-    parts = _parts(resolved, choice, hymns, notes)
+    indexes = _read_indexes(songs_root, choice, notes)
+    parts = _parts(resolved, choice, indexes, notes)
     names = combined_file_names(service.date)
     try:
         outlines = [(names.chords, chords_outline(service.date, parts, church=church), fit_chords)]
@@ -850,7 +970,7 @@ def run_service(
         measure=measure,
         fit_note=fit_note,
     )
-    echo(f"hymnal: {plan.hymnal.code or 'none'} ({plan.hymnal.source})")
+    echo(f"hymnal: {plan.hymnal.names} ({plan.hymnal.source})")
     for note in plan.notes:
         if not is_layout_note(note):
             warn(f"note: {note}")
@@ -994,9 +1114,9 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--hymnal",
-        metavar="<code>",
-        help="print hymnal numbers for this hymnal, such as TWC (overrides the service "
-        "description and the church's service-defaults.txt)",
+        metavar="<code>[,<code>]",
+        help="print hymnal numbers for this hymnal, such as TWC, or for several, such as "
+        "TWC,GS (overrides the service description and the church's service-defaults.txt)",
     )
     parser.add_argument(
         "--no-hymnal",
@@ -1056,9 +1176,14 @@ COMMAND = Command(
         "when a hymnal is chosen, by the first of: --hymnal <code> or --no-hymnal; a "
         "'hymnal: <code>' line in the service description; a 'hymnal: <code>' line in a "
         "service-defaults.txt file in the service folder or the nearest folder above it; "
-        "otherwise none. 'hymnal: none' turns numbers off at that level. A 'church: <name>' "
-        "line in the description or the defaults file prints the name after the date; a line "
-        "that starts with # in either file is a comment. The columns of the "
+        "otherwise none. 'hymnal: none' turns numbers off at that level. Each of these places "
+        "may list several hymnals, separated by commas; titles then carry the hymnal's "
+        "acronym, as in (GS 517). A 'hymnal-acronym: GSC GS' line in service-defaults.txt "
+        "sets the acronym printed for a hymnal code. A 'church: <name>' line in the description "
+        "or the defaults file prints the name after the date; a line that starts with # in "
+        "either file is a comment. A song line may carry the options "
+        "'hymnal GS 517' (a number, with the hymnal if the service lists several) and "
+        "'words V2-C' (the road map of the lyrics). The columns of the "
         "two combined files are fitted by drawing them (OnlyOffice, else LibreOffice) before "
         "they are written; --no-fit skips that, and a fitting that fails never stops the build."
     ),

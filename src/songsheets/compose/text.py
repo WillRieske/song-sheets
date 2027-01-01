@@ -107,6 +107,14 @@ def cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> l
     return [run for run in runs if run.text]
 
 
+DRAWN_MARGIN = 1_000
+"""A measured line may be this many millipoints narrower than the same line drawn.
+
+Every fit to a column (the date line, a reading heading, a large print line) keeps this much
+free: a line measured here and drawn by Word or LibreOffice differs a little.
+"""
+
+
 def run_width(run: Run) -> int:
     """Return a run's width in millipoints, measured in its own face, size and position.
 
@@ -118,6 +126,11 @@ def run_width(run: Run) -> int:
     """
     face = _FACES[(run.bold, run.italic)]
     return text_width(run.text, run.size, face, superscript=run.superscript)
+
+
+def runs_width(runs: Iterable[Run]) -> int:
+    """Return the width of ``runs`` together, in millipoints."""
+    return sum(run_width(run) for run in runs)
 
 
 def first_words(text: str, count: int = 2) -> str:

@@ -19,7 +19,7 @@ from datetime import datetime
 from songsheets.check import is_ccli_line, is_chord_line, is_label
 from songsheets.chords import read_chord, typeset
 from songsheets.compose.chordline import sheet_widths, styled_runs
-from songsheets.compose.combined import DRAWN_MARGIN, date_line
+from songsheets.compose.combined import date_line
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import (
     TOO_WIDE,
@@ -29,7 +29,9 @@ from songsheets.compose.model import (
     Outline,
     OutlineBlock,
 )
+from songsheets.compose.references import REFERENCE_RUN, fitted_heading, is_reading_heading
 from songsheets.compose.text import (
+    DRAWN_MARGIN,
     cue_runs,
     first_run,
     first_words,
@@ -37,6 +39,7 @@ from songsheets.compose.text import (
     line_of,
     merge_runs,
     run_width,
+    runs_width,
 )
 from songsheets.docx_io import (
     Document,
@@ -73,7 +76,8 @@ _SIZES = {
     PACKET.ccli_pt: PACKET_LARGE_PRINT.ccli_pt,
 }
 _REGULAR, _LARGE = REGULAR_CHORDS, LARGE_PRINT_CHORDS
-_HYMNAL_NUMBER = re.compile(r"\s*\((\d+)\)\s*$")
+_HYMNAL_NUMBER = re.compile(r"\s*\(((?:[A-Z][A-Z0-9]{0,11} )?[0-9]+)\)\s*$")
+"""A title's hymnal number, with the hymnal's acronym when the service uses two hymnals."""
 _DATE_LINE = re.compile(
     r"(?P<month>January|February|March|April|May|June|July|August|September|October"
     r"|November|December) (?P<day>\d{1,2}), (?P<year>\d{4})(?: +(?P<name>\S.*))?"
@@ -354,11 +358,6 @@ def _with_runs(line: Line, runs: Iterable[Run]) -> Line:
     return replace(line, runs=merge_runs(runs), break_size=_large_size(line.break_size))
 
 
-def _width(runs: Iterable[Run]) -> int:
-    """Return the width of ``runs`` together, in millipoints."""
-    return sum(run_width(run) for run in runs)
-
-
 # ---------- chord lines ----------
 
 
@@ -455,7 +454,7 @@ def _checked_chord_line(marks: Sequence[_Mark], notes: list[str], start: int = 0
 
 def _note_if_wide(line: Line, what: str, notes: list[str]) -> None:
     """Add a note that ``line``, a ``what``, is wider than the column, when it is."""
-    if _width(line.runs) > _WIDEST:
+    if runs_width(line.runs) > _WIDEST:
         notes.append(f"{first_words(_text(line))}: the {what} is {TOO_WIDE}")
 
 
@@ -488,7 +487,7 @@ def _chord_line(marks: Sequence[_Mark], start: int = 0) -> Line:
         if gap.fine_pt is not None:
             runs.append(Run(" ", gap.fine_pt, bold=True))
         runs.extend(mark.runs)
-        x += gap.width(widths) + _width(mark.runs)
+        x += gap.width(widths) + runs_width(mark.runs)
     return line_of(runs, _BODY, break_bold=True)
 
 
@@ -533,13 +532,13 @@ def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
         if run.text.strip() and not (run.bold and run.italic):
             words_end = position
     words_end = len(text[:words_end].rstrip(" "))
-    whole = _width(runs)
+    whole = runs_width(runs)
     best: tuple[bool, int, tuple[int, int]] | None = None
     for space in re.finditer(r" +", text[:words_end]):
         if space.start() == 0 or "-" in (text[space.start() - 1], text[space.end()]):
             continue
-        left = _width(_slice(runs, 0, space.start()))
-        right = _width(_capitalized(_slice(runs, space.end())))
+        left = runs_width(_slice(runs, 0, space.start()))
+        right = runs_width(_capitalized(_slice(runs, space.end())))
         if max(left, right) > _WIDEST:
             continue
         rank = cut_rank(left, right, whole, ends_punctuated(text[: space.start()]))
@@ -553,18 +552,18 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
     runs = _large_runs(lyric.runs)
     words = _with_runs(lyric, runs)
     whole = [_chord_line(marks), words] if marks else [words]
-    if max(_width(line.runs) for line in whole) <= _WIDEST:
+    if max(runs_width(line.runs) for line in whole) <= _WIDEST:
         return whole
     name = first_words(_text(lyric))
-    if _width(runs) <= _WIDEST:
+    if runs_width(runs) <= _WIDEST:
         # gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
         space = run_width(Run(" ", _BODY, bold=True))
-        edge = _width(runs) + space
+        edge = runs_width(runs) + space
         over = [mark for mark in marks if mark.at <= edge]
         past = [mark for mark in marks if mark.at > edge]
         if past and past[0].runs[0].text == "|":  # a bar stays with the chords it closes
             closed = _chord_line([*over, past[0]])
-            if _width(closed.runs) <= _WIDEST:
+            if runs_width(closed.runs) <= _WIDEST:
                 over.append(past.pop(0))
         if over and any(not mark.is_cue for mark in past):
             notes.append(f"chords moved under the line: {name}")
@@ -575,8 +574,8 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
         return whole
     first, rest = _slice(runs, 0, place[0]), _slice(runs, place[1])
     second = _capitalized(rest)
-    start = _width(_slice(runs, 0, place[1]))
-    grown = _width(second) - _width(rest)  # a capital is wider, so what follows it moves
+    start = runs_width(_slice(runs, 0, place[1]))
+    grown = runs_width(second) - runs_width(rest)  # a capital is wider, so what follows it moves
     left = [mark for mark in marks if mark.at < start - _SAME_PLACE]
     right = [
         replace(mark, at=mark.at + grown) if mark.at > start + _SAME_PLACE else mark
@@ -608,7 +607,7 @@ def _fitted_title(title: Line, authors: Line | None, notes: list[str]) -> list[L
     below = [] if authors is None else [_with_runs(authors, _large_runs(authors.runs))]
     name = first_words(_text(title))
     number = _HYMNAL_NUMBER.search("".join(run.text for run in runs))
-    if _width(runs) > _WIDEST and number:
+    if runs_width(runs) > _WIDEST and number:
         runs = _slice(runs, 0, number.start())
         moved = Run(f"({number[1]})", _BODY)
         if below:
@@ -619,7 +618,7 @@ def _fitted_title(title: Line, authors: Line | None, notes: list[str]) -> list[L
         notes.append(f"hymnal number moved under the title: {name}")
     size = max(run.size for run in runs)
     full_size = size
-    while _width(runs) > _WIDEST and size > _BODY:
+    while runs_width(runs) > _WIDEST and size > _BODY:
         size -= 1
         runs = [replace(run, size=size) if run.bold else run for run in runs]
     line = _with_runs(title, runs)
@@ -701,7 +700,7 @@ def _fitted_note(note: Line, notes: list[str]) -> Line:
     where = first_words(_text(note))
     scratch: list[str] = []
     large = _with_runs(note, _chords_of_note(note, where, scratch))
-    if _width(large.runs) <= _WIDEST:
+    if runs_width(large.runs) <= _WIDEST:
         notes.extend(scratch)
         return large
     regular = _with_runs(note, note.runs)
@@ -734,7 +733,7 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
             Run(" " * MIN_CHORD_GAP_SPACES, size, bold=True, italic=True),
         ]
         runs = [*head, *_chord_run(marks, []).runs]
-        if _width(runs) <= _WIDEST:
+        if runs_width(runs) <= _WIDEST:
             notes.extend(scratch)
             if words != text:
                 notes.append(f"'then' dropped to fit one line: {first_words(text)}")
@@ -771,6 +770,11 @@ def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], froz
             titles.add(len(large))
             large += _fitted_title(line, authors, notes)
             used = 1 if authors is None else 2
+        elif is_reading_heading(line):
+            heading = _with_runs(line, _large_runs(line.runs))
+            fitted, said = fitted_heading(heading, REFERENCE_RUN, PACKET_LARGE_PRINT.column_width)
+            large.append(fitted)
+            notes.extend(said)
         elif _is_passage_note(line):
             large.append(_fitted_note(line, notes))
         elif joined := _joined_repeat(line, lines[index + 1 :], notes):

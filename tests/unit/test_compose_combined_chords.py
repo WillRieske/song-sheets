@@ -9,6 +9,7 @@ import pytest
 
 from songsheets.check import check_document, kind_from_name
 from songsheets.compose.combined import (
+    DRAWN_MARGIN,
     SectionPart,
     SongPart,
     chords_outline,
@@ -95,8 +96,6 @@ class TestLongDate:
         assert text == "January 4, 2026"
 
 
-DRAWN_MARGIN = 1_000
-"""The margin ``date_line`` keeps between a measured line and the column."""
 CHURCH = "Lorem Ipsum Church"
 ON = date(2027, 1, 10)
 

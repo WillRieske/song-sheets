@@ -18,6 +18,9 @@ wrote 1-4-26 chords (large print).docx
 What to look for:
 
 - Each chord is still over its syllable at the larger size.
+- Each part of a chord has its own size: the root letter is 14 pt, a `7` or the `sus` of
+  `Dsus` is 15 pt and raised, and a flat or sharp after the root is 15 pt (16 pt with a word
+  after it, as in `Abmaj7`). The regular file, beside it, sets the word `sus` at 10 pt and a `7` at 12 pt.
 - The first line of Verse 2 was too wide, so it is cut after the comma. Its second half has no
   chords, so no blank line stands above it.
 - The title fills its line, so the hymnal number moved to the authors line.

@@ -46,7 +46,7 @@ changed. Section 3 says what the two share.
 
 | Term | Meaning |
 |---|---|
-| **Large print chart** | A keyed or numbers chart at the sizes of rules 2.6: body 14 pt, title 18 pt, cue 12 pt, small chord words 11 pt, spacer 8 pt, CCLI line 7 pt. |
+| **Large print chart** | A keyed or numbers chart at the sizes of rules 2.6: body 14 pt, title 18 pt, cue 12 pt, small chord words 11 pt (each part of a chord now has its own size: see sections 2.2 and 4.2 of `2026-12-31-large-print-chord-sizes-design.md`), spacer 8 pt, CCLI line 7 pt. (Changed 2026-12-31, large print chord sizes design.) |
 | **Laid out again** | Each chord is placed over its syllable from the song source with the widths of the large sizes; nothing is scaled from the 12 pt chart. |
 | **Column** | One of the page's two text columns; 4.0 in (288 pt) wide on a chart, regular or large print (rules 1.1; `profile.CHART_LARGE_PRINT.column_width`). The 3.8 in column is the combined packet's. |
 | **Too wide** | A printed chord line or lyric line wider than the column. |
@@ -77,7 +77,7 @@ they hang on it:
 2. **A passage note** (rules 2.7: every line `chordline.note_line` builds, such as
    `intro: [G] [C]`, and a comment outside the sections) wider than the column at 14 pt is
    built again as on the regular chart: with `profile.CHART`'s sizes, so its words and
-   chords are 12 pt and its small chord words 10 pt. If it is still wider, it stays so and
+   chords are 12 pt and its small chord words 10 pt (the chord style of 2.2 and the fallback mapping of 4.2 in `2026-12-31-large-print-chord-sizes-design.md` apply to the other lines). (Changed 2026-12-31, large print chord sizes design.) If it is still wider, it stays so and
    is reported. `note_line` reports no width today, so it gains an optional `notes` list and the note
    `<where>: the note is wider than the column and is not cut`, which ends in
    `model.TOO_WIDE` and so prints under `check the layout:`. The 12 pt note itself is a

@@ -183,17 +183,15 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
 
 
 def _rebuild_date_line(regular: Sequence[Line], large: list[Line], notes: list[str]) -> None:
-    """Put the date line built again in place of the enlarged first line that is not blank.
+    """Put the date line built again in place of the enlarged first line.
 
-    A date line is enlarged to exactly one line, so its index in ``large`` is its index in
-    ``regular``. Only the first line that is not blank is looked at.
+    ``regular`` has no blank line at its top (``_without_padding`` drops them), so the date
+    line, if there is one, is its first line. A date line is enlarged to exactly one line, so
+    that line's place in ``large`` is the same.
     """
-    index = next((i for i, line in enumerate(regular) if _text(line)), None)
-    if index is None:
-        return
-    again = _date_line_again(regular[index])
+    again = _date_line_again(regular[0])
     if again is not None:
-        large[index] = again[0]
+        large[0] = again[0]
         notes.extend(again[1])
 
 

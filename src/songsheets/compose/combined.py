@@ -69,7 +69,7 @@ def license_footer(sheet: SheetProfile) -> Footer:
 
 _NAME_FLOOR_PT = 8
 """The church name on the date line is never set smaller than this."""
-_DRAWN_MARGIN = 1_000
+DRAWN_MARGIN = 1_000
 """A measured line may be this many millipoints narrower than the same line drawn."""
 
 
@@ -89,7 +89,7 @@ def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line,
     if not church or not church.strip():
         return line_of([Run(long_date(day), sheet.date_pt)], sheet.date_pt), ()
     check_text(church, "the church's name")
-    widest = sheet.column_width - _DRAWN_MARGIN
+    widest = sheet.column_width - DRAWN_MARGIN
     down = 0.0
     while True:
         date_pt, name_pt = sheet.date_pt - down, sheet.church_pt - down

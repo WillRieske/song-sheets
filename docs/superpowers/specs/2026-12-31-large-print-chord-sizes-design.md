@@ -216,7 +216,9 @@ reads it as a chord, letters first, then numbers:
 italic runs between the note's italic words and bars, and is handled by rules 1 to 3. Two
 chords that touch make one stretch; it is divided where a new root starts.
 
-**The fallback mapping** is today's run by run mapping with one change, so that no run comes
+**The fallback mapping** applies only to a mark that does not read as a chord
+(`_fallback_runs`, used only by `_mark_runs`); every other line uses the plain size map. It is
+today's run by run mapping with one change, so that no run comes
 out in a format the checker refuses: a bold 10 pt run (a small word) becomes 15 pt superscript,
 and a bold 12 pt superscript run becomes 15 pt superscript. Every other size maps as today.
 
@@ -292,7 +294,8 @@ The build says what it did. `chords_outline` and `lyrics_outline` take the churc
 the `Outline` they return carries the notes in a new field, `notes` (`combined_chords` and
 `combined_lyrics` pass them on in their `Built`); `sheets service` prints them with the file's name, as it prints a chart's
 notes. The notes are "the date line is set at 13 pt and 11 pt to fit the column" and "the
-date line is wider than the column".
+date line is wider than the column and is not cut" (the text the build shares for a too wide
+line); the command prints them under "check the layout:".
 
 ### 5.4 The packet converter
 

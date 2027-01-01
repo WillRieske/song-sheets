@@ -1999,8 +1999,8 @@ class TestFallbackMapping:
 
 
 DAY = date(2027, 1, 10)
+# A name too wide for the large print date line at 14 and 12 pt, and not yet at the floor.
 LONG_CHURCH = "Lorem Ipsum Dolor Sit Amet Consectetur Adipiscing Elit Sed"
-"""A name too wide for the large print date line at 14 and 12 pt, and not yet at the floor."""
 
 
 def date_paragraph(*runs: Run) -> Paragraph:

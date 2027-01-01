@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31
 
-**Status:** approved
+**Status:** plan written (`docs/superpowers/plans/2026-12-31-large-print-chord-sizes.md`)
 
 ## Summary
 
@@ -93,9 +93,11 @@ three `ALTERATION_NUMBER` pieces; in a numbers chart the middle one has `symbol_
 
 ### 2.2 Chord styles
 
-A `ChordStyle` answers one question: for a piece, what is its size in points and is it
-superscript? Every piece is bold, as today. There are two styles, held in `profile.py`, and
-each `SheetProfile` for a chart or packet names one in a new field, `chord_style`.
+A `ChordStyle` holds the numbers that answer one question: for a piece, what is its size in
+points and is it superscript? Every piece is bold, as today. There are two styles, held in
+`profile.py`, and each `SheetProfile` for a chart or packet names one in a new field,
+`chord_style`. `profile` is the lowest module and cannot name a role, so a style is plain
+numbers and `chords.piece_look(piece, style)` maps a piece's role to them.
 
 | Role | Regular (`CHART`, `PACKET`) | Large print (`CHART_LARGE_PRINT`, `PACKET_LARGE_PRINT`) |
 |---|---|---|
@@ -180,7 +182,8 @@ Each entry is one run after joining. `^` means superscript.
   finished chart or combined file that prints `C6-9` must still be seen as holding a chord.
 - `_QUALITY_TOKEN`'s number pattern becomes `\d+`: no quality holds a hyphen any more.
 - An importer that reads `6-9` from an old chart writes `69` and says so in its notes. The
-  round trip check of `sheets import` compares chords as read, so `6-9` against `69` is not a
+  round trip check of `sheets import` compares the two charts with `compare`, whose `_marks`
+  names a chord by the text it is drawn with; it names `6-9` as `69`, so the two are not a
   difference.
 - `6/9` was never accepted and still is not: the slash starts a bass.
 - The two `.cho` files in the Songs folder that hold a `6-9` chord are changed to `69`, and
@@ -205,12 +208,13 @@ italic. For each mark that is not a cue, the converter joins the mark's runs int
 reads it as a chord, letters first, then numbers:
 
 1. It reads as a chord: its runs are `styled_runs(typeset(chord), <large print style>)`.
-2. It is a bar (`|`), a repeat count (`x2`), dots, or anything else `check.is_chord_line`
-   accepts on a chord line without its being a chord: the fallback mapping below, and no note.
+2. It is a bar (`|`) or a repeat count (`x2`), which `check.is_chord_line` accepts on a
+   chord line without their being chords: the fallback mapping below, and no note.
 3. Anything else: the fallback mapping, and the build's notes name the line.
 
-**In a one-line note** (`Interlude: G | D`, rules 2.7): each stretch of bold, not italic runs
-between the note's italic words is divided at spaces, and each part is handled by rules 1 to 3.
+**In a one-line note** (`Interlude: G | D`, rules 2.7): each chord is a stretch of bold, not
+italic runs between the note's italic words and bars, and is handled by rules 1 to 3. Two
+chords that touch make one stretch; it is divided where a new root starts.
 
 **The fallback mapping** is today's run by run mapping with one change, so that no run comes
 out in a format the checker refuses: a bold 10 pt run (a small word) becomes 15 pt superscript,
@@ -284,9 +288,9 @@ and 11, and so on in large print; 12 and 12, then 11 and 11, in the other two. T
 never set below 8 pt: a line still too wide there stays at that size and is reported as too
 wide.
 
-The build says what it did. `chords_outline` and `lyrics_outline` take the church name and
-return their notes beside the outline (`combined_chords` and `combined_lyrics` pass them on in
-their `Built`); `sheets service` prints them with the file's name, as it prints a chart's
+The build says what it did. `chords_outline` and `lyrics_outline` take the church name, and
+the `Outline` they return carries the notes in a new field, `notes` (`combined_chords` and
+`combined_lyrics` pass them on in their `Built`); `sheets service` prints them with the file's name, as it prints a chart's
 notes. The notes are "the date line is set at 13 pt and 11 pt to fit the column" and "the
 date line is wider than the column".
 
@@ -403,7 +407,8 @@ The pure core (`chords.py`, the chord styles) stays in the mutation run.
 2. In the bulletin tool's repository (`bulletin-template`), which reads the combined lyrics
    file and the service description:
    - its check that the first paragraph of the lyrics file is only a date accepts a church
-     name after the date, so the line is still skipped;
+     name after the date and two or more spaces, on a one-line paragraph, so the line is
+     still skipped; a date followed by one space and text is still reported, as today;
    - its description reader ignores a line whose first character, after leading spaces, is
      `#`, and accepts a `church:` line without using it.
 

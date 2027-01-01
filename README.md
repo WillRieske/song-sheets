@@ -165,12 +165,26 @@ The file is read on every `sheets service` run, so a fault in it (a line that is
 stops the run and names the file and the line. A line that starts with `#` is a comment, and
 so is one in a service description.
 
+A song's number comes from its song source, one line per hymnal the song is in:
+
+```text
+{meta: hymnal TWC 133}
+```
+
+A hymnal code is a short word: a letter, then letters or digits, up to 12 in all. A bad
+`hymnal:` line in a service description is reported with its line number. A hymnal's index
+(`sheets hymnal-index`) lets the run propose a number from a song's title; it never prints
+one that only starts a hymn's first line, and a number in the index that is not plain digits
+(`133a`) is not printed at all. The index parser was checked on 2026-12-18 against real TWC
+pages saved from hymnary.org. Save the pages from a browser: the site's security check
+refuses pages fetched by a script.
+
 ## The church name
 
 A combined file's first line is the date. When a church name is known, two spaces and the name
 follow the date on that line, in all three files (chords, lyrics and large print). The name
 comes from the first place that gives one: a `church:` line in the service description, then a
-`church:` line in the nearest `service-defaults.txt`. With neither, the line is the date alone.
+`church:` line in the nearest `service-defaults.txt` (described under "Hymnal numbers"). With neither, the line is the date alone.
 The date and the name are set in 12 pt type, apart from the large print file's date, which is
 14 pt. A line too wide for its column is set 1 pt smaller, both parts together, down to 8 pt
 for the name; `sheets service` says when it did, and when the line is still too wide.
@@ -188,20 +202,6 @@ church: Lorem Ipsum Church
 A `#` starts a comment only at the start of a line (after any spaces); in
 `song Lorem # Ipsum` the `#` is part of the name. Line numbers in a fault count the comment
 lines.
-
-A song's number comes from its song source, one line per hymnal the song is in:
-
-```text
-{meta: hymnal TWC 133}
-```
-
-A hymnal code is a short word: a letter, then letters or digits, up to 12 in all. A bad
-`hymnal:` line in a service description is reported with its line number. A hymnal's index
-(`sheets hymnal-index`) lets the run propose a number from a song's title; it never prints
-one that only starts a hymn's first line, and a number in the index that is not plain digits
-(`133a`) is not printed at all. The index parser was checked on 2026-12-18 against real TWC
-pages saved from hymnary.org. Save the pages from a browser: the site's security check
-refuses pages fetched by a script.
 
 ## The large print layout file
 
@@ -224,7 +224,9 @@ Column breaks are a person's choice for one Sunday, so they live beside that Sun
 }
 ```
 
-`comment` is text, or a list of texts, and is ignored; any other value stops the command. `song` is the title without its hymnal number, and `line` is how the line starts; with no
+`comment` is text, or a list of texts, and is ignored; any other value stops the command.
+
+`song` is the title without its hymnal number, and `line` is how the line starts; with no
 `line`, the entry means the title. `right_column` skips one column, which puts a lone last column
 on the right of its page (rules document 3A item 9e). `small_spacer_above` and `no_spacer_above`
 shrink or remove the blank line above a line, and `no_gap_after` closes the gap after its

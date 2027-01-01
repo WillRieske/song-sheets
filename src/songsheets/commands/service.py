@@ -544,6 +544,11 @@ def plan_service(
         raise CommandError(str(error)) from error
     try:
         path = defaults.find(description.parent)
+    except OSError as error:
+        raise CommandError(
+            f"{description.parent}: cannot look for {defaults.DEFAULTS_NAME}: {error}"
+        ) from error
+    try:
         settings = defaults.Defaults() if path is None else defaults.read(path)
     except defaults.DefaultsError as error:
         raise CommandError(str(error)) from error
@@ -557,7 +562,7 @@ def plan_service(
             no_flag=no_hymnal,
             described=service.hymnal,
             default=settings.hymnal,
-            default_source=str(path),
+            default_source="" if path is None else str(path),
         )
     except HymnalError as error:
         raise CommandError(str(error)) from error

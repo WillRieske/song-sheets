@@ -409,6 +409,26 @@ class TestPlanService:
         with pytest.raises(CommandError, match=r"service-defaults\.txt, line 1: not a setting"):
             plan_of(description, hymnal="TWC")
 
+    def test_a_failed_search_for_the_defaults_file_names_the_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When looking for the defaults file fails, plan_service should name the folder.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        def refuse(folder: Path) -> Path | None:
+            raise PermissionError("Lorem denied")
+
+        monkeypatch.setattr(defaults_module, "find", refuse)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"cannot look for service-defaults\.txt") as caught:
+            plan_of(description)
+        assert str(description.parent) in str(caught.value)
+
     def test_the_defaults_files_church_reaches_the_plan(self, tmp_path: Path) -> None:
         """When the defaults file names a church, plan_service should hold it in the plan.
 

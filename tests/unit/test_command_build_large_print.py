@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,9 +22,9 @@ from songsheets.commands.build import (
     run_build,
 )
 from songsheets.compose import keyed_chart
-from songsheets.docx_io import to_bytes
+from songsheets.docx_io import Line, to_bytes
 from songsheets.profile import SONGS_ENV
-from tests.build_tree import SONG, NoDrawings, font_width_draw, write_song
+from tests.build_tree import SONG, NoDrawings, font_width_draw, songs_with_sample, write_song
 from tests.compose_helpers import all_lines
 from tests.service_tree import write_source
 
@@ -436,3 +437,79 @@ class TestRunBuildLargePrintWithExistingFiles:
         assert code == 0
         assert target.read_bytes() == wanted
         assert any("replaced" in line for line in said)
+
+
+LETTER_ROWS = (
+    "Abmaj7",
+    "Ab",
+    "Abm7",
+    "Am7",
+    "Dsus4",
+    "G/B",
+    "D/F#",
+    "Eb/Bb",
+    "F#9",
+    "F#7",
+    "C69",
+)
+"""Every chord of the letter rows of spec 2.5 of the large print chord sizes design."""
+
+
+class TestCheckOfALargePrintChart:
+    """Tests of :func:`songsheets.check.check_document` on a built large print chart."""
+
+    def test_every_chord_of_the_letter_rows_passes_and_a_bold_11_pt_run_fails(
+        self, tmp_path: Path
+    ) -> None:
+        """When the chart holds every letter row chord, check should find nothing, then bold 11 pt.
+
+        Function under test: :func:`songsheets.check.check_document`
+        """
+        # Arrange
+        songs = songs_with_sample(tmp_path)
+        chords = " ".join(f"[{chord}]Lorem" for chord in LETTER_ROWS)
+        write_song(
+            songs,
+            SONG,
+            "{copyright: 0000 Lorem Ipsum Publishing}",
+            "{meta: ccli 0000000}",
+            "{key: G}",
+            "{start_of_verse: Verse 1}",
+            chords,
+            "{end_of_verse}",
+        )
+        document = plan_sheets(
+            find(request := Request(song=SONG, keys=("G",), large_print=True), songs),
+            request,
+            echo=lambda _: None,
+        )[0].document
+        kind = kind_from_name("Lorem Ipsum - G (large print).docx")
+        target = next(
+            line
+            for paragraph in document.paragraphs
+            for line in paragraph.lines
+            if any(run.text == "maj7" for run in line.runs)
+        )
+        with_a_run = Line(
+            (*target.runs, replace(target.runs[-1], text="x", size=11, superscript=False)),
+            target.break_size,
+        )
+        changed = replace(
+            document,
+            paragraphs=tuple(
+                replace(
+                    paragraph,
+                    lines=tuple(with_a_run if line is target else line for line in paragraph.lines),
+                )
+                for paragraph in document.paragraphs
+            ),
+        )
+
+        # Act
+        clean = check_document(document, kind)
+        altered = check_document(changed, kind)
+
+        # Assert
+        assert clean == []
+        assert len(altered) == 1
+        assert "bold 11 pt" in str(altered[0])

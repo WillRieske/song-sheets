@@ -399,6 +399,63 @@ class TestChartRows:
         words = [row for row in rows if row.kind is RowKind.WORDS]
         assert [mark.name for mark in words[0].marks] == ["G", "word 2", "C", "x2"]
 
+    @pytest.mark.parametrize("name", ["C6-9", "C69"])
+    def test_a_6_9_chord_is_a_chord_mark(self, name: str) -> None:
+        """When a chord line prints C6-9 or C69, chart_rows should flag it as a chord.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line(f"{name}  G"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.chord for mark in words[0].marks] == [True, True]
+
+    def test_c6_9_and_c69_are_named_alike_and_compare_equal(self) -> None:
+        """When one chart prints C6-9 and the other C69, chart_rows should name them the same.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        hyphen = lorem(label("Verse 1"), chord_line("C6-9  G"), lyric(WORDS))
+        plain = lorem(label("Verse 1"), chord_line("C69   G"), lyric(WORDS))
+
+        # Act
+        before = rows_of(hyphen)
+        after = rows_of(plain)
+
+        # Assert
+        names = [[mark.name for mark in row.marks] for row in (*before, *after)]
+        assert ["C69", "G"] in names
+        result = compare_rows(before, after)
+        assert (result.added, result.removed) == ((), ())
+        assert (result.lines_added, result.lines_removed, result.lines_changed) == ((), (), ())
+
+    @pytest.mark.parametrize(
+        ("printed", "expected"),
+        [("C6-9/E  G", ["C69/E", "G"]), ("16-9  5", ["169", "5"])],
+    )
+    def test_a_6_9_chord_of_any_form_is_named_with_69(
+        self, printed: str, expected: list[str]
+    ) -> None:
+        """When a chord line prints a slash or numbers 6-9 chord, chart_rows should name it 69.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line(printed), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.name for mark in words[0].marks] == expected
+
     def test_only_a_chord_and_a_bar_outside_a_cue_are_chord_marks(self) -> None:
         """When a chord line has every kind of word, chart_rows should flag only chords as chords.
 
@@ -427,6 +484,25 @@ class TestChartRows:
             ("x2", False),
             ("2nd", False),
             ("time:", False),
+        ]
+
+    def test_a_6_9_chord_inside_a_cue_is_left_as_written(self) -> None:
+        """When an italic cue holds C6-9, chart_rows should keep it as a cue word, not a chord.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), cue_line(2, cue="play C6-9"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [(mark.name, mark.chord) for mark in words[0].marks] == [
+            ("G", True),
+            ("play", False),
+            ("C6-9", False),
         ]
 
     def test_an_italic_cue_over_a_lyric_keeps_its_text(self) -> None:

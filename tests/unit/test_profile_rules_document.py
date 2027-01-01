@@ -11,9 +11,13 @@ from songsheets.profile import (
     CHART,
     CHART_LARGE_PRINT,
     CONGREGATION_LYRICS,
+    LARGE_PRINT_CHORDS,
     PACKET,
+    PACKET_LARGE_PRINT,
     PACKET_LYRICS,
+    REGULAR_CHORDS,
     SLIDE_LYRICS,
+    ChordStyle,
     SheetProfile,
 )
 from tests.rules_document import section, table_rows
@@ -157,7 +161,6 @@ class TestSizeTables:
             ("Title", "title_pt"),
             ("Authors", "authors_pt"),
             ("Road map, labels, chords, lyrics", "body_pt"),
-            ("sus / maj / add", "small_word_pt"),
             ("Cue", "cue_pt"),
             ("Spacer line break", "spacer_pt"),
             ("CCLI line", "ccli_pt"),
@@ -179,6 +182,66 @@ class TestSizeTables:
         assert found == (regular, large)
 
     @pytest.mark.parametrize(
+        ("row", "field"),
+        [
+            ("Road map, labels, chords, lyrics", "root_pt"),
+            ("Root accidental (b of Ab), superscript", "root_accidental_pt"),
+            ("Root accidental set apart (2.4 item 0b), superscript", "set_apart_pt"),
+            ("Minor m", "minor_pt"),
+            ("sus / maj / add / dim / aug", "word_pt"),
+            ("Extension number, superscript", "number_pt"),
+            ("Bass note", "bass_pt"),
+            ("Bass accidental, superscript", "bass_accidental_pt"),
+        ],
+    )
+    def test_large_print_chord_rows(self, row: str, field: str) -> None:
+        """When rules document 2.6 is read, the two chord styles should match its chord rows.
+
+        Function under test: :data:`songsheets.profile.LARGE_PRINT_CHORDS`
+        """
+        # Arrange
+        regular = _pt(_cell("2.6", row, 1, 0))
+        large = _pt(_cell("2.6", row, 2, 0))
+
+        # Act
+        found = (getattr(REGULAR_CHORDS, field), getattr(LARGE_PRINT_CHORDS, field))
+
+        # Assert
+        assert found == (regular, large)
+
+    def test_church_row(self) -> None:
+        """When rules document 2.6 is read, the packet profiles should match its church row.
+
+        Function under test: :data:`songsheets.profile.PACKET_LARGE_PRINT`
+        """
+        # Arrange
+        row = "Church name after the date (3A item 3)"
+        regular = _pt(_cell("2.6", row, 1, 0))
+        large = _pt(_cell("2.6", row, 2, 0))
+
+        # Act
+        found = (PACKET.church_pt, PACKET_LARGE_PRINT.church_pt)
+
+        # Assert
+        assert found == (regular, large)
+
+    def test_the_words_are_on_the_line_in_regular_and_superscript_in_large_print(self) -> None:
+        """When rules document 2.6 is read, the style should raise the words only in large print.
+
+        Function under test: :data:`songsheets.profile.LARGE_PRINT_CHORDS`
+        """
+        # Arrange
+        row = "sus / maj / add / dim / aug"
+        regular = "superscript" in _cell("2.6", row, 1, 0)
+        large = "superscript" in _cell("2.6", row, 2, 0)
+
+        # Act
+        found = (REGULAR_CHORDS.word_superscript, LARGE_PRINT_CHORDS.word_superscript)
+
+        # Assert
+        assert found == (regular, large)
+
+    @pytest.mark.parametrize(
         ("element", "sheet", "field"),
         [
             ("Title, chord chart", CHART, "title_pt"),
@@ -189,7 +252,6 @@ class TestSizeTables:
             ("Tempo", CHART, "body_pt"),
             ("Section label", CHART, "body_pt"),
             ("Chord", CHART, "body_pt"),
-            ("sus / maj / add", CHART, "small_word_pt"),
             ("Lyric, chord chart", CHART, "body_pt"),
             ("Lyric, lyrics sheet verse", SLIDE_LYRICS, "body_pt"),
             ("Lyric, lyrics sheet chorus", SLIDE_LYRICS, "body_pt"),
@@ -200,6 +262,8 @@ class TestSizeTables:
             ("CCLI line", CHART, "ccli_pt"),
             ("CCLI license number, combined file footer*", PACKET, "footer_license_pt"),
             ("Page number, combined file footer*", PACKET, "footer_page_number_pt"),
+            ("Church name after the date, combined file*", PACKET, "church_pt"),
+            ("Church name after the date, combined file*", PACKET_LYRICS, "church_pt"),
         ],
     )
     def test_quick_reference_table(self, element: str, sheet: SheetProfile, field: str) -> None:
@@ -212,6 +276,33 @@ class TestSizeTables:
 
         # Act
         found = getattr(sheet, field)
+
+        # Assert
+        assert found == listed
+
+    @pytest.mark.parametrize(
+        ("element", "style", "field"),
+        [
+            ("sus / maj / add", REGULAR_CHORDS, "word_pt"),
+            ("Chord's minor m and bass, large print only", LARGE_PRINT_CHORDS, "minor_pt"),
+            ("Chord's minor m and bass, large print only", LARGE_PRINT_CHORDS, "bass_pt"),
+            ("Superscript on a chord, large print only", LARGE_PRINT_CHORDS, "number_pt"),
+            ("Superscript on a chord, large print only", LARGE_PRINT_CHORDS, "root_accidental_pt"),
+            ("Root accidental set apart, large print only", LARGE_PRINT_CHORDS, "set_apart_pt"),
+            ("Bass accidental, large print only", LARGE_PRINT_CHORDS, "bass_accidental_pt"),
+            ("sus / maj / add in large print, large print only", LARGE_PRINT_CHORDS, "word_pt"),
+        ],
+    )
+    def test_quick_reference_chord_rows(self, element: str, style: ChordStyle, field: str) -> None:
+        """When rules document section 4 is read, each chord style should hold the size it lists.
+
+        Function under test: :class:`songsheets.profile.ChordStyle`
+        """
+        # Arrange
+        listed = _pt(_cell("4", element, 3, 0))
+
+        # Act
+        found = getattr(style, field)
 
         # Assert
         assert found == listed

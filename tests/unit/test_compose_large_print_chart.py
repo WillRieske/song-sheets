@@ -107,8 +107,8 @@ class TestKeyedChartLargePrint:
         assert {run.size for run in _line_with(built, "CCLI Song").runs} == {7}
         assert built.document.page == page_setup(CHART_LARGE_PRINT)
 
-    def test_a_small_chord_word_is_11_pt(self) -> None:
-        """When a chord has a small word, keyed_chart should set the word at 11 pt.
+    def test_a_chord_word_is_15_pt_superscript(self) -> None:
+        """When a chord has a small word, keyed_chart should set the word at 15 pt superscript.
 
         Function under test: keyed_chart
         """
@@ -120,7 +120,7 @@ class TestKeyedChartLargePrint:
 
         # Assert
         word = next(run for run in _runs(built) if run.text == "sus")
-        assert word.size == 11
+        assert (word.size, word.superscript) == (15, True)
 
     def test_chords_sit_over_their_syllables(self) -> None:
         """When a line fits at 14 pt, keyed_chart should put each chord over its syllable.

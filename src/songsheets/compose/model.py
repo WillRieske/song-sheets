@@ -123,7 +123,7 @@ class Outline:
     default_size: float
     sheet: SheetProfile
     notes: tuple[str, ...] = ()
-    """What the build has to tell the user."""
+    """What building the blocks has to tell the user: notes on the date line and on headings."""
 
     def document(self) -> Document:
         """Return the file: every block's paragraphs, in order."""

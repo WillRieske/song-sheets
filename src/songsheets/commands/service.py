@@ -41,6 +41,7 @@ from songsheets.fit import (
     pick_engine,
 )
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
+from songsheets.service import defaults
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, Hymnal, HymnalError, choose, song_number, song_numbers
 from songsheets.service.hymnal_index import Hymn, find, index_path, opening, read_index
@@ -630,9 +631,13 @@ def plan_service(
     built as they always were. The layout notes of fitting join the plan's notes, each with its
     file's name; the other notes of fitting stay with the file (``Planned.fit_notes``).
 
+    The church defaults file is read once, whatever decides the hymnal, so a fault in it
+    stops the run.
+
     Raises:
-        CommandError: The description (a path that does not exist, or a folder, is not one), a
-            song, the notes file, a reading or a shortcut cannot be used; the message names it.
+        CommandError: The description (a path that does not exist, or a folder, is not one), the
+            defaults file, a song, the notes file, a reading or a shortcut cannot be used; the
+            message names it.
 
     """
     description = description.absolute()
@@ -652,25 +657,46 @@ def plan_service(
     except (ServiceError, SongLookupError, OSError) as error:
         raise CommandError(str(error)) from error
     try:
+        path = defaults.find(description.parent)
+    except OSError as error:
+        raise CommandError(
+            f"{description.parent}: cannot look for {defaults.DEFAULTS_NAME}: {error}"
+        ) from error
+    try:
+        settings = defaults.Defaults() if path is None else defaults.read(path)
+    except defaults.DefaultsError as error:
+        raise CommandError(str(error)) from error
+    except UnicodeDecodeError as error:
+        raise CommandError(f"{path} cannot be read as UTF-8 text") from error
+    except OSError as error:
+        raise CommandError(f"{path} cannot be read: {error}") from error
+    try:
         choice = choose(
-            flag=hymnal, no_flag=no_hymnal, described=service.hymnal, folder=description.parent
+            flag=hymnal,
+            no_flag=no_hymnal,
+            described=service.hymnal,
+            default=settings.hymnal,
+            default_source="" if path is None else str(path),
+            acronyms=settings.acronyms,
         )
     except HymnalError as error:
         raise CommandError(str(error)) from error
-    notes = [*service.warnings, *choice.notes]
+    church = service.church or settings.church
+    notes = list(service.warnings)
     indexes = _read_indexes(songs_root, choice, notes)
     parts = _parts(resolved, choice, indexes, notes)
     names = combined_file_names(service.date)
     try:
-        outlines = [(names.chords, chords_outline(service.date, parts), fit_chords)]
+        outlines = [(names.chords, chords_outline(service.date, parts, church=church), fit_chords)]
         if service.lyrics_file:
-            outlines.append((names.lyrics, lyrics_outline(service.date, parts), fit_lyrics))
+            outlines.append(
+                (names.lyrics, lyrics_outline(service.date, parts, church=church), fit_lyrics)
+            )
         planned = []
         for name, outline, fit in outlines:
-            notes.extend(f"{name}: {note}" for note in outline.notes)
             document, found, renders = fitted_document(outline, fit, measure, fit_note)
             report, layout = split_layout_notes(found)
-            notes.extend(f"{name}: {note}" for note in layout)
+            notes.extend(f"{name}: {note}" for note in (*outline.notes, *layout))
             planned.append(
                 Planned(
                     description.parent / name,
@@ -1153,7 +1179,9 @@ COMMAND = Command(
         "otherwise none. 'hymnal: none' turns numbers off at that level. Each of these places "
         "may list several hymnals, separated by commas; titles then carry the hymnal's "
         "acronym, as in (GS 517). A 'hymnal-acronym: GSC GS' line in service-defaults.txt "
-        "sets the acronym printed for a hymnal code. A song line may carry the options "
+        "sets the acronym printed for a hymnal code. A 'church: <name>' line in the description "
+        "or the defaults file prints the name after the date; a line that starts with # in "
+        "either file is a comment. A song line may carry the options "
         "'hymnal GS 517' (a number, with the hymnal if the service lists several) and "
         "'words V2-C' (the road map of the lyrics). The columns of the "
         "two combined files are fitted by drawing them (OnlyOffice, else LibreOffice) before "

@@ -8,35 +8,26 @@ first of: the command line, the service description, the church's defaults file,
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from songsheets.chordpro import ChordProError, Song, parse_hymnal_line
 
-DEFAULTS_NAME = "service-defaults.txt"
-"""A church's defaults file, kept in the church's own folder, above its service folders."""
 NONE = "none"
 """The value that says: print no hymnal numbers."""
 
 __all__ = [
-    "DEFAULTS_NAME",
     "NONE",
     "Choice",
-    "Defaults",
     "Hymnal",
     "HymnalError",
     "check_code",
     "check_codes",
     "choose",
-    "find_defaults",
-    "read_defaults",
     "song_number",
     "song_numbers",
 ]
 
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
-_SETTING = re.compile(r"^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*$")
 
 
 class HymnalError(ValueError):
@@ -59,13 +50,11 @@ class Hymnal:
 class Choice:
     """The hymnals a service uses, in the order written; none of them for no numbers.
 
-    ``source`` says where the choice came from, in words the command prints. ``notes`` say
-    why the church's acronyms were not read, when they were not.
+    ``source`` says where the choice came from, in words the command prints.
     """
 
     hymnals: tuple[Hymnal, ...]
     source: str
-    notes: tuple[str, ...] = ()
 
     @property
     def names(self) -> str:
@@ -75,14 +64,6 @@ class Choice:
     def named(self, word: str) -> Hymnal | None:
         """Return the hymnal whose code or acronym is ``word``, or None."""
         return next((hymnal for hymnal in self.hymnals if hymnal.is_named(word)), None)
-
-
-@dataclass(frozen=True)
-class Defaults:
-    """What a church's defaults file says: its ``hymnal`` value, and its printed acronyms."""
-
-    hymnal: str | None = None
-    acronyms: tuple[Hymnal, ...] = ()
 
 
 def check_code(value: str, where: str) -> str:
@@ -143,107 +124,29 @@ def _listed(value: str, where: str, acronyms: tuple[Hymnal, ...]) -> tuple[Hymna
     return hymnals
 
 
-def find_defaults(folder: Path) -> Path | None:
-    """Return the nearest defaults file: in ``folder``, or in the closest folder above it.
-
-    A relative ``folder`` is made absolute first (``.absolute()``, never ``.resolve()``: that
-    can turn a mapped drive into a network path), so ``Path(".")`` from inside the service
-    folder still finds a file above it.
-    """
-    folder = folder.absolute()
-    for place in (folder, *folder.parents):
-        path = place / DEFAULTS_NAME
-        if path.is_file():
-            return path
-    return None
-
-
-def read_defaults(path: Path) -> Defaults:
-    """Return what a defaults file says.
-
-    The file is plain text, UTF-8: one ``name: value`` per line, blank lines and lines
-    starting with ``#`` ignored. ``hymnal`` lists the church's hymnals; each
-    ``hymnal-acronym: GSC GS`` gives the acronym printed for one hymnal code.
-
-    Raises:
-        HymnalError: A line is not ``name: value``, names a setting this command does not
-            know, sets ``hymnal`` a second time, or is an acronym line that is not two codes or
-            uses a word another acronym line has; the message gives the line's number.
-        OSError: The file cannot be read.
-        UnicodeDecodeError: The file is not UTF-8 text.
-
-    """
-    listed: str | None = None
-    acronyms: list[Hymnal] = []
-    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        where = f"{path}, line {number}"
-        setting = _SETTING.match(line)
-        name = "" if setting is None else setting.group(1).lower()
-        if setting is None or name not in ("hymnal", "hymnal-acronym"):
-            raise HymnalError(f"{where}: not a setting this command knows: {line.strip()}")
-        if name == "hymnal-acronym":
-            acronyms.append(_acronym(setting.group(2), where, acronyms))
-            continue
-        if listed is not None:
-            raise HymnalError(f"{where}: hymnal is set twice")
-        listed = setting.group(2)
-    return Defaults(listed, tuple(acronyms))
-
-
-def _acronym(value: str, where: str, earlier: Sequence[Hymnal]) -> Hymnal:
-    """Read ``GSC GS``: a hymnal's code, then the acronym printed for it."""
-    words = value.split()
-    if len(words) != 2:
-        raise HymnalError(
-            f"{where}: hymnal-acronym takes a hymnal's code and then the acronym to print, "
-            "such as hymnal-acronym: GSC GS"
-        )
-    code, acronym = (check_code(word, where) for word in words)
-    for word in (code, acronym):
-        if any(hymnal.is_named(word) for hymnal in earlier):
-            raise HymnalError(f"{where}: {word} is already on another hymnal-acronym line")
-    return Hymnal(code, acronym)
-
-
-def _read(path: Path) -> Defaults:
-    """Return what the defaults file says; a file that cannot be read is a ``HymnalError``."""
-    try:
-        return read_defaults(path)
-    except UnicodeDecodeError as error:
-        raise HymnalError(f"{path} cannot be read as UTF-8 text") from error
-    except OSError as error:
-        raise HymnalError(f"{path} cannot be read: {error}") from error
-
-
-def _acronyms_for(folder: Path) -> tuple[tuple[Hymnal, ...], tuple[str, ...]]:
-    """Return the church's acronyms and no note, or none and why the file was not used.
-
-    The hymnals were chosen elsewhere, so a faulty defaults file does not stop the run.
-    """
-    path = find_defaults(folder)
-    if path is None:
-        return (), ()
-    try:
-        return _read(path).acronyms, ()
-    except HymnalError as error:
-        return (), (f"the church's hymnal acronyms were not read: {error}",)
-
-
-def choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Path) -> Choice:
+def choose(
+    *,
+    flag: str | None,
+    no_flag: bool,
+    described: str | None,
+    default: str | None,
+    default_source: str,
+    acronyms: tuple[Hymnal, ...] = (),
+) -> Choice:
     """Choose a service's hymnals from the first place that says anything.
 
     The order: ``--hymnal <codes>`` or ``--no-hymnal`` on the command line; a ``hymnal:``
-    line in the service description (``described``); the nearest defaults file at or above
-    ``folder``; and when none says anything, no hymnal, so no numbers are printed. Each place
-    may list several hymnals, separated by commas, by code or by acronym.
+    line in the service description (``described``); the church's defaults file
+    (``default``, its ``hymnal`` value, which came from ``default_source``); and when none
+    says anything, no hymnal, so no numbers are printed. Each place may list several
+    hymnals, separated by commas, by code or by acronym. ``acronyms`` are the church's
+    ``hymnal-acronym`` lines (:mod:`songsheets.service.defaults`), which a listed code or
+    acronym is matched against. The caller reads the defaults file.
 
     Raises:
-        HymnalError: Both flags were given, or a list is not hymnal codes (``--hymnal none``
-            is refused: use ``--no-hymnal``), or the defaults file decides and cannot be read
-            as UTF-8 text. The defaults file is read for acronyms when an earlier place decides,
-            but then a fault in it only adds a note. Only the nearest one is read.
+        HymnalError: Both flags were given, or the list that decides is not hymnal codes
+            (``--hymnal none`` is refused: use ``--no-hymnal``). A list in a place that an
+            earlier place overrides is not checked.
 
     """
     if flag is not None and no_flag:
@@ -255,21 +158,12 @@ def choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Pa
             raise HymnalError(
                 f"--hymnal {flag.strip()}: use --no-hymnal to print no hymnal numbers"
             )
-        acronyms, notes = _acronyms_for(folder)
-        return Choice(_listed(flag, "--hymnal", acronyms), "--hymnal", notes)
-    if described is not None:
-        source = "the service description"
-        if described.strip().lower() == NONE:
-            return Choice((), source)
-        acronyms, notes = _acronyms_for(folder)
-        return Choice(_listed(described, source, acronyms), source, notes)
-    path = find_defaults(folder)
-    if path is not None:
-        defaults = _read(path)
-        if defaults.hymnal is not None:
-            none = defaults.hymnal.strip().lower() == NONE
-            hymnals = () if none else _listed(defaults.hymnal, str(path), defaults.acronyms)
-            return Choice(hymnals, str(path))
+        return Choice(_listed(flag, "--hymnal", acronyms), "--hymnal")
+    for value, source in ((described, "the service description"), (default, default_source)):
+        if value is not None:
+            if value.strip().lower() == NONE:
+                return Choice((), source)
+            return Choice(_listed(value, source, acronyms), source)
     return Choice((), "no hymnal is set")
 
 

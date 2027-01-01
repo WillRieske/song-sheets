@@ -113,6 +113,54 @@ class TestReadLayout:
             (verse,),
         )
 
+    def test_comment_alone_gives_empty_layout(self, tmp_path: Path) -> None:
+        """When a layout holds only a comment, read_layout should return an empty Layout.
+
+        Function under test: :func:`songsheets.commands.large_print.read_layout`
+        """
+        # Arrange
+        path = tmp_path / LAYOUT_NAME
+        path.write_text(json.dumps({"comment": "lorem"}), encoding="utf-8")
+
+        # Act
+        layout = read_layout(path)
+
+        # Assert
+        assert layout == Layout()
+
+    def test_comment_list_beside_breaks(self, tmp_path: Path) -> None:
+        """When a comment list sits beside column_breaks, read_layout should read the breaks.
+
+        Function under test: :func:`songsheets.commands.large_print.read_layout`
+        """
+        # Arrange
+        path = tmp_path / LAYOUT_NAME
+        held = {"comment": ["lorem", "ipsum"], "column_breaks": [{"song": "Lorem"}]}
+        path.write_text(json.dumps(held), encoding="utf-8")
+
+        # Act
+        layout = read_layout(path)
+
+        # Assert
+        assert layout.column_breaks == (ColumnBreak(Spot("Lorem")),)
+
+    @pytest.mark.parametrize("comment", [3, ["lorem", 3], {}])
+    def test_comment_of_wrong_type_is_refused(self, tmp_path: Path, comment: object) -> None:
+        """When a comment is not text or a list of texts, read_layout should refuse it.
+
+        Function under test: :func:`songsheets.commands.large_print.read_layout`
+        """
+        # Arrange
+        path = tmp_path / LAYOUT_NAME
+        path.write_text(json.dumps({"comment": comment}), encoding="utf-8")
+
+        # Act
+        with pytest.raises(CommandError) as caught:
+            read_layout(path)
+
+        # Assert
+        assert str(caught.value) == f"{LAYOUT_NAME}: comment must be text or a list of texts"
+
     @pytest.mark.parametrize(
         ("text", "message"),
         [

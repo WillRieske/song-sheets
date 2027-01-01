@@ -11,7 +11,7 @@ from dataclasses import replace
 from songsheets.check import is_ccli_line, is_chord_line
 from songsheets.compose.model import BlockKind, OutlineBlock
 from songsheets.compose.references import abbreviated_once
-from songsheets.compose.text import first_run, label_of, line_of, run_width
+from songsheets.compose.text import first_run, label_of, line_of, runs_width
 from songsheets.docx_io import Line, Paragraph, Run, split_paragraph
 from songsheets.metrics import UnknownCharacterError
 
@@ -215,7 +215,7 @@ def run_together(block: OutlineBlock) -> OutlineBlock | None:
 
 def _width(line: Line) -> int:
     """Return the width of a line, in millipoints."""
-    return sum(run_width(run) for run in line.runs)
+    return runs_width(line.runs)
 
 
 def abbreviated(block: OutlineBlock, column_width: int) -> OutlineBlock | None:

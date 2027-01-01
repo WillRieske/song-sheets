@@ -1,20 +1,15 @@
-"""Tests for choosing a service's hymnal and finding a song's number in it."""
-
-from pathlib import Path
+"""Tests for choosing a service's hymnals and finding a song's number in them."""
 
 import pytest
 
 from songsheets.chordpro import read
 from songsheets.service.hymnal import (
-    DEFAULTS_NAME,
     Choice,
     Hymnal,
     HymnalError,
     check_code,
     check_codes,
     choose,
-    find_defaults,
-    read_defaults,
     song_number,
     song_numbers,
 )
@@ -27,23 +22,14 @@ LOREM_SOURCE = (
 )
 
 
-def church(root: Path, value: str | None = "TWC") -> Path:
-    """Make a church folder with a service folder two levels down; return the service folder.
-
-    With ``value``, the church folder gets a defaults file holding ``hymnal: <value>``.
-    """
-    service = root / "Lorem Church" / "Worship" / "2026-01-04"
-    service.mkdir(parents=True)
-    if value is not None:
-        (root / "Lorem Church" / DEFAULTS_NAME).write_text(f"hymnal: {value}\n", encoding="utf-8")
-    return service
+SOURCE = "Lorem Church/service-defaults.txt"
 
 
 class TestChoose:
     """Tests of :func:`songsheets.service.hymnal.choose`."""
 
     @pytest.mark.parametrize(
-        ("flag", "no_flag", "described", "defaults", "code", "source"),
+        ("flag", "no_flag", "described", "default", "code", "source"),
         [
             # 1. the command line wins over everything
             ("ABC", False, "DEF", "TWC", "ABC", "--hymnal"),
@@ -52,219 +38,139 @@ class TestChoose:
             (None, False, "DEF", "TWC", "DEF", "the service description"),
             (None, False, "none", "TWC", "none", "the service description"),
             # 3. then the church's defaults file
-            (None, False, None, "TWC", "TWC", DEFAULTS_NAME),
-            (None, False, None, "none", "none", DEFAULTS_NAME),
+            (None, False, None, "TWC", "TWC", SOURCE),
+            (None, False, None, "none", "none", SOURCE),
             # 4. nothing says: no numbers
             (None, False, None, None, "none", "no hymnal is set"),
         ],
         ids=[
-            "flag over description and defaults",
-            "no-hymnal over description and defaults",
-            "description over defaults",
-            "description none over defaults",
-            "defaults alone",
-            "defaults none",
+            "flag over description and default",
+            "no-hymnal over description and default",
+            "description over default",
+            "description none over default",
+            "default alone",
+            "default none",
             "nothing set",
         ],
     )
     def test_the_first_place_that_says_anything_wins(
         self,
-        tmp_path: Path,
         flag: str | None,
         no_flag: bool,
         described: str | None,
-        defaults: str | None,
-        code: str,
+        default: str | None,
+        code: str | None,
         source: str,
     ) -> None:
         """When several places name a hymnal, choose should take the first in the stated order.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, defaults)
-
         # Act
-        choice = choose(flag=flag, no_flag=no_flag, described=described, folder=folder)
+        choice = choose(
+            flag=flag,
+            no_flag=no_flag,
+            described=described,
+            default=default,
+            default_source=SOURCE,
+        )
 
         # Assert
         assert choice.names == code
-        assert source in choice.source
+        assert choice.source == source
 
-    def test_a_code_is_printed_in_capitals_whatever_its_case(self, tmp_path: Path) -> None:
+    def test_a_code_is_printed_in_capitals_whatever_its_case(self) -> None:
         """When the code is typed in small letters, choose should return it in capitals.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-
         # Act
-        choice = choose(flag="twc", no_flag=False, described=None, folder=folder)
+        choice = choose(
+            flag="twc", no_flag=False, described=None, default=None, default_source=SOURCE
+        )
 
         # Assert
         assert choice == Choice((Hymnal("TWC", "TWC"),), "--hymnal")
 
-    def test_both_flags_together_are_refused(self, tmp_path: Path) -> None:
+    def test_both_flags_together_are_refused(self) -> None:
         """When --hymnal and --no-hymnal are both given, choose should raise HymnalError.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path)
-
         # Act & Assert
         with pytest.raises(HymnalError, match="--hymnal and --no-hymnal"):
-            choose(flag="TWC", no_flag=True, described=None, folder=folder)
+            choose(flag="TWC", no_flag=True, described=None, default="ABC", default_source=SOURCE)
 
     @pytest.mark.parametrize("code", ["", "TWC!", "1TWC", "ABCDEFGHIJKLM"])
-    def test_a_code_that_is_not_a_short_word_is_refused(self, tmp_path: Path, code: str) -> None:
+    def test_a_code_that_is_not_a_short_word_is_refused(self, code: str) -> None:
         """When a hymnal code is not letters and digits, choose should raise HymnalError.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-
         # Act & Assert
         with pytest.raises(HymnalError, match="hymnal code"):
-            choose(flag=code, no_flag=False, described=None, folder=folder)
+            choose(flag=code, no_flag=False, described=None, default=None, default_source=SOURCE)
 
-    def test_the_source_names_the_defaults_file_it_read(self, tmp_path: Path) -> None:
-        """When the choice comes from a defaults file, choose should say which file.
-
-        Function under test: :func:`songsheets.service.hymnal.choose`
-        """
-        # Arrange
-        folder = church(tmp_path)
-
-        # Act
-        choice = choose(flag=None, no_flag=False, described=None, folder=folder)
-
-        # Assert
-        assert choice.source == str(tmp_path / "Lorem Church" / DEFAULTS_NAME)
-
-    @pytest.mark.parametrize(
-        ("flag", "no_flag", "described", "code"),
-        [("TWC", False, None, "TWC"), (None, True, None, "none"), (None, False, "DEF", "DEF")],
-        ids=["--hymnal", "--no-hymnal", "description"],
-    )
-    def test_a_malformed_defaults_file_is_not_read_when_an_earlier_place_decides(
-        self,
-        tmp_path: Path,
-        flag: str | None,
-        no_flag: bool,
-        described: str | None,
-        code: str,
-    ) -> None:
-        """When an earlier place decides, choose should not fail on a malformed defaults file.
-
-        Function under test: :func:`songsheets.service.hymnal.choose`
-        """
-        # Arrange
-        folder = church(tmp_path, None)
-        (folder.parent.parent / DEFAULTS_NAME).write_text("color: red\n", encoding="utf-8")
-
-        # Act
-        choice = choose(flag=flag, no_flag=no_flag, described=described, folder=folder)
-
-        # Assert
-        assert choice.names == code
-
-    def test_only_the_nearest_defaults_file_is_read(self, tmp_path: Path) -> None:
-        """When a nearer file has no hymnal line, choose should not fall back to a farther one.
-
-        Function under test: :func:`songsheets.service.hymnal.choose`
-        """
-        # Arrange
-        folder = church(tmp_path)
-        (folder.parent / DEFAULTS_NAME).write_text("# nothing yet\n", encoding="utf-8")
-
-        # Act
-        choice = choose(flag=None, no_flag=False, described=None, folder=folder)
-
-        # Assert
-        assert choice == Choice((), "no hymnal is set")
-
-    def test_hymnal_none_on_the_command_line_says_to_use_no_hymnal(self, tmp_path: Path) -> None:
+    def test_hymnal_none_on_the_command_line_says_to_use_no_hymnal(self) -> None:
         """When --hymnal none is given, choose should raise HymnalError pointing at --no-hymnal.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-
         # Act & Assert
         with pytest.raises(HymnalError, match="use --no-hymnal"):
-            choose(flag="none", no_flag=False, described=None, folder=folder)
+            choose(flag="none", no_flag=False, described=None, default=None, default_source=SOURCE)
 
-    def test_hymnal_none_is_echoed_as_typed(self, tmp_path: Path) -> None:
+    def test_hymnal_none_is_echoed_as_typed(self) -> None:
         """When --hymnal NONE is given, choose should repeat it as typed in its message.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-
         # Act & Assert
         with pytest.raises(HymnalError, match="--hymnal NONE: use --no-hymnal"):
-            choose(flag="NONE", no_flag=False, described=None, folder=folder)
+            choose(flag="NONE", no_flag=False, described=None, default=None, default_source=SOURCE)
 
-    def test_a_nearer_defaults_file_wins_over_a_farther_one_with_another_code(
-        self, tmp_path: Path
-    ) -> None:
-        """When two defaults files name different codes, choose should use the nearer one.
-
-        Function under test: :func:`songsheets.service.hymnal.choose`
-        """
-        # Arrange
-        folder = church(tmp_path, "FAR")
-        (folder.parent / DEFAULTS_NAME).write_text("hymnal: near\n", encoding="utf-8")
-
-        # Act
-        choice = choose(flag=None, no_flag=False, described=None, folder=folder)
-
-        # Assert
-        assert choice == Choice((Hymnal("NEAR", "NEAR"),), str(folder.parent / DEFAULTS_NAME))
-
-    def test_a_bad_code_in_the_description_is_refused(self, tmp_path: Path) -> None:
+    def test_a_bad_code_in_the_description_is_refused(self) -> None:
         """When the description names a code that is not a short word, choose should raise.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-
         # Act & Assert
         with pytest.raises(HymnalError, match="the service description: the hymnal code"):
-            choose(flag=None, no_flag=False, described="1TWC", folder=folder)
+            choose(
+                flag=None,
+                no_flag=False,
+                described="TWC!",
+                default=None,
+                default_source=SOURCE,
+            )
 
-    @pytest.mark.parametrize("value", ["1TWC", ""], ids=["digit first", "empty value"])
-    def test_a_bad_code_in_the_defaults_file_is_refused(self, tmp_path: Path, value: str) -> None:
+    def test_a_bad_code_in_the_defaults_file_is_refused_naming_the_file(self) -> None:
         """When the defaults file holds a bad hymnal code, choose should raise naming the file.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, value)
-
         # Act & Assert
-        with pytest.raises(HymnalError, match=rf"{DEFAULTS_NAME}: the hymnal code"):
-            choose(flag=None, no_flag=False, described=None, folder=folder)
+        with pytest.raises(HymnalError, match=rf"{SOURCE}: the hymnal code"):
+            choose(
+                flag=None,
+                no_flag=False,
+                described=None,
+                default="TWC!",
+                default_source=SOURCE,
+            )
 
-    def test_a_defaults_file_that_is_not_utf8_is_refused(self, tmp_path: Path) -> None:
-        """When the defaults file is saved as UTF-16, choose should raise HymnalError.
+    def test_a_bad_default_is_not_checked_when_an_earlier_place_decides(self) -> None:
+        """When the command line decides, choose should not check the default's code.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-        path = folder.parent.parent / DEFAULTS_NAME
-        path.write_bytes("hymnal: TWC\n".encode("utf-16"))
+        # Act
+        choice = choose(
+            flag="TWC", no_flag=False, described=None, default="TWC!", default_source=SOURCE
+        )
 
-        # Act & Assert
-        with pytest.raises(HymnalError, match="cannot be read as UTF-8 text"):
-            choose(flag=None, no_flag=False, described=None, folder=folder)
+        # Assert
+        assert choice.names == "TWC"
 
 
 class TestCheckCode:
@@ -297,108 +203,6 @@ class TestCheckCode:
         # Act & Assert
         with pytest.raises(HymnalError, match="the code: "):
             check_code(value, "the code")
-
-
-class TestFindDefaults:
-    """Tests of :func:`songsheets.service.hymnal.find_defaults`."""
-
-    def test_the_nearest_file_wins(self, tmp_path: Path) -> None:
-        """When two folders above hold a defaults file, find_defaults should return the nearer.
-
-        Function under test: :func:`songsheets.service.hymnal.find_defaults`
-        """
-        # Arrange
-        folder = church(tmp_path)
-        nearer = folder.parent / DEFAULTS_NAME
-        nearer.write_text("hymnal: ABC\n", encoding="utf-8")
-
-        # Act
-        found = find_defaults(folder)
-
-        # Assert
-        assert found == nearer
-
-    def test_no_file_anywhere_above_is_none(self, tmp_path: Path) -> None:
-        """When no folder above holds a defaults file, find_defaults should return None.
-
-        Function under test: :func:`songsheets.service.hymnal.find_defaults`
-        """
-        # Arrange
-        folder = church(tmp_path, None)
-
-        # Act
-        found = find_defaults(folder)
-
-        # Assert
-        assert found is None
-
-    def test_a_relative_folder_still_finds_a_file_above_it(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """When the folder is given as "." from inside it, find_defaults should look above it.
-
-        Function under test: :func:`songsheets.service.hymnal.find_defaults`
-        """
-        # Arrange
-        folder = church(tmp_path)
-        monkeypatch.chdir(folder)
-
-        # Act
-        found = find_defaults(Path())
-
-        # Assert
-        assert found is not None
-        assert found.samefile(folder.parent.parent / DEFAULTS_NAME)
-
-
-class TestReadDefaults:
-    """Tests of :func:`songsheets.service.hymnal.read_defaults`."""
-
-    def test_reads_the_hymnal_line_among_comments_and_blank_lines(self, tmp_path: Path) -> None:
-        """When the file has comments and a hymnal line, read_defaults should return its value.
-
-        Function under test: :func:`songsheets.service.hymnal.read_defaults`
-        """
-        # Arrange
-        path = tmp_path / DEFAULTS_NAME
-        path.write_text("# Lorem Church\n\n  Hymnal :  TWC  \n", encoding="utf-8-sig")
-
-        # Act
-        value = read_defaults(path).hymnal
-
-        # Assert
-        assert value == "TWC"
-
-    def test_a_file_with_no_hymnal_line_says_nothing(self, tmp_path: Path) -> None:
-        """When the file has no hymnal line, read_defaults should return None.
-
-        Function under test: :func:`songsheets.service.hymnal.read_defaults`
-        """
-        # Arrange
-        path = tmp_path / DEFAULTS_NAME
-        path.write_text("# nothing yet\n", encoding="utf-8")
-
-        # Act
-        value = read_defaults(path).hymnal
-
-        # Assert
-        assert value is None
-
-    @pytest.mark.parametrize("text", ["hymnal TWC\n", "color: red\n", "hymnal: TWC\nhymnal: ABC\n"])
-    def test_a_line_it_does_not_know_is_refused_with_its_number(
-        self, tmp_path: Path, text: str
-    ) -> None:
-        """When a line is not a known setting, read_defaults should raise naming the line.
-
-        Function under test: :func:`songsheets.service.hymnal.read_defaults`
-        """
-        # Arrange
-        path = tmp_path / DEFAULTS_NAME
-        path.write_text(text, encoding="utf-8")
-
-        # Act & Assert
-        with pytest.raises(HymnalError, match=r"line \d"):
-            read_defaults(path)
 
 
 class TestSongNumber:
@@ -479,11 +283,6 @@ class TestSongNumber:
         assert found is None
 
 
-def lorem_defaults(folder: Path, text: str) -> None:
-    """Write a defaults file with ``text`` in the church folder above the service folder."""
-    (folder.parent.parent / DEFAULTS_NAME).write_text(text, encoding="utf-8")
-
-
 GSC = Hymnal("GSC", "GS")
 TWO = (Hymnal("TWC", "TWC"), Hymnal("GS", "GS"))
 
@@ -493,169 +292,84 @@ class TestChooseSeveral:
 
     @pytest.mark.parametrize("value", ["TWC, GS", "twc,gs", "TWC ,GS"])
     @pytest.mark.parametrize("place", ["flag", "description", "defaults"])
-    def test_a_list_gives_the_hymnals_in_order(
-        self, tmp_path: Path, place: str, value: str
-    ) -> None:
+    def test_a_list_gives_the_hymnals_in_order(self, place: str, value: str) -> None:
         """When a place lists two hymnals, choose should return both in the order written.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, value if place == "defaults" else None)
-
         # Act
         choice = choose(
             flag=value if place == "flag" else None,
             no_flag=False,
             described=value if place == "description" else None,
-            folder=folder,
+            default=value if place == "defaults" else None,
+            default_source=SOURCE,
         )
 
         # Assert
         assert choice.hymnals == TWO
         assert choice.names == "TWC, GS"
 
-    @pytest.mark.parametrize(
-        ("flag", "described", "defaults_hymnal"),
-        [("TWC, GS", None, None), (None, "TWC, GS", None), (None, None, "TWC, GSC")],
-        ids=["flag", "description", "defaults"],
-    )
-    def test_the_defaults_file_gives_an_acronym(
-        self, tmp_path: Path, flag: str | None, described: str | None, defaults_hymnal: str | None
-    ) -> None:
-        """When the defaults file has a hymnal-acronym line, choose should print that acronym.
+    @pytest.mark.parametrize("place", ["flag", "description", "defaults"])
+    def test_an_acronym_line_gives_the_acronym_printed(self, place: str) -> None:
+        """When the church has a hymnal-acronym line, choose should print that acronym.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
         # Arrange
-        folder = church(tmp_path, None)
-        lines = ["hymnal-acronym: GSC GS"]
-        if defaults_hymnal is not None:
-            lines.insert(0, f"hymnal: {defaults_hymnal}")
-        lorem_defaults(folder, "\n".join(lines) + "\n")
+        value = "TWC, GSC"
 
         # Act
-        choice = choose(flag=flag, no_flag=False, described=described, folder=folder)
+        choice = choose(
+            flag=value if place == "flag" else None,
+            no_flag=False,
+            described=value if place == "description" else None,
+            default=value if place == "defaults" else None,
+            default_source=SOURCE,
+            acronyms=(GSC,),
+        )
 
         # Assert
         assert choice.hymnals[1] == GSC
-        assert choice.notes == ()
 
     @pytest.mark.parametrize("value", ["TWC,,GS", "TWC,", "TWC,twc", "TWC, none"])
-    def test_a_faulty_list_is_refused(self, tmp_path: Path, value: str) -> None:
+    def test_a_faulty_list_is_refused(self, value: str) -> None:
         """When a list has an empty place, a repeat or none, choose should raise HymnalError.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-
         # Act & Assert
         with pytest.raises(HymnalError):
-            choose(flag=value, no_flag=False, described=None, folder=folder)
+            choose(flag=value, no_flag=False, described=None, default=None, default_source=SOURCE)
 
-    def test_a_hymnal_named_by_code_and_by_acronym_is_named_twice(self, tmp_path: Path) -> None:
+    def test_a_hymnal_named_by_code_and_by_acronym_is_named_twice(self) -> None:
         """When a list names one hymnal by code and by acronym, choose should raise.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-        lorem_defaults(folder, "hymnal-acronym: GSC GS\n")
-
         # Act & Assert
         with pytest.raises(HymnalError, match="named twice"):
-            choose(flag="GS, GSC", no_flag=False, described=None, folder=folder)
+            choose(
+                flag="GS, GSC",
+                no_flag=False,
+                described=None,
+                default=None,
+                default_source=SOURCE,
+                acronyms=(GSC,),
+            )
 
-    @pytest.mark.parametrize(
-        "content", ["color: red\n", b"\xff\xfe\x00bad"], ids=["bad", "not-utf8"]
-    )
-    def test_an_unreadable_defaults_file_is_a_note_when_an_earlier_place_decides(
-        self, tmp_path: Path, content: str | bytes
-    ) -> None:
-        """When the defaults file is faulty, choose should use the acronym as the code, with a note.
-
-        Function under test: :func:`songsheets.service.hymnal.choose`
-        """
-        # Arrange
-        folder = church(tmp_path, None)
-        path = folder.parent.parent / DEFAULTS_NAME
-        if isinstance(content, bytes):
-            path.write_bytes(content)
-        else:
-            path.write_text(content, encoding="utf-8")
-
-        # Act
-        choice = choose(flag="TWC, GS", no_flag=False, described=None, folder=folder)
-
-        # Assert
-        assert choice.hymnals == TWO
-        assert len(choice.notes) == 1
-        assert DEFAULTS_NAME in choice.notes[0]
-        assert "were not read" in choice.notes[0]
-
-    def test_no_note_when_the_numbers_are_turned_off(self, tmp_path: Path) -> None:
-        """When hymnals are turned off, choose should not read the defaults file or add a note.
+    def test_a_default_of_none_gives_no_hymnals(self) -> None:
+        """When the defaults file says none, choose should return no hymnals from that place.
 
         Function under test: :func:`songsheets.service.hymnal.choose`
         """
-        # Arrange
-        folder = church(tmp_path, None)
-        lorem_defaults(folder, "color: red\n")
-
         # Act
-        by_flag = choose(flag=None, no_flag=True, described=None, folder=folder)
-        by_word = choose(flag=None, no_flag=False, described="none", folder=folder)
+        choice = choose(
+            flag=None, no_flag=False, described=None, default="none", default_source=SOURCE
+        )
 
         # Assert
-        assert by_flag.notes == ()
-        assert by_word.notes == ()
-
-
-class TestReadDefaultsAcronyms:
-    """Tests of :func:`songsheets.service.hymnal.read_defaults` for acronym lines."""
-
-    def test_two_acronym_lines_are_read(self, tmp_path: Path) -> None:
-        """When the file has two hymnal-acronym lines, read_defaults should return both.
-
-        Function under test: :func:`songsheets.service.hymnal.read_defaults`
-        """
-        # Arrange
-        path = tmp_path / DEFAULTS_NAME
-        path.write_text("hymnal-acronym: GSC GS\nhymnal-acronym: twc TW\n", encoding="utf-8")
-
-        # Act
-        defaults = read_defaults(path)
-
-        # Assert
-        assert defaults.acronyms == (GSC, Hymnal("TWC", "TW"))
-
-    @pytest.mark.parametrize(
-        ("text", "line"),
-        [
-            ("hymnal-acronym: GSC\n", 1),
-            ("hymnal-acronym: GSC GS X\n", 1),
-            ("hymnal-acronym: GSC G-S\n", 1),
-            ("hymnal-acronym: GSC GS\nhymnal-acronym: GSC GX\n", 2),
-            ("hymnal-acronym: GSC GS\nhymnal-acronym: TWC GSC\n", 2),
-            ("hymnal-acronym: GSC GS\nhymnal-acronym: GS TWC\n", 2),
-        ],
-        ids=["one word", "three words", "bad acronym", "same code", "acronym is a code", "reused"],
-    )
-    def test_a_faulty_acronym_line_is_refused_with_its_number(
-        self, tmp_path: Path, text: str, line: int
-    ) -> None:
-        """When an acronym line is faulty, read_defaults should raise naming the line.
-
-        Function under test: :func:`songsheets.service.hymnal.read_defaults`
-        """
-        # Arrange
-        path = tmp_path / DEFAULTS_NAME
-        path.write_text(text, encoding="utf-8")
-
-        # Act & Assert
-        with pytest.raises(HymnalError, match=rf"line {line}\b"):
-            read_defaults(path)
+        assert choice == Choice((), SOURCE)
 
 
 class TestSongNumberSeveral:

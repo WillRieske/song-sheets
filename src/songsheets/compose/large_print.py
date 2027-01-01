@@ -11,11 +11,15 @@ the lines of a finished file already have theirs.
 """
 
 import re
+from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 from songsheets.check import is_ccli_line, is_chord_line, is_label
-from songsheets.compose.chordline import sheet_widths
+from songsheets.chords import read_chord, typeset
+from songsheets.compose.chordline import sheet_widths, styled_runs
+from songsheets.compose.combined import date_line
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import (
     TOO_WIDE,
@@ -27,6 +31,7 @@ from songsheets.compose.model import (
 )
 from songsheets.compose.references import REFERENCE_RUN, fitted_heading, is_reading_heading
 from songsheets.compose.text import (
+    DRAWN_MARGIN,
     cue_runs,
     first_run,
     first_words,
@@ -46,14 +51,16 @@ from songsheets.docx_io import (
 )
 from songsheets.placement import fill_gap
 from songsheets.profile import (
+    LARGE_PRINT_CHORDS,
     MIN_CHORD_GAP_SPACES,
     PACKET,
     PACKET_LARGE_PRINT,
+    REGULAR_CHORDS,
     TIGHT_CHORD_GAP_SPACES,
 )
 
 _BODY = PACKET_LARGE_PRINT.body_pt
-_WIDEST = PACKET_LARGE_PRINT.column_width - 1_000
+_WIDEST = PACKET_LARGE_PRINT.column_width - DRAWN_MARGIN
 """The widest a line may be, in millipoints. The point kept free covers the difference between
 a measured line and one drawn by a word processor."""
 
@@ -68,8 +75,13 @@ _SIZES = {
     PACKET.spacer_pt: PACKET_LARGE_PRINT.spacer_pt,
     PACKET.ccli_pt: PACKET_LARGE_PRINT.ccli_pt,
 }
+_REGULAR, _LARGE = REGULAR_CHORDS, LARGE_PRINT_CHORDS
 _HYMNAL_NUMBER = re.compile(r"\s*\(((?:[A-Z][A-Z0-9]{0,11} )?[0-9]+)\)\s*$")
 """A title's hymnal number, with the hymnal's acronym when the service uses two hymnals."""
+_DATE_LINE = re.compile(
+    r"(?P<month>January|February|March|April|May|June|July|August|September|October"
+    r"|November|December) (?P<day>\d{1,2}), (?P<year>\d{4})(?: +(?P<name>\S.*))?"
+)
 
 
 class LayoutError(ComposeError):
@@ -130,6 +142,7 @@ def large_print_copy(packet: Document, layout: Layout) -> Built:
     Raises:
         LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
             chords, or has no blank line above it to change.
+        ComposeError: the date line holds a church name that cannot be written or measured.
         UnknownCharacterError: a character has no width in the house fonts.
 
     """
@@ -143,6 +156,7 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
     Raises:
         LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
             chords, or has no blank line above it to change.
+        ComposeError: the date line holds a church name that cannot be written or measured.
         UnknownCharacterError: a character has no width in the house fonts.
 
     """
@@ -150,9 +164,12 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
     placer = _Placer(layout)
     blocks: list[OutlineBlock] = []
     for paragraph in _rejoined(packet.paragraphs):
-        lines, titles = _enlarged(_without_padding(paragraph), notes)
+        regular = _without_padding(paragraph)
+        lines, titles = _enlarged(regular, notes)
         if not lines:
             continue
+        if not blocks:
+            _rebuild_date_line(regular, lines, notes)
         large = replace(paragraph, lines=tuple(lines), column_break_before=False)
         placed = placer.divided(large, titles)
         if not placed:
@@ -170,6 +187,33 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
         tuple(blocks), packet.page, packet.footer, packet.default_size, PACKET_LARGE_PRINT
     )
     return outline, tuple(notes)
+
+
+def _rebuild_date_line(regular: Sequence[Line], large: list[Line], notes: list[str]) -> None:
+    """Put the date line built again in place of the enlarged first line.
+
+    ``regular`` has no blank line at its top (``_without_padding`` drops them), so the date
+    line, if there is one, is its first line. A date line is enlarged to exactly one line, so
+    that line's place in ``large`` is the same.
+    """
+    again = _date_line_again(regular[0])
+    if again is not None:
+        large[0] = again[0]
+        notes.extend(again[1])
+
+
+def _date_line_again(line: Line) -> tuple[Line, tuple[str, ...]] | None:
+    """Return a regular file's date line built again at large print size, or None."""
+    found = _DATE_LINE.fullmatch(_text(line))
+    if found is None:
+        return None
+    try:
+        day = datetime.strptime(
+            f"{found['month']} {found['day']} {found['year']}", "%B %d %Y"
+        ).date()
+    except ValueError:
+        return None
+    return date_line(day, found["name"], PACKET_LARGE_PRINT)
 
 
 # ---------- reading the regular file ----------
@@ -268,14 +312,14 @@ def _without_blank_end(lines: Sequence[Line]) -> list[Line]:
 # ---------- sizes ----------
 
 
-def _large_size(size: float, *, bold: bool) -> float:
+def _large_size(size: float) -> float:
     """Return the large print size for a size of the regular file (rules 2.6).
 
-    10 pt is a chord's small word (``sus``) when bold; otherwise it is the authors line or a
-    translation, which keep their size. A size the rules do not name grows with the body.
+    A 10 pt run (the authors line, a translation) keeps its size. A size the rules do not name
+    grows with the body.
     """
-    if size == PACKET.small_word_pt:
-        return PACKET_LARGE_PRINT.small_word_pt or size if bold else size
+    if size == PACKET.authors_pt:
+        return size
     return _SIZES.get(size) or round(2 * size * _BODY / PACKET.body_pt) / 2
 
 
@@ -283,7 +327,7 @@ def _large_runs(runs: Iterable[Run]) -> list[Run]:
     """Return ``runs`` at their large print sizes, a cue's ordinal endings superscript (2.5)."""
     large: list[Run] = []
     for run in runs:
-        size = _large_size(run.size, bold=run.bold)
+        size = _large_size(run.size)
         if run.bold and run.italic and run.size == PACKET.cue_pt:
             large.extend(cue_runs(run.text, size, superscript_ordinals=True))
         else:
@@ -291,10 +335,27 @@ def _large_runs(runs: Iterable[Run]) -> list[Run]:
     return large
 
 
+def _fallback_runs(runs: Iterable[Run]) -> list[Run]:
+    """Return the runs of a mark that reads as no chord at large print sizes (design 4.2).
+
+    The plain mapping of :func:`_large_runs`, with one change, so that no run comes out in a
+    format the checker refuses: a bold 10 pt run (a small word) becomes 15 pt superscript, and a
+    bold 12 pt superscript run becomes 15 pt superscript.
+    """
+    large: list[Run] = []
+    for run in runs:
+        if run.bold and not run.italic and run.size == _REGULAR.word_pt:
+            large.append(replace(run, size=_LARGE.word_pt, superscript=_LARGE.word_superscript))
+        elif run.bold and not run.italic and run.superscript and run.size == _REGULAR.number_pt:
+            large.append(replace(run, size=_LARGE.number_pt))
+        else:
+            large.extend(_large_runs([run]))
+    return large
+
+
 def _with_runs(line: Line, runs: Iterable[Run]) -> Line:
     """Return ``line`` holding ``runs``, its break at its large print size."""
-    size = _large_size(line.break_size, bold=line.break_bold)
-    return replace(line, runs=merge_runs(runs), break_size=size)
+    return replace(line, runs=merge_runs(runs), break_size=_large_size(line.break_size))
 
 
 # ---------- chord lines ----------
@@ -314,8 +375,35 @@ class _Mark:
     spaces: int
 
 
-def _marks(line: Line) -> list[_Mark]:
-    """Return what a regular chord line holds, each mark where it belongs at large print size."""
+_NOT_A_CHORD = re.compile(r"\||[xX][0-9]+")
+"""Marks a chord line may hold that are no chord: a bar and a repeat count."""
+
+
+def _mark_runs(runs: Sequence[Run]) -> tuple[list[Run], bool]:
+    """Return one mark of a chord line at large print size, and whether it was read.
+
+    A chord comes back in the chord style. A mark that is no chord, a bar and a repeat count
+    aside, keeps the fallback mapping and comes back with False: the caller adds the note.
+    """
+    text = "".join(run.text for run in runs)
+    chord = read_chord(text)
+    if chord is not None:
+        return list(styled_runs(typeset(chord), _LARGE)), True
+    return _fallback_runs(runs), bool(_NOT_A_CHORD.fullmatch(text))
+
+
+def _unreadable_note(where: str) -> str:
+    """Return the note for a chord line that holds a mark that is no chord."""
+    return f"{where}: a chord could not be read and kept its old sizes"
+
+
+def _marks(line: Line, notes: list[str]) -> list[_Mark]:
+    """Return what a regular chord line holds, each mark where it belongs at large print size.
+
+    A mark that is not a chord is named in ``notes`` by the line's first words, once for the
+    line.
+    """
+    where = first_words(_text(line))
     found: list[tuple[int, bool, int, list[Run]]] = []
     x = 0
     spaces = 0
@@ -336,15 +424,18 @@ def _marks(line: Line) -> list[_Mark]:
                 open_mark = True
                 spaces = 0
             x += run_width(piece)
-    return [
-        _Mark(
-            merge_runs(_large_runs(_trimmed(runs))),
-            round(at * _BODY / PACKET.body_pt),
-            is_cue,
-            spaces,
-        )
-        for at, is_cue, spaces, runs in found
-    ]
+    marks: list[_Mark] = []
+    unreadable = False
+    for at, is_cue, spaces, runs in found:
+        if is_cue:
+            large = _large_runs(_trimmed(runs))
+        else:
+            large, readable = _mark_runs(_trimmed(runs))
+            unreadable = unreadable or not readable
+        marks.append(_Mark(merge_runs(large), round(at * _BODY / PACKET.body_pt), is_cue, spaces))
+    if unreadable:
+        notes.append(_unreadable_note(where))
+    return marks
 
 
 def _trimmed(runs: list[Run]) -> list[Run]:
@@ -537,13 +628,83 @@ def _fitted_title(title: Line, authors: Line | None, notes: list[str]) -> list[L
     return [line, *below]
 
 
+def _chord_groups(runs: Sequence[Run]) -> list[list[Run]]:
+    """Divide a stretch of bold runs that is no one chord into the chords that touch in it.
+
+    Each group is the longest text, from where the last one ended, that reads as a chord; it
+    may end only before a capital letter or a digit in a root size run that is not superscript
+    (where a new chord can start). Text that no such cut makes read is left as one group.
+    """
+    text = "".join(run.text for run in runs)
+    cuts: list[int] = []
+    position = 0
+    for run in runs:
+        if run.size == PACKET.body_pt and not run.superscript:
+            cuts += [
+                position + at
+                for at, letter in enumerate(run.text)
+                if letter.isdigit() or letter.isupper()
+            ]
+        position += len(run.text)
+    groups: list[list[Run]] = []
+    start = 0
+    while text[start:]:
+        ends = [*cuts[bisect_right(cuts, start) :], len(text)]
+        end = next((e for e in reversed(ends) if read_chord(text[start:e])), None)
+        if end is None:
+            end = ends[0]
+        groups.append(_slice(runs, start, end))
+        start = end
+    return groups
+
+
+def _chords_of_note(note: Line, where: str, notes: list[str]) -> list[Run]:
+    """Return a passage note's runs at 14 pt, each chord restyled whole (spec 4.2).
+
+    A mark that is no chord adds one note for the passage note.
+    """
+    large: list[Run] = []
+    stretch: list[Run] = []
+    unreadable = False
+
+    def close() -> None:
+        """Style the stretch of bold, not italic runs that ended, and start a new one."""
+        nonlocal unreadable
+        if not stretch:
+            return
+        text = "".join(run.text for run in stretch)
+        if read_chord(text) is not None or _NOT_A_CHORD.fullmatch(text):
+            groups = [stretch]
+        else:
+            groups = _chord_groups(stretch)
+        for group in groups:
+            styled, readable = _mark_runs(group)
+            large.extend(styled)
+            unreadable = unreadable or not readable
+        stretch.clear()
+
+    for run in note.runs:
+        if run.bold and not run.italic:
+            stretch.append(run)
+        else:
+            close()
+            large.extend(_large_runs([run]))
+    close()
+    if unreadable:
+        notes.append(_unreadable_note(where))
+    return large
+
+
 def _fitted_note(note: Line, notes: list[str]) -> Line:
     """Return a passage note at 14 pt, or at the regular size when that is too wide (2.7)."""
-    large = _with_runs(note, _large_runs(note.runs))
+    where = first_words(_text(note))
+    scratch: list[str] = []
+    large = _with_runs(note, _chords_of_note(note, where, scratch))
     if runs_width(large.runs) <= _WIDEST:
+        notes.extend(scratch)
         return large
     regular = _with_runs(note, note.runs)
-    notes.append(f"note set at {PACKET.body_pt:g} pt: {first_words(_text(note))}")
+    notes.append(f"note set at {PACKET.body_pt:g} pt: {where}")
     _note_if_wide(regular, "note", notes)
     return regular
 
@@ -562,7 +723,8 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
     if len(below) > 1 and _is_lyric(below[1]):
         return None
     chords = below[0]
-    marks = _marks(chords)
+    scratch: list[str] = []
+    marks = _marks(chords, scratch)
     text = _text(cue)
     size = PACKET_LARGE_PRINT.cue_pt or _BODY
     for words in dict.fromkeys((text, text.removesuffix(" then"))):
@@ -572,6 +734,7 @@ def _joined_repeat(cue: Line, below: Sequence[Line], notes: list[str]) -> Line |
         ]
         runs = [*head, *_chord_run(marks, []).runs]
         if runs_width(runs) <= _WIDEST:
+            notes.extend(scratch)
             if words != text:
                 notes.append(f"'then' dropped to fit one line: {first_words(text)}")
             return _with_runs(chords, runs)
@@ -620,10 +783,10 @@ def _enlarged(lines: Sequence[Line], notes: list[str]) -> tuple[list[Line], froz
         elif is_chord_line(line) or (_is_cue_only(line) and not _is_repeat_cue(line)):
             in_song = in_section = True
             if below is not None and _is_lyric(below):
-                large += _fitted_pair(_marks(line), below, notes)
+                large += _fitted_pair(_marks(line, notes), below, notes)
                 used = 2
             else:
-                large.append(_chord_run(_marks(line), notes))
+                large.append(_chord_run(_marks(line, notes), notes))
         elif in_section and not in_reading and _is_lyric(line) and not is_ccli_line(line):
             large += _fitted_pair((), line, notes)
         else:

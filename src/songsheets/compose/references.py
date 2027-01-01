@@ -5,16 +5,13 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
 from songsheets.compose.model import CHECK_THE_LAYOUT
-from songsheets.compose.text import merge_runs, runs_width
+from songsheets.compose.text import DRAWN_MARGIN, merge_runs, runs_width
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import UnknownCharacterError
 from songsheets.profile import PACKET
 
 REFERENCE_RUN = 1
 """The run of a labeled reading heading that holds its reference."""
-
-_SPARE = 1_000
-"""The point kept free, in millipoints: a line measured here and drawn elsewhere differ a little."""
 
 _TRANSLATION = re.compile(r"[A-Z][A-Z0-9]+")
 """A translation's code as a reading heading prints it: ``ESV``, ``NASB1995``."""
@@ -97,7 +94,7 @@ def fitted_heading(line: Line, reference: int, column_width: int) -> tuple[Line,
     the heading without what follows it is itself too wide, until that much fits. Otherwise the
     line is returned as it is. So is one with a character that has no known width.
     """
-    room = column_width - _SPARE
+    room = column_width - DRAWN_MARGIN
     head = reference + 2
     try:
         if runs_width(line.runs) <= room:

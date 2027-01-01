@@ -9,6 +9,7 @@ from datetime import date
 
 from songsheets.compose.header import page_setup
 from songsheets.compose.model import (
+    TOO_WIDE,
     BlockKind,
     Built,
     ComposeError,
@@ -17,7 +18,7 @@ from songsheets.compose.model import (
 )
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
 from songsheets.compose.references import REFERENCE_RUN, fitted_heading
-from songsheets.compose.text import check_text, line_of
+from songsheets.compose.text import DRAWN_MARGIN, check_text, first_words, line_of, runs_width
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
 from songsheets.profile import PACKET, PACKET_LYRICS, SheetProfile, ccli_license
 from songsheets.service.model import ServiceSection, SongEntry
@@ -71,11 +72,52 @@ def license_footer(sheet: SheetProfile) -> Footer:
     return Footer(center, sheet.footer_page_number_pt)
 
 
-def _date_paragraph(day: date, sheet: SheetProfile) -> Paragraph:
-    """Return the date line that starts a combined file, at the sheet's date size."""
-    if sheet.date_pt is None:
+_NAME_FLOOR_PT = 8
+"""The church name on the date line is never set smaller than this."""
+
+
+def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line, tuple[str, ...]]:
+    """Return a combined file's first line, the date and then the church, and its notes.
+
+    Both sizes go down a point at a time until the line fits its column; the name stops at
+    8 pt (rules 3A item 3).
+
+    Raises:
+        ComposeError: the sheet has no date or church size, or the name holds a character
+            a Word file cannot hold or the house fonts cannot measure.
+
+    """
+    if sheet.date_pt is None or sheet.church_pt is None:
         raise ComposeError(f"the {sheet.name} sheet has no date size")
-    return _paragraph([line_of([Run(long_date(day), sheet.date_pt)], sheet.date_pt)])
+    if not church or not church.strip():
+        return line_of([Run(long_date(day), sheet.date_pt)], sheet.date_pt), ()
+    check_text(church, "the church's name")
+    widest = sheet.column_width - DRAWN_MARGIN
+    down = 0.0
+    while True:
+        date_pt, name_pt = sheet.date_pt - down, sheet.church_pt - down
+        runs = [Run(long_date(day), date_pt), Run("  " + church, name_pt)]
+        try:
+            fits = runs_width(runs) <= widest
+        except ValueError as error:
+            raise ComposeError(f"the church's name {first_words(church)}: {error}") from error
+        if fits or name_pt <= _NAME_FLOOR_PT:
+            break
+        down += 1
+    notes: tuple[str, ...] = ()
+    if not fits:
+        notes = (f"the date line is {TOO_WIDE}",)
+    elif down:
+        notes = (f"the date line is set at {date_pt:g} pt and {name_pt:g} pt to fit the column",)
+    return line_of(runs, date_pt), notes
+
+
+def _date_paragraph(
+    day: date, church: str | None, sheet: SheetProfile
+) -> tuple[Paragraph, tuple[str, ...]]:
+    """Return the date line that starts a combined file as a paragraph, and its notes."""
+    line, notes = date_line(day, church, sheet)
+    return _paragraph([line]), notes
 
 
 def _paragraph(lines: Sequence[Line], *, column_break: bool = False) -> Paragraph:
@@ -89,7 +131,10 @@ def _paragraph(lines: Sequence[Line], *, column_break: bool = False) -> Paragrap
 
 
 def combined_chords(
-    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET
+    day: date,
+    parts: Sequence[SectionPart | SongPart],
+    sheet: SheetProfile = PACKET,
+    church: str | None = None,
 ) -> Built:
     """Build the combined chords file: the date, then each section and each song's chart.
 
@@ -106,12 +151,15 @@ def combined_chords(
             holds text a Word file cannot hold.
 
     """
-    outline = chords_outline(day, parts, sheet)
+    outline = chords_outline(day, parts, sheet, church)
     return Built(outline.document(), outline.notes)
 
 
 def chords_outline(
-    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET
+    day: date,
+    parts: Sequence[SectionPart | SongPart],
+    sheet: SheetProfile = PACKET,
+    church: str | None = None,
 ) -> Outline:
     """Return the combined chords file as blocks: the date, each section, each song's chart.
 
@@ -123,9 +171,10 @@ def chords_outline(
             holds text a Word file cannot hold.
 
     """
-    blocks = [OutlineBlock(BlockKind.DATE, "the date", (_date_paragraph(day, sheet),))]
+    date_paragraph, date_notes = _date_paragraph(day, church, sheet)
+    blocks = [OutlineBlock(BlockKind.DATE, "the date", (date_paragraph,))]
     songs = 0
-    notes: list[str] = []
+    notes = list(date_notes)
     for part in parts:
         if isinstance(part, SectionPart):
             lines = section_lines(part.section, part.paragraphs, sheet)
@@ -194,7 +243,10 @@ def lyrics_block(document: Document) -> Document:
 
 
 def combined_lyrics(
-    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET_LYRICS
+    day: date,
+    parts: Sequence[SectionPart | SongPart],
+    sheet: SheetProfile = PACKET_LYRICS,
+    church: str | None = None,
 ) -> Built:
     """Build the combined lyrics file: the readings, the hymnal songs' titles, the songs' words.
 
@@ -218,7 +270,7 @@ def combined_lyrics(
             number is not a whole number, or a part holds text a Word file cannot hold.
 
     """
-    outline = lyrics_outline(day, parts, sheet)
+    outline = lyrics_outline(day, parts, sheet, church)
     return Built(outline.document(), outline.notes)
 
 
@@ -245,7 +297,10 @@ def _title_and_number(part: SongPart, size: float, *, column_break: bool) -> Par
 
 
 def lyrics_outline(
-    day: date, parts: Sequence[SectionPart | SongPart], sheet: SheetProfile = PACKET_LYRICS
+    day: date,
+    parts: Sequence[SectionPart | SongPart],
+    sheet: SheetProfile = PACKET_LYRICS,
+    church: str | None = None,
 ) -> Outline:
     """Return the combined lyrics file as blocks; see :func:`combined_lyrics` for what is in it.
 
@@ -259,8 +314,9 @@ def lyrics_outline(
 
     """
     size = sheet.body_pt
-    blocks = [OutlineBlock(BlockKind.DATE, "the date", (_date_paragraph(day, sheet),))]
-    notes: list[str] = []
+    date_paragraph, date_notes = _date_paragraph(day, church, sheet)
+    blocks = [OutlineBlock(BlockKind.DATE, "the date", (date_paragraph,))]
+    notes = list(date_notes)
     for part in parts:
         if isinstance(part, SectionPart):
             reading = part.section.reading

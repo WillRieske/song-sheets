@@ -193,27 +193,40 @@ words before any label; importing one puts those words in a `Verse` section and 
 
 ### 2.4 Writing chords
 
-| Thing | Numbers chart | Keyed chart | Formatting |
-|---|---|---|---|
-| Major chord | `1` `4` `5` | `G` `C` `D` | bold 12 pt |
-| Minor chord | `6m` `2m` | `Em` `Am` | lowercase `m`, bold 12 pt |
-| Slash chord (bass note) | `1/3` `5/7` | `G/B` `D/F#` | no spaces around `/` |
-| Extension number | `2m` + `7` | `Am` + `7` | the number is **superscript**, bold 12 pt |
-| `sus`, `maj`, `add` with no number | `5sus` | `Dsus` | the word is bold **10 pt**, on the line, not superscript |
-| `sus4`, `add9`, `maj7` and the like | `5sus` + `4`, `4add` + `9`, `4maj` + `7` | `Dsus` + `4`, `Aadd` + `9`, `Fmaj` + `7` | the word bold 10 pt on the line, then the number **superscript** at 12 pt |
-| A bare added number | `6m` + `2` | `Am` + `2` | the number **superscript** at 12 pt |
-| Two chords in one bar | `2m \| 6m  4` | `Am \| Em  C` | a bar line with one space each side |
-| Sharp or flat | n/a | `F` + `#`, `B` + `b` | the `#` or lowercase `b` is **superscript**, bold 12 pt |
-| Raised or lowered scale number | `2/` + `#` + `4`, flat sign + `7` | `D/F` + `#`, `B` + `b` | the `#` or flat sign goes **before** the number, bold 12 pt; the `#` is **superscript**, the flat sign is **full size** (0a) |
+| Thing | Numbers chart | Keyed chart | Formatting | Large print |
+|---|---|---|---|---|
+| Major chord | `1` `4` `5` | `G` `C` `D` | bold 12 pt | bold 14 pt |
+| Minor chord | `6m` `2m` | `Em` `Am` | lowercase `m`, bold 12 pt | the `m` bold 13 pt |
+| Slash chord (bass note) | `1/3` `5/7` | `G/B` `D/F#` | no spaces around `/` | the slash bold 14 pt, the bass note bold 13 pt |
+| Extension number | `2m` + `7` | `Am` + `7` | the number is **superscript**, bold 12 pt | superscript, bold 15 pt |
+| `sus`, `maj`, `add`, `dim`, `aug` with no number | `5sus` | `Dsus` | the word is bold **10 pt**, on the line, not superscript | the word is **superscript**, bold 15 pt |
+| `sus4`, `add9`, `maj7` and the like | `5sus` + `4`, `4add` + `9`, `4maj` + `7` | `Dsus` + `4`, `Aadd` + `9`, `Fmaj` + `7` | the word bold 10 pt on the line, then the number **superscript** at 12 pt | the word and the number both **superscript**, bold 15 pt |
+| 6-9 chord | `1` + `69` | `C` + `69` | the `69` is **superscript**, bold 12 pt | superscript, bold 15 pt |
+| 6#4 chord | `4` + `6#4` | `F` + `6#4` | the `6#4`, sharp included, is **one superscript run**, bold 12 pt | superscript, bold 15 pt |
+| A bare added number | `6m` + `2` | `Am` + `2` | the number **superscript** at 12 pt | superscript, bold 15 pt |
+| Two chords in one bar | `2m \| 6m  4` | `Am \| Em  C` | a bar line with one space each side | the same |
+| Sharp or flat | n/a | `F` + `#`, `B` + `b` | the `#` or lowercase `b` is **superscript**, bold 12 pt | superscript, bold 15 pt (16 pt when set apart, item 0b) |
+| Raised or lowered scale number | `2/` + `#` + `4`, flat sign + `7` | `D/F` + `#`, `B` + `b` | the `#` or flat sign goes **before** the number, bold 12 pt; the `#` is **superscript**, the flat sign is **full size** (0a) | the flat sign is bold 14 pt before a root number and 13 pt before a bass number; a root `#` is superscript, bold 15 pt; a bass `#` or `b` is superscript, bold 14 pt |
 
 0. Superscript means Word's superscript setting on a character of the same 12 pt size. Word
-   draws it raised and at about two-thirds size. No smaller font size is set.
+   draws it raised and at about two-thirds size. No smaller font size is set. In large print a
+   superscript is one size above the character it belongs to (15 pt on a 14 pt chord, 14 pt on
+   a 13 pt bass).
 0a. **The flat sign in a numbers chart is full size, not superscript.** It comes from Segoe UI
    Symbol, whose flat sign is small and thin already; made superscript it is too small to read
    at a glance. At full size it sits about level with the number after it. This is the flat
    before a root or bass number (`♭7`, `5/♭7`); a flat inside a superscript extension, as in
    `7♭9`, stays superscript with the numbers around it. A keyed chart's lowercase `b` stays
-   superscript, like the `#`. (Changed 2026-12-07.)
+   superscript, like the `#`. (Changed 2026-12-07.) In large print the flat sign is bold 14 pt
+   before a root number and 13 pt before a bass number, and a numbers chart's root `#` is
+   superscript, bold 15 pt.
+0b. **An accidental that is set apart** is larger in large print (16 pt superscript), so it
+   reads with the root and not with the alteration after it. A letter chord's **flat** is set
+   apart when an alteration word or number follows it directly (`Ab7`, `Absus`, `Abmaj7`,
+   `Abadd9`, `Ab69`); not before the `m` or a slash (`Abm7`, `Ab/C`). A **sharp** is set apart
+   before a number that starts with 4 or 9 (`F#9`, which could be read as F with a sharp 9);
+   not before `7`, `11`, `13` or a word (`F#7`, `F#sus4`). A bass accidental and a numbers
+   chart's accidental are never set apart. A regular chart shows no difference.
 1. The numbers chart and the keyed chart of one song are the **same document** with the chord
    symbols swapped. Lines, lyrics and cues are otherwise identical.
 1a. **Changing key changes the spacing.** Chord symbols have different widths (`C#m` is wider
@@ -270,11 +283,18 @@ Files named `(large print)` follow every rule above with these sizes instead:
 | Title | 16 | 18 |
 | Authors | 10 | 10 |
 | Road map, labels, chords, lyrics | 12 | 14 |
-| `sus` / `maj` / `add` | 10 | 11 |
+| Root accidental (`b` of `Ab`), superscript | 12 | 15 |
+| Root accidental set apart (2.4 item 0b), superscript | 12 | 16 |
+| Minor `m` | 12 | 13 |
+| `sus` / `maj` / `add` / `dim` / `aug` | 10 | 15, superscript |
+| Extension number, superscript | 12 | 15 |
+| Bass note | 12 | 13 |
+| Bass accidental, superscript | 12 | 14 |
 | Cue | 11 | 12 |
 | Spacer line break | 7 | 8 |
 | CCLI line | 6 | 7, or smaller to fit |
 | Date, first paragraph of a combined packet (3A item 3) | 12 | 14 |
+| Church name after the date (3A item 3) | 12 | 12 |
 | Reading translation in a combined packet (3A item 4) | 10 | 10 |
 
 The last two rows were added 2026-12-18. The translation stays 10 pt
@@ -434,8 +454,10 @@ One document for a whole service: the readings and the song charts in order.
 2. **Paragraphs:** unlike a single chart, the packet has many paragraphs. Each reading
    heading, each reading text and each song chart is its own paragraph, single spaced with
    Word's default 8 pt after it, which is what separates the items.
-3. **First paragraph:** the date written out (`November 22, 2026`), regular 12 pt, an empty
-   line, then the first heading.
+3. **First paragraph:** the date written out (`November 22, 2026`), regular 12 pt. When the
+   church is known, two spaces and its name follow on the same line, in regular 12 pt. If the
+   line is wider than the column, the date and the name are both set 1 pt smaller at a time
+   until it fits, the name never below 8 pt. Then an empty line, then the first heading.
 4. **Service sections.** `CTW`, `Prayer`, `Communion`, `Sermon` and `Benediction` are all
    service sections: a bold 12 pt heading, one per line. A heading may be followed on its
    line by supplemental text in regular 12 pt (the presenter's name, the sermon's text or
@@ -590,8 +612,14 @@ One document for a whole service: the readings and the song charts in order.
 | Blank-slide note, slide lyrics sheet | | yes | 12 | |
 | Cue | yes | yes | 11 | |
 | Ordinal ending in a cue, large print only | yes | yes | 12 | superscript |
+| Chord's minor `m` and bass, large print only | yes | | 13 | |
+| Superscript on a chord, large print only | yes | | 15 | superscript |
+| Root accidental set apart, large print only | yes | | 16 | superscript |
+| Bass accidental, large print only | yes | | 14 | superscript |
+| `sus` / `maj` / `add` in large print, large print only | yes | | 15 | superscript |
 | Spacer line break | | | 7 | |
 | CCLI line | | | 6 | |
+| Church name after the date, combined file (3A item 3) | | | 12 | after two spaces; 1 pt smaller at a time to fit, never below 8 |
 | CCLI license number, combined file footer (chords or lyrics) | | | 6 | centered |
 | Page number, combined file footer (chords or lyrics) | | | 12 | right-aligned, same line |
 

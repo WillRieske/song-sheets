@@ -6,13 +6,13 @@ the arithmetic on widths; this module measures with ``metrics`` and builds the r
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from songsheets import chordpro
-from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
+from songsheets.chords import Piece, parse_letters, piece_look, to_numbers, transpose, typeset
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import TOO_WIDE, ComposeError
 from songsheets.compose.text import (
@@ -22,7 +22,7 @@ from songsheets.compose.text import (
     cue_runs,
     is_large_print,
     line_of,
-    run_width,
+    runs_width,
 )
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
@@ -32,6 +32,7 @@ from songsheets.profile import (
     FINE_SPACE_SIZES_PT,
     MIN_CHORD_GAP_SPACES,
     SPACED_HYPHEN,
+    ChordStyle,
     SheetProfile,
 )
 
@@ -60,25 +61,34 @@ class Spelling:
         return typeset(transpose(chord, self.source_key, self.target_key))
 
 
-def chord_runs(name: str, spelling: Spelling, sheet: SheetProfile) -> tuple[Run, ...]:
-    """Return a chord as runs: bold at the body size, small words at the small size (2.4)."""
+def styled_runs(pieces: Sequence[Piece], style: ChordStyle) -> tuple[Run, ...]:
+    """Return a chord's pieces as bold runs in ``style``, neighbors of one look joined."""
     runs: list[Run] = []
-    for piece in spelling.pieces(name):
-        size = sheet.body_pt
-        if piece.style is PieceStyle.SMALL:
-            if sheet.small_word_pt is None:
-                raise ComposeError(f"the {sheet.name} sheet has no size for small chord words")
-            size = sheet.small_word_pt
-        runs.append(
-            Run(
-                piece.text,
-                size,
-                bold=True,
-                superscript=piece.style is PieceStyle.SUPERSCRIPT,
-                font=SYMBOL_FONT if piece.symbol_font else "Arial",
-            )
-        )
+    for piece in pieces:
+        size, superscript = piece_look(piece, style)
+        font = SYMBOL_FONT if piece.symbol_font else "Arial"
+        last = runs[-1] if runs else None
+        if last is not None and (last.size, last.superscript, last.font) == (
+            size,
+            superscript,
+            font,
+        ):
+            runs[-1] = replace(last, text=last.text + piece.text)
+        else:
+            runs.append(Run(piece.text, size, bold=True, superscript=superscript, font=font))
     return tuple(runs)
+
+
+def chord_runs(name: str, spelling: Spelling, sheet: SheetProfile) -> tuple[Run, ...]:
+    """Return a chord as runs in the sheet's chord style (rules 2.4).
+
+    Raises:
+        ComposeError: The sheet has no chord style.
+
+    """
+    if sheet.chord_style is None:
+        raise ComposeError(f"the {sheet.name} sheet has no chord style")
+    return styled_runs(spelling.pieces(name), sheet.chord_style)
 
 
 def sheet_widths(sheet: SheetProfile) -> Widths:
@@ -283,7 +293,7 @@ def _laid_out(
     lead = None if line.lead_in is None else chord_runs(line.lead_in.text, spelling, sheet)
     if not items and lead is None:
         lyric_runs = _lyric_runs(words, end_cues, sheet)
-        width = sum(run_width(run) for run in lyric_runs)
+        width = runs_width(lyric_runs)
         if report_width:
             _report_if_wide(width, sheet, where, notes)
         return (line_of(lyric_runs, body),), width
@@ -292,7 +302,7 @@ def _laid_out(
     words_width = text_width(words, body)
     spots: list[ChordSpot] = []
     for item in items:
-        width = sum(run_width(run) for run in item.runs)
+        width = runs_width(item.runs)
         if item.index < len(words):
             word = bisect_right(starts, item.index) - 1
             break_at = item.index if item.index > starts[word] else None
@@ -308,12 +318,12 @@ def _laid_out(
         lyric_width=words_width,
         space_lyric=space,
         column=sheet.column_width,
-        lead_in=None if lead is None else sum(run_width(run) for run in lead),
+        lead_in=None if lead is None else runs_width(lead),
     )
     layout = layout_line(spec, sheet_widths(sheet), has_room=has_room)
     notes.extend(f"{where}: {_without_quote(report)}" for report in layout.reports)
     lyric_runs = _lyric_runs(layout.lyric, end_cues, sheet)
-    lyric_width = sum(run_width(run) for run in lyric_runs)
+    lyric_width = runs_width(lyric_runs)
     wide = max(layout.width, lyric_width)
     if report_width:
         _report_if_wide(wide, sheet, where, notes)
@@ -494,7 +504,7 @@ def chords_only_line(
                 )
             else:
                 items.append((False, chord_runs(token, spelling, sheet)))
-        widths = tuple(sum(run_width(run) for run in runs) for _, runs in items)
+        widths = tuple(runs_width(runs) for _, runs in items)
         gaps = layout_chord_only(widths)
     runs: list[Run] = []
     # layout_chord_only returns one Gap per width, and there is one width per item.
@@ -503,7 +513,7 @@ def chords_only_line(
         spaces = MIN_CHORD_GAP_SPACES if is_cue and runs else gap.spaces
         runs.append(Run(" " * spaces, body, bold=True))
         runs.extend(item_runs)
-    if sum(run_width(run) for run in runs) > sheet.column_width:
+    if runs_width(runs) > sheet.column_width:
         notes.append(f"{where}: the chord line is {TOO_WIDE}")
     return line_of(runs, body, break_bold=True)
 
@@ -546,7 +556,7 @@ def note_line(
 
 def _line_width(line: Line) -> int:
     """Return the width of a line's runs in millipoints."""
-    return sum(run_width(run) for run in line.runs)
+    return runs_width(line.runs)
 
 
 def _note_built(

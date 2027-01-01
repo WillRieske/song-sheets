@@ -107,6 +107,14 @@ def cue_runs(text: str, size: float, *, superscript_ordinals: bool = False) -> l
     return [run for run in runs if run.text]
 
 
+DRAWN_MARGIN = 1_000
+"""A measured line may be this many millipoints narrower than the same line drawn.
+
+Every fit to a column (the date line, a reading heading, a large print line) keeps this much
+free: a line measured here and drawn by Word or LibreOffice differs a little.
+"""
+
+
 def run_width(run: Run) -> int:
     """Return a run's width in millipoints, measured in its own face, size and position.
 

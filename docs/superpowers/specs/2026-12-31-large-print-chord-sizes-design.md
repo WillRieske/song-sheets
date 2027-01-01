@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-31
 
-**Status:** implemented 2027-01-01 via `2026-12-31-large-print-chord-sizes.md`
+**Status:** plan written (`2027-01-01-build-chord-spelling.md`)
+
+<!-- child-plans: 2026-12-31-large-print-chord-sizes.md, 2027-01-01-build-chord-spelling.md -->
 
 **Rollout:** the code is done. The steps of section 10 that change the user's own folders
 (the two `.cho` files, the church's `service-defaults.txt`, rebuilding the existing large
@@ -189,11 +191,48 @@ Each entry is one run after joining. `^` means superscript.
 - An importer that reads `6-9` from an old chart writes `69` and says so in its notes. The
   round trip check of `sheets import` compares the two charts with `compare`, whose `_marks`
   names a chord by the text it is drawn with; it names `6-9` as `69`, so the two are not a
-  difference.
+  difference. `sheets check --against` compares the same way.
+- `sheets build` does not (added 2027-01-01, section 3.1): a chart already there that prints
+  `6-9` where the build prints `69` is a different chart.
 - `6/9` was never accepted and still is not: the slash starts a bass.
 - The two `.cho` files in the Songs folder that hold a `6-9` chord are changed to `69`, and
   every sheet built from them is rebuilt with the safe install step, which checks for hand
   edits first (section 10).
+
+### 3.1 `sheets build` compares the spelling too
+
+**What went wrong.** `sheets build` judges an existing chart with the same `chart_rows` as the
+round trip, so it took on the `6-9` = `69` rule meant for imports. On 2027-01-01 a chart that
+printed `C6-9` was built again from a source that said `C69`. The run said `the same as the
+existing file; left alone`, even with `--overwrite`, and the old spelling stayed on the page.
+Section 10 step 4, which rebuilds those charts, could not work.
+
+**The rule.** The two questions are different. An import asks "did I read the old chart
+right?", and the two spellings are one chord. A build asks "is the page already what I would
+print?", and they are two different prints. So:
+
+- `compare.chart_rows(document, pages, name, *, exact_spelling=False)` gets a keyword. When it
+  is true, a chord mark is named by its text as printed, and `6-9` stays `6-9`. It changes only
+  that name: which words are chords, which lines are chord lines and where each mark was drawn
+  are as before.
+- `commands/build.py` passes `exact_spelling=True` for both the existing chart and the new
+  build. `compare_files`, which the round trip and `sheets check --against` use, does not, so
+  both keep seeing no difference on a chord line. A note line with two or more chords is
+  compared as text, so there they report a changed line, as before this section.
+- A difference of spelling is then an ordinary difference (2026-12-20 build spec, section 2).
+  The chord in the existing file prints as added and the build's as removed (`line 12 (Lorem
+  ipsum): C69 removed`, `line 12 (Lorem ipsum): C6-9 added`), under the legend that says which file is which. Without
+  `--overwrite` the run stops with exit status 1, writes nothing and proposes a `(new)` name;
+  with it, the old chart is copied into `_backups` and replaced.
+- It applies to keyed, numbers and large print charts. Lyrics sheets hold no chords. A note line
+  that holds one chord is read as a chord-only line, so the keyword applies to it; a note line
+  with more chords is a text row. Cues, text rows and combined files (`document_difference`)
+  were always compared by their exact text, so they do not change.
+
+**Considered and not done.** Dropping the `6-9` = `69` rule from `compare` altogether would make
+every import of an old chart report a difference that is not one. A second check in `build`, run
+only when the comparison says "the same", would need its own message and would repeat the walk
+over chord lines that `chart_rows` already does.
 
 ## 4. Large print, both ways
 
@@ -392,6 +431,13 @@ Written first, in the house style (When/should, one group per method, Arrange/Ac
 - `69`: read, printed, converted to numbers and back; `6-9` read as `69`; a line printing
   `C6-9` is still a chord line to the checker and to `compare`; an importer writes `69` with
   its note; the round trip sees no difference. The tests that pin `6-9` today change.
+- `exact_spelling` (3.1): `chart_rows` names `C6-9`, `C6-9/E` and `16-9` as printed when it is
+  true, and as `69` when it is left out; two charts that differ only so compare as one chord
+  added and one removed, with no move past the allowance. A note line with one `6-9` chord, and
+  one with two, each differ. `sheets build` over a chart that prints `6-9`, keyed, numbers and
+  large print: it stops, says how they differ and leaves the file's bytes alone; with
+  `--overwrite` it backs up the old bytes and writes the build; run again, it says the same.
+  `compare_files` on the same two charts still says the same.
 - The packet converter: chords on a chord line and in a note are restyled; a bar and a repeat
   count keep the fallback with no note; an unreadable mark keeps the fallback and is named; no
   run comes out bold 11 pt; a 12 pt note keeps the regular style.
@@ -425,7 +471,10 @@ The pure core (`chords.py`, the chord styles) stays in the mutation run.
 4. Rebuild, with the safe install step: the sheets of the two `69` songs, and every existing
    `(large print)` chart in the Songs folder, which holds bold 11 pt words and would
    otherwise fail `sheets check`. Finished `.docx` charts that print `6-9` and are not built
-   from a source are left as they are; they still read.
+   from a source are left as they are; they still read. For the `69` songs, first
+   run `sheets build` without `--overwrite` and read the difference. If it shows only the
+   spelling, run it again with `--overwrite`, which replaces a chart that prints `6-9` since
+   2027-01-01 (section 3.1). If it shows more, the chart was edited by hand: ask the user.
 5. Rebuild the example in `docs/examples/large-print`.
 6. Update the planning notes for Welcome (section 7).
 
@@ -449,3 +498,5 @@ This design changes text in earlier documents. Each is updated as part of the wo
 | `2026-12-26-build-large-print-design.md` | the sizes of a chord's small words (11 pt, from 10 pt) | replaced by the large print chord style of 2.2; the fallback mapping of 4.2 |
 | `docs/song-sheet-formatting-rules.md` | 2.4, 2.6, 3A item 3, section 4 | as section 8 says |
 | `2026-11-21-song-sheet-tooling-design.md` | the table row about a key-change source with `Chorus` written twice | reworded, with the same meaning, so that the song-words check passes: "road map `V1-C-V2-C`" became "sung in the order `V1-C-V2-C`", and the result cell starts with a lowercase letter |
+| `Done/2026-12-20-sheets-build-design.md` | 2.1 step 3, `compare.chart_rows` | passes `exact_spelling=True`, so a chart that prints a retired chord spelling differs from the build (section 3.1) |
+| `2026-11-21-song-sheet-tooling-design.md` | 4.3, `build` compares "with the same code as `check --against`" | `build` also compares a chord's spelling; `check --against` does not (section 3.1) |

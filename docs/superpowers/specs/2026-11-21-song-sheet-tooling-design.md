@@ -510,7 +510,8 @@ half a file.
 
 **When the file already exists.** `build` is about to write `<Song> - G.docx` and one is
 already there. It reads the existing file and compares it with the chart it was about to
-write, with the same code as `check --against`, and prints what differs: "the existing file
+write, with the same code as `check --against` (but a chord's spelling counts here: `6-9` and
+`69` differ; 2026-12-31 chord sizes spec, section 3.1), and prints what differs: "the existing file
 differs from this build: 3 chords moved, 1 line changed" (or "is the same"). That code
 compares rendered files, so `build` first writes the new chart to a temporary folder and
 renders both. Then it

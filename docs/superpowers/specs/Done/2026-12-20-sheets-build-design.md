@@ -291,7 +291,9 @@ bytes, and `replace_with_backup` gets them as `expected` (section 3):
    each copy is drawn (`drawings.draw(copy).pages`, one `Drawings`, so one LibreOffice
    profile, for the whole run, closed in a `finally`), and `compare.chart_rows` reads each
    document of step 2 with its own drawing, named by the target's full path (so an error
-   names the user's file, not the copy). The rows are compared with
+   names the user's file, not the copy). Both are read with `exact_spelling=True` (added
+   2027-01-01): a chart that prints `6-9` where the build prints `69` is different
+   (2026-12-31 chord sizes spec, section 3.1). The rows are compared with
    `compare.compare_rows(built_rows, existing_rows)`: the reference is the new build, as in
    `compare.document_difference`, so a line number counts your file's lines and "added" means
    in your file only. A lyrics sheet: `compare.compare_rows(text_rows(built),

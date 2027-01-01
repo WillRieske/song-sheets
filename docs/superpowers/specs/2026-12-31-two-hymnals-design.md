@@ -77,10 +77,12 @@ names it. A line that is not two codes, a code given twice, and an acronym that 
 line's code or acronym are errors naming the line. A code no line mentions is its own acronym.
 
 **The defaults file is read for acronyms even when the command line or the description chose the
-hymnals (T2).** Today it is not opened then, so a broken one does no harm. That promise is kept:
-in that case a file that cannot be read or used gives a note and no acronyms, and the build goes
-on. With `--no-hymnal` or `hymnal: none` it is not read. When the file itself decides, its faults
-stop the run, as today.
+hymnals (T2).** `sheets service` reads the nearest defaults file once per run
+(`service.defaults`, from the large print chord sizes design, section 5.1), whatever decided
+the hymnals, and a fault in it stops the run. `hymnal-acronym` lines are two more settings of
+that one file, read by that one reader; `hymnal.choose` takes their `Hymnal` values. (Amended
+2026-12-31: an earlier draft gave a note and went on when the command line or description
+decided; two readers of one file were not kept.)
 
 **A song's number.** The first of these:
 
@@ -213,7 +215,7 @@ would be printed so in the bulletin. A lyrics heading has no label and rarely ov
 
 | Unit | Change |
 |---|---|
-| `service.hymnal` | `Hymnal` (code, acronym); `Choice.hymnals` in place of `code`, and `Choice.notes`; lists; the `hymnal-acronym` setting |
+| `service.hymnal` | `Hymnal` (code, acronym); `Choice.hymnals` in place of `code`; lists; `choose` takes the acronyms; the `hymnal-acronym` setting is read in `service.defaults` |
 | `service.model`, `service.description` | `SongEntry.hymnal_book` and `SongEntry.words`; `hymnal <book> <n>`, `words`, lists on `hymnal:` |
 | `commands.service` | a song's number from several hymnals; the words apart from the chart; the files' own notes; the help texts |
 | `compose.header`, `compose.packet` | a number may carry an acronym: `GS 517` |
@@ -247,7 +249,7 @@ Lorem Ipsum fixtures only. For each item, at least:
 | A `chart:` song with two hymnals | pasted as it is, with the note |
 | A bare number with two hymnals: in the source for one, and not in the source | taken; refused |
 | A book that is not listed; no hymnal chosen | refused; a note |
-| A broken defaults file with `hymnal:` in the description | a note; the build goes on |
+| A broken defaults file with `hymnal:` in the description | the run stops, naming the file and line |
 | A title too wide with `(TWC 130)` | the number and acronym start the authors line |
 | `column_breaks` naming a song whose title is `Lorem Ipsum  (GS 311)` | the break is placed |
 | A large print title too wide with `(GS 311)`; a title that ends in its own parentheses | the number and acronym move under it; nothing is taken off |
@@ -257,3 +259,20 @@ Lorem Ipsum fixtures only. For each item, at least:
 | Two books in a reference; one with no abbreviation; a short and a long note; still too wide; a wide lyrics-file heading | as section 5 |
 
 Not tested by a program: how the pages look, and the bulletin command's reading of the result.
+
+## Amendments
+
+**2026-12-31, reconciling with the large print chord sizes design (merged first).**
+
+- One defaults reader. `service.defaults` (`find`, `read`, `Defaults`) now also holds
+  `hymnal-acronym` lines (`Defaults.acronyms`); this design's `find_defaults`, `read_defaults`,
+  `Defaults` and `DEFAULTS_NAME` in `service.hymnal` are gone. `choose(flag, no_flag, described,
+  default, default_source, acronyms=())` is the one choice; `Choice` has no `notes`.
+- A faulty defaults file stops every run (T2's note-and-go-on is dropped), as section 5.1 of the
+  chord sizes design says.
+- One margin. `compose.text.DRAWN_MARGIN` (1 pt) is the room kept free by the date line, by a
+  reading heading (`compose.references`) and by the large print converter. One measuring helper,
+  `compose.text.runs_width`, serves them. The date line shrinks both of its sizes, and a reading
+  heading abbreviates words; the two are different fits and share only the width and the margin.
+- One notes field. `Outline.notes` holds the date line's notes and the reading headings' notes;
+  `sheets service` prints it once per file with the layout notes of fitting.

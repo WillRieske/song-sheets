@@ -151,6 +151,104 @@ class TestChordRuns:
         assert runs == (Run(FLAT_SIGN, 12, bold=True, font=SYMBOL_FONT), Run("7", 12, bold=True))
 
 
+def bold(text: str, size: float = 12, *, superscript: bool = False, font: str = "Arial") -> Run:
+    """Return a bold run, as a regular chart's chord is made of."""
+    return Run(text, size, bold=True, superscript=superscript, font=font)
+
+
+def flat_sign(size: float = 12, *, superscript: bool = False) -> Run:
+    """Return the numbers chart's flat sign: bold, in the symbol font."""
+    return bold(FLAT_SIGN, size, superscript=superscript, font=SYMBOL_FONT)
+
+
+REGULAR_CHORD_RUNS = [
+    ("C", (bold("C"),), (bold("1"),)),
+    ("Am", (bold("Am"),), (bold("6m"),)),
+    ("Am7", (bold("Am"), bold("7", superscript=True)), (bold("6m"), bold("7", superscript=True))),
+    ("Bb", (bold("B"), bold("b", superscript=True)), (flat_sign(), bold("7"))),
+    (
+        "Bbmaj7",
+        (bold("B"), bold("b", superscript=True), bold("maj", 10), bold("7", superscript=True)),
+        (flat_sign(), bold("7"), bold("maj", 10), bold("7", superscript=True)),
+    ),
+    (
+        "F#m7",
+        (bold("F"), bold("#", superscript=True), bold("m"), bold("7", superscript=True)),
+        (bold("#", superscript=True), bold("4m"), bold("7", superscript=True)),
+    ),
+    (
+        "Dsus4",
+        (bold("D"), bold("sus", 10), bold("4", superscript=True)),
+        (bold("2"), bold("sus", 10), bold("4", superscript=True)),
+    ),
+    ("Gsus", (bold("G"), bold("sus", 10)), (bold("5"), bold("sus", 10))),
+    (
+        "Cadd9",
+        (bold("C"), bold("add", 10), bold("9", superscript=True)),
+        (bold("1"), bold("add", 10), bold("9", superscript=True)),
+    ),
+    ("Bdim", (bold("B"), bold("dim", 10)), (bold("7"), bold("dim", 10))),
+    ("Caug", (bold("C"), bold("aug", 10)), (bold("1"), bold("aug", 10))),
+    (
+        "Cm7b5",
+        (bold("Cm"), bold("7b5", superscript=True)),
+        (
+            bold("1m"),
+            bold("7", superscript=True),
+            flat_sign(superscript=True),
+            bold("5", superscript=True),
+        ),
+    ),
+    (
+        "C7b9",
+        (bold("C"), bold("7b9", superscript=True)),
+        (
+            bold("1"),
+            bold("7", superscript=True),
+            flat_sign(superscript=True),
+            bold("9", superscript=True),
+        ),
+    ),
+    ("G/B", (bold("G/B"),), (bold("5/7"),)),
+    (
+        "D/F#",
+        (bold("D/F"), bold("#", superscript=True)),
+        (bold("2/"), bold("#", superscript=True), bold("4")),
+    ),
+    (
+        "Eb/Bb",
+        (bold("E"), bold("b", superscript=True), bold("/B"), bold("b", superscript=True)),
+        (flat_sign(), bold("3/"), flat_sign(), bold("7")),
+    ),
+    ("C69", (bold("C"), bold("69", superscript=True)), (bold("1"), bold("69", superscript=True))),
+    ("N.C.", (bold("N.C."),), (bold("N.C."),)),
+]
+"""Each chord name with the runs a regular chart prints: in C keyed, then in numbers."""
+
+
+class TestRegularChordRunsPinned:
+    """Pins of :func:`songsheets.compose.chordline.chord_runs` on the regular chart (rules 2.4)."""
+
+    @pytest.mark.parametrize(("name", "keyed", "numbers"), REGULAR_CHORD_RUNS)
+    def test_a_regular_chart_chord_keeps_its_runs(
+        self, name: str, keyed: tuple[Run, ...], numbers: tuple[Run, ...]
+    ) -> None:
+        """When a chord is written on the chart, chord_runs should give the runs of rules 2.4.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        in_c = Spelling("C", "C")
+        in_numbers = Spelling("C", None)
+
+        # Act
+        keyed_runs = chord_runs(name, in_c, CHART)
+        number_runs = chord_runs(name, in_numbers, CHART)
+
+        # Assert
+        assert (keyed_runs, number_runs) == (keyed, numbers)
+
+
 class TestSheetWidths:
     """Tests of :func:`songsheets.compose.chordline.sheet_widths`."""
 

@@ -2,8 +2,9 @@
 
 Each line is a kind (``date:``, ``readings-from:``, ``hymnal:``, ``church:``, ``song``,
 ``item``, ``reading``, ``lyrics-file:``), then its value, then options separated by `` | ``.
-Blank lines are ignored. Every fault in the text is collected and reported together, each
-naming its line.
+Blank lines are ignored, and so is a comment: a line whose first character after any white
+space is ``#`` (a ``#`` later in a line is part of its text). Every fault in the text is
+collected and reported together, each naming its line.
 """
 
 from __future__ import annotations
@@ -149,7 +150,7 @@ def parse_description(text: str) -> Service:
             reader.fail(number, "holds a control character")
             continue
         line = raw.strip()
-        if not line:
+        if not line or line.startswith("#"):
             continue
         header = next((name for name in _HEADERS if line.startswith(name)), None)
         if header is not None:

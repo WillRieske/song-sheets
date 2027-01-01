@@ -1211,6 +1211,70 @@ class TestParseDescription:
         assert problems[0].startswith("line 3: hymnal: the hymnal code")
 
 
+class TestParseDescriptionComments:
+    """Comment lines of :func:`songsheets.service.description.parse_description`."""
+
+    @pytest.mark.parametrize(
+        "comment",
+        ["# Lorem ipsum", "   # lorem", "#"],
+    )
+    def test_comment_line_is_ignored(self, comment: str) -> None:
+        """When a line starts with #, parse_description should ignore it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = f"{comment}\ndate: 2026-01-04\nsong Lorem | key G\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert [song.name for song in service.songs] == ["Lorem"]
+
+    def test_comment_between_songs_is_ignored(self) -> None:
+        """When a comment sits between two song lines, parse_description should read both songs.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\nsong Lorem | key G\n   # lorem\nsong Ipsum | key A\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert [song.name for song in service.songs] == ["Lorem", "Ipsum"]
+
+    def test_fault_line_number_counts_comments(self) -> None:
+        """When a comment precedes a faulty line, parse_description should count the comment.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "# Lorem\ndate: 2026-01-04\n# ipsum\nsong Lorem | key Zz\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems[0].startswith("line 4: key:")
+
+    def test_hash_inside_a_name_is_kept(self) -> None:
+        """When # is inside a song's name, parse_description should keep it in the name.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\nsong Lorem # Ipsum | key G\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.songs[0].name == "Lorem # Ipsum"
+
+
 class TestParseDescriptionFaultMessages:
     """Tests of the exact faults :func:`parse_description` reports for song and reading lines."""
 

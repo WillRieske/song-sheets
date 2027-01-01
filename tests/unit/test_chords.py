@@ -36,7 +36,7 @@ NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
 NEW_QUALITIES = (
     "5",
-    "6-9",
+    "69",
     "add2",
     "add4",
     "add11",
@@ -187,7 +187,8 @@ class TestParseLetters:
             ("E#", Chord("E#")),
             ("F" + SHARP_SIGN + "m7", Chord("F#", "m7")),
             ("A/C" + SHARP_SIGN, Chord("A", "", "C#")),
-            ("C6-9", Chord("C", "6-9")),
+            ("C69", Chord("C", "69")),
+            ("C6-9", Chord("C", "69")),
             ("Cmadd9", Chord("C", "madd9")),
             ("Cadd2", Chord("C", "add2")),
             ("Cadd4", Chord("C", "add4")),
@@ -213,6 +214,21 @@ class TestParseLetters:
 
         # Assert
         assert result == expected
+
+    def test_rejects_a_slash_before_the_nine(self) -> None:
+        """When the name is C6/9, parse_letters should raise, as the 9 is no bass note.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        name = "C6/9"
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_letters(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
 
     def test_reads_no_chord(self) -> None:
         """When given N.C., parse_letters should return the no-chord value.
@@ -323,6 +339,8 @@ class TestParseNumbers:
             (SHARP_SIGN + "4m7b5", Chord("#4", "m7b5")),
             ("15", Chord("1", "5")),
             ("b77b9", Chord("b7", "7b9")),
+            ("169", Chord("1", "69")),
+            ("16-9", Chord("1", "69")),
         ],
     )
     def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
@@ -396,6 +414,20 @@ class TestFormatChord:
 
         # Assert
         assert result == expected
+
+    def test_writes_a_6_9_chord_as_69(self) -> None:
+        """When a chord was read as C6-9, format_chord should write it as C69.
+
+        Function under test: :func:`songsheets.chords.format_chord`
+        """
+        # Arrange
+        chord = parse_letters("C6-9")
+
+        # Act
+        result = format_chord(chord)
+
+        # Assert
+        assert result == "C69"
 
     @given(_letter_chords_in_a_key())
     def test_reads_back_as_the_same_chord(self, chord_and_key: tuple[Chord, str]) -> None:
@@ -672,6 +704,24 @@ class TestToNumbers:
 
         # Assert
         assert message in str(caught.value)
+
+
+class TestToNumbersAndBack:
+    """Tests for :func:`songsheets.chords.to_numbers` with :func:`songsheets.chords.to_letters`."""
+
+    def test_a_69_slash_chord_comes_back_the_same(self) -> None:
+        """When C69/E in C is numbered and lettered again, it should come back as C69/E.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = parse_letters("C69/E")
+
+        # Act
+        result = format_chord(to_letters(to_numbers(chord, "C"), "C"))
+
+        # Assert
+        assert result == "C69/E"
 
 
 class TestToLetters:
@@ -1134,7 +1184,7 @@ class TestTypeset:
                 (Piece("Am", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
             ),
             (Chord("C", "5"), (Piece("C", NORMAL), Piece("5", SUPERSCRIPT))),
-            (Chord("C", "6-9"), (Piece("C", NORMAL), Piece("6-9", SUPERSCRIPT))),
+            (Chord("C", "69"), (Piece("C", NORMAL), Piece("69", SUPERSCRIPT))),
             (
                 Chord("b7", "", "b6"),
                 (FLAT_PIECE, Piece("7/", NORMAL), FLAT_PIECE, Piece("6", NORMAL)),

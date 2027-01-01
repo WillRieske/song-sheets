@@ -583,6 +583,7 @@ def pair_line(
     if has_brackets(lyric.text[:words_end]) or any(_cue_has_brackets(token) for token in cues):
         note_parenthesized(notes, where)
     _note_cue_superscript(cues, notes, where)
+    _note_six_nine(items, notes, where)
     over: list[ChordMark] = []
     lead_in: ChordMark | None = None
     tail = _Tail(clean.text, lyric.space)
@@ -646,6 +647,12 @@ def _note_cue_superscript(tokens: list[Token], notes: NoteList, where: str) -> N
         notes.changed(f"{where}: a superscript in a cue was put on the line")
 
 
+def _note_six_nine(tokens: list[Token], notes: NoteList, where: str) -> None:
+    """Note once a line holding a chord written ``6-9``, which is written ``69``."""
+    if any(token.kind == "chord" and "6-9" in token.text for token in tokens):
+        notes.changed(f"{where}: 6-9 was written 69")
+
+
 def _name(token: Token, spelling: Spelling, number: int) -> str:
     """Return a token's name in the song source: a chord's letter name, or a cue's text."""
     if token.kind == "chord":
@@ -664,6 +671,7 @@ def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, whe
     if any(_cue_has_brackets(token) for token in found):
         note_parenthesized(notes, where)
     _note_cue_superscript(found, notes, where)
+    _note_six_nine(found, notes, where)
     for token in found:
         name = _name(token, spelling, chords.number)
         tokens.append(name if token.kind == "chord" else "|" if token.kind == "bar" else "*" + name)

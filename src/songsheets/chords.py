@@ -42,7 +42,7 @@ QUALITIES: tuple[str, ...] = (
     "m",
     "2",
     "6",
-    "6-9",
+    "69",
     "7",
     "9",
     "11",
@@ -95,6 +95,7 @@ _ALIASES = {
     "o": "dim",
     "o7": "dim7",
     "+": "aug",
+    "6-9": "69",
 }
 _LETTER_NOTE = re.compile(r"[A-G][#b]?")
 _LOOSE_MINOR = re.compile(r"([A-Ga-g][#b]?)\s*(?:m|mi|min|minor)")
@@ -157,7 +158,7 @@ def parse_letters(name: str) -> Chord:
     """Read a letter chord such as ``A7/C#``, ``Bbmaj7`` or ``N.C.``.
 
     The degree sign and ``o`` are read as ``dim`` and ``+`` as ``aug``. A capital ``M`` alone
-    is rejected rather than read as minor.
+    is rejected rather than read as minor. ``6-9`` is read as ``69``.
 
     Raises:
         ChordError: The name is not a supported chord; the message names it.
@@ -454,7 +455,7 @@ class Piece:
 
 
 _SMALL_WORDS = ("sus", "maj", "add", "dim", "aug")
-_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+(?:-\d+)?"]))
+_QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+"]))
 
 
 def typeset(chord: Chord) -> tuple[Piece, ...]:

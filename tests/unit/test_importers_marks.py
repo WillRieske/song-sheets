@@ -1409,6 +1409,56 @@ class TestSuperscriptInACue:
         assert line.chords == (ChordMark(0, "A7"),)
         assert not notes.all()
 
+    def test_a_6_9_chord_is_named_69_and_noted_once(self) -> None:
+        """When a chord line holds C6-9, chord_only_line should name it C69 and note it once.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        line = styled("C6-9 G C6-9", [BOLD] * 12)
+        notes = NoteList()
+
+        # Act
+        result = chord_only_line(line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert result.tokens == ("C69", "G", "C69")
+        assert [note.text for note in notes.all()] == ["Verse 1, line 1: 6-9 was written 69"]
+        assert [note.kind for note in notes.all()] == [NoteKind.CHANGED]
+
+    def test_a_69_chord_is_not_noted(self) -> None:
+        """When a chord line holds C69, chord_only_line should name it C69 and note nothing.
+
+        Function under test: :func:`songsheets.importers.marks.chord_only_line`
+        """
+        # Arrange
+        line = styled("C69 G", [BOLD] * 5)
+        notes = NoteList()
+
+        # Act
+        result = chord_only_line(line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert result.tokens == ("C69", "G")
+        assert notes.all() == ()
+
+    def test_a_6_9_chord_over_words_is_noted(self) -> None:
+        """When a chord line over words holds C6-9, pair_line should name it C69 and note it.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line = styled("C6-9", [BOLD] * 4)
+        lyric_line = styled("Lorem ipsum", [PLAIN] * 11, number=2)
+        notes = NoteList()
+
+        # Act
+        line = pair_line(chord_line, lyric_line, LETTERS, notes, "Verse 1, line 1")
+
+        # Assert
+        assert line.chords == (ChordMark(0, "C69"),)
+        assert [note.text for note in notes.all()] == ["Verse 1, line 1: 6-9 was written 69"]
+
     def test_a_superscript_in_a_chord_only_line_cue_is_noted(self) -> None:
         """When a chord-only line's cue holds a superscript, chord_only_line should note it.
 

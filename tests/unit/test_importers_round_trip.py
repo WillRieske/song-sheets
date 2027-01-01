@@ -110,6 +110,25 @@ class TestKeyChangeSource:
         check_round_trip(source, numbers=False)
 
 
+class TestSixNineChord:
+    """Round trip of a chart that prints a 6-9 chord as ``6-9``."""
+
+    def test_a_6_9_chord_comes_back_the_same(self) -> None:
+        """When a chord line prints C6-9, the import and a second build should match the first.
+
+        Function under test: :func:`songsheets.importers.marks.pair_line`
+        """
+        # Arrange
+        chord_line, lyric_line = text_lines("C6-9\nlorem ipsum")
+        line = pair_line(chord_line, lyric_line, Spelling(numbers=False, key="G"), NoteList(), "x")
+        body = write(Song(body=(line,))).strip()
+        text = "\n".join((*HEADER, "{start_of_verse: Verse 1}", body, "{end_of_verse}"))
+
+        # Act & Assert
+        assert "[C69]" in body
+        check_round_trip(chordpro.read(text), numbers=False)
+
+
 class TestChordOverTheEndOfTheLastWord:
     """Round trip of a bar and a chord typed over the end of a line's last word."""
 

@@ -242,7 +242,8 @@ def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
         cue = all(italic[found.start() : found.end()])
         printable = cue or _is_chord(word) or _REPEAT_COUNT.fullmatch(word)
         chord = _is_chord(word) and not cue
-        marks.append(Mark(word if printable else f"word {number}", lefts[drawn], chord))
+        name = word.replace("6-9", "69") if chord else word
+        marks.append(Mark(name if printable else f"word {number}", lefts[drawn], chord))
         drawn += len(word)
     return tuple(marks)
 

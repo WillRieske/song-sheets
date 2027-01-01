@@ -876,7 +876,7 @@ Spec section 6.
   `README.md`
 - Test: `tests/unit/test_service_description.py`, `tests/unit/test_command_large_print.py`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Description: a first line `# Lorem ipsum` is ignored; so is `# lorem` with three
     spaces before it and one between two `song` lines; line numbers in a later fault still count the
     comment lines; `song Lorem # Ipsum` is not a comment (the `#` is part of the name, as
@@ -886,9 +886,9 @@ Spec section 6.
     `{"comment": ["lorem", 3]}` and `{"comment": {}}` raise `CommandError` `<file name>:
     comment must be text or a list of texts`.
 
-- [ ] **Step 2: Run them and see them fail.**
+- [x] **Step 2: Run them and see them fail.**
 
-- [ ] **Step 3: Implement.** In `parse_description`, after `line = raw.strip()` and the
+- [x] **Step 3: Implement.** In `parse_description`, after `line = raw.strip()` and the
   blank check: `if line.startswith("#"): continue`. Say so in the module docstring. In
   `read_layout`, add `"comment"` to the known names and check its value:
 
@@ -926,9 +926,11 @@ Spec section 6.
   Also document `church:` (description and defaults file) in the README where `hymnal:` is
   documented, and `69` where chord names are listed, if they are.
 
-- [ ] **Step 4: Run the tests and see them pass;** then the four checks.
+- [x] **Step 4: Run the tests and see them pass;** then the four checks.
 
-- [ ] **Step 5: Commit.** `feat(service): let a service description and a layout file hold a comment`
+- [x] **Step 5: Commit.** `feat(service): let a service description and a layout file hold a comment`
+
+> **As built (`1556b15`):** matches plan.
 
 ---
 

@@ -235,7 +235,7 @@ Spec sections 2, 4.1, the fallback mapping of 4.2, and section 8.
 - Produces: everything under `profile.py (Task 2)`, `chords.py (Task 2)` and
   `compose/chordline.py (Task 2)` in "Interfaces across tasks".
 
-- [ ] **Step 1: Pin today's regular output before changing anything.** In
+- [x] **Step 1: Pin today's regular output before changing anything.** In
   `test_compose_chordline.py` add a parametrized test of `chord_runs(name, spelling, CHART)`
   for these names, keyed (`Spelling("C", "C")`) and in numbers (`Spelling("C", None)`):
   `C`, `Am`, `Am7`, `Bb`, `Bbmaj7`, `F#m7`, `Dsus4`, `Gsus`, `Cadd9`, `Bdim`, `Caug`,
@@ -244,7 +244,7 @@ Spec sections 2, 4.1, the fallback mapping of 4.2, and section 8.
   `maj` bold 10; `7` bold 12 superscript). Run it: it passes on today's code. Commit it
   alone: `test(compose): pin a regular chart's chord runs`.
 
-- [ ] **Step 2: Write the failing tests.**
+- [x] **Step 2: Write the failing tests.**
 
   `test_profile.py`:
   - `REGULAR_CHORDS` and `LARGE_PRINT_CHORDS` hold the numbers in "Interfaces across tasks".
@@ -304,9 +304,9 @@ Spec sections 2, 4.1, the fallback mapping of 4.2, and section 8.
   2.4 and 2.6 tables, and change the count of rows that are for large print only to the new
   count after Step 4's document edit.
 
-- [ ] **Step 3: Run them and see them fail.** All the test files of this task.
+- [x] **Step 3: Run them and see them fail.** All the test files of this task.
 
-- [ ] **Step 4: Implement.**
+- [x] **Step 4: Implement.**
 
   `profile.py`: add `ChordStyle` (fields as in "Interfaces across tasks"; `formats` returns
   `(root_pt, False)`, `(minor_pt, False)`, `(bass_pt, False)`, `(word_pt,
@@ -478,7 +478,7 @@ Spec sections 2, 4.1, the fallback mapping of 4.2, and section 8.
     superscript); bass accidental (bold 14 superscript); `sus`/`maj`/`add` in large print
     (bold 15 superscript).
 
-- [ ] **Step 5: Run the tests and see them pass,** Step 1's pin included (it must pass
+- [x] **Step 5: Run the tests and see them pass,** Step 1's pin included (it must pass
   unchanged). Large print chords are now wider or narrower than before, so existing tests
   in `test_compose_large_print.py`, `test_compose_large_print_chart.py` and
   `test_command_build_large_print.py` that pin a width, a gap or a cut place for a line
@@ -487,7 +487,9 @@ Spec sections 2, 4.1, the fallback mapping of 4.2, and section 8.
   `tests/unit/test_compose_samples.py tests/unit/test_compose_combined_chords.py` to see
   that regular output did not move.
 
-- [ ] **Step 6: Commit.** `feat(chords): give each chord part a role and each sheet a chord style`
+- [x] **Step 6: Commit.** `feat(chords): give each chord part a role and each sheet a chord style`
+
+> **As built (`591b1a6`):** diverged — the large print example `.docx` in `docs/examples/large-print` was rebuilt here, not in Task 8 (a test compares against it), and the cap of chords OnlyOffice draws over the allowance on the keyed large print sample went from 6 to 7 (worst 0.84 pt, inside the unchanged 0.85 pt bound); reason: both follow from the new chord widths; the cap change waits for the user to confirm.
 
 ---
 
@@ -1049,3 +1051,4 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
 | Task | SHA | Divergence |
 |---|---|---|
 | 1 | `4b66556` | `importers.marks.note_text` also adds the `6-9 was written 69` note (it takes `notes` and `where`; `importers/chart.py` passes them); reason: task review finding, a note line rewrote the chord silently. |
+| 2 | `591b1a6` | the large print example `.docx` in `docs/examples/large-print` was rebuilt here, not in Task 8 (a test compares against it), and the cap of chords OnlyOffice draws over the allowance on the keyed large print sample went from 6 to 7 (worst 0.84 pt, inside the unchanged 0.85 pt bound); reason: both follow from the new chord widths; the cap change waits for the user to confirm. |

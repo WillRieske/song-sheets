@@ -587,6 +587,9 @@ def _rows(
 ) -> tuple[tuple[Row, ...], tuple[Row, ...], str]:
     """Return the build's rows, the existing file's rows, and what a changed line is called.
 
+    A chart's chords are named as they are printed (``exact_spelling``), so a chart that prints
+    ``6-9`` where the build prints ``69`` differs from it.
+
     Raises:
         CompareError: the existing chart has a page footer (refused before anything is drawn,
             so a missing LibreOffice is not reported for a file that cannot be compared), or
@@ -600,8 +603,10 @@ def _rows(
     with work_folder(quiet_removal=True) as folder:
         old = _copy(folder / "existing", target.name, existing_bytes)
         new = _copy(folder / "build", target.name, planned.data)
-        existing_rows = chart_rows(existing, draw(old), str(target))
-        built_rows = chart_rows(planned.document, draw(new), f"this build of {target.name}")
+        existing_rows = chart_rows(existing, draw(old), str(target), exact_spelling=True)
+        built_rows = chart_rows(
+            planned.document, draw(new), f"this build of {target.name}", exact_spelling=True
+        )
     return built_rows, existing_rows, _CHART_CHANGED
 
 

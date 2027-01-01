@@ -32,7 +32,8 @@ What is built:
    2.6.
 2. **Line cuts from the source** (parent section 5 rule 6): a line too wide is laid out with
    its spreads, cut at a natural place, and each half is laid out again as a line of its own.
-3. **Chords past the words that do not fit** move to a chord-only line under the lyric line.
+3. **Chords past the words that do not fit** are closed up first; if that is not enough they
+   move to a chord-only line under the lyric line (2.1, amended 2027-01-01).
 4. **The three large print details** of the rules document: a passage note too wide at 14 pt
    is set at 12 pt; a cue's ordinal ending (`1st`) is superscript; the sizes come from
    `profile.CHART_LARGE_PRINT`.
@@ -126,6 +127,28 @@ lyric line, and a chord-only line of the run's chords and bars one space apart, 
 the run still reads as one. Note: `<where>: chords after the last word moved under the line`.
 If the chord-only line is itself wider than the column, it keeps `chords_only_line`'s
 "the chord line is wider than the column" note.
+
+**Amended 2027-01-01: close up first, and move only from a chord.** The words and the chord
+line of a *tail* are judged apart. The tail is every chord and bar after the chord that
+belongs to the last word; in the source path, the marks at or past the end of the words.
+When the words fit and only the chord line is too wide:
+
+1. *Close up.* The tail is laid out again with the fewest spaces: two before each bar and
+   one after it (how the owner closed up two real lines by hand), or, if that is still too
+   wide, the fewest the rules allow (two after the chord before the tail, one between the
+   rest). The first tail mark starts no nearer the chord before it than that, and not
+   before the end of the words if it was past them. Chords over the words do not move. If
+   the chord line now fits, one chord line is printed over the words and nothing under.
+   Note: `<where>: chords after the last word closed up`.
+2. *Else move the tail as a group.* The chord line keeps the chords over the words, plus
+   the tail's first mark when that is a bar and it fits. Everything after goes to one
+   chord-only line under the words, which starts with a chord, never a bar. The chord line
+   is never topped up with part of the tail beyond that first bar. Note as before.
+
+A tail with no chord in it (bars only) keeps the behavior above. Both `_lyric_lines`
+(`chordline.py`) and `_fitted_pair` (`large_print.py`) do this; they cannot share one
+helper, because one works on source marks laid out by `layout_line` and the other on
+measured marks of a finished file, so the two are kept in step by their tests.
 
 An end-of-line cue stays on the lyric line, with the spaces it had in the full line (they
 are counted before the run is taken out). When the lyric line with its cue is itself too
@@ -348,3 +371,9 @@ The existing rendered tests of the regular samples pass unchanged.
 - Section 12.4: the three `--large-print` rows lose "waits for build step 7; refused until
   then".
 - README: the `sheets build` row and the status line.
+
+## 9. Amendments
+
+| Date | Section | Change |
+|---|---|---|
+| 2027-01-01 | 2.1, summary item 3 | Chords after the last word are closed up before they move under the line, and a tail that moves keeps at most its first bar on the chord line, so the chord-only line starts with a chord. |

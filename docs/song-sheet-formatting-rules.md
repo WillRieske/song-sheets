@@ -251,6 +251,31 @@ words before any label; importing one puts those words in a `Verse` section and 
    one space apart, bars separated by ` | `. A chord-only line may also sit under a lyric
    line: when the words fit the column but a run of chords after the last word does not, the
    chords that don't fit move to a chord-only line directly under that lyric line.
+   **In large print, close up first** (added 2027-01-01). The chords and bars after the chord
+   of the last word are first brought together, two spaces before each bar and one after it,
+   or the fewest spaces the rules allow. If the chord line then fits, it stays one line over
+   the words. If not, the chord line keeps the chords over the words and, when the run starts
+   with a bar, that bar; the rest moves as one group to the line under the words, and that
+   line starts with a chord, never a bar. Example, with `Lorem ipsum dolor sit amet` over
+   `A | A`:
+
+   ```text
+   D/F#       G     D                       Bm        A     |      (too wide: the last A
+   Lorem ipsum dolor sit amet consectetur adipi                       went alone under)
+   A
+
+   D/F#       G     D                       Bm        A  | A      (closed up: it fits)
+   Lorem ipsum dolor sit amet consectetur adipi
+   ```
+
+   and a turnaround that still does not fit stays together under the words, not split
+   across both lines:
+
+   ```text
+   F#m7             Dmaj7  Amaj7   Bm7       E7    |
+   Lorem in ipsum dol - or   Sit amet conse
+   Fmaj | G6
+   ```
 
 ### 2.5 Cues (performance notes)
 

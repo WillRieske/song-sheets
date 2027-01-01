@@ -1114,15 +1114,24 @@ class TestLargePrintCopy:
             """Return a bold run."""
             return Run(text, size, bold=True, italic=italic)
 
+        # The first chord is drawn as a regular file has it (sus at 10 pt), so it is as wide as
+        # the large print chord and the fixed position asks for less than one space.
         line = Line(
-            (bold("Gsus", BODY), bold(" ", 2), bold("C", BODY), bold("p", 11, italic=True)), 12
+            (
+                bold("G", BODY),
+                bold("sus", 10),
+                bold(" ", 2),
+                bold("C", BODY),
+                bold("p", 11, italic=True),
+            ),
+            12,
         )
 
         # Act
         lines, _ = built(label("Verse 1"), line, lyric("Lorem"))
 
         # Assert
-        assert lines[1] == "Gsus  C  p"
+        assert lines[1] == "Gsus C  p"
 
     def test_a_fine_space_lands_a_chord(self) -> None:
         """When whole spaces miss a letter, large_print_copy should add a fine space.
@@ -1899,6 +1908,8 @@ class TestChordsReadWhole:
         result = large_print_copy(file_of(song(packet_note)), Layout())
 
         # Assert
+        # The run GD/ is two chords styled on their own, G and the D/ of D/F#, joined because
+        # they have one look.
         line = result.document.paragraphs[0].lines[4]
         assert [(r.text, r.size, r.superscript) for r in line.runs[2:]] == [
             ("GD/", 14, False),
@@ -1938,3 +1949,48 @@ class TestChordsReadWhole:
             "1st time only", PACKET_LARGE_PRINT.cue_pt or LARGE, superscript_ordinals=True
         )
         assert line.runs[-len(cue) :] == tuple(cue)
+
+
+class TestFallbackMapping:
+    """large_print_copy: a small word becomes 15 pt superscript only inside an unreadable mark."""
+
+    def test_a_bold_10_pt_run_off_a_chord_line_keeps_its_size(self) -> None:
+        """When a bold 10 pt run is on a line that is no chord line, large_print_copy keeps 10 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        other = Line((Run("Lorem", 10, bold=True),), BODY, break_bold=True)
+
+        # Act
+        line = chord_line_of(other)
+
+        # Assert
+        assert [(r.text, r.size, r.superscript) for r in line.runs] == [("Lorem", 10, False)]
+
+    def test_an_unreadable_mark_maps_its_small_words_and_raised_numbers(self) -> None:
+        """When a mark reads as no chord, large_print_copy should set its small words at 15 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        mark = Line(
+            (
+                Run("G", BODY, bold=True),
+                Run("sus", 10, bold=True),
+                Run("2", BODY, bold=True, superscript=True),
+                Run(f"{NBSP}D", BODY, bold=True),
+            ),
+            BODY,
+            break_bold=True,
+        )
+
+        # Act
+        line = chord_line_of(mark, lyric("Lorem"))
+
+        # Assert
+        assert [(r.text, r.size, r.superscript) for r in line.runs] == [
+            ("G", 14, False),
+            ("sus2", 15, True),
+            (f"{NBSP}D", 14, False),
+        ]

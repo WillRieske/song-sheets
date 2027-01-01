@@ -268,9 +268,8 @@ def _without_blank_end(lines: Sequence[Line]) -> list[Line]:
 def _large_size(size: float) -> float:
     """Return the large print size for a size of the regular file (rules 2.6).
 
-    A 10 pt run that is not a bold chord word (``_large_runs`` handles those) is the authors
-    line or a translation, which keep their size. A size the rules do not name grows with the
-    body.
+    A 10 pt run (the authors line, a translation) keeps its size. A size the rules do not name
+    grows with the body.
     """
     if size == PACKET.authors_pt:
         return size
@@ -278,22 +277,32 @@ def _large_size(size: float) -> float:
 
 
 def _large_runs(runs: Iterable[Run]) -> list[Run]:
-    """Return ``runs`` at their large print sizes, a cue's ordinal endings superscript (2.5).
-
-    The fallback mapping of the design's 4.2: a bold chord word (10 pt) and a bold raised
-    chord number (12 pt superscript) become the large print style's 15 pt superscript.
-    """
+    """Return ``runs`` at their large print sizes, a cue's ordinal endings superscript (2.5)."""
     large: list[Run] = []
     for run in runs:
         size = _large_size(run.size)
+        if run.bold and run.italic and run.size == PACKET.cue_pt:
+            large.extend(cue_runs(run.text, size, superscript_ordinals=True))
+        else:
+            large.append(replace(run, size=size))
+    return large
+
+
+def _fallback_runs(runs: Iterable[Run]) -> list[Run]:
+    """Return the runs of a mark that reads as no chord at large print sizes (design 4.2).
+
+    The plain mapping of :func:`_large_runs`, with one change, so that no run comes out in a
+    format the checker refuses: a bold 10 pt run (a small word) becomes 15 pt superscript, and a
+    bold 12 pt superscript run becomes 15 pt superscript.
+    """
+    large: list[Run] = []
+    for run in runs:
         if run.bold and not run.italic and run.size == _REGULAR.word_pt:
             large.append(replace(run, size=_LARGE.word_pt, superscript=_LARGE.word_superscript))
         elif run.bold and not run.italic and run.superscript and run.size == _REGULAR.number_pt:
             large.append(replace(run, size=_LARGE.number_pt))
-        elif run.bold and run.italic and run.size == PACKET.cue_pt:
-            large.extend(cue_runs(run.text, size, superscript_ordinals=True))
         else:
-            large.append(replace(run, size=size))
+            large.extend(_large_runs([run]))
     return large
 
 
@@ -352,7 +361,7 @@ def _mark_runs(runs: Sequence[Run], where: str, notes: list[str]) -> list[Run]:
         message = f"{where}: a chord could not be read and kept its old sizes"
         if message not in notes:
             notes.append(message)
-    return _large_runs(runs)
+    return _fallback_runs(runs)
 
 
 def _marks(line: Line, notes: list[str]) -> list[_Mark]:

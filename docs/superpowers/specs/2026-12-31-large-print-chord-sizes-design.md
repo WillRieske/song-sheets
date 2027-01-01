@@ -1,6 +1,8 @@
 # Large print chord sizes, the `69` chord and the church name: design
 
-Date: 2026-12-31. Status: approved in conversation, waiting for the written review.
+**Date:** 2026-12-31
+
+**Status:** approved
 
 ## Summary
 
@@ -26,6 +28,9 @@ HTML and CSS.
 "Welcome" is left out of service files by default. That is a rule for planning a service, not
 for the tool, so it needs no code; it is recorded here in section 7.
 
+The bulletin tool, in its own repository, reads two of the files this change touches. It needs
+two small changes of its own, described in section 10.
+
 ## Key terms
 
 | Term | Meaning |
@@ -40,6 +45,7 @@ for the tool, so it needs no code; it is recorded here in section 7.
 | Packet converter | The `sheets large-print` command. It makes the large print chords file from the finished regular one, not from the song sources. |
 | Defaults file | `service-defaults.txt`, kept in a church's folder above its service folders. |
 | Service description | A Sunday's `<date> service.txt`, which `sheets service` reads. |
+| Mark | One thing on a chord line between spaces: a chord, a bar, a repeat count or a cue. |
 
 ## 1. Scope
 
@@ -57,8 +63,15 @@ chart, from its `.cho` source) and `sheets large-print` (the packet converter).
 
 ### 2.1 Roles
 
-`chords.typeset` returns a chord as pieces. Each piece has its text, a role, and whether it is
-the flat sign from the symbol font. It holds no size and no superscript setting.
+`chords.typeset` returns a chord as pieces. Each `Piece` has:
+
+- `text`;
+- `role`, from the table below;
+- `symbol_font`: whether it is the flat sign of a numbers chart, drawn from the symbol font;
+- `set_apart`: whether it is a root's accidental that would be read together with the
+  alteration after it (2.4). False for every other piece.
+
+It holds no size and no superscript setting. `PieceStyle` is removed.
 
 | Role | What it is | Example |
 |---|---|---|
@@ -72,20 +85,23 @@ the flat sign from the symbol font. It holds no size and no superscript setting.
 | `BASS_ACCIDENTAL` | The bass's sharp or flat | `#` in `D/F#` |
 | `NO_CHORD` | `N.C.` | |
 
-`typeset` no longer joins neighboring pieces; that depends on their look, so it moves to where
-the look is applied (2.3).
+`typeset` gives one piece per part and no longer joins neighbors: joining depends on the look,
+so it moves to where the look is applied (2.3). In `7b9` the `7`, the flat and the `9` are
+three `ALTERATION_NUMBER` pieces; in a numbers chart the middle one has `symbol_font`.
+
+`dim` and `aug` are alteration words. This settles the open point in `typeset`'s docstring.
 
 ### 2.2 Chord styles
 
-A `ChordStyle` gives each role a size in points and a superscript setting. There are two, held
-in `profile.py` beside the sheet profiles, and each `SheetProfile` for a chart or packet names
-one. Every piece is bold, as today.
+A `ChordStyle` answers one question: for a piece, what is its size in points and is it
+superscript? Every piece is bold, as today. There are two styles, held in `profile.py`, and
+each `SheetProfile` for a chart or packet names one in a new field, `chord_style`.
 
 | Role | Regular (`CHART`, `PACKET`) | Large print (`CHART_LARGE_PRINT`, `PACKET_LARGE_PRINT`) |
 |---|---|---|
 | `ROOT` | 12 | 14 |
 | `ROOT_ACCIDENTAL` | 12 superscript | 15 superscript |
-| `ROOT_ACCIDENTAL`, made larger (2.4) | never | 16 superscript |
+| `ROOT_ACCIDENTAL` with `set_apart` | 12 superscript (no difference) | 16 superscript |
 | `MINOR` | 12 | 13 |
 | `ALTERATION_WORD` | 10, on the line | 15 superscript |
 | `ALTERATION_NUMBER` | 12 superscript | 15 superscript |
@@ -94,42 +110,50 @@ one. Every piece is bold, as today.
 | `BASS_ACCIDENTAL` | 12 superscript | 14 superscript |
 | `NO_CHORD` | 12 | 14 |
 
-The regular column is today's output exactly. The large print profiles lose `small_word_pt`
-(11 pt), which nothing uses any more; the regular profiles keep theirs as the regular style's
-alteration word size.
+**The flat sign of a numbers chart** keeps today's look, through one rule in the style's
+lookup: a `ROOT_ACCIDENTAL` or `BASS_ACCIDENTAL` piece with `symbol_font` is on the line, not
+superscript, at the `ROOT` or `BASS` size (so 14 pt before a root and 13 pt before a bass in
+large print). An `ALTERATION_NUMBER` piece with `symbol_font` (`7♭9`) is superscript at the
+alteration size. (Rules document 2.4, item 0a.)
 
-**The flat sign of a numbers chart** (`♭7`, `5/♭7`) is an exception that stays as it is
-today: it is on the line, not superscript, at the size of the number it stands before (14 pt
-before a root, 13 pt before a bass in large print). Inside an alteration (`7♭9`) it is
-superscript with the digits around it. (Rules document 2.4, item 0a.)
+The chord style is the one place a chord size lives. `SheetProfile.small_word_pt` is removed
+from every profile; what read it (the chart composer, the rule checker, the packet converter,
+the test that pins the rules document) reads the style.
+
+The regular column is today's output exactly.
 
 ### 2.3 Applying a style
 
-`compose.chordline.chord_runs` asks the sheet's chord style for each piece's size and
-superscript setting, builds one run per piece, and joins neighboring runs that come out with
-the same format and font. For a regular chart the runs are the same as today's.
+`compose.chordline` gains `styled_runs(pieces, style)`: it asks the style for each piece's size
+and superscript setting, builds one bold run per piece, and joins neighboring runs that come
+out with the same size, superscript setting and font. `chord_runs` becomes: spell the chord,
+`typeset` it, `styled_runs` with the sheet's chord style. The packet converter calls
+`styled_runs` too (4.2). For a regular chart the runs are the same as today's.
 
-### 2.4 The larger accidental
+### 2.4 The accidental that is set apart
 
-In large print only, a root's accidental is 16 pt in place of 15 pt when it would otherwise
-run into the alteration after it:
+`typeset` sets `set_apart` on a letter chord's root accidental in two cases:
 
-- a **flat**, when a superscript alteration comes straight after it: `Ab7`, `Absus`, `Abmaj7`,
-  `Abadd9`, `Ab69`, `Abdim`. Not in `Ab`, `Abm`, `Abm7` (the `m` is on the line between them)
-  or `Ab/C`.
-- a **sharp**, when the alteration straight after it starts with `4` or `9`: `F#9`, `F#4`,
-  `F#9sus4`. `F#9` can be read as F sharp with a 9 or as F with a sharp 9; the larger sharp
-  says it belongs to the root. Not in `F#7`, `F#sus4`, `F#11` or `F#m9`.
+- a **flat** directly followed by an alteration piece (`ALTERATION_WORD` or
+  `ALTERATION_NUMBER`): `Ab7`, `Absus`, `Abmaj7`, `Abadd9`, `Ab69`, `Abdim`, `Ab2`, `Abaug`.
+  Not in `Ab`, `Abm`, `Abm7`, `Abm7b5` (the `m` comes between them) or `Ab/C`.
+- a **sharp** directly followed by an `ALTERATION_NUMBER` piece whose text starts with `4` or
+  `9`: `F#9`, `F#9sus4`. `F#9` can be read as F sharp with a 9 or as F with a sharp 9; the
+  larger sharp says it belongs to the root. Not in `F#7`, `F#sus4`, `F#11`, `F#13` or `F#m9`.
+  No supported quality starts with `4` today, so only `9` occurs; the rule names `4` so a
+  quality added later is covered.
 
-A bass's accidental is never made larger. In a numbers chart the accidental stands before the
-root's number, away from the alteration, so the rule never applies there.
+It is never set on a bass's accidental, and never in a numbers chart, where the accidental
+stands before the root's number, away from the alteration.
 
-The rule is a function in `chords.py` beside `typeset`: it is about reading a chord, not
-about a sheet. A chord style says only whether it uses the larger size, and what that size is.
+The rule is about reading a chord, so it is in `chords.py`. Whether it changes the look is the
+style's business: the large print style makes the piece 16 pt, the regular style ignores it.
 
 ### 2.5 Examples in large print
 
-| Chord | Pieces (size; `^` = superscript) |
+Each entry is one run after joining. `^` means superscript.
+
+| Chord | Runs |
 |---|---|
 | `Abmaj7` | `A` 14, `b` ^16, `maj7` ^15 |
 | `Ab` | `A` 14, `b` ^15 |
@@ -143,18 +167,25 @@ about a sheet. A chord style says only whether it uses the larger size, and what
 | `F#7` | `F` 14, `#7` ^15 |
 | `C69` | `C` 14, `69` ^15 |
 | `6m7` (numbers) | `6` 14, `m` 13, `7` ^15 |
-| `5/♭7` (numbers) | `5/` 14, `♭7` 13 (the flat sign in the symbol font) |
+| `5/♭7` (numbers) | `5/` 14, `♭` 13 in the symbol font, `7` 13 |
 
 ## 3. The `69` chord
 
-- `QUALITIES` holds `69` in place of `6-9`. Every sheet prints `69`.
-- A song source must write `69`. `6-9` is refused, with a message that says to write `69`, so
-  there is one spelling. (`6/9` was never accepted: the slash starts a bass.)
-- The two `.cho` files in the Songs folder that hold a `6-9` chord are changed to `69` by hand
-  as part of this work, and every sheet built from them is rebuilt with the house's safe
-  install step, which checks for hand edits first.
-- The importers, which read old charts and text files, read `6-9` as `69` and say so in their
-  notes, so an old chart can still be brought in.
+- `QUALITIES` holds `69` in place of `6-9`. Every sheet prints `69`, and the tool writes `69`
+  when it writes a `.cho` file.
+- `6-9` is still read, as another spelling of `69`: it joins `_ALIASES` in `chords.py`, beside
+  `o` for `dim` and `+` for `aug`. This matters because the chord reader is also how the rule
+  checker, `sheets compare`, the packet converter, column fitting and the importers tell a
+  chord line from other lines (`check._is_chord`, `compare._is_chord`, `importers.marks`). A
+  finished chart or combined file that prints `C6-9` must still be seen as holding a chord.
+- `_QUALITY_TOKEN`'s number pattern becomes `\d+`: no quality holds a hyphen any more.
+- An importer that reads `6-9` from an old chart writes `69` and says so in its notes. The
+  round trip check of `sheets import` compares chords as read, so `6-9` against `69` is not a
+  difference.
+- `6/9` was never accepted and still is not: the slash starts a bass.
+- The two `.cho` files in the Songs folder that hold a `6-9` chord are changed to `69`, and
+  every sheet built from them is rebuilt with the safe install step, which checks for hand
+  edits first (section 10).
 
 ## 4. Large print, both ways
 
@@ -165,27 +196,41 @@ chord style with no other change.
 
 ### 4.2 The packet converter (`sheets large-print`)
 
-Today it maps sizes run by run (bold 12 pt to 14, bold 10 pt to 11). A chord part's size now
-depends on its place in the chord, so the converter has to see each chord whole:
+Today it maps sizes run by run (bold 12 pt to 14, bold 10 pt to 11), inside `_marks` for a
+chord line. A chord part's size now depends on its place in the chord, so the converter has to
+see each chord whole.
 
-1. For each chord on a chord line (`_marks` already groups a line's runs into chords, bars and
-   cues), join the chord's runs into its name, read it with the chord reader (letters first,
-   then numbers), and build its runs from the large print chord style.
-2. Do the same for each chord inside a one-line note such as `Interlude: G | D`: a stretch of
-   bold, not italic runs between the note's italic words.
-3. A chord that cannot be read (something typed by hand that is no chord) keeps today's size
-   mapping, and the build's notes name the line, so nothing is lost and nothing is hidden.
-4. A note line set at 12 pt because it was too wide at 14 pt keeps the regular chord style,
-   as it keeps the regular sizes today.
+**On a chord line.** `_marks` already divides the line at spaces and knows a cue by its
+italic. For each mark that is not a cue, the converter joins the mark's runs into one text and
+reads it as a chord, letters first, then numbers:
+
+1. It reads as a chord: its runs are `styled_runs(typeset(chord), <large print style>)`.
+2. It is a bar (`|`), a repeat count (`x2`), dots, or anything else `check.is_chord_line`
+   accepts on a chord line without its being a chord: the fallback mapping below, and no note.
+3. Anything else: the fallback mapping, and the build's notes name the line.
+
+**In a one-line note** (`Interlude: G | D`, rules 2.7): each stretch of bold, not italic runs
+between the note's italic words is divided at spaces, and each part is handled by rules 1 to 3.
+
+**The fallback mapping** is today's run by run mapping with one change, so that no run comes
+out in a format the checker refuses: a bold 10 pt run (a small word) becomes 15 pt superscript,
+and a bold 12 pt superscript run becomes 15 pt superscript. Every other size maps as today.
+
+A note line set at 12 pt because it was too wide at 14 pt keeps the regular chord style, as it
+keeps the regular sizes today.
 
 Each chord's place over its syllable is worked out again from the new widths, as it is today.
 Superscript width stays 65% of the character's width at its size.
 
 ### 4.3 Line height
 
-A chord line that holds a 15 or 16 pt run is a little taller than a 14 pt one. Column fitting
-measures a rendered file, so it sees the real heights and needs no change. A chord line's line
-break stays bold at the body size.
+A chord line that holds a 15 or 16 pt run is a little taller than a 14 pt one. A chord line's
+line break stays bold at the body size.
+
+Column fitting measures a rendered file, so it sees the real heights and needs no change. It
+does not run when a `large-print.json` layout file is used: that file holds breaks a person
+chose for one Sunday at the old heights. A layout file written before this change is not
+carried to a new build; a new Sunday gets a new one, as it does today.
 
 ## 5. The church name on the date line
 
@@ -196,13 +241,27 @@ The first of these that gives a name:
 1. a `church:` line in the service description;
 2. a `church:` line in the nearest defaults file at or above the service folder.
 
-With neither, the date line is as it is today. The value is the name as it is to be printed
-(`Lorem Ipsum Church`). An empty value, or `church:` given twice in one file, is an
-error that names the line, as for `hymnal:`.
+With neither, the date line is as it is today. The value is the name as it is to be printed.
+It is checked like any other printed text (`check_text`).
 
-Reading the defaults file moves from `service/hymnal.py` to a new module,
-`service/defaults.py`, which returns every setting the file holds (`hymnal`, `church`);
-`hymnal.choose` and the new church lookup both use it. `Service` gains `church: str | None`.
+**The service description.** `church:` joins `_HEADERS` and the message that lists the kinds
+of line. Given twice, or with an empty value, it is a fault that names its line, as for the
+other headers. `Service` gains `church: str | None`.
+
+**The defaults file.** Reading it moves from `service/hymnal.py` to a new module,
+`service/defaults.py`:
+
+- `find(folder)` is today's `find_defaults`, unchanged in behavior.
+- `read(path)` returns a `Defaults` with `hymnal: str | None` and `church: str | None`. A line
+  that is not `name: value`, a name it does not know, a name given twice, or an empty value is
+  an error that gives the file and the line's number.
+
+`sheets service` finds and reads the nearest defaults file once per run and hands the result
+to the hymnal choice and the church lookup. This changes one thing: today the file is read
+only when neither the command line nor the description sets the hymnal, so a fault in it can
+go unseen; now a fault in it stops every run, with its message. `hymnal.choose` takes the
+defaults' hymnal value and the file's path in place of the folder. Tests that replace
+`hymnal.find_defaults` replace `defaults.find`.
 
 ### 5.2 How it prints
 
@@ -211,41 +270,55 @@ In all three combined files the first line is the date, then two spaces and the 
 `January 10, 2027  Lorem Ipsum Church`
 
 The date is at the sheet's date size (14 pt in large print, 12 pt in the other two). The two
-spaces and the name are 12 pt (`church_pt` in the profiles that have a `date_pt`).
+spaces and the name are 12 pt: a new profile field, `church_pt`, set on the three profiles
+that have a `date_pt`, with its row in the rules document and in the test that pins it.
 
 ### 5.3 A line too wide for the column
 
-When the line is wider than the column, both sizes go down 1 pt together (14 and 12, then 13
-and 11, and so on) until it fits, and the build's notes say what sizes were used. The name is
-never set below 8 pt: if the line is still too wide there, it is left at that size and the
-notes report it as too wide.
+The line's width is measured with `metrics` against the column width less 1 pt, the margin
+the packet converter already keeps for the difference between a measured and a drawn line.
+This is the same in all three files.
+
+When the line is too wide, both sizes go down 1 pt together until it fits: 14 and 12, then 13
+and 11, and so on in large print; 12 and 12, then 11 and 11, in the other two. The name is
+never set below 8 pt: a line still too wide there stays at that size and is reported as too
+wide.
+
+The build says what it did. `chords_outline` and `lyrics_outline` take the church name and
+return their notes beside the outline (`combined_chords` and `combined_lyrics` pass them on in
+their `Built`); `sheets service` prints them with the file's name, as it prints a chart's
+notes. The notes are "the date line is set at 13 pt and 11 pt to fit the column" and "the
+date line is wider than the column".
 
 ### 5.4 The packet converter
 
-The converter works from the regular file, where the date and the name are one 12 pt line. It
-takes the first line of the file when it reads as `Month D, YYYY`, with or without two spaces
-and more text after it, and builds the line again from scratch at the large print sizes (5.2,
-then 5.3). A line that was set smaller in the regular file is therefore not carried over
-small.
+The converter works from the regular file, where the date and the name are one line. It takes
+the first line that is not blank in the file's first paragraph. When that line reads as
+
+`^(January|...|December) \d{1,2}, \d{4}( +(?P<name>.+))?$`
+
+it builds the line again from scratch at the large print sizes (5.2, then 5.3), so a line set
+smaller in the regular file is not carried over small, and its notes join the build's notes.
+One space before the name is accepted, for a line edited by hand; two are written. A first
+line that does not read so is enlarged run by run, as today.
 
 ## 6. A comment at the top of tool files
 
 Files the tool reads, which a person does not normally open, start with a short comment: what
-the file is for, what made it, and how it is used.
+the file is for, what made it, and how it is used. All three are written by hand or in
+planning; no command writes them.
 
 | File | Comment form | Change needed |
 |---|---|---|
-| `service-defaults.txt` | lines starting with `#` | none: already ignored |
-| `<date> service.txt` | lines starting with `#` | the description reader learns to ignore a line whose first character is `#` |
-| `large-print.json` | a `"comment"` entry at the top | the layout reader accepts and ignores it |
+| `service-defaults.txt` | lines that start with `#` | none: already ignored |
+| `<date> service.txt` | lines that start with `#` | the description reader ignores a line whose first character, after leading spaces, is `#` |
+| `large-print.json` | a `"comment"` entry | the layout reader accepts it and ignores it; its value is a string or a list of strings, and anything else is refused |
 
 Not included: `readings.txt` already opens with a sentence for its reader, and is text a
 person reads; the hymnal index `.csv` is opened in a spreadsheet, where a comment line would
 become a row of data.
 
-A file the tool writes gets its comment from the tool. A file written by hand or in planning
-(the service description, the defaults file) gets it from whoever writes it; the wording for
-each is given in the README's section on that file, so it is the same every time.
+The README's section on each file gives the comment's wording, so it is the same every time.
 
 As part of this work, a `service-defaults.txt` is created in the church's own folder, above
 its service folders, with the church's real name:
@@ -265,56 +338,83 @@ church: Lorem Ipsum Church
   asked for. Its `### Welcome` script section stays: it holds what is said at the start.
 - Older service folders are not changed.
 
-This is recorded in the user-level planning notes (the memory file on service notes), not in
-this repository.
+This is recorded in the user-level planning notes (the memory file on service notes). Nothing
+in this repository changes for it.
 
 ## 8. Rules document and checker
 
 `docs/song-sheet-formatting-rules.md`:
 
-- 2.4: the chord table gains a large print column and the `69` row; item 0 and 0a say what
-  large print does; the larger accidental (2.4 of this design) is a new item.
+- 2.4: the chord table gains a large print column and the `69` row, and names `dim` and `aug`
+  with the other words; items 0 and 0a say what large print does; the accidental that is set
+  apart (2.4 of this design) is a new item.
 - 2.6: the large print size table gains the chord sizes and loses the 11 pt small word.
-- 3A item 3: the date line with the church name, and what happens when it is too wide.
-- 3A: a note that Welcome is not a section by default.
+- 3A item 3: the date line with the church name, its 12 pt size, and what happens when it is
+  too wide.
 - Section 4, the quick reference: the new rows.
 
-The test that reads the rules document and `profile.py` and fails when they differ covers the
-new sizes.
+The tests that read the rules document beside the code change with it:
+`test_profile_rules_document.py` pins the chord styles and `church_pt` in place of
+`small_word_pt`, and `test_check_rules_document.py`, which today expects exactly one row that
+is for large print only, expects the new rows.
 
-`sheets check`, for a large print chart: allows bold 13 pt, and bold superscript 14, 15 and
-16 pt; no longer allows bold 11 pt. The regular chart's allowed formats do not change.
+`sheets check`: `allowed_formats` takes a chart's chord formats from its chord style: every
+size and superscript pair the style can give, in bold. For a large print chart that adds bold
+13 pt and bold superscript 14, 15 and 16 pt, and removes bold 11 pt. The regular chart's
+allowed formats do not change. A combined file's run formats are not checked, today or after
+this change.
 
 ## 9. Tests
 
 Written first, in the house style (When/should, one group per method, Arrange/Act/Assert).
 
-- `typeset`: the role of each piece, for letters and numbers, with and without a bass.
-- The larger accidental: `Ab7`, `Absus`, `Abmaj7`, `Ab69` yes; `Ab`, `Abm7`, `Ab/C` no;
-  `F#9`, `F#4` yes; `F#7`, `F#sus4`, `F#m9` no; never for a bass; never in numbers.
-- `chord_runs` with the regular style: the same runs as before this change, pinned for a
-  list of chords that covers every role.
-- `chord_runs` with the large print style: every row of 2.5.
-- `69`: read, printed, converted to numbers and back; `6-9` refused with its message; the
-  importers read `6-9` as `69` with a note.
-- The packet converter: chords on a chord line and in a note are restyled; an unreadable
-  chord keeps the old mapping and is named in the notes; a 12 pt note keeps the regular style.
-- The date line: no church, a church, a line made smaller, a line still too wide at the
-  floor; the converter rebuilding it.
+- `typeset`: the role of each piece, for letters and numbers, with and without a bass; one
+  piece per part, not joined.
+- `set_apart`: `Ab7`, `Absus`, `Abmaj7`, `Ab69`, `Ab2`, `Abaug` yes; `Ab`, `Abm7`, `Abm7b5`,
+  `Ab/C` no; `F#9`, `F#9sus4` yes; `F#7`, `F#sus4`, `F#11`, `F#13`, `F#m9` no; never for a
+  bass; never in numbers. The `4` case is tested on the rule's own function with pieces made
+  by hand, since no quality gives it.
+- `styled_runs` with the regular style: the same runs as before this change, pinned for a
+  list of chords that covers every role, in letters and numbers.
+- `styled_runs` with the large print style: every row of 2.5.
+- `69`: read, printed, converted to numbers and back; `6-9` read as `69`; a line printing
+  `C6-9` is still a chord line to the checker and to `compare`; an importer writes `69` with
+  its note; the round trip sees no difference. The tests that pin `6-9` today change.
+- The packet converter: chords on a chord line and in a note are restyled; a bar and a repeat
+  count keep the fallback with no note; an unreadable mark keeps the fallback and is named; no
+  run comes out bold 11 pt; a 12 pt note keeps the regular style.
+- The date line, in each of the three files: no church, a church, a line set smaller with its
+  note, a line still too wide at the floor with its note; the converter building it again,
+  from two spaces, from one space, and from a first line that is not a date.
 - The defaults file and the description: `church:` read, overridden, empty, given twice; a
-  `#` line ignored in a description; `"comment"` ignored in a layout file.
-- `sheets check`: the new large print formats pass, bold 11 pt fails.
-- Rendered (integration): one large print packet builds, fits and passes `sheets check`.
+  fault in the defaults file stops a run that has `--hymnal`; a `#` line ignored in a
+  description; `"comment"` as a string, as a list, and as a number, which is refused.
+- `sheets check`: a large print chart built with `sheets build --large-print` from a source
+  that holds every row of 2.5 passes; a bold 11 pt run in one fails.
+- Rendered (integration): one large print packet builds and fits, and its chord runs are
+  asserted directly, since `sheets check` does not read a combined file's run formats.
 
-The pure core (`chords.py`, the chord style lookup) stays in the mutation run.
+The pure core (`chords.py`, the chord styles) stays in the mutation run.
 
 ## 10. Rollout
 
-1. Land the code, rules document and tests.
-2. Change the two `.cho` files to `69`; rebuild their sheets with the safe install step.
+1. Land the code, rules document and tests, and in the same step change the two `.cho` files
+   to `69`.
+2. In the bulletin tool's repository (`bulletin-template`), which reads the combined lyrics
+   file and the service description:
+   - its check that the first paragraph of the lyrics file is only a date accepts a church
+     name after the date, so the line is still skipped;
+   - its description reader ignores a line whose first character, after leading spaces, is
+     `#`, and accepts a `church:` line without using it.
+
+   This lands before the first service is built with a church name or a comment line.
 3. Create the church's `service-defaults.txt` (section 6).
-4. Rebuild the example in `docs/examples/large-print`.
-5. Update the planning notes for Welcome (section 7).
+4. Rebuild, with the safe install step: the sheets of the two `69` songs, and every existing
+   `(large print)` chart in the Songs folder, which holds bold 11 pt words and would
+   otherwise fail `sheets check`. Finished `.docx` charts that print `6-9` and are not built
+   from a source are left as they are; they still read.
+5. Rebuild the example in `docs/examples/large-print`.
+6. Update the planning notes for Welcome (section 7).
 
 Existing Sunday files are not rebuilt. The next service built picks the rules up.
 
@@ -323,3 +423,15 @@ Existing Sunday files are not rebuilt. The next service built picks the rules up
 - Regular charts' chord sizes.
 - A command argument for Welcome.
 - A comment at the top of `readings.txt` or the hymnal index.
+- Checking a combined file's run formats in `sheets check`.
+
+## Amendments
+
+This design changes text in earlier documents. Each is updated as part of the work.
+
+| Document | Where | Change |
+|---|---|---|
+| `2026-11-21-song-sheet-tooling-design.md` | 4.4, the list of a description's kinds of line | adds `church:`, and a line that starts with `#` as a comment |
+| `2026-11-21-song-sheet-tooling-design.md` | 4.4, "`hymnal` is the one name known" in the defaults file | `hymnal` and `church`; the file is read on every run |
+| `2026-12-26-build-large-print-design.md` | the sizes of a chord's small words (11 pt, from 10 pt) | replaced by the large print chord style of 2.2; the fallback mapping of 4.2 |
+| `docs/song-sheet-formatting-rules.md` | 2.4, 2.6, 3A item 3, section 4 | as section 8 says |

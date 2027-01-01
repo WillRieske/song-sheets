@@ -41,6 +41,7 @@ from songsheets.fit import (
     pick_engine,
 )
 from songsheets.notes import NotesError, ParagraphRange, pick, read_notes, reading_hash
+from songsheets.service import defaults
 from songsheets.service.description import read_description
 from songsheets.service.hymnal import Choice, HymnalError, choose, song_number
 from songsheets.service.hymnal_index import Hymn, find, index_path, opening, read_index
@@ -80,11 +81,16 @@ class Planned:
 
 @dataclass(frozen=True)
 class Plan:
-    """Everything a run would write, built in memory, and what the builds have to say."""
+    """Everything a run would write, built in memory, and what the builds have to say.
+
+    ``church`` is the church's name: the description's ``church:`` line, else the defaults
+    file's, else None. It is worked out here and held for the combined files' date line.
+    """
 
     files: tuple[Planned, ...]
     notes: tuple[str, ...]
     hymnal: Choice
+    church: str | None = None
 
 
 def _read_hymns(songs_root: Path, choice: Choice, notes: list[str]) -> tuple[Hymn, ...]:
@@ -511,9 +517,13 @@ def plan_service(
     built as they always were. The layout notes of fitting join the plan's notes, each with its
     file's name; the other notes of fitting stay with the file (``Planned.fit_notes``).
 
+    The church defaults file is read once, whatever decides the hymnal, so a fault in it
+    stops the run.
+
     Raises:
-        CommandError: The description (a path that does not exist, or a folder, is not one), a
-            song, the notes file, a reading or a shortcut cannot be used; the message names it.
+        CommandError: The description (a path that does not exist, or a folder, is not one), the
+            defaults file, a song, the notes file, a reading or a shortcut cannot be used; the
+            message names it.
 
     """
     description = description.absolute()
@@ -533,11 +543,25 @@ def plan_service(
     except (ServiceError, SongLookupError, OSError) as error:
         raise CommandError(str(error)) from error
     try:
+        path = defaults.find(description.parent)
+        settings = defaults.Defaults() if path is None else defaults.read(path)
+    except defaults.DefaultsError as error:
+        raise CommandError(str(error)) from error
+    except UnicodeDecodeError as error:
+        raise CommandError(f"{path} cannot be read as UTF-8 text") from error
+    except OSError as error:
+        raise CommandError(f"{path} cannot be read: {error}") from error
+    try:
         choice = choose(
-            flag=hymnal, no_flag=no_hymnal, described=service.hymnal, folder=description.parent
+            flag=hymnal,
+            no_flag=no_hymnal,
+            described=service.hymnal,
+            default=settings.hymnal,
+            default_source=str(path),
         )
     except HymnalError as error:
         raise CommandError(str(error)) from error
+    church = service.church or settings.church
     notes = list(service.warnings)
     hymns = _read_hymns(songs_root, choice, notes)
     parts = _parts(resolved, choice, hymns, notes)
@@ -568,7 +592,7 @@ def plan_service(
         except (ValueError, OSError) as error:
             raise CommandError(f"the shortcut to {shortcut.target.name}: {error}") from error
         planned.append(Planned(shortcut.path, data, None, shortcut.target))
-    return Plan(tuple(planned), tuple(notes), choice)
+    return Plan(tuple(planned), tuple(notes), choice, church)
 
 
 _MAX_DIFFERENCES = 12

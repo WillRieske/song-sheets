@@ -28,7 +28,7 @@ from songsheets.docx_io import to_bytes
 from songsheets.fit import FitError, Fitted, Measure, rendering
 from songsheets.profile import CCLI_LICENSE_ENV, SONGS_ENV
 from songsheets.render import Engine
-from songsheets.service import hymnal as hymnal_module
+from songsheets.service import defaults as defaults_module
 from tests.compose_helpers import LICENSE
 from tests.fit_helpers import SimMeasure, date_block, outline_of
 from tests.service_folder import make_service
@@ -42,14 +42,14 @@ LYRICS = "1-4-26 lyrics.docx"
 @pytest.fixture(autouse=True)
 def defaults_only_inside_the_temp_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Ignore a ``service-defaults.txt`` found outside ``tmp_path``; keep the ones inside it."""
-    real = hymnal_module.find_defaults
+    real = defaults_module.find
     inside = tmp_path.resolve()
 
     def find(folder: Path) -> Path | None:
         found = real(folder)
         return found if found is not None and inside in found.resolve().parents else None
 
-    monkeypatch.setattr(hymnal_module, "find_defaults", find)
+    monkeypatch.setattr(defaults_module, "find", find)
 
 
 def plan_of(tmp_path: Path, measure: SimMeasure | None = None, fit_note: str | None = None) -> Plan:

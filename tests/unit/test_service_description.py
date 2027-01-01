@@ -302,7 +302,7 @@ class TestParseDescription:
             pytest.param(
                 ["hymn Lorem | key G"],
                 "line 3: 'hymn' is not a kind of line; a line starts with date:, "
-                "readings-from:, hymnal:, song, item, reading or lyrics-file:",
+                "readings-from:, hymnal:, church:, song, item, reading or lyrics-file:",
                 id="unknown kind",
             ),
             pytest.param(
@@ -1140,6 +1140,59 @@ class TestParseDescription:
 
         # Assert
         assert problems == ("line 3: hymnal: has no value",)
+
+    def test_reads_the_church_line(self) -> None:
+        """When the description has a church line, parse_description should keep its value.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("church: Lorem Ipsum Church")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.church == "Lorem Ipsum Church"
+
+    def test_no_church_line_leaves_the_church_none(self) -> None:
+        """When the description has no church line, parse_description should leave it None.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Act
+        service = parse_description(with_lines())
+
+        # Assert
+        assert service.church is None
+
+    def test_two_church_lines_are_an_error_naming_both(self) -> None:
+        """When the description gives church twice, parse_description should name both lines.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("church: Lorem", "church: Ipsum")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 4: a second church: line; the first is line 3",)
+
+    def test_a_church_line_with_no_value_is_an_error(self) -> None:
+        """When the church line has nothing after the colon, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("church:")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: church: has no value",)
 
     @pytest.mark.parametrize("code", ["1TWC", "T W C", "..\\x", "TWC:x", "ABCDEFGHIJKLM"], ids=repr)
     def test_a_hymnal_line_with_a_bad_code_is_an_error_naming_its_line(self, code: str) -> None:

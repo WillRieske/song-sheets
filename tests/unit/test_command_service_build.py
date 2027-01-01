@@ -21,7 +21,7 @@ from songsheets.commands.service import Plan, plan_service
 from songsheets.compose import keyed_chart
 from songsheets.compose.sections import skipped_sections
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
-from songsheets.service import hymnal as hymnal_module
+from songsheets.service import defaults as defaults_module
 from songsheets.service.hymnal_index import index_path
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import shortcut_name
@@ -45,14 +45,14 @@ SHORTCUTS = [shortcut_name(1, FIRST_SONG), shortcut_name(2, SECOND_SONG)]
 @pytest.fixture(autouse=True)
 def defaults_only_inside_the_temp_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Ignore a ``service-defaults.txt`` found outside ``tmp_path``; keep the ones inside it."""
-    real = hymnal_module.find_defaults
+    real = defaults_module.find
     inside = tmp_path.resolve()
 
     def find(folder: Path) -> Path | None:
         found = real(folder)
         return found if found is not None and inside in found.resolve().parents else None
 
-    monkeypatch.setattr(hymnal_module, "find_defaults", find)
+    monkeypatch.setattr(defaults_module, "find", find)
 
 
 def songs_of(description: Path) -> Path:
@@ -394,6 +394,69 @@ class TestPlanService:
         assert chosen.hymnal.code == "TWC"
         assert "service-defaults.txt" in chosen.hymnal.source
         assert turned_off.hymnal.code is None
+
+    def test_a_faulty_defaults_file_stops_a_run_that_names_the_hymnal(self, tmp_path: Path) -> None:
+        """When the defaults file has a fault, plan_service should stop even with --hymnal given.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        path = description.parent.parent / "service-defaults.txt"
+        path.write_text("color: red\n", encoding="utf-8")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"service-defaults\.txt, line 1: not a setting"):
+            plan_of(description, hymnal="TWC")
+
+    def test_the_defaults_files_church_reaches_the_plan(self, tmp_path: Path) -> None:
+        """When the defaults file names a church, plan_service should hold it in the plan.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "church: Lorem Ipsum Church\n", encoding="utf-8"
+        )
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert plan.church == "Lorem Ipsum Church"
+
+    def test_the_descriptions_church_beats_the_defaults_file(self, tmp_path: Path) -> None:
+        """When both name a church, plan_service should hold the description's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "church: Dolor Sit Church\n", encoding="utf-8"
+        )
+        edit_description(description, "date:", "church: Lorem Ipsum Church\ndate:")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert plan.church == "Lorem Ipsum Church"
+
+    def test_no_church_anywhere_leaves_the_plan_without_one(self, tmp_path: Path) -> None:
+        """When neither the description nor a defaults file names a church, the plan has none.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert plan.church is None
 
     def test_a_relative_description_path_still_finds_the_defaults_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -165,6 +165,8 @@ class Service:
     hymnal: str | None = None
     """The description's ``hymnal:`` line as written (``TWC``, ``none``), or None without one."""
     warnings: tuple[str, ...] = ()
+    church: str | None = None
+    """The description's ``church:`` line (the church's name), or None without one."""
 
     @property
     def songs(self) -> tuple[SongEntry, ...]:

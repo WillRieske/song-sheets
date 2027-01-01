@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31
 
-**Status:** plan written (`2027-01-01-build-chord-spelling.md`)
+**Status:** implemented 2027-01-01 via `2027-01-01-build-chord-spelling.md`
 
 <!-- child-plans: 2026-12-31-large-print-chord-sizes.md, 2027-01-01-build-chord-spelling.md -->
 

@@ -221,6 +221,23 @@ class TestDateLine:
         with pytest.raises(ComposeError):
             date_line(ON, "Lorem\x00 Church", PACKET)
 
+    def test_a_character_no_house_font_holds_is_refused_naming_two_words(self) -> None:
+        """When the name has a character with no width, date_line should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange
+        church = "\u6559\u4f1a Church Lorem Ipsum"
+
+        # Act
+        with pytest.raises(ComposeError) as raised:
+            date_line(ON, church, PACKET_LARGE_PRINT)
+
+        # Assert
+        message = str(raised.value)
+        assert message.startswith("the church's name \u6559\u4f1a Church ...: ")
+        assert "Lorem" not in message
+
     def test_a_sheet_with_no_date_size_is_refused(self) -> None:
         """When the sheet has no date or church size, date_line should raise ComposeError.
 

@@ -3447,6 +3447,7 @@ class TestIsChordLine:
             ("C | G x2", True, True),
             ("C6-9  G", True, True),
             ("C69  G", True, True),
+            ("16-9  5", True, True),
             ("G  D", False, False),
             ("Verse 1", True, False),
             ("x2", True, False),

@@ -81,16 +81,11 @@ class Planned:
 
 @dataclass(frozen=True)
 class Plan:
-    """Everything a run would write, built in memory, and what the builds have to say.
-
-    ``church`` is the church's name: the description's ``church:`` line, else the defaults
-    file's, else None. It is worked out here and held for the combined files' date line.
-    """
+    """Everything a run would write, built in memory, and what the builds have to say."""
 
     files: tuple[Planned, ...]
     notes: tuple[str, ...]
     hymnal: Choice
-    church: str | None = None
 
 
 def _read_hymns(songs_root: Path, choice: Choice, notes: list[str]) -> tuple[Hymn, ...]:
@@ -599,7 +594,7 @@ def plan_service(
         except (ValueError, OSError) as error:
             raise CommandError(f"the shortcut to {shortcut.target.name}: {error}") from error
         planned.append(Planned(shortcut.path, data, None, shortcut.target))
-    return Plan(tuple(planned), tuple(notes), choice, church)
+    return Plan(tuple(planned), tuple(notes), choice)
 
 
 _MAX_DIFFERENCES = 12
@@ -1061,7 +1056,9 @@ COMMAND = Command(
         "when a hymnal is chosen, by the first of: --hymnal <code> or --no-hymnal; a "
         "'hymnal: <code>' line in the service description; a 'hymnal: <code>' line in a "
         "service-defaults.txt file in the service folder or the nearest folder above it; "
-        "otherwise none. 'hymnal: none' turns numbers off at that level. The columns of the "
+        "otherwise none. 'hymnal: none' turns numbers off at that level. A 'church: <name>' "
+        "line in the description or the defaults file prints the name after the date; a line "
+        "that starts with # in either file is a comment. The columns of the "
         "two combined files are fitted by drawing them (OnlyOffice, else LibreOffice) before "
         "they are written; --no-fit skips that, and a fitting that fails never stops the build."
     ),

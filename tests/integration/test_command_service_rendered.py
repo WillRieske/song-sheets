@@ -10,7 +10,7 @@ import pytest
 from songsheets.check import check_file
 from songsheets.cli import main
 from songsheets.commands.check import count_pages
-from songsheets.docx_io import Line, read_docx
+from songsheets.docx_io import read_docx
 from songsheets.profile import CCLI_LICENSE_ENV, SONGS_ENV
 from songsheets.service.resolve import combined_file_names
 from tests.compose_helpers import LICENSE
@@ -77,16 +77,6 @@ class TestSheetsService:
         assert "column fitting," in capsys.readouterr().err
 
 
-def _runs_of(line: Line) -> list[tuple[str, float, bool]]:
-    """Return the text, size and superscript setting of each run of ``line``."""
-    return [(run.text, run.size, run.superscript) for run in line.runs]
-
-
-def _holds(runs: list[tuple[str, float, bool]], wanted: list[tuple[str, float, bool]]) -> bool:
-    """Whether ``wanted`` is a stretch of consecutive runs of ``runs``."""
-    return any(runs[at : at + len(wanted)] == wanted for at in range(len(runs)))
-
-
 class TestSheetsLargePrintOfAPacket:
     def test_a_packet_with_a_church_name_becomes_a_large_print_copy_in_the_new_sizes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -135,5 +125,10 @@ class TestSheetsLargePrintOfAPacket:
             ("January 4, 2026", 14),
             ("Lorem Ipsum Church", 12),
         ]
-        assert any(_holds(_runs_of(line), abmaj7) for line in lines_of_copy)
+        assert any(
+            [(run.text, run.size, run.superscript) for run in line.runs[at : at + len(abmaj7)]]
+            == abmaj7
+            for line in lines_of_copy
+            for at in range(len(line.runs))
+        )
         assert not any(run.bold and run.size == 11 for line in lines_of_copy for run in line.runs)

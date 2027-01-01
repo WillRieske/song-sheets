@@ -486,6 +486,25 @@ class TestChartRows:
             ("time:", False),
         ]
 
+    def test_a_6_9_chord_inside_a_cue_is_left_as_written(self) -> None:
+        """When an italic cue holds C6-9, chart_rows should keep it as a cue word, not a chord.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), cue_line(2, cue="play C6-9"), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [(mark.name, mark.chord) for mark in words[0].marks] == [
+            ("G", True),
+            ("play", False),
+            ("C6-9", False),
+        ]
+
     def test_an_italic_cue_over_a_lyric_keeps_its_text(self) -> None:
         """When a chord line over a lyric ends in an italic cue, the cue's mark keeps its text.
 

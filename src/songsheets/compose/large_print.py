@@ -16,9 +16,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 from songsheets.check import is_ccli_line, is_chord_line, is_label
-from songsheets.chords import Chord, ChordError, parse_letters, parse_numbers, typeset
+from songsheets.chords import read_chord, typeset
 from songsheets.compose.chordline import sheet_widths, styled_runs
-from songsheets.compose.combined import date_line
+from songsheets.compose.combined import DRAWN_MARGIN, date_line
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import (
     TOO_WIDE,
@@ -56,7 +56,7 @@ from songsheets.profile import (
 )
 
 _BODY = PACKET_LARGE_PRINT.body_pt
-_WIDEST = PACKET_LARGE_PRINT.column_width - 1_000
+_WIDEST = PACKET_LARGE_PRINT.column_width - DRAWN_MARGIN
 """The widest a line may be, in millipoints. The point kept free covers the difference between
 a measured line and one drawn by a word processor."""
 
@@ -137,6 +137,7 @@ def large_print_copy(packet: Document, layout: Layout) -> Built:
     Raises:
         LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
             chords, or has no blank line above it to change.
+        ComposeError: the date line holds a church name that cannot be written or measured.
         UnknownCharacterError: a character has no width in the house fonts.
 
     """
@@ -150,6 +151,7 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
     Raises:
         LayoutError: a mark in ``layout`` names a line that is not in the file, is words or
             chords, or has no blank line above it to change.
+        ComposeError: the date line holds a church name that cannot be written or measured.
         UnknownCharacterError: a character has no width in the house fonts.
 
     """
@@ -369,41 +371,33 @@ class _Mark:
     spaces: int
 
 
-def _chord_of(text: str) -> Chord | None:
-    """Return ``text`` read as a chord, letters first, then numbers; None when it is neither."""
-    for parse in (parse_letters, parse_numbers):
-        try:
-            return parse(text)
-        except ChordError:
-            continue
-    return None
-
-
 _NOT_A_CHORD = re.compile(r"\||[xX][0-9]+")
 """Marks a chord line may hold that are no chord: a bar and a repeat count."""
 
 
-def _mark_runs(runs: Sequence[Run], where: str, notes: list[str]) -> list[Run]:
-    """Return one mark of a chord line at large print size: a chord in the chord style.
+def _mark_runs(runs: Sequence[Run]) -> tuple[list[Run], bool]:
+    """Return one mark of a chord line at large print size, and whether it was read.
 
-    A mark that is no chord, a bar and a repeat count aside, keeps the fallback mapping and
-    adds a note naming ``where`` (once).
+    A chord comes back in the chord style. A mark that is no chord, a bar and a repeat count
+    aside, keeps the fallback mapping and comes back with False: the caller adds the note.
     """
     text = "".join(run.text for run in runs)
-    chord = _chord_of(text)
+    chord = read_chord(text)
     if chord is not None:
-        return list(styled_runs(typeset(chord), _LARGE))
-    if not _NOT_A_CHORD.fullmatch(text):
-        message = f"{where}: a chord could not be read and kept its old sizes"
-        if message not in notes:
-            notes.append(message)
-    return _fallback_runs(runs)
+        return list(styled_runs(typeset(chord), _LARGE)), True
+    return _fallback_runs(runs), bool(_NOT_A_CHORD.fullmatch(text))
+
+
+def _unreadable_note(where: str) -> str:
+    """Return the note for a chord line that holds a mark that is no chord."""
+    return f"{where}: a chord could not be read and kept its old sizes"
 
 
 def _marks(line: Line, notes: list[str]) -> list[_Mark]:
     """Return what a regular chord line holds, each mark where it belongs at large print size.
 
-    A mark that is not a chord is named in ``notes`` by the line's first words.
+    A mark that is not a chord is named in ``notes`` by the line's first words, once for the
+    line.
     """
     where = first_words(_text(line))
     found: list[tuple[int, bool, int, list[Run]]] = []
@@ -426,17 +420,18 @@ def _marks(line: Line, notes: list[str]) -> list[_Mark]:
                 open_mark = True
                 spaces = 0
             x += run_width(piece)
-    return [
-        _Mark(
-            merge_runs(
-                _large_runs(_trimmed(runs)) if is_cue else _mark_runs(_trimmed(runs), where, notes)
-            ),
-            round(at * _BODY / PACKET.body_pt),
-            is_cue,
-            spaces,
-        )
-        for at, is_cue, spaces, runs in found
-    ]
+    marks: list[_Mark] = []
+    unreadable = False
+    for at, is_cue, spaces, runs in found:
+        if is_cue:
+            large = _large_runs(_trimmed(runs))
+        else:
+            large, readable = _mark_runs(_trimmed(runs))
+            unreadable = unreadable or not readable
+        marks.append(_Mark(merge_runs(large), round(at * _BODY / PACKET.body_pt), is_cue, spaces))
+    if unreadable:
+        notes.append(_unreadable_note(where))
+    return marks
 
 
 def _trimmed(runs: list[Run]) -> list[Run]:
@@ -652,7 +647,7 @@ def _chord_groups(runs: Sequence[Run]) -> list[list[Run]]:
     while start < len(text):
         later = [cut for cut in cuts if cut > start]
         ends = [*later, len(text)]
-        end = next((e for e in reversed(ends) if _chord_of(text[start:e])), None)
+        end = next((e for e in reversed(ends) if read_chord(text[start:e])), None)
         if end is None:
             end = ends[0]
         groups.append(_slice(runs, start, end))
@@ -661,20 +656,28 @@ def _chord_groups(runs: Sequence[Run]) -> list[list[Run]]:
 
 
 def _chords_of_note(note: Line, where: str, notes: list[str]) -> list[Run]:
-    """Return a passage note's runs at 14 pt, each chord restyled whole (spec 4.2)."""
+    """Return a passage note's runs at 14 pt, each chord restyled whole (spec 4.2).
+
+    A mark that is no chord adds one note for the passage note.
+    """
     large: list[Run] = []
     stretch: list[Run] = []
+    unreadable = False
 
     def close() -> None:
         """Style the stretch of bold, not italic runs that ended, and start a new one."""
+        nonlocal unreadable
         if not stretch:
             return
         text = "".join(run.text for run in stretch)
-        if _chord_of(text) is not None or _NOT_A_CHORD.fullmatch(text):
-            large.extend(_mark_runs(stretch, where, notes))
+        if read_chord(text) is not None or _NOT_A_CHORD.fullmatch(text):
+            groups = [stretch]
         else:
-            for group in _chord_groups(stretch):
-                large.extend(_mark_runs(group, where, notes))
+            groups = _chord_groups(stretch)
+        for group in groups:
+            styled, readable = _mark_runs(group)
+            large.extend(styled)
+            unreadable = unreadable or not readable
         stretch.clear()
 
     for run in note.runs:
@@ -684,6 +687,8 @@ def _chords_of_note(note: Line, where: str, notes: list[str]) -> list[Run]:
             close()
             large.extend(_large_runs([run]))
     close()
+    if unreadable:
+        notes.append(_unreadable_note(where))
     return large
 
 

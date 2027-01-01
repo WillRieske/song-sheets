@@ -81,9 +81,11 @@ a tighter target, which would keep every drawn chord within 0.8 pt and change th
 many lines."""
 
 LARGE_PRINT_ONLYOFFICE_OVER_ALLOWANCE: dict[str, int] = {"keyed": 7, "numbers": 1}
-"""How many chords of each large print sample OnlyOffice draws more than ``ALLOWANCE`` off,
-measured 2026-12-27, the keyed one measured again 2027-01-01 after the chord sizes changed (seven
-chords, worst 0.84 pt, inside the bound). A cap, with no chord named (decision L10)."""
+"""How many chords of each large print sample OnlyOffice draws more than ``ALLOWANCE`` off.
+
+Both samples measured again 2027-01-01, after the chord sizes changed: keyed, seven chords,
+worst 0.84 pt (inside the bound); numbers, none, so none is over 0.8 pt. The numbers cap stays
+at 1 from 2026-12-27. A cap, with no chord named (decision L10)."""
 
 LARGE_PRINT_COMPARED = 91
 """The chords over words in each large print chart of the sample source (no line is cut)."""

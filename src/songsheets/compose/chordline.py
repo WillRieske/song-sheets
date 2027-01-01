@@ -80,7 +80,12 @@ def styled_runs(pieces: Sequence[Piece], style: ChordStyle) -> tuple[Run, ...]:
 
 
 def chord_runs(name: str, spelling: Spelling, sheet: SheetProfile) -> tuple[Run, ...]:
-    """Return a chord as runs in the sheet's chord style (rules 2.4)."""
+    """Return a chord as runs in the sheet's chord style (rules 2.4).
+
+    Raises:
+        ComposeError: The sheet has no chord style.
+
+    """
     if sheet.chord_style is None:
         raise ComposeError(f"the {sheet.name} sheet has no chord style")
     return styled_runs(spelling.pieces(name), sheet.chord_style)

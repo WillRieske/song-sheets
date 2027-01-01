@@ -647,20 +647,17 @@ def _is_chord(token: str, sheet: Sheet | None = None) -> bool:
     """
     if token == "|":
         return True
-    parsers: tuple[Callable[[str], chords.Chord], ...]
     if sheet is Sheet.KEYED_CHART:
-        parsers = (chords.parse_letters,)
+        parse = chords.parse_letters
     elif sheet is Sheet.NUMBERS_CHART:
-        parsers = (chords.parse_numbers,)
+        parse = chords.parse_numbers
     else:
-        parsers = (chords.parse_letters, chords.parse_numbers)
-    for parse in parsers:
-        try:
-            parse(token)
-        except chords.ChordError:
-            continue
-        return True
-    return False
+        return chords.read_chord(token) is not None
+    try:
+        parse(token)
+    except chords.ChordError:
+        return False
+    return True
 
 
 def looks_like_label(text: str) -> bool:

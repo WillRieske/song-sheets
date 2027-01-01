@@ -120,13 +120,17 @@ class TestSixNineChord:
         """
         # Arrange
         chord_line, lyric_line = text_lines("C6-9\nlorem ipsum")
-        line = pair_line(chord_line, lyric_line, Spelling(numbers=False, key="G"), NoteList(), "x")
+        spelling = Spelling(numbers=False, key="G")
+
+        # Act
+        line = pair_line(chord_line, lyric_line, spelling, NoteList(), "x")
         body = write(Song(body=(line,))).strip()
         text = "\n".join((*HEADER, "{start_of_verse: Verse 1}", body, "{end_of_verse}"))
+        song = chordpro.read(text)
 
-        # Act & Assert
+        # Assert
         assert "[C69]" in body
-        check_round_trip(chordpro.read(text), numbers=False)
+        check_round_trip(song, numbers=False)
 
 
 class TestChordOverTheEndOfTheLastWord:

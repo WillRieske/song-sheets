@@ -88,7 +88,7 @@ Each value names the kind, not the labels: the spec's table lets ``I`` mean intr
 instrumental, ``C`` also a refrain, ``P`` also a prechorus. Do not match labels against it."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ChordStyle:
     """The size of each part of a chord on one kind of sheet, in points.
 

@@ -173,13 +173,23 @@ def parse_letters(name: str) -> Chord:
 def parse_numbers(name: str) -> Chord:
     """Read a numbers chord such as ``6m7``, ``1/3``, ``2/#4`` or ``b7add9``.
 
-    A flat is ``b`` or the flat sign; it is stored as ``b``.
+    A flat is ``b`` or the flat sign; it is stored as ``b``. ``6-9`` is read as ``69``.
 
     Raises:
         ChordError: The name is not a supported chord; the message names it.
 
     """
     return _parse(name, _NUMBER_NAME, "numbers")
+
+
+def read_chord(text: str) -> Chord | None:
+    """Read ``text`` as a chord, as letters first, then as numbers; None when it is neither."""
+    for parse in (parse_letters, parse_numbers):
+        try:
+            return parse(text)
+        except ChordError:
+            continue
+    return None
 
 
 def _parse(name: str, pattern: re.Pattern[str], kind: str) -> Chord:
@@ -511,7 +521,10 @@ def typeset(chord: Chord) -> tuple[Piece, ...]:
 def _note_pieces(
     note: str, numbers: bool, base: Role, sign: Role, following: Piece | None
 ) -> list[Piece]:
-    """Return a root's or bass's pieces: the accidental before a number, after a letter."""
+    """Return a root's or bass's pieces: the accidental before a number, after a letter.
+
+    ``following`` is the piece after a root (None for a bass, which is never set apart).
+    """
     if numbers:
         accidental, digit = note[:-1], note[-1]
         before: list[Piece] = []
@@ -522,8 +535,7 @@ def _note_pieces(
     accidental = note[1:]
     after: list[Piece] = []
     if accidental:
-        apart = sign is Role.ROOT_ACCIDENTAL and _is_set_apart(accidental, following)
-        after = [Piece(accidental, sign, set_apart=apart)]
+        after = [Piece(accidental, sign, set_apart=_is_set_apart(accidental, following))]
     return [Piece(note[0], base), *after]
 
 

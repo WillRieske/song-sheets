@@ -205,7 +205,7 @@ words before any label; importing one puts those words in a `Verse` section and 
 | A bare added number | `6m` + `2` | `Am` + `2` | the number **superscript** at 12 pt | superscript, bold 15 pt |
 | Two chords in one bar | `2m \| 6m  4` | `Am \| Em  C` | a bar line with one space each side | the same |
 | Sharp or flat | n/a | `F` + `#`, `B` + `b` | the `#` or lowercase `b` is **superscript**, bold 12 pt | superscript, bold 15 pt (16 pt when set apart, item 0b) |
-| Raised or lowered scale number | `2/` + `#` + `4`, flat sign + `7` | `D/F` + `#`, `B` + `b` | the `#` or flat sign goes **before** the number, bold 12 pt; the `#` is **superscript**, the flat sign is **full size** (0a) | the flat sign is bold 14 pt before a root number and 13 pt before a bass number; a bass `#` or `b` is superscript, bold 14 pt |
+| Raised or lowered scale number | `2/` + `#` + `4`, flat sign + `7` | `D/F` + `#`, `B` + `b` | the `#` or flat sign goes **before** the number, bold 12 pt; the `#` is **superscript**, the flat sign is **full size** (0a) | the flat sign is bold 14 pt before a root number and 13 pt before a bass number; a root `#` is superscript, bold 15 pt; a bass `#` or `b` is superscript, bold 14 pt |
 
 0. Superscript means Word's superscript setting on a character of the same 12 pt size. Word
    draws it raised and at about two-thirds size. No smaller font size is set. In large print a
@@ -216,7 +216,9 @@ words before any label; importing one puts those words in a `Verse` section and 
    at a glance. At full size it sits about level with the number after it. This is the flat
    before a root or bass number (`♭7`, `5/♭7`); a flat inside a superscript extension, as in
    `7♭9`, stays superscript with the numbers around it. A keyed chart's lowercase `b` stays
-   superscript, like the `#`. (Changed 2026-12-07.)
+   superscript, like the `#`. (Changed 2026-12-07.) In large print the flat sign is bold 14 pt
+   before a root number and 13 pt before a bass number, and a numbers chart's root `#` is
+   superscript, bold 15 pt.
 0b. **An accidental that is set apart** is larger in large print (16 pt superscript), so it
    reads with the root and not with the alteration after it. A letter chord's **flat** is set
    apart when an alteration word or number follows it directly (`Ab7`, `Absus`, `Abmaj7`,

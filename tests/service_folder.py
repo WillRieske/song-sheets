@@ -56,3 +56,9 @@ def make_service(root: Path, *, lines: Sequence[str] | None = None) -> Path:
     text = "\n".join(lines if lines is not None else default_lines(FIRST_SONG, SECOND_SONG))
     description.write_text(text + "\n", encoding="utf-8")
     return description
+
+
+def edit_description(description: Path, old: str, new: str) -> None:
+    """Replace the first ``old`` in the description with ``new``."""
+    text = description.read_text(encoding="utf-8").replace(old, new, 1)
+    description.write_text(text, encoding="utf-8")

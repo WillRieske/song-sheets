@@ -17,7 +17,7 @@ from songsheets.compose.model import (
     OutlineBlock,
 )
 from songsheets.compose.readings import lyrics_heading, section_lines, text_lines
-from songsheets.compose.text import check_text, line_of, run_width
+from songsheets.compose.text import check_text, first_words, line_of, run_width
 from songsheets.docx_io import Document, Footer, Line, Paragraph, Run
 from songsheets.profile import PACKET, PACKET_LYRICS, SheetProfile, ccli_license
 from songsheets.service.model import ServiceSection, SongEntry
@@ -81,7 +81,7 @@ def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line,
 
     Raises:
         ComposeError: the sheet has no date or church size, or the name holds a character
-            a Word file cannot hold.
+            a Word file cannot hold or the house fonts cannot measure.
 
     """
     if sheet.date_pt is None or sheet.church_pt is None:
@@ -94,7 +94,10 @@ def date_line(day: date, church: str | None, sheet: SheetProfile) -> tuple[Line,
     while True:
         date_pt, name_pt = sheet.date_pt - down, sheet.church_pt - down
         runs = [Run(long_date(day), date_pt), Run("  " + church, name_pt)]
-        fits = sum(run_width(run) for run in runs) <= widest
+        try:
+            fits = sum(run_width(run) for run in runs) <= widest
+        except ValueError as error:
+            raise ComposeError(f"the church's name {first_words(church)}: {error}") from error
         if fits or name_pt <= _NAME_FLOOR_PT:
             break
         down += 1

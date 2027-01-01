@@ -33,6 +33,7 @@ from tests.service_folder import (
     FIRST_SONG,
     SECOND_SONG,
     TITLES,
+    edit_description,
     make_service,
 )
 from tests.service_tree import write_source
@@ -56,12 +57,6 @@ def plan_of(description: Path, *, hymnal: str | None = None, no_hymnal: bool = F
 def planned_names(description: Path) -> list[str]:
     """Return the names of the files a run would write for ``description``."""
     return [planned.target.name for planned in plan_of(description).files]
-
-
-def edit_description(description: Path, old: str, new: str) -> None:
-    """Replace the first ``old`` in the description with ``new``."""
-    text = description.read_text(encoding="utf-8").replace(old, new, 1)
-    description.write_text(text, encoding="utf-8")
 
 
 def printed_of(plan: Plan, index: int) -> list[str]:
@@ -417,8 +412,45 @@ class TestPlanService:
             plan_of(description)
         assert str(description.parent) in str(caught.value)
 
+    def test_a_defaults_file_that_is_not_utf8_is_refused(self, tmp_path: Path) -> None:
+        """When the defaults file is not UTF-8 text, plan_service should raise CommandError.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        path = description.parent.parent / "service-defaults.txt"
+        path.write_bytes(b"church: Lorem \xff\xfe\n")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="cannot be read as UTF-8 text") as caught:
+            plan_of(description)
+        assert str(path) in str(caught.value)
+
+    def test_a_defaults_file_that_cannot_be_opened_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When reading the defaults file fails, plan_service should say it cannot be read.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "church: Lorem Ipsum Church\n", encoding="utf-8"
+        )
+
+        def refuse(path: Path) -> defaults_module.Defaults:
+            raise PermissionError("Lorem denied")
+
+        monkeypatch.setattr(defaults_module, "read", refuse)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"service-defaults\.txt cannot be read: .*Lorem"):
+            plan_of(description)
+
     def test_the_defaults_files_church_reaches_the_plan(self, tmp_path: Path) -> None:
-        """When the defaults file names a church, plan_service should hold it in the plan.
+        """When the defaults file names a church, plan_service should print it after the date.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -432,10 +464,10 @@ class TestPlanService:
         plan = plan_of(description)
 
         # Assert
-        assert plan.church == "Lorem Ipsum Church"
+        assert printed_of(plan, 0)[0].endswith("  Lorem Ipsum Church")
 
     def test_the_descriptions_church_beats_the_defaults_file(self, tmp_path: Path) -> None:
-        """When both name a church, plan_service should hold the description's.
+        """When both name a church, plan_service should print the description's.
 
         Function under test: :func:`songsheets.commands.service.plan_service`
         """
@@ -450,21 +482,8 @@ class TestPlanService:
         plan = plan_of(description)
 
         # Assert
-        assert plan.church == "Lorem Ipsum Church"
-
-    def test_no_church_anywhere_leaves_the_plan_without_one(self, tmp_path: Path) -> None:
-        """When neither the description nor a defaults file names a church, the plan has none.
-
-        Function under test: :func:`songsheets.commands.service.plan_service`
-        """
-        # Arrange
-        description = make_service(tmp_path)
-
-        # Act
-        plan = plan_of(description)
-
-        # Assert
-        assert plan.church is None
+        assert printed_of(plan, 0)[0].endswith("  Lorem Ipsum Church")
+        assert "Dolor" not in printed_of(plan, 0)[0]
 
     def test_a_church_is_printed_after_the_date_in_both_files(self, tmp_path: Path) -> None:
         """When a service has a church, plan_service should print it on both files' first line.

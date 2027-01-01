@@ -31,7 +31,7 @@ from songsheets.render import Engine
 from tests.compose_helpers import LICENSE
 from tests.fit_helpers import SimMeasure, date_block, outline_of
 from tests.service_defaults import defaults_only_inside_the_temp_folder  # noqa: F401
-from tests.service_folder import make_service
+from tests.service_folder import edit_description, make_service
 
 pytestmark = pytest.mark.usefixtures("lorem_license", "defaults_only_inside_the_temp_folder")
 
@@ -352,9 +352,8 @@ class TestRunService:
         """
         # Arrange
         description = make_service(tmp_path)
-        text = description.read_text(encoding="utf-8")
         name = ("Lorem Ipsum " * 40).strip()
-        description.write_text(text.replace("date:", f"church: {name}\ndate:", 1), encoding="utf-8")
+        edit_description(description, "date:", f"church: {name}\ndate:")
         warned: list[str] = []
 
         # Act

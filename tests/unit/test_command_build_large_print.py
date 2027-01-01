@@ -22,7 +22,7 @@ from songsheets.commands.build import (
     run_build,
 )
 from songsheets.compose import keyed_chart
-from songsheets.docx_io import Document, Line, to_bytes
+from songsheets.docx_io import Line, to_bytes
 from songsheets.profile import SONGS_ENV
 from tests.build_tree import SONG, NoDrawings, font_width_draw, songs_with_sample, write_song
 from tests.compose_helpers import all_lines
@@ -455,26 +455,6 @@ LETTER_ROWS = (
 """Every chord of the letter rows of spec 2.5 of the large print chord sizes design."""
 
 
-def with_a_bold_11_pt_run(document: Document) -> Document:
-    """Return ``document`` with a bold 11 pt run added to the line that holds ``maj7``."""
-    done = False
-    paragraphs = []
-    for paragraph in document.paragraphs:
-        lines = []
-        for line in paragraph.lines:
-            if not done and any(run.text == "maj7" for run in line.runs):
-                last = line.runs[-1]
-                line = Line(
-                    (*line.runs, replace(last, text="x", size=11, superscript=False)),
-                    line.break_size,
-                )
-                done = True
-            lines.append(line)
-        paragraphs.append(replace(paragraph, lines=tuple(lines)))
-    assert done
-    return replace(document, paragraphs=tuple(paragraphs))
-
-
 class TestCheckOfALargePrintChart:
     """Tests of :func:`songsheets.check.check_document` on a built large print chart."""
 
@@ -504,10 +484,30 @@ class TestCheckOfALargePrintChart:
             echo=lambda _: None,
         )[0].document
         kind = kind_from_name("Lorem Ipsum - G (large print).docx")
+        target = next(
+            line
+            for paragraph in document.paragraphs
+            for line in paragraph.lines
+            if any(run.text == "maj7" for run in line.runs)
+        )
+        with_a_run = Line(
+            (*target.runs, replace(target.runs[-1], text="x", size=11, superscript=False)),
+            target.break_size,
+        )
+        changed = replace(
+            document,
+            paragraphs=tuple(
+                replace(
+                    paragraph,
+                    lines=tuple(with_a_run if line is target else line for line in paragraph.lines),
+                )
+                for paragraph in document.paragraphs
+            ),
+        )
 
         # Act
         clean = check_document(document, kind)
-        altered = check_document(with_a_bold_11_pt_run(document), kind)
+        altered = check_document(changed, kind)
 
         # Assert
         assert clean == []

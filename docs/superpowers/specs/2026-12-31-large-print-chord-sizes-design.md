@@ -4,6 +4,11 @@
 
 **Status:** implemented 2027-01-01 via `2026-12-31-large-print-chord-sizes.md`
 
+**Rollout:** the code is done. The steps of section 10 that change the user's own folders
+(the two `.cho` files, the church's `service-defaults.txt`, rebuilding the existing large
+print charts) wait until the branch is merged, because the tool on `main` reads neither `69`
+nor a `church:` line. The planning note for Welcome (section 7) was written on 2027-01-01.
+
 ## Summary
 
 A large print chart is read from a music stand, and its chords are hard to take in at a
@@ -443,3 +448,4 @@ This design changes text in earlier documents. Each is updated as part of the wo
 | `2026-11-21-song-sheet-tooling-design.md` | 4.4, "`hymnal` is the one name known" in the defaults file | `hymnal` and `church`; the file is read on every run |
 | `2026-12-26-build-large-print-design.md` | the sizes of a chord's small words (11 pt, from 10 pt) | replaced by the large print chord style of 2.2; the fallback mapping of 4.2 |
 | `docs/song-sheet-formatting-rules.md` | 2.4, 2.6, 3A item 3, section 4 | as section 8 says |
+| `2026-11-21-song-sheet-tooling-design.md` | the table row about a key-change source with `Chorus` written twice | reworded, with the same meaning, so that the song-words check passes: "road map `V1-C-V2-C`" became "sung in the order `V1-C-V2-C`", and the result cell starts with a lowercase letter |

@@ -186,3 +186,4 @@ d46520d task 4 (chord sizes plan): defaults file and church, 7 test files 431 pa
 1556b15 task 7 (chord sizes plan): comments in tool files, 2 test files 232 passed; README fix markdownlint passed
 29ef63b task 8 (chord sizes plan): rendered checks, example, parent specs; full suite 7550 passed 1 skipped
 2f6b8f8 task 9 (chord sizes plan, bulletin-template): church name and comment lines, 2 test files 200 passed; added tests 42 passed
+review fixes (chord sizes plan): 18 minor findings of the branch review; full suite 7574 passed 1 skipped

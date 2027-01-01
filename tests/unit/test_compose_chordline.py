@@ -124,36 +124,6 @@ class TestSpelling:
         assert "".join(piece.text for piece in pieces) == expected
 
 
-class TestChordRuns:
-    """Tests of :func:`songsheets.compose.chordline.chord_runs`."""
-
-    def test_pieces_become_bold_runs(self) -> None:
-        """When Fsus4 is typeset, chord_runs should give bold F, small sus, superscript 4.
-
-        Function under test: :func:`songsheets.compose.chordline.chord_runs`
-        """
-        # Arrange & Act
-        runs = chord_runs("Fsus4", IN_G, CHART)
-
-        # Assert
-        assert runs == (
-            Run("F", 12, bold=True),
-            Run("sus", 10, bold=True),
-            Run("4", 12, bold=True, superscript=True),
-        )
-
-    def test_the_numbers_flat_sign_is_full_size_in_the_symbol_font(self) -> None:
-        """When Bb is written in numbers in C, chord_runs should give a full-size flat sign.
-
-        Function under test: :func:`songsheets.compose.chordline.chord_runs`
-        """
-        # Arrange & Act
-        runs = chord_runs("Bb", Spelling("C", None), CHART)
-
-        # Assert
-        assert runs == (Run(FLAT_SIGN, 12, bold=True, font=SYMBOL_FONT), Run("7", 12, bold=True))
-
-
 def bold(text: str, size: float = 12, *, superscript: bool = False, font: str = "Arial") -> Run:
     """Return a bold run, as a regular chart's chord is made of."""
     return Run(text, size, bold=True, superscript=superscript, font=font)
@@ -229,29 +199,6 @@ REGULAR_CHORD_RUNS = [
 """Each chord name with the runs a regular chart prints: in C keyed, then in numbers."""
 
 
-class TestRegularChordRunsPinned:
-    """Pins of :func:`songsheets.compose.chordline.chord_runs` on the regular chart (rules 2.4)."""
-
-    @pytest.mark.parametrize(("name", "keyed", "numbers"), REGULAR_CHORD_RUNS)
-    def test_a_regular_chart_chord_keeps_its_runs(
-        self, name: str, keyed: tuple[Run, ...], numbers: tuple[Run, ...]
-    ) -> None:
-        """When a chord is written on the chart, chord_runs should give the runs of rules 2.4.
-
-        Function under test: :func:`songsheets.compose.chordline.chord_runs`
-        """
-        # Arrange
-        in_c = Spelling("C", "C")
-        in_numbers = Spelling("C", None)
-
-        # Act
-        keyed_runs = chord_runs(name, in_c, CHART)
-        number_runs = chord_runs(name, in_numbers, CHART)
-
-        # Assert
-        assert (keyed_runs, number_runs) == (keyed, numbers)
-
-
 def large(text: str, size: float = 14, *, superscript: bool = False, font: str = "Arial") -> Run:
     """Return a bold run of a large print chord."""
     return bold(text, size, superscript=superscript, font=font)
@@ -288,6 +235,84 @@ LARGE_PRINT_ROWS = [
     ("C69", (large("C"), large("69", 15, superscript=True))),
 ]
 """Each row of the design's 2.5 for a keyed chart, as runs after joining."""
+
+
+class TestChordRuns:
+    """Tests of :func:`songsheets.compose.chordline.chord_runs`."""
+
+    def test_pieces_become_bold_runs(self) -> None:
+        """When Fsus4 is typeset, chord_runs should give bold F, small sus, superscript 4.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange & Act
+        runs = chord_runs("Fsus4", IN_G, CHART)
+
+        # Assert
+        assert runs == (
+            Run("F", 12, bold=True),
+            Run("sus", 10, bold=True),
+            Run("4", 12, bold=True, superscript=True),
+        )
+
+    def test_the_numbers_flat_sign_is_full_size_in_the_symbol_font(self) -> None:
+        """When Bb is written in numbers in C, chord_runs should give a full-size flat sign.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange & Act
+        runs = chord_runs("Bb", Spelling("C", None), CHART)
+
+        # Assert
+        assert runs == (Run(FLAT_SIGN, 12, bold=True, font=SYMBOL_FONT), Run("7", 12, bold=True))
+
+    @pytest.mark.parametrize(("name", "keyed", "numbers"), REGULAR_CHORD_RUNS)
+    def test_a_regular_chart_chord_keeps_its_runs(
+        self, name: str, keyed: tuple[Run, ...], numbers: tuple[Run, ...]
+    ) -> None:
+        """When a chord is written on the chart, chord_runs should give the runs of rules 2.4.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        in_c = Spelling("C", "C")
+        in_numbers = Spelling("C", None)
+
+        # Act
+        keyed_runs = chord_runs(name, in_c, CHART)
+        number_runs = chord_runs(name, in_numbers, CHART)
+
+        # Assert
+        assert (keyed_runs, number_runs) == (keyed, numbers)
+
+    def test_abmaj7_has_its_2_5_row(self) -> None:
+        """When Abmaj7 is written on the large print chart, chord_runs should give its 2.5 row.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        spelling = Spelling("C", "C")
+
+        # Act
+        runs = chord_runs("Abmaj7", spelling, CHART_LARGE_PRINT)
+
+        # Assert
+        assert runs == LARGE_PRINT_ROWS[0][1]
+
+    def test_a_sheet_without_a_chord_style_is_refused(self) -> None:
+        """When a sheet has no chord style, chord_runs should raise ComposeError naming it.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        sheet = dataclasses.replace(CHART, chord_style=None)
+
+        # Act
+        with pytest.raises(ComposeError) as raised:
+            chord_runs("C", Spelling("C", "C"), sheet)
+
+        # Assert
+        assert sheet.name in str(raised.value)
 
 
 class TestStyledRuns:
@@ -351,39 +376,6 @@ class TestStyledRuns:
 
         # Assert
         assert runs == (large("G/B"),)
-
-
-class TestChordRunsInLargePrint:
-    """Tests of :func:`songsheets.compose.chordline.chord_runs` on a large print sheet."""
-
-    def test_abmaj7_has_its_2_5_row(self) -> None:
-        """When Abmaj7 is written on the large print chart, chord_runs should give its 2.5 row.
-
-        Function under test: :func:`songsheets.compose.chordline.chord_runs`
-        """
-        # Arrange
-        spelling = Spelling("C", "C")
-
-        # Act
-        runs = chord_runs("Abmaj7", spelling, CHART_LARGE_PRINT)
-
-        # Assert
-        assert runs == LARGE_PRINT_ROWS[0][1]
-
-    def test_a_sheet_without_a_chord_style_is_refused(self) -> None:
-        """When a sheet has no chord style, chord_runs should raise ComposeError naming it.
-
-        Function under test: :func:`songsheets.compose.chordline.chord_runs`
-        """
-        # Arrange
-        sheet = dataclasses.replace(CHART, chord_style=None)
-
-        # Act
-        with pytest.raises(ComposeError) as raised:
-            chord_runs("C", Spelling("C", "C"), sheet)
-
-        # Assert
-        assert sheet.name in str(raised.value)
 
 
 class TestSheetWidths:

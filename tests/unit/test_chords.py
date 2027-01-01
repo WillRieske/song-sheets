@@ -24,6 +24,7 @@ from songsheets.chords import (
     parse_letters,
     parse_numbers,
     piece_look,
+    read_chord,
     to_letters,
     to_numbers,
     transpose,
@@ -389,6 +390,50 @@ class TestParseNumbers:
 
         # Assert
         assert repr(name) in str(caught.value)
+
+
+class TestReadChord:
+    """Tests for :func:`songsheets.chords.read_chord`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Am7", parse_letters("Am7")),
+            ("C6-9", parse_letters("C69")),
+            ("6m7", parse_numbers("6m7")),
+            ("16-9", parse_numbers("169")),
+            ("N.C.", NO_CHORD),
+            ("A", parse_letters("A")),
+        ],
+    )
+    def test_reads_letters_first_then_numbers(self, text: str, expected: Chord) -> None:
+        """When text is a chord in either spelling, read_chord should return that chord.
+
+        Function under test: :func:`songsheets.chords.read_chord`
+        """
+        # Arrange
+        # (the parametrized text)
+
+        # Act
+        chord = read_chord(text)
+
+        # Assert
+        assert chord == expected
+
+    @pytest.mark.parametrize("text", ["", "Hello", "G(hold)", "x2", "|"])
+    def test_gives_none_for_text_that_is_no_chord(self, text: str) -> None:
+        """When text is no chord in either spelling, read_chord should return None.
+
+        Function under test: :func:`songsheets.chords.read_chord`
+        """
+        # Arrange
+        # (the parametrized text)
+
+        # Act
+        chord = read_chord(text)
+
+        # Assert
+        assert chord is None
 
 
 class TestFormatChord:
@@ -1482,6 +1527,7 @@ class TestPieceLook:
             (FLAT_ROOT, (14, False)),
             (FLAT_BASS, (13, False)),
             (FLAT_NUMBER, (15, True)),
+            (typeset(parse_numbers("#4"))[0], (15, True)),
         ],
     )
     def test_gives_a_large_print_piece_its_size(
@@ -1507,6 +1553,9 @@ class TestPieceLook:
             (Piece("maj", WORD), (10, False)),
             (Piece("A", ROOT), (12, False)),
             (Piece("7", NUM), (12, True)),
+            (FLAT_ROOT, (12, False)),
+            (FLAT_BASS, (12, False)),
+            (FLAT_NUMBER, (12, True)),
         ],
     )
     def test_gives_a_regular_piece_its_size(

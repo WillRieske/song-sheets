@@ -232,7 +232,17 @@ class TestChordStyle:
         Function under test: :data:`songsheets.profile.REGULAR_CHORDS`
         """
         # Arrange
-        expected = ChordStyle(12, 12, 12, 12, 10, False, 12, 12, 12)
+        expected = ChordStyle(
+            root_pt=12,
+            root_accidental_pt=12,
+            set_apart_pt=12,
+            minor_pt=12,
+            word_pt=10,
+            word_superscript=False,
+            number_pt=12,
+            bass_pt=12,
+            bass_accidental_pt=12,
+        )
 
         # Act
         found = REGULAR_CHORDS
@@ -246,7 +256,17 @@ class TestChordStyle:
         Function under test: :data:`songsheets.profile.LARGE_PRINT_CHORDS`
         """
         # Arrange
-        expected = ChordStyle(14, 15, 16, 13, 15, True, 15, 13, 14)
+        expected = ChordStyle(
+            root_pt=14,
+            root_accidental_pt=15,
+            set_apart_pt=16,
+            minor_pt=13,
+            word_pt=15,
+            word_superscript=True,
+            number_pt=15,
+            bass_pt=13,
+            bass_accidental_pt=14,
+        )
 
         # Act
         found = LARGE_PRINT_CHORDS

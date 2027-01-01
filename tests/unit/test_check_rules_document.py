@@ -115,11 +115,11 @@ class TestAllowedFormatsAgainstTheRules:
         assert slide_rows <= slide
         assert only
 
-    def test_the_large_print_only_row(self) -> None:
-        """When section 4's large print only row is read, a large print chart should allow it.
+    def test_the_large_print_only_rows(self) -> None:
+        """When section 4's large print only rows are read, a large print chart should allow them.
 
-        The row reads
-        ``| Ordinal ending in a cue, large print only | yes | yes | 12 | superscript |``.
+        The rows are the ordinal ending in a cue (bold italic 12 superscript) and the chord rows:
+        bold 13, bold superscript 14, 15 and 16.
 
         Function under test: :func:`songsheets.check.allowed_formats`
         """
@@ -130,7 +130,13 @@ class TestAllowedFormatsAgainstTheRules:
         ours = allowed_formats(Kind(Sheet.KEYED_CHART, large_print=True, keys=("G",)))
 
         # Assert
-        assert listed == {Format(12, bold=True, italic=True, superscript=True)}
+        assert listed == {
+            Format(12, bold=True, italic=True, superscript=True),
+            Format(13, bold=True),
+            Format(14, bold=True, superscript=True),
+            Format(15, bold=True, superscript=True),
+            Format(16, bold=True, superscript=True),
+        }
         assert listed <= ours
 
 

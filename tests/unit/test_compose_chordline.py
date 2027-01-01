@@ -1,5 +1,7 @@
 """Unit tests for :mod:`songsheets.compose.chordline` (spec section 5, rows of 12.2)."""
 
+import dataclasses
+
 import pytest
 
 from songsheets.chordpro import Line as SourceLine
@@ -13,6 +15,7 @@ from songsheets.compose.chordline import (
     lyric_lines,
     note_line,
     sheet_widths,
+    styled_runs,
 )
 from songsheets.compose.model import TOO_WIDE, ComposeError, is_layout_note
 from songsheets.compose.sections import sections
@@ -20,7 +23,7 @@ from songsheets.compose.text import SYMBOL_FONT, run_width
 from songsheets.docx_io import Line, Run
 from songsheets.metrics import Face, text_width
 from songsheets.placement import Widths
-from songsheets.profile import ALLOWANCE, CHART
+from songsheets.profile import ALLOWANCE, CHART, CHART_LARGE_PRINT, LARGE_PRINT_CHORDS
 from tests.compose_helpers import chord_starts, sheet_with_column_width, song_of, text_of
 
 FLAT_SIGN = chr(0x266D)
@@ -121,6 +124,130 @@ class TestSpelling:
         assert "".join(piece.text for piece in pieces) == expected
 
 
+def bold(text: str, size: float = 12, *, superscript: bool = False, font: str = "Arial") -> Run:
+    """Return a bold run, as a regular chart's chord is made of."""
+    return Run(text, size, bold=True, superscript=superscript, font=font)
+
+
+def flat_sign(size: float = 12, *, superscript: bool = False) -> Run:
+    """Return the numbers chart's flat sign: bold, in the symbol font."""
+    return bold(FLAT_SIGN, size, superscript=superscript, font=SYMBOL_FONT)
+
+
+REGULAR_CHORD_RUNS = [
+    ("C", (bold("C"),), (bold("1"),)),
+    ("Am", (bold("Am"),), (bold("6m"),)),
+    ("Am7", (bold("Am"), bold("7", superscript=True)), (bold("6m"), bold("7", superscript=True))),
+    ("Bb", (bold("B"), bold("b", superscript=True)), (flat_sign(), bold("7"))),
+    (
+        "Bbmaj7",
+        (bold("B"), bold("b", superscript=True), bold("maj", 10), bold("7", superscript=True)),
+        (flat_sign(), bold("7"), bold("maj", 10), bold("7", superscript=True)),
+    ),
+    (
+        "F#m7",
+        (bold("F"), bold("#", superscript=True), bold("m"), bold("7", superscript=True)),
+        (bold("#", superscript=True), bold("4m"), bold("7", superscript=True)),
+    ),
+    (
+        "Dsus4",
+        (bold("D"), bold("sus", 10), bold("4", superscript=True)),
+        (bold("2"), bold("sus", 10), bold("4", superscript=True)),
+    ),
+    ("Gsus", (bold("G"), bold("sus", 10)), (bold("5"), bold("sus", 10))),
+    (
+        "Cadd9",
+        (bold("C"), bold("add", 10), bold("9", superscript=True)),
+        (bold("1"), bold("add", 10), bold("9", superscript=True)),
+    ),
+    ("Bdim", (bold("B"), bold("dim", 10)), (bold("7"), bold("dim", 10))),
+    ("Caug", (bold("C"), bold("aug", 10)), (bold("1"), bold("aug", 10))),
+    (
+        "Cm7b5",
+        (bold("Cm"), bold("7b5", superscript=True)),
+        (
+            bold("1m"),
+            bold("7", superscript=True),
+            flat_sign(superscript=True),
+            bold("5", superscript=True),
+        ),
+    ),
+    (
+        "C7b9",
+        (bold("C"), bold("7b9", superscript=True)),
+        (
+            bold("1"),
+            bold("7", superscript=True),
+            flat_sign(superscript=True),
+            bold("9", superscript=True),
+        ),
+    ),
+    ("G/B", (bold("G/B"),), (bold("5/7"),)),
+    (
+        "D/F#",
+        (bold("D/F"), bold("#", superscript=True)),
+        (bold("2/"), bold("#", superscript=True), bold("4")),
+    ),
+    (
+        "Eb/Bb",
+        (bold("E"), bold("b", superscript=True), bold("/B"), bold("b", superscript=True)),
+        (flat_sign(), bold("3/"), flat_sign(), bold("7")),
+    ),
+    ("C69", (bold("C"), bold("69", superscript=True)), (bold("1"), bold("69", superscript=True))),
+    (
+        "F6#4",
+        (bold("F"), bold("6#4", superscript=True)),
+        (bold("4"), bold("6#4", superscript=True)),
+    ),
+    (
+        "D6#4",
+        (bold("D"), bold("6#4", superscript=True)),
+        (bold("2"), bold("6#4", superscript=True)),
+    ),
+    ("N.C.", (bold("N.C."),), (bold("N.C."),)),
+]
+"""Each chord name with the runs a regular chart prints: in C keyed, then in numbers."""
+
+
+def large(text: str, size: float = 14, *, superscript: bool = False, font: str = "Arial") -> Run:
+    """Return a bold run of a large print chord."""
+    return bold(text, size, superscript=superscript, font=font)
+
+
+LARGE_PRINT_ROWS = [
+    ("Abmaj7", (large("A"), large("b", 16, superscript=True), large("maj7", 15, superscript=True))),
+    ("Ab", (large("A"), large("b", 15, superscript=True))),
+    (
+        "Abm7",
+        (
+            large("A"),
+            large("b", 15, superscript=True),
+            large("m", 13),
+            large("7", 15, superscript=True),
+        ),
+    ),
+    ("Am7", (large("A"), large("m", 13), large("7", 15, superscript=True))),
+    ("Dsus4", (large("D"), large("sus4", 15, superscript=True))),
+    ("G/B", (large("G/"), large("B", 13))),
+    ("D/F#", (large("D/"), large("F", 13), large("#", 14, superscript=True))),
+    (
+        "Eb/Bb",
+        (
+            large("E"),
+            large("b", 15, superscript=True),
+            large("/"),
+            large("B", 13),
+            large("b", 14, superscript=True),
+        ),
+    ),
+    ("F#9", (large("F"), large("#", 16, superscript=True), large("9", 15, superscript=True))),
+    ("F#7", (large("F"), large("#7", 15, superscript=True))),
+    ("C69", (large("C"), large("69", 15, superscript=True))),
+    ("F6#4", (large("F"), large("6#4", 15, superscript=True))),
+]
+"""Each row of the design's 2.5 for a keyed chart, as runs after joining."""
+
+
 class TestChordRuns:
     """Tests of :func:`songsheets.compose.chordline.chord_runs`."""
 
@@ -149,6 +276,117 @@ class TestChordRuns:
 
         # Assert
         assert runs == (Run(FLAT_SIGN, 12, bold=True, font=SYMBOL_FONT), Run("7", 12, bold=True))
+
+    @pytest.mark.parametrize(("name", "keyed", "numbers"), REGULAR_CHORD_RUNS)
+    def test_a_regular_chart_chord_keeps_its_runs(
+        self, name: str, keyed: tuple[Run, ...], numbers: tuple[Run, ...]
+    ) -> None:
+        """When a chord is written on the chart, chord_runs should give the runs of rules 2.4.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        in_c = Spelling("C", "C")
+        in_numbers = Spelling("C", None)
+
+        # Act
+        keyed_runs = chord_runs(name, in_c, CHART)
+        number_runs = chord_runs(name, in_numbers, CHART)
+
+        # Assert
+        assert (keyed_runs, number_runs) == (keyed, numbers)
+
+    def test_abmaj7_has_its_2_5_row(self) -> None:
+        """When Abmaj7 is written on the large print chart, chord_runs should give its 2.5 row.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        spelling = Spelling("C", "C")
+
+        # Act
+        runs = chord_runs("Abmaj7", spelling, CHART_LARGE_PRINT)
+
+        # Assert
+        assert runs == LARGE_PRINT_ROWS[0][1]
+
+    def test_a_sheet_without_a_chord_style_is_refused(self) -> None:
+        """When a sheet has no chord style, chord_runs should raise ComposeError naming it.
+
+        Function under test: :func:`songsheets.compose.chordline.chord_runs`
+        """
+        # Arrange
+        sheet = dataclasses.replace(CHART, chord_style=None)
+
+        # Act
+        with pytest.raises(ComposeError) as raised:
+            chord_runs("C", Spelling("C", "C"), sheet)
+
+        # Assert
+        assert sheet.name in str(raised.value)
+
+
+class TestStyledRuns:
+    """Tests of :func:`songsheets.compose.chordline.styled_runs`."""
+
+    @pytest.mark.parametrize(("name", "expected"), LARGE_PRINT_ROWS)
+    def test_a_keyed_chord_in_large_print_has_the_runs_of_design_2_5(
+        self, name: str, expected: tuple[Run, ...]
+    ) -> None:
+        """When a keyed chord is styled for large print, styled_runs should give its 2.5 row.
+
+        Function under test: :func:`songsheets.compose.chordline.styled_runs`
+        """
+        # Arrange
+        pieces = Spelling("C", "C").pieces(name)
+
+        # Act
+        runs = styled_runs(pieces, LARGE_PRINT_CHORDS)
+
+        # Assert
+        assert runs == expected
+
+    def test_a_numbers_minor_seventh_in_large_print(self) -> None:
+        """When Am7 is styled in numbers for large print, styled_runs should give 6, m and 7.
+
+        Function under test: :func:`songsheets.compose.chordline.styled_runs`
+        """
+        # Arrange
+        pieces = Spelling("C", None).pieces("Am7")
+
+        # Act
+        runs = styled_runs(pieces, LARGE_PRINT_CHORDS)
+
+        # Assert
+        assert runs == (large("6"), large("m", 13), large("7", 15, superscript=True))
+
+    def test_a_numbers_bass_flat_in_large_print_is_the_bass_size_in_the_symbol_font(self) -> None:
+        """When G/Bb is styled in numbers for large print, styled_runs should give 13 pt flat.
+
+        Function under test: :func:`songsheets.compose.chordline.styled_runs`
+        """
+        # Arrange
+        pieces = Spelling("C", None).pieces("G/Bb")
+
+        # Act
+        runs = styled_runs(pieces, LARGE_PRINT_CHORDS)
+
+        # Assert
+        assert runs == (large("5/"), large(FLAT_SIGN, 13, font=SYMBOL_FONT), large("7", 13))
+
+    def test_neighbors_of_one_size_and_font_are_joined(self) -> None:
+        """When a chord's neighbors come out alike, styled_runs should join them.
+
+        Function under test: :func:`songsheets.compose.chordline.styled_runs`
+        """
+        # Arrange
+        pieces = Spelling("C", "C").pieces("G/B")
+
+        # Act
+        runs = styled_runs(pieces, dataclasses.replace(LARGE_PRINT_CHORDS, bass_pt=14))
+
+        # Assert
+        assert runs == (large("G/B"),)
 
 
 class TestSheetWidths:

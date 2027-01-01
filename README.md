@@ -34,6 +34,8 @@ Design approved, building in progress.
   the road map comes to it. Neither needs a second source file. `--out <folder>` writes a trial build elsewhere.
   These options and `--out` are refused when no sheet is asked for, and `--repeat-chorus` when
   no chart is.
+  A 6-9 chord is written `69` on every sheet (`6-9` is still read from a source or a chart).
+  A 6#4 chord (`F6#4`) is read and printed as it is written, its `6#4` one superscript run.
   On lyrics sheets, a chord line whose only words are a repeat count (`[C] | [G] x2`) prints
   nothing.
   A verse that changes key half way is two sections of the same label in the source: a chart
@@ -151,9 +153,18 @@ A `service-defaults.txt` is plain text, kept in the church's own folder, never i
 repository:
 
 ```text
-# Which hymnal this church's services use
+# Defaults for every service planned in the folders under this one.
+# Written by hand; read by `sheets service` (song-sheets), which looks for the
+# nearest file of this name at or above a service folder.
+# A line in a service's own description overrides the same setting here.
 hymnal: TWC
+church: Lorem Ipsum Church
 ```
+
+The file is read on every `sheets service` run, so a fault in it (a line that is not
+`name: value`, a name other than `hymnal` or `church`, a name given twice, an empty value)
+stops the run and names the file and the line. A line that starts with `#` is a comment, and
+so is one in a service description.
 
 A song's number comes from its song source, one line per hymnal the song is in:
 
@@ -169,6 +180,30 @@ one that only starts a hymn's first line, and a number in the index that is not 
 pages saved from hymnary.org. Save the pages from a browser: the site's security check
 refuses pages fetched by a script.
 
+## The church name
+
+A combined file's first line is the date. When a church name is known, two spaces and the name
+follow the date on that line, in all three files (chords, lyrics and large print). The name
+comes from the first place that gives one: a `church:` line in the service description, then a
+`church:` line in the nearest `service-defaults.txt` (described under "Hymnal numbers"). With neither, the line is the date alone.
+The date and the name are set in 12 pt type, apart from the large print file's date, which is
+14 pt. A line too wide for its column is set 1 pt smaller, both parts together, down to 8 pt
+for the name; `sheets service` says when it did, and when the line is still too wide.
+
+A service description may open with a comment, and use `church:` like any other header:
+
+```text
+# The order of one service: its date, readings, songs and keys.
+# Written when the service is planned; read by `sheets service` (song-sheets),
+# which builds the chords and lyrics files beside it, and by the bulletin command.
+date: 2027-01-10
+church: Lorem Ipsum Church
+```
+
+A `#` starts a comment only at the start of a line (after any spaces); in
+`song Lorem # Ipsum` the `#` is part of the name. Line numbers in a fault count the comment
+lines.
+
 ## The large print layout file
 
 [An example](docs/examples/large-print/README.md) shows a file before and after, with its layout.
@@ -178,6 +213,7 @@ Column breaks are a person's choice for one Sunday, so they live beside that Sun
 
 ```json
 {
+  "comment": "Column breaks and spacing chosen by hand for this Sunday's large print file. Read by sheets large-print (song-sheets), which then skips its own column fitting.",
   "column_breaks": [
     {"song": "Lorem Ipsum"},
     {"song": "Lorem Ipsum", "line": "Verse 3"},
@@ -188,6 +224,8 @@ Column breaks are a person's choice for one Sunday, so they live beside that Sun
   "no_gap_after": [{"song": "Dolor Sit", "line": "Verse 4"}]
 }
 ```
+
+`comment` is text, or a list of texts, and is ignored; any other value stops the command.
 
 `song` is the title without its hymnal number, and `line` is how the line starts; with no
 `line`, the entry means the title. `right_column` skips one column, which puts a lone last column

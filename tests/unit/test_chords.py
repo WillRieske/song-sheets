@@ -16,17 +16,21 @@ from songsheets.chords import (
     Chord,
     ChordError,
     Piece,
-    PieceStyle,
+    Role,
+    _is_set_apart,
     check_key,
     format_chord,
     key_pitch,
     parse_letters,
     parse_numbers,
+    piece_look,
+    read_chord,
     to_letters,
     to_numbers,
     transpose,
     typeset,
 )
+from songsheets.profile import LARGE_PRINT_CHORDS, REGULAR_CHORDS
 
 FLAT_SIGN = chr(0x266D)
 SHARP_SIGN = chr(0x266F)
@@ -34,7 +38,20 @@ DEGREE_SIGN = chr(0xB0)
 NOTE_NAMES = tuple(letter + accidental for letter in LETTERS for accidental in ("", "#", "b"))
 NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 MAJOR_STEPS = (0, 2, 4, 5, 7, 9, 11)
-NEW_QUALITIES = ("5", "add2", "add4", "add11", "madd9", "m13", "maj13", "7b9", "7#9", "9sus4")
+NEW_QUALITIES = (
+    "5",
+    "69",
+    "6#4",
+    "add2",
+    "add4",
+    "add11",
+    "madd9",
+    "m13",
+    "maj13",
+    "7b9",
+    "7#9",
+    "9sus4",
+)
 
 
 def _pitch(note: str) -> int:
@@ -175,6 +192,10 @@ class TestParseLetters:
             ("E#", Chord("E#")),
             ("F" + SHARP_SIGN + "m7", Chord("F#", "m7")),
             ("A/C" + SHARP_SIGN, Chord("A", "", "C#")),
+            ("C69", Chord("C", "69")),
+            ("C6-9", Chord("C", "69")),
+            ("F6#4", Chord("F", "6#4")),
+            ("D6#4", Chord("D", "6#4")),
             ("Cmadd9", Chord("C", "madd9")),
             ("Cadd2", Chord("C", "add2")),
             ("Cadd4", Chord("C", "add4")),
@@ -200,6 +221,21 @@ class TestParseLetters:
 
         # Assert
         assert result == expected
+
+    def test_rejects_a_slash_before_the_nine(self) -> None:
+        """When the name is C6/9, parse_letters should raise, as the 9 is no bass note.
+
+        Function under test: :func:`songsheets.chords.parse_letters`
+        """
+        # Arrange
+        name = "C6/9"
+
+        # Act
+        with pytest.raises(ChordError) as caught:
+            parse_letters(name)
+
+        # Assert
+        assert repr(name) in str(caught.value)
 
     def test_reads_no_chord(self) -> None:
         """When given N.C., parse_letters should return the no-chord value.
@@ -310,6 +346,9 @@ class TestParseNumbers:
             (SHARP_SIGN + "4m7b5", Chord("#4", "m7b5")),
             ("15", Chord("1", "5")),
             ("b77b9", Chord("b7", "7b9")),
+            ("169", Chord("1", "69")),
+            ("16-9", Chord("1", "69")),
+            ("46#4", Chord("4", "6#4")),
         ],
     )
     def test_reads_root_quality_and_bass(self, name: str, expected: Chord) -> None:
@@ -357,6 +396,50 @@ class TestParseNumbers:
         assert repr(name) in str(caught.value)
 
 
+class TestReadChord:
+    """Tests for :func:`songsheets.chords.read_chord`."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Am7", parse_letters("Am7")),
+            ("C6-9", parse_letters("C69")),
+            ("6m7", parse_numbers("6m7")),
+            ("16-9", parse_numbers("169")),
+            ("N.C.", NO_CHORD),
+            ("A", parse_letters("A")),
+        ],
+    )
+    def test_reads_letters_first_then_numbers(self, text: str, expected: Chord) -> None:
+        """When text is a chord in either spelling, read_chord should return that chord.
+
+        Function under test: :func:`songsheets.chords.read_chord`
+        """
+        # Arrange
+        # (the parametrized text)
+
+        # Act
+        chord = read_chord(text)
+
+        # Assert
+        assert chord == expected
+
+    @pytest.mark.parametrize("text", ["", "Hello", "G(hold)", "x2", "|"])
+    def test_gives_none_for_text_that_is_no_chord(self, text: str) -> None:
+        """When text is no chord in either spelling, read_chord should return None.
+
+        Function under test: :func:`songsheets.chords.read_chord`
+        """
+        # Arrange
+        # (the parametrized text)
+
+        # Act
+        chord = read_chord(text)
+
+        # Assert
+        assert chord is None
+
+
 class TestFormatChord:
     """Tests for :func:`songsheets.chords.format_chord`."""
 
@@ -383,6 +466,20 @@ class TestFormatChord:
 
         # Assert
         assert result == expected
+
+    def test_writes_a_6_9_chord_as_69(self) -> None:
+        """When a chord was read as C6-9, format_chord should write it as C69.
+
+        Function under test: :func:`songsheets.chords.format_chord`
+        """
+        # Arrange
+        chord = parse_letters("C6-9")
+
+        # Act
+        result = format_chord(chord)
+
+        # Assert
+        assert result == "C69"
 
     @given(_letter_chords_in_a_key())
     def test_reads_back_as_the_same_chord(self, chord_and_key: tuple[Chord, str]) -> None:
@@ -706,6 +803,22 @@ class TestToLetters:
         assert result == expected
 
     @pytest.mark.parametrize("key", KEYS)
+    def test_never_transposes_the_digits_or_sharp_of_a_6_sharp_4(self, key: str) -> None:
+        """When a 6#4 chord is put in a key, to_letters should keep 6#4 as written.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        chord = parse_numbers("46#4")
+
+        # Act
+        result = to_letters(chord, key)
+
+        # Assert
+        assert result.quality == "6#4"
+        assert result.root == to_letters(parse_numbers("4"), key).root
+
+    @pytest.mark.parametrize("key", KEYS)
     def test_never_transposes_digits_in_the_quality(self, key: str) -> None:
         """When a quality holds digits, to_letters should leave them alone (the 7 stays a 7).
 
@@ -829,6 +942,20 @@ class TestToLetters:
         # Assert
         assert result == chord
 
+    def test_a_69_slash_chord_comes_back_from_numbers_the_same(self) -> None:
+        """When C69/E in C is numbered, to_letters should bring it back as C69/E.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        numbered = to_numbers(parse_letters("C69/E"), "C")
+
+        # Act
+        result = format_chord(to_letters(numbered, "C"))
+
+        # Assert
+        assert result == "C69/E"
+
 
 class TestTranspose:
     """Tests for :func:`songsheets.chords.transpose`."""
@@ -891,13 +1018,20 @@ class TestTranspose:
         assert message in str(caught.value)
 
 
-NORMAL = PieceStyle.NORMAL
-SUPERSCRIPT = PieceStyle.SUPERSCRIPT
-SMALL = PieceStyle.SMALL
-FLAT_PIECE = Piece(FLAT_SIGN, NORMAL, symbol_font=True)
-"""A numbers chord's flat before a root or bass number: full size (rules 2.4, item 0a)."""
-FLAT_SUPERSCRIPT_PIECE = Piece(FLAT_SIGN, SUPERSCRIPT, symbol_font=True)
-"""A numbers chord's flat inside a superscript extension, as in 7-flat-9."""
+ROOT, ACC, MINOR, WORD, NUM = (
+    Role.ROOT,
+    Role.ROOT_ACCIDENTAL,
+    Role.MINOR,
+    Role.ALTERATION_WORD,
+    Role.ALTERATION_NUMBER,
+)
+SLASH, BASS, BASS_ACC, NO_CHORD_ROLE = Role.SLASH, Role.BASS, Role.BASS_ACCIDENTAL, Role.NO_CHORD
+FLAT_ROOT = Piece(FLAT_SIGN, ACC, symbol_font=True)
+"""A numbers chord's flat before a root number (rules 2.4, item 0a)."""
+FLAT_BASS = Piece(FLAT_SIGN, BASS_ACC, symbol_font=True)
+"""A numbers chord's flat before a bass number."""
+FLAT_NUMBER = Piece(FLAT_SIGN, NUM, symbol_font=True)
+"""A numbers chord's flat inside an extension, as in 7-flat-9."""
 
 
 class TestPiece:
@@ -909,11 +1043,22 @@ class TestPiece:
         Function under test: :class:`songsheets.chords.Piece`
         """
         # Arrange
-        piece = Piece("m7", PieceStyle.NORMAL)
+        piece = Piece("m", MINOR)
 
         # Act & Assert
         with pytest.raises(dataclasses.FrozenInstanceError, match="text"):
             piece.text = "7"  # type: ignore[misc]
+
+    def test_a_piece_is_not_symbol_font_or_set_apart_unless_told(self) -> None:
+        """When a piece is made with a text and a role, Piece should have both flags off.
+
+        Function under test: :class:`songsheets.chords.Piece`
+        """
+        # Arrange & Act
+        piece = Piece("A", ROOT)
+
+        # Assert
+        assert (piece.symbol_font, piece.set_apart) == (False, False)
 
 
 class TestTypeset:
@@ -923,65 +1068,55 @@ class TestTypeset:
         ("chord", "expected"),
         [
             # Major chord
-            (Chord("1"), (Piece("1", NORMAL),)),
-            (Chord("G"), (Piece("G", NORMAL),)),
+            (Chord("1"), (Piece("1", ROOT),)),
+            (Chord("G"), (Piece("G", ROOT),)),
             # Minor chord
-            (Chord("6", "m"), (Piece("6m", NORMAL),)),
-            (Chord("E", "m"), (Piece("Em", NORMAL),)),
+            (Chord("6", "m"), (Piece("6", ROOT), Piece("m", MINOR))),
+            (Chord("E", "m"), (Piece("E", ROOT), Piece("m", MINOR))),
             # Slash chord (bass note)
-            (Chord("1", "", "3"), (Piece("1/3", NORMAL),)),
-            (Chord("5", "", "7"), (Piece("5/7", NORMAL),)),
-            (Chord("G", "", "B"), (Piece("G/B", NORMAL),)),
-            (Chord("D", "", "F#"), (Piece("D/F", NORMAL), Piece("#", SUPERSCRIPT))),
+            (Chord("1", "", "3"), (Piece("1", ROOT), Piece("/", SLASH), Piece("3", BASS))),
+            (Chord("5", "", "7"), (Piece("5", ROOT), Piece("/", SLASH), Piece("7", BASS))),
+            (Chord("G", "", "B"), (Piece("G", ROOT), Piece("/", SLASH), Piece("B", BASS))),
+            (
+                Chord("D", "", "F#"),
+                (
+                    Piece("D", ROOT),
+                    Piece("/", SLASH),
+                    Piece("F", BASS),
+                    Piece("#", BASS_ACC),
+                ),
+            ),
             # Extension number
-            (Chord("2", "m7"), (Piece("2m", NORMAL), Piece("7", SUPERSCRIPT))),
-            (Chord("A", "m7"), (Piece("Am", NORMAL), Piece("7", SUPERSCRIPT))),
+            (Chord("2", "m7"), (Piece("2", ROOT), Piece("m", MINOR), Piece("7", NUM))),
+            (Chord("A", "m7"), (Piece("A", ROOT), Piece("m", MINOR), Piece("7", NUM))),
             # sus, maj, add with no number
-            (Chord("5", "sus"), (Piece("5", NORMAL), Piece("sus", SMALL))),
-            (Chord("D", "sus"), (Piece("D", NORMAL), Piece("sus", SMALL))),
-            (Chord("4", "maj"), (Piece("4", NORMAL), Piece("maj", SMALL))),
-            (Chord("A", "add"), (Piece("A", NORMAL), Piece("add", SMALL))),
+            (Chord("5", "sus"), (Piece("5", ROOT), Piece("sus", WORD))),
+            (Chord("D", "sus"), (Piece("D", ROOT), Piece("sus", WORD))),
+            (Chord("4", "maj"), (Piece("4", ROOT), Piece("maj", WORD))),
+            (Chord("A", "add"), (Piece("A", ROOT), Piece("add", WORD))),
             # sus4, add9, maj7 and the like
-            (
-                Chord("5", "sus4"),
-                (Piece("5", NORMAL), Piece("sus", SMALL), Piece("4", SUPERSCRIPT)),
-            ),
-            (
-                Chord("4", "add9"),
-                (Piece("4", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
-            ),
-            (
-                Chord("4", "maj7"),
-                (Piece("4", NORMAL), Piece("maj", SMALL), Piece("7", SUPERSCRIPT)),
-            ),
-            (
-                Chord("D", "sus4"),
-                (Piece("D", NORMAL), Piece("sus", SMALL), Piece("4", SUPERSCRIPT)),
-            ),
-            (
-                Chord("A", "add9"),
-                (Piece("A", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
-            ),
-            (
-                Chord("F", "maj7"),
-                (Piece("F", NORMAL), Piece("maj", SMALL), Piece("7", SUPERSCRIPT)),
-            ),
+            (Chord("5", "sus4"), (Piece("5", ROOT), Piece("sus", WORD), Piece("4", NUM))),
+            (Chord("4", "add9"), (Piece("4", ROOT), Piece("add", WORD), Piece("9", NUM))),
+            (Chord("4", "maj7"), (Piece("4", ROOT), Piece("maj", WORD), Piece("7", NUM))),
+            (Chord("D", "sus4"), (Piece("D", ROOT), Piece("sus", WORD), Piece("4", NUM))),
+            (Chord("A", "add9"), (Piece("A", ROOT), Piece("add", WORD), Piece("9", NUM))),
+            (Chord("F", "maj7"), (Piece("F", ROOT), Piece("maj", WORD), Piece("7", NUM))),
             # A bare added number
-            (Chord("6", "m2"), (Piece("6m", NORMAL), Piece("2", SUPERSCRIPT))),
-            (Chord("A", "m2"), (Piece("Am", NORMAL), Piece("2", SUPERSCRIPT))),
+            (Chord("6", "m2"), (Piece("6", ROOT), Piece("m", MINOR), Piece("2", NUM))),
+            (Chord("A", "m2"), (Piece("A", ROOT), Piece("m", MINOR), Piece("2", NUM))),
             # Sharp or flat
-            (Chord("F#"), (Piece("F", NORMAL), Piece("#", SUPERSCRIPT))),
-            (Chord("Bb"), (Piece("B", NORMAL), Piece("b", SUPERSCRIPT))),
+            (Chord("F#"), (Piece("F", ROOT), Piece("#", ACC))),
+            (Chord("Bb"), (Piece("B", ROOT), Piece("b", ACC))),
             # Raised or lowered scale number
             (
                 Chord("2", "", "#4"),
-                (Piece("2/", NORMAL), Piece("#", SUPERSCRIPT), Piece("4", NORMAL)),
+                (Piece("2", ROOT), Piece("/", SLASH), Piece("#", BASS_ACC), Piece("4", BASS)),
             ),
-            (Chord("b7"), (FLAT_PIECE, Piece("7", NORMAL))),
+            (Chord("b7"), (FLAT_ROOT, Piece("7", ROOT))),
         ],
     )
-    def test_follows_the_rules_table(self, chord: Chord, expected: tuple[Piece, ...]) -> None:
-        """When given a chord from the rules' 2.4 table, typeset should style it as the table.
+    def test_names_each_part_by_its_role(self, chord: Chord, expected: tuple[Piece, ...]) -> None:
+        """When given a chord from the rules' 2.4 table, typeset should give one piece per part.
 
         Function under test: :func:`songsheets.chords.typeset`
         """
@@ -1001,43 +1136,39 @@ class TestTypeset:
                 "A7/C#",
                 "C",
                 (
-                    Piece("6", NORMAL),
-                    Piece("7", SUPERSCRIPT),
-                    Piece("/", NORMAL),
-                    Piece("#", SUPERSCRIPT),
-                    Piece("1", NORMAL),
+                    Piece("6", ROOT),
+                    Piece("7", NUM),
+                    Piece("/", SLASH),
+                    Piece("#", BASS_ACC),
+                    Piece("1", BASS),
                 ),
             ),
-            # dim and aug are not in the rules' 2.4 table: small words is a guess to confirm
-            ("Bdim", "C", (Piece("7", NORMAL), Piece("dim", SMALL))),
-            ("Caug", "C", (Piece("1", NORMAL), Piece("aug", SMALL))),
-            ("F6", "C", (Piece("4", NORMAL), Piece("6", SUPERSCRIPT))),
+            ("Bdim", "C", (Piece("7", ROOT), Piece("dim", WORD))),
+            ("Caug", "C", (Piece("1", ROOT), Piece("aug", WORD))),
+            ("F6", "C", (Piece("4", ROOT), Piece("6", NUM))),
             (
                 "Em7b5",
                 "C",
                 (
-                    Piece("3m", NORMAL),
-                    Piece("7", SUPERSCRIPT),
-                    FLAT_SUPERSCRIPT_PIECE,
-                    Piece("5", SUPERSCRIPT),
+                    Piece("3", ROOT),
+                    Piece("m", MINOR),
+                    Piece("7", NUM),
+                    FLAT_NUMBER,
+                    Piece("5", NUM),
                 ),
             ),
-            ("Dsus", "F", (Piece("6", NORMAL), Piece("sus", SMALL))),
-            ("Am7", "F", (Piece("3m", NORMAL), Piece("7", SUPERSCRIPT))),
-            ("C9", "C", (Piece("1", NORMAL), Piece("9", SUPERSCRIPT))),
-            ("C11", "C", (Piece("1", NORMAL), Piece("11", SUPERSCRIPT))),
-            ("C13", "C", (Piece("1", NORMAL), Piece("13", SUPERSCRIPT))),
-            (
-                "Cmaj9",
-                "C",
-                (Piece("1", NORMAL), Piece("maj", SMALL), Piece("9", SUPERSCRIPT)),
-            ),
+            ("Dsus", "F", (Piece("6", ROOT), Piece("sus", WORD))),
+            ("Am7", "F", (Piece("3", ROOT), Piece("m", MINOR), Piece("7", NUM))),
+            ("C9", "C", (Piece("1", ROOT), Piece("9", NUM))),
+            ("C11", "C", (Piece("1", ROOT), Piece("11", NUM))),
+            ("C13", "C", (Piece("1", ROOT), Piece("13", NUM))),
+            ("Cmaj9", "C", (Piece("1", ROOT), Piece("maj", WORD), Piece("9", NUM))),
         ],
     )
-    def test_typesets_letters_read_as_numbers(
+    def test_names_the_parts_of_letters_read_as_numbers(
         self, name: str, key: str, expected: tuple[Piece, ...]
     ) -> None:
-        """When a letter chord is read in a key, typeset should style its numbers chord.
+        """When a letter chord is read in a key, typeset should name the parts of its numbers.
 
         Function under test: :func:`songsheets.chords.typeset`
         """
@@ -1053,28 +1184,46 @@ class TestTypeset:
     @pytest.mark.parametrize(
         ("name", "key", "expected"),
         [
-            ("1/3", "A", (Piece("A/C", NORMAL), Piece("#", SUPERSCRIPT))),
-            ("2/#4", "G", (Piece("A/C", NORMAL), Piece("#", SUPERSCRIPT))),
-            ("67", "A", (Piece("F", NORMAL), Piece("#7", SUPERSCRIPT))),
+            (
+                "1/3",
+                "A",
+                (
+                    Piece("A", ROOT),
+                    Piece("/", SLASH),
+                    Piece("C", BASS),
+                    Piece("#", BASS_ACC),
+                ),
+            ),
+            (
+                "2/#4",
+                "G",
+                (
+                    Piece("A", ROOT),
+                    Piece("/", SLASH),
+                    Piece("C", BASS),
+                    Piece("#", BASS_ACC),
+                ),
+            ),
+            ("67", "A", (Piece("F", ROOT), Piece("#", ACC), Piece("7", NUM))),
             (
                 "b7add9",
                 "C",
                 (
-                    Piece("B", NORMAL),
-                    Piece("b", SUPERSCRIPT),
-                    Piece("add", SMALL),
-                    Piece("9", SUPERSCRIPT),
+                    Piece("B", ROOT),
+                    Piece("b", ACC, set_apart=True),
+                    Piece("add", WORD),
+                    Piece("9", NUM),
                 ),
             ),
-            ("2m7", "G", (Piece("Am", NORMAL), Piece("7", SUPERSCRIPT))),
-            ("5", "Bb", (Piece("F", NORMAL),)),
-            ("5", "Eb", (Piece("B", NORMAL), Piece("b", SUPERSCRIPT))),
+            ("2m7", "G", (Piece("A", ROOT), Piece("m", MINOR), Piece("7", NUM))),
+            ("5", "Bb", (Piece("F", ROOT),)),
+            ("5", "Eb", (Piece("B", ROOT), Piece("b", ACC))),
         ],
     )
-    def test_typesets_numbers_written_in_letters(
+    def test_names_the_parts_of_numbers_written_in_letters(
         self, name: str, key: str, expected: tuple[Piece, ...]
     ) -> None:
-        """When a numbers chord is written in a key, typeset should style its letter chord.
+        """When a numbers chord is written in a key, typeset should name the parts of its letters.
 
         Function under test: :func:`songsheets.chords.typeset`
         """
@@ -1090,56 +1239,74 @@ class TestTypeset:
     @pytest.mark.parametrize(
         ("chord", "expected"),
         [
-            (NO_CHORD, (Piece("N.C.", NORMAL),)),
-            (Chord("E", "m7b5"), (Piece("Em", NORMAL), Piece("7b5", SUPERSCRIPT))),
-            # dim7: the dim styling is a guess to confirm (see above)
+            (NO_CHORD, (Piece("N.C.", NO_CHORD_ROLE),)),
             (
-                Chord("C", "dim7"),
-                (Piece("C", NORMAL), Piece("dim", SMALL), Piece("7", SUPERSCRIPT)),
+                Chord("E", "m7b5"),
+                (
+                    Piece("E", ROOT),
+                    Piece("m", MINOR),
+                    Piece("7", NUM),
+                    Piece("b", NUM),
+                    Piece("5", NUM),
+                ),
             ),
+            (Chord("C", "dim7"), (Piece("C", ROOT), Piece("dim", WORD), Piece("7", NUM))),
             (
                 Chord("E", "7sus4"),
                 (
-                    Piece("E", NORMAL),
-                    Piece("7", SUPERSCRIPT),
-                    Piece("sus", SMALL),
-                    Piece("4", SUPERSCRIPT),
+                    Piece("E", ROOT),
+                    Piece("7", NUM),
+                    Piece("sus", WORD),
+                    Piece("4", NUM),
                 ),
             ),
-            (Chord("C", "7#9"), (Piece("C", NORMAL), Piece("7#9", SUPERSCRIPT))),
+            (
+                Chord("C", "7#9"),
+                (Piece("C", ROOT), Piece("7", NUM), Piece("#", NUM), Piece("9", NUM)),
+            ),
             (
                 Chord("1", "7b9"),
-                (
-                    Piece("1", NORMAL),
-                    Piece("7", SUPERSCRIPT),
-                    FLAT_SUPERSCRIPT_PIECE,
-                    Piece("9", SUPERSCRIPT),
-                ),
+                (Piece("1", ROOT), Piece("7", NUM), FLAT_NUMBER, Piece("9", NUM)),
             ),
             (
                 Chord("A", "madd9"),
-                (Piece("Am", NORMAL), Piece("add", SMALL), Piece("9", SUPERSCRIPT)),
+                (Piece("A", ROOT), Piece("m", MINOR), Piece("add", WORD), Piece("9", NUM)),
             ),
-            (Chord("C", "5"), (Piece("C", NORMAL), Piece("5", SUPERSCRIPT))),
+            (Chord("C", "5"), (Piece("C", ROOT), Piece("5", NUM))),
+            (Chord("C", "69"), (Piece("C", ROOT), Piece("69", NUM))),
+            (Chord("F", "6#4"), (Piece("F", ROOT), Piece("6#4", NUM))),
+            (Chord("D", "6#4"), (Piece("D", ROOT), Piece("6#4", NUM))),
+            (Chord("4", "6#4"), (Piece("4", ROOT), Piece("6#4", NUM))),
+            (
+                Chord("F#", "6#4"),
+                (Piece("F", ROOT), Piece("#", ACC), Piece("6#4", NUM)),
+            ),
             (
                 Chord("b7", "", "b6"),
-                (FLAT_PIECE, Piece("7/", NORMAL), FLAT_PIECE, Piece("6", NORMAL)),
+                (
+                    FLAT_ROOT,
+                    Piece("7", ROOT),
+                    Piece("/", SLASH),
+                    FLAT_BASS,
+                    Piece("6", BASS),
+                ),
             ),
             (
                 Chord("Bb", "", "Ab"),
                 (
-                    Piece("B", NORMAL),
-                    Piece("b", SUPERSCRIPT),
-                    Piece("/A", NORMAL),
-                    Piece("b", SUPERSCRIPT),
+                    Piece("B", ROOT),
+                    Piece("b", ACC),
+                    Piece("/", SLASH),
+                    Piece("A", BASS),
+                    Piece("b", BASS_ACC),
                 ),
             ),
         ],
     )
-    def test_styles_qualities_the_table_leaves_out(
+    def test_names_the_parts_the_table_leaves_out(
         self, chord: Chord, expected: tuple[Piece, ...]
     ) -> None:
-        """When given a quality or bass the table omits, typeset should style each run.
+        """When given a quality or bass the table omits, typeset should name each part.
 
         Function under test: :func:`songsheets.chords.typeset`
         """
@@ -1152,9 +1319,172 @@ class TestTypeset:
         # Assert
         assert result == expected
 
+    @pytest.mark.parametrize(
+        ("name", "roles"),
+        [
+            ("Abmaj7", [ROOT, ACC, WORD, NUM]),
+            ("Am7", [ROOT, MINOR, NUM]),
+            ("G/B", [ROOT, SLASH, BASS]),
+            ("D/F#", [ROOT, SLASH, BASS, BASS_ACC]),
+            ("N.C.", [NO_CHORD_ROLE]),
+        ],
+    )
+    def test_gives_letter_chords_the_roles_of_the_design(
+        self, name: str, roles: list[Role]
+    ) -> None:
+        """When a letter chord is typeset, typeset should give the roles of the design's 2.1.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_letters(name)
+
+        # Act
+        found = [piece.role for piece in typeset(chord)]
+
+        # Assert
+        assert found == roles
+
+    def test_a_flat_root_accidental_before_an_alteration_is_set_apart(self) -> None:
+        """When Abmaj7 is typeset, typeset should set the flat apart and nothing else.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_letters("Abmaj7")
+
+        # Act
+        pieces = typeset(chord)
+
+        # Assert
+        assert [piece.set_apart for piece in pieces] == [False, True, False, False]
+
+    def test_keyed_seven_flat_nine_has_three_pieces_and_no_symbol_font(self) -> None:
+        """When C7b9 is typeset in letters, typeset should give 7, b and 9 as three numbers.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_letters("C7b9")
+
+        # Act
+        pieces = typeset(chord)[1:]
+
+        # Assert
+        assert [(piece.text, piece.role, piece.symbol_font) for piece in pieces] == [
+            ("7", NUM, False),
+            ("b", NUM, False),
+            ("9", NUM, False),
+        ]
+
+    def test_a_numbers_flat_before_the_root_is_the_symbol_font_and_not_set_apart(self) -> None:
+        """When b7maj7 is typeset in numbers, typeset should give a flat sign, 7, maj and 7.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_numbers("b7maj7")
+
+        # Act
+        pieces = typeset(chord)
+
+        # Assert
+        assert pieces == (FLAT_ROOT, Piece("7", ROOT), Piece("maj", WORD), Piece("7", NUM))
+
+    def test_a_numbers_bass_flat_is_a_symbol_font_bass_accidental(self) -> None:
+        """When 5/b7 is typeset in numbers, typeset should give the flat sign before the bass.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_numbers("5/b7")
+
+        # Act
+        pieces = typeset(chord)
+
+        # Assert
+        assert pieces == (Piece("5", ROOT), Piece("/", SLASH), FLAT_BASS, Piece("7", BASS))
+
+    def test_a_numbers_flat_among_the_extensions_is_a_symbol_font_number(self) -> None:
+        """When 17b9 is typeset in numbers, typeset should give the middle piece as a flat sign.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_numbers("17b9")
+
+        # Act
+        pieces = typeset(chord)
+
+        # Assert
+        assert pieces[2] == FLAT_NUMBER
+
+    @pytest.mark.parametrize(
+        "name",
+        ["Ab7", "Absus", "Abmaj7", "Abadd9", "Ab69", "Abdim", "Ab2", "Abaug", "F#9", "F#9sus4"],
+    )
+    def test_sets_the_accidental_apart_in_the_cases_of_design_2_4(self, name: str) -> None:
+        """When a flat before an alteration or a sharp before a 9 is typeset, it is set apart.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_letters(name)
+
+        # Act
+        apart = [piece.text for piece in typeset(chord) if piece.set_apart]
+
+        # Assert
+        assert apart == [name[1]]
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Ab",
+            "Abm",
+            "Abm7",
+            "Abm7b5",
+            "Ab/C",
+            "F#7",
+            "F#sus4",
+            "F#11",
+            "F#13",
+            "F#m9",
+            "C/Bb",
+        ],
+    )
+    def test_leaves_the_accidental_in_every_other_letter_chord(self, name: str) -> None:
+        """When any other letter chord is typeset, typeset should set no piece apart.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_letters(name)
+
+        # Act
+        apart = [piece.set_apart for piece in typeset(chord)]
+
+        # Assert
+        assert not any(apart)
+
+    @pytest.mark.parametrize("name", ["b7maj7", "#49"])
+    def test_never_sets_a_numbers_accidental_apart(self, name: str) -> None:
+        """When a numbers chord is typeset, typeset should set no piece apart.
+
+        Function under test: :func:`songsheets.chords.typeset`
+        """
+        # Arrange
+        chord = parse_numbers(name)
+
+        # Act
+        apart = [piece.set_apart for piece in typeset(chord)]
+
+        # Assert
+        assert not any(apart)
+
     @given(_letter_chords_in_a_key())
     def test_keeps_every_character_of_the_name(self, chord_and_key: tuple[Chord, str]) -> None:
-        """When the runs are put back together, typeset should have kept the chord's name.
+        """When the pieces are put back together, typeset should have kept the chord's name.
 
         Function under test: :func:`songsheets.chords.typeset`
         """
@@ -1169,3 +1499,106 @@ class TestTypeset:
         # Assert
         assert letter_text == format_chord(chord)
         assert numbers_text.replace(FLAT_SIGN, "b") == format_chord(numbers)
+
+
+class TestIsSetApart:
+    """Tests for :func:`songsheets.chords._is_set_apart`."""
+
+    @pytest.mark.parametrize(
+        ("accidental", "following", "expected"),
+        [
+            ("#", Piece("4", NUM), True),
+            ("#", Piece("9", NUM), True),
+            ("#", Piece("11", NUM), False),
+            ("#", Piece("sus", WORD), False),
+            ("b", Piece("sus", WORD), True),
+            ("b", Piece("7", NUM), True),
+            ("b", Piece("m", MINOR), False),
+            ("b", None, False),
+            ("#", None, False),
+        ],
+    )
+    def test_reads_the_accidental_with_what_follows(
+        self, accidental: str, following: Piece | None, expected: bool
+    ) -> None:
+        """When an accidental and the piece after it are given, _is_set_apart should judge them.
+
+        Function under test: :func:`songsheets.chords._is_set_apart`
+        """
+        # Arrange
+        # (the accidental and the piece after it come from the parametrize table)
+
+        # Act
+        result = _is_set_apart(accidental, following)
+
+        # Assert
+        assert result is expected
+
+
+class TestPieceLook:
+    """Tests for :func:`songsheets.chords.piece_look`."""
+
+    @pytest.mark.parametrize(
+        ("piece", "expected"),
+        [
+            (Piece("A", ROOT), (14, False)),
+            (Piece("b", ACC), (15, True)),
+            (Piece("b", ACC, set_apart=True), (16, True)),
+            (Piece("m", MINOR), (13, False)),
+            (Piece("maj", WORD), (15, True)),
+            (Piece("7", NUM), (15, True)),
+            (Piece("6#4", NUM), (15, True)),
+            (Piece("/", SLASH), (14, False)),
+            (Piece("B", BASS), (13, False)),
+            (Piece("#", BASS_ACC), (14, True)),
+            (Piece("N.C.", NO_CHORD_ROLE), (14, False)),
+            (FLAT_ROOT, (14, False)),
+            (FLAT_BASS, (13, False)),
+            (FLAT_NUMBER, (15, True)),
+            (typeset(parse_numbers("#4"))[0], (15, True)),
+        ],
+    )
+    def test_gives_a_large_print_piece_its_size(
+        self, piece: Piece, expected: tuple[float, bool]
+    ) -> None:
+        """When a piece is looked up in the large print style, piece_look should give its look.
+
+        Function under test: :func:`songsheets.chords.piece_look`
+        """
+        # Arrange
+        style = LARGE_PRINT_CHORDS
+
+        # Act
+        result = piece_look(piece, style)
+
+        # Assert
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("piece", "expected"),
+        [
+            (Piece("b", ACC, set_apart=True), (12, True)),
+            (Piece("maj", WORD), (10, False)),
+            (Piece("A", ROOT), (12, False)),
+            (Piece("7", NUM), (12, True)),
+            (Piece("6#4", NUM), (12, True)),
+            (FLAT_ROOT, (12, False)),
+            (FLAT_BASS, (12, False)),
+            (FLAT_NUMBER, (12, True)),
+        ],
+    )
+    def test_gives_a_regular_piece_its_size(
+        self, piece: Piece, expected: tuple[float, bool]
+    ) -> None:
+        """When a piece is looked up in the regular style, piece_look should give its look.
+
+        Function under test: :func:`songsheets.chords.piece_look`
+        """
+        # Arrange
+        style = REGULAR_CHORDS
+
+        # Act
+        result = piece_look(piece, style)
+
+        # Assert
+        assert result == expected

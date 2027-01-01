@@ -6,13 +6,13 @@ the arithmetic on widths; this module measures with ``metrics`` and builds the r
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from songsheets import chordpro
-from songsheets.chords import Piece, PieceStyle, parse_letters, to_numbers, transpose, typeset
+from songsheets.chords import Piece, parse_letters, piece_look, to_numbers, transpose, typeset
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import TOO_WIDE, ComposeError
 from songsheets.compose.text import (
@@ -32,6 +32,7 @@ from songsheets.profile import (
     FINE_SPACE_SIZES_PT,
     MIN_CHORD_GAP_SPACES,
     SPACED_HYPHEN,
+    ChordStyle,
     SheetProfile,
 )
 
@@ -60,25 +61,34 @@ class Spelling:
         return typeset(transpose(chord, self.source_key, self.target_key))
 
 
-def chord_runs(name: str, spelling: Spelling, sheet: SheetProfile) -> tuple[Run, ...]:
-    """Return a chord as runs: bold at the body size, small words at the small size (2.4)."""
+def styled_runs(pieces: Sequence[Piece], style: ChordStyle) -> tuple[Run, ...]:
+    """Return a chord's pieces as bold runs in ``style``, neighbors of one look joined."""
     runs: list[Run] = []
-    for piece in spelling.pieces(name):
-        size = sheet.body_pt
-        if piece.style is PieceStyle.SMALL:
-            if sheet.small_word_pt is None:
-                raise ComposeError(f"the {sheet.name} sheet has no size for small chord words")
-            size = sheet.small_word_pt
-        runs.append(
-            Run(
-                piece.text,
-                size,
-                bold=True,
-                superscript=piece.style is PieceStyle.SUPERSCRIPT,
-                font=SYMBOL_FONT if piece.symbol_font else "Arial",
-            )
-        )
+    for piece in pieces:
+        size, superscript = piece_look(piece, style)
+        font = SYMBOL_FONT if piece.symbol_font else "Arial"
+        last = runs[-1] if runs else None
+        if last is not None and (last.size, last.superscript, last.font) == (
+            size,
+            superscript,
+            font,
+        ):
+            runs[-1] = replace(last, text=last.text + piece.text)
+        else:
+            runs.append(Run(piece.text, size, bold=True, superscript=superscript, font=font))
     return tuple(runs)
+
+
+def chord_runs(name: str, spelling: Spelling, sheet: SheetProfile) -> tuple[Run, ...]:
+    """Return a chord as runs in the sheet's chord style (rules 2.4).
+
+    Raises:
+        ComposeError: The sheet has no chord style.
+
+    """
+    if sheet.chord_style is None:
+        raise ComposeError(f"the {sheet.name} sheet has no chord style")
+    return styled_runs(spelling.pieces(name), sheet.chord_style)
 
 
 def sheet_widths(sheet: SheetProfile) -> Widths:

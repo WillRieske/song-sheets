@@ -21,38 +21,27 @@ from songsheets.commands.service import Plan, plan_service
 from songsheets.compose import keyed_chart
 from songsheets.compose.sections import skipped_sections
 from songsheets.docx_io import Document, Line, Run, from_bytes, to_bytes
-from songsheets.service import hymnal as hymnal_module
+from songsheets.service import defaults as defaults_module
 from songsheets.service.hymnal_index import index_path
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import shortcut_name
 from tests.compose_helpers import license_words_in, song_of, texts
+from tests.service_defaults import defaults_only_inside_the_temp_folder  # noqa: F401
 from tests.service_folder import (
     BODIES,
     DESCRIPTION_NAME,
     FIRST_SONG,
     SECOND_SONG,
     TITLES,
+    edit_description,
     make_service,
 )
 from tests.service_tree import write_source
 
-pytestmark = pytest.mark.usefixtures("lorem_license")
+pytestmark = pytest.mark.usefixtures("lorem_license", "defaults_only_inside_the_temp_folder")
 
 NAMES = combined_file_names(date(2026, 1, 4))
 SHORTCUTS = [shortcut_name(1, FIRST_SONG), shortcut_name(2, SECOND_SONG)]
-
-
-@pytest.fixture(autouse=True)
-def defaults_only_inside_the_temp_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Ignore a ``service-defaults.txt`` found outside ``tmp_path``; keep the ones inside it."""
-    real = hymnal_module.find_defaults
-    inside = tmp_path.resolve()
-
-    def find(folder: Path) -> Path | None:
-        found = real(folder)
-        return found if found is not None and inside in found.resolve().parents else None
-
-    monkeypatch.setattr(hymnal_module, "find_defaults", find)
 
 
 def songs_of(description: Path) -> Path:
@@ -68,12 +57,6 @@ def plan_of(description: Path, *, hymnal: str | None = None, no_hymnal: bool = F
 def planned_names(description: Path) -> list[str]:
     """Return the names of the files a run would write for ``description``."""
     return [planned.target.name for planned in plan_of(description).files]
-
-
-def edit_description(description: Path, old: str, new: str) -> None:
-    """Replace the first ``old`` in the description with ``new``."""
-    text = description.read_text(encoding="utf-8").replace(old, new, 1)
-    description.write_text(text, encoding="utf-8")
 
 
 def printed_of(plan: Plan, index: int) -> list[str]:
@@ -394,6 +377,162 @@ class TestPlanService:
         assert chosen.hymnal.code == "TWC"
         assert "service-defaults.txt" in chosen.hymnal.source
         assert turned_off.hymnal.code is None
+
+    def test_a_faulty_defaults_file_stops_a_run_that_names_the_hymnal(self, tmp_path: Path) -> None:
+        """When the defaults file has a fault, plan_service should stop even with --hymnal given.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        path = description.parent.parent / "service-defaults.txt"
+        path.write_text("color: red\n", encoding="utf-8")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"service-defaults\.txt, line 1: not a setting"):
+            plan_of(description, hymnal="TWC")
+
+    def test_a_failed_search_for_the_defaults_file_names_the_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When looking for the defaults file fails, plan_service should name the folder.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        def refuse(folder: Path) -> Path | None:
+            raise PermissionError("Lorem denied")
+
+        monkeypatch.setattr(defaults_module, "find", refuse)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"cannot look for service-defaults\.txt") as caught:
+            plan_of(description)
+        assert str(description.parent) in str(caught.value)
+
+    def test_a_defaults_file_that_is_not_utf8_is_refused(self, tmp_path: Path) -> None:
+        """When the defaults file is not UTF-8 text, plan_service should raise CommandError.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        path = description.parent.parent / "service-defaults.txt"
+        path.write_bytes(b"church: Lorem \xff\xfe\n")
+
+        # Act & Assert
+        with pytest.raises(CommandError, match="cannot be read as UTF-8 text") as caught:
+            plan_of(description)
+        assert str(path) in str(caught.value)
+
+    def test_a_defaults_file_that_cannot_be_opened_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When reading the defaults file fails, plan_service should say it cannot be read.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "church: Lorem Ipsum Church\n", encoding="utf-8"
+        )
+
+        def refuse(path: Path) -> defaults_module.Defaults:
+            raise PermissionError("Lorem denied")
+
+        monkeypatch.setattr(defaults_module, "read", refuse)
+
+        # Act & Assert
+        with pytest.raises(CommandError, match=r"service-defaults\.txt cannot be read: .*Lorem"):
+            plan_of(description)
+
+    def test_the_defaults_files_church_reaches_the_plan(self, tmp_path: Path) -> None:
+        """When the defaults file names a church, plan_service should print it after the date.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "church: Lorem Ipsum Church\n", encoding="utf-8"
+        )
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert printed_of(plan, 0)[0].endswith("  Lorem Ipsum Church")
+
+    def test_the_descriptions_church_beats_the_defaults_file(self, tmp_path: Path) -> None:
+        """When both name a church, plan_service should print the description's.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        (description.parent.parent / "service-defaults.txt").write_text(
+            "church: Dolor Sit Church\n", encoding="utf-8"
+        )
+        edit_description(description, "date:", "church: Lorem Ipsum Church\ndate:")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert printed_of(plan, 0)[0].endswith("  Lorem Ipsum Church")
+        assert "Dolor" not in printed_of(plan, 0)[0]
+
+    def test_a_church_is_printed_after_the_date_in_both_files(self, tmp_path: Path) -> None:
+        """When a service has a church, plan_service should print it on both files' first line.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        edit_description(description, "date:", "church: Lorem Ipsum Church\ndate:")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert printed_of(plan, 0)[0].endswith("  Lorem Ipsum Church")
+        assert printed_of(plan, 1)[0].endswith("  Lorem Ipsum Church")
+
+    def test_no_church_leaves_the_first_line_as_the_date(self, tmp_path: Path) -> None:
+        """When a service has no church, plan_service should print the date alone.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert "Church" not in printed_of(plan, 0)[0]
+        assert not any("date line" in note for note in plan.notes)
+
+    def test_a_date_line_note_is_reported_with_the_files_name(self, tmp_path: Path) -> None:
+        """When a church's name cannot fit, plan_service should report it under the file's name.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        name = "Lorem Ipsum " * 40
+        edit_description(description, "date:", f"church: {name.strip()}\ndate:")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        wide = "the date line is wider than the column and is not cut"
+        assert f"{NAMES.chords}: {wide}" in plan.notes
+        assert f"{NAMES.lyrics}: {wide}" in plan.notes
 
     def test_a_relative_description_path_still_finds_the_defaults_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

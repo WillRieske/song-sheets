@@ -1,8 +1,10 @@
 """Read a service description into a :class:`~songsheets.service.model.Service` (section 4.4).
 
-Each line is a kind (``date:``, ``readings-from:``, ``hymnal:``, ``song``, ``item``, ``reading``,
-``lyrics-file:``), then its value, then options separated by `` | ``. Blank lines are
-ignored. Every fault in the text is collected and reported together, each naming its line.
+Each line is a kind (``date:``, ``readings-from:``, ``hymnal:``, ``church:``, ``song``,
+``item``, ``reading``, ``lyrics-file:``), then its value, then options separated by `` | ``.
+Blank lines are ignored, and so is a comment: a line whose first character after any white
+space is ``#`` (a ``#`` later in a line is part of its text). Every fault in the text is
+collected and reported together, each naming its line.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from songsheets.service.model import (
     SongEntry,
 )
 
-_HEADERS = ("date:", "readings-from:", "lyrics-file:", "hymnal:")
+_HEADERS = ("date:", "readings-from:", "lyrics-file:", "hymnal:", "church:")
 _KINDS = ("song", "item", "reading")
 _COLON_OPTIONS = ("note:", "chart:", "text:")
 _FLAGS = ("lyrics-heading", "no-key-change", "repeat-chorus", "not-in-lyrics")
@@ -148,7 +150,7 @@ def parse_description(text: str) -> Service:
             reader.fail(number, "holds a control character")
             continue
         line = raw.strip()
-        if not line:
+        if not line or line.startswith("#"):
             continue
         header = next((name for name in _HEADERS if line.startswith(name)), None)
         if header is not None:
@@ -159,7 +161,7 @@ def parse_description(text: str) -> Service:
             reader.fail(
                 number,
                 f"{kind!r} is not a kind of line; a line starts with date:, readings-from:, "
-                "hymnal:, song, item, reading or lyrics-file:",
+                "hymnal:, church:, song, item, reading or lyrics-file:",
             )
             continue
         # A first option with no name before it ("song | key D") has the separator at the start.
@@ -196,7 +198,7 @@ def read_description(path: Path) -> Service:
 
 
 def _header(reader: _Reader, number: int, name: str, value: str) -> None:
-    """Record a ``date:``, ``readings-from:``, ``lyrics-file:`` or ``hymnal:`` line."""
+    """Record a ``date:``, ``readings-from:``, ``lyrics-file:``, ``hymnal:`` or ``church:`` line."""
     if name in reader.headers:
         reader.fail(number, f"a second {name} line; the first is line {reader.headers[name][0]}")
         return
@@ -462,6 +464,7 @@ def _finish(reader: _Reader) -> Service:
         reader.problems.append("the description lists no songs")
     readings_from = reader.headers.get("readings-from:")
     hymnal = reader.headers.get("hymnal:")
+    church = reader.headers.get("church:")
     if readings_from is None:
         for item in reader.items:
             if isinstance(item, ServiceSection) and item.reading and item.reading.paragraphs:
@@ -480,6 +483,7 @@ def _finish(reader: _Reader) -> Service:
         lyrics_file=lyrics_file,
         skip_last=skip_last,
         warnings=tuple(reader.warnings),
+        church=None if church is None else church[1],
     )
 
 

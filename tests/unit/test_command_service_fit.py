@@ -28,28 +28,15 @@ from songsheets.docx_io import to_bytes
 from songsheets.fit import FitError, Fitted, Measure, rendering
 from songsheets.profile import CCLI_LICENSE_ENV, SONGS_ENV
 from songsheets.render import Engine
-from songsheets.service import hymnal as hymnal_module
 from tests.compose_helpers import LICENSE
 from tests.fit_helpers import SimMeasure, date_block, outline_of
-from tests.service_folder import make_service
+from tests.service_defaults import defaults_only_inside_the_temp_folder  # noqa: F401
+from tests.service_folder import edit_description, make_service
 
-pytestmark = pytest.mark.usefixtures("lorem_license")
+pytestmark = pytest.mark.usefixtures("lorem_license", "defaults_only_inside_the_temp_folder")
 
 CHORDS = "1-4-26 chords.docx"
 LYRICS = "1-4-26 lyrics.docx"
-
-
-@pytest.fixture(autouse=True)
-def defaults_only_inside_the_temp_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Ignore a ``service-defaults.txt`` found outside ``tmp_path``; keep the ones inside it."""
-    real = hymnal_module.find_defaults
-    inside = tmp_path.resolve()
-
-    def find(folder: Path) -> Path | None:
-        found = real(folder)
-        return found if found is not None and inside in found.resolve().parents else None
-
-    monkeypatch.setattr(hymnal_module, "find_defaults", find)
 
 
 def plan_of(tmp_path: Path, measure: SimMeasure | None = None, fit_note: str | None = None) -> Plan:
@@ -93,9 +80,9 @@ class TestPlanService:
         seen: dict[str, tuple[Any, Any]] = {}
 
         def spy(key: str, real: Callable[..., Any]) -> Callable[..., Any]:
-            def wrapper(day: Any, parts: Any, *rest: Any) -> Any:
+            def wrapper(day: Any, parts: Any, *rest: Any, **named: Any) -> Any:
                 seen[key] = (day, parts)
-                return real(day, parts, *rest)
+                return real(day, parts, *rest, **named)
 
             return wrapper
 
@@ -359,6 +346,35 @@ class TestRunService:
         at = warned.index("check the layout:")
         assert any(line.startswith(f"  {LYRICS}: ") for line in warned[at:])
         assert not any(LYRICS in line and "check the layout" in line for line in warned[:at])
+
+    def test_a_date_line_too_wide_is_printed_under_check_the_layout(self, tmp_path: Path) -> None:
+        """When the church's name cannot fit the date line, run_service should list it there.
+
+        Function under test: :func:`songsheets.commands.service.run_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        name = ("Lorem Ipsum " * 40).strip()
+        edit_description(description, "date:", f"church: {name}\ndate:")
+        warned: list[str] = []
+
+        # Act
+        run_service(
+            description,
+            tmp_path / "Songs",
+            overwrite=False,
+            discard_edits=False,
+            echo=lambda text: None,
+            warn=warned.append,
+            count_pages=lambda docx: None,
+            measure=None,
+        )
+
+        # Assert
+        at = warned.index("check the layout:")
+        wide = "the date line is wider than the column and is not cut"
+        assert f"  {CHORDS}: {wide}" in warned[at:]
+        assert not any("the date line" in line for line in warned[:at])
 
     def test_an_unfitted_file_is_reported_by_name(self, tmp_path: Path) -> None:
         """When a render fails, run_service should print the file's heading and the note.

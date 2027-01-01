@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
 from songsheets.check import Kind, Sheet, check_document
+from songsheets.compose.chordline import Spelling, chord_runs, note_line
+from songsheets.compose.combined import date_line
 from songsheets.compose.large_print import (
     ColumnBreak,
     Layout,
@@ -14,7 +17,7 @@ from songsheets.compose.large_print import (
     Spot,
     large_print_copy,
 )
-from songsheets.compose.text import run_width
+from songsheets.compose.text import SYMBOL_FONT, cue_runs, run_width
 from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
 from songsheets.profile import ALLOWANCE, PACKET, PACKET_LARGE_PRINT
 from tests.chart_helpers import (
@@ -82,6 +85,72 @@ def set_limit(monkeypatch: pytest.MonkeyPatch, name: str, millipoints: int) -> N
     monkeypatch.setattr(f"songsheets.compose.large_print.{name}", millipoints)
 
 
+IN_C = Spelling("C", "C")
+NUMBERS = Spelling("C", None)
+UNREADABLE = "could not be read and kept its old sizes"
+NBSP = "\u00a0"
+
+
+def regular_chords(*names: str, spelling: Spelling = IN_C) -> Line:
+    """Return a regular chord line of ``names``, each as the chart composer draws it."""
+    runs: list[Run] = []
+    for name in names:
+        if runs:
+            runs.append(Run("  ", BODY, bold=True))
+        runs.extend(chord_runs(name, spelling, PACKET))
+    return Line(tuple(runs), BODY, break_bold=True)
+
+
+def chord_parts(line: Line) -> list[tuple[str, float, bool, str]]:
+    """Return each run of a line that holds more than spaces: its text, size, superscript, font."""
+    return [
+        (run.text.strip(), run.size, run.superscript, run.font)
+        for run in line.runs
+        if run.text.strip()
+    ]
+
+
+def regular_note(text: str) -> Line:
+    """Return a passage note as the chart composer draws it on the regular sheet."""
+    return note_line(text, IN_C, PACKET, (), "a note")
+
+
+def unreadable_in(line: Line, *chords_named: str) -> Line:
+    """Return ``line`` with each bold chord of the names given written ``name?``."""
+    runs = tuple(
+        replace(run, text=f"{run.text}?")
+        if run.bold and not run.italic and run.text in chords_named
+        else run
+        for run in line.runs
+    )
+    return replace(line, runs=runs)
+
+
+def chord_line_of(*body: Line) -> Line:
+    """Return the chord line (the sixth line) of a one-song copy of ``body``."""
+    return (
+        large_print_copy(file_of(song(label("Verse 1"), *body)), Layout())
+        .document.paragraphs[0]
+        .lines[5]
+    )
+
+
+ARIAL = "Arial"
+
+
+DAY = date(2027, 1, 10)
+# A name too wide for the large print date line at 14 and 12 pt, and not yet at the floor.
+LONG_CHURCH = "Lorem Ipsum Dolor Sit Amet Consectetur Adipiscing Elit Sed"
+
+
+def date_paragraph(*runs: Run) -> Paragraph:
+    """Return a first paragraph: a date line of ``runs``, a blank line and a plain line."""
+    return Paragraph(
+        (Line(runs, 12), Line((), PACKET.spacer_pt), Line((Run("Lorem", BODY),), BODY)),
+        spacing_after=160,
+    )
+
+
 class TestLargePrintCopy:
     """large_print_copy: sizes, chord places, wide lines, headers and a person's layout."""
 
@@ -115,7 +184,7 @@ class TestLargePrintCopy:
         assert lines[4].runs[-1].size == sheet.cue_pt
 
     def test_small_chord_word(self) -> None:
-        """When a chord holds a small word, large_print_copy should set the word at 11 pt.
+        """When a chord holds a small word, large_print_copy should set it at 15 pt superscript.
 
         Function under test: :func:`songsheets.compose.large_print.large_print_copy`
         """
@@ -126,7 +195,57 @@ class TestLargePrintCopy:
         result = large_print_copy(file_of(song(label("Verse 1"), chord, lyric("Lorem"))), Layout())
 
         # Assert
-        assert [run.size for run in result.document.paragraphs[0].lines[5].runs] == [14, 11]
+        runs = result.document.paragraphs[0].lines[5].runs
+        assert [(run.text, run.size, run.superscript) for run in runs] == [
+            ("D", 14, False),
+            ("sus", 15, True),
+        ]
+
+    def test_a_raised_chord_number_is_15_pt_superscript(self) -> None:
+        """When a chord holds a 12 pt superscript number, large_print_copy should set it at 15 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = Line(
+            (Run("G", BODY, bold=True), Run("7", BODY, bold=True, superscript=True)),
+            BODY,
+            break_bold=True,
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(label("Verse 1"), chord, lyric("Lorem"))), Layout())
+
+        # Assert
+        runs = result.document.paragraphs[0].lines[5].runs
+        assert [(run.text, run.size, run.bold, run.superscript) for run in runs] == [
+            ("G", 14, True, False),
+            ("7", 15, True, True),
+        ]
+
+    def test_no_run_comes_out_bold_11_pt(self) -> None:
+        """When a song with small words and raised numbers is enlarged, no run should be bold 11 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = Line(
+            (
+                Run("D", BODY, bold=True),
+                Run("sus", 10, bold=True),
+                Run("4", BODY, bold=True, superscript=True),
+            ),
+            BODY,
+            break_bold=True,
+        )
+        packet = file_of(song(label("Verse 1"), chord, lyric("Lorem")))
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        runs = [run for line in all_lines(result.document) for run in line.runs]
+        assert not [run for run in runs if run.bold and not run.italic and run.size == 11]
 
     def test_ordinal_in_a_cue(self) -> None:
         """When a cue holds an ordinal, large_print_copy should make its ending superscript.
@@ -970,7 +1089,7 @@ class TestLargePrintCopy:
         # Assert
         large = result.document.paragraphs[0].lines[5]
         assert text_of(large) == "G Fmaj7 | Cadd9    D"
-        assert [run.size for run in large.runs] == [14, 11, 14, 11, 14]
+        assert [run.size for run in large.runs] == [14, 15, 14, 15, 14]
 
     @pytest.mark.parametrize(
         ("words", "first"),
@@ -1091,8 +1210,17 @@ class TestLargePrintCopy:
             """Return a bold run."""
             return Run(text, size, bold=True, italic=italic)
 
+        # The first chord is drawn as a regular file has it (sus at 10 pt), so it is as wide as
+        # the large print chord and the fixed position asks for less than one space.
         line = Line(
-            (bold("Gsus", BODY), bold(" ", 2), bold("C", BODY), bold("p", 11, italic=True)), 12
+            (
+                bold("G", BODY),
+                bold("sus", 10),
+                bold(" ", 2),
+                bold("C", BODY),
+                bold("p", 11, italic=True),
+            ),
+            12,
         )
 
         # Act
@@ -1306,7 +1434,11 @@ class TestLargePrintCopy:
         lines, _ = built(label("Verse 1"), chord, lyric("Lorem ipsum"))
 
         # Assert
-        assert [line.strip() for line in lines[1:]] == ["Lorem", "G#m7 | F#m7 | C#m7 | B", "Ipsum"]
+        assert [line.strip() for line in lines[1:]] == [
+            "Lorem",
+            "G#m7   | F#m7   | C#m7   | B",
+            "Ipsum",
+        ]
 
     def test_a_repeat_cue_at_the_end_of_a_song(self) -> None:
         """When a repeat cue's chords end the file, large_print_copy should join the two.
@@ -1663,3 +1795,569 @@ class TestLargePrintCopy:
             Run(" Lorem  ", size, bold=True, italic=True),
             Run("C", LARGE, bold=True),
         )
+
+    def test_a_flat_before_a_word_is_set_apart(self) -> None:
+        """When a chord is Abmaj7, large_print_copy should style it as one chord.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = regular_chords("Abmaj7")
+
+        # Act
+        line = chord_line_of(chord, lyric("Lorem"))
+
+        # Assert
+        assert chord_parts(line) == [
+            ("A", 14, False, ARIAL),
+            ("b", 16, True, ARIAL),
+            ("maj7", 15, True, ARIAL),
+        ]
+
+    def test_chords_keep_their_parts(self) -> None:
+        """When a line holds slash, minor and sharp chords, large_print_copy should style each.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        regular = regular_chords("G/B", "D/F#", "Am7", "F#9")
+
+        # Act
+        whole = chord_line_of(regular, lyric("Lorem ipsum dolor sit amet"))
+
+        # Assert
+        assert chord_parts(whole) == [
+            ("G/", 14, False, ARIAL),
+            ("B", 13, False, ARIAL),
+            ("D/", 14, False, ARIAL),
+            ("F", 13, False, ARIAL),
+            ("#", 14, True, ARIAL),
+            ("A", 14, False, ARIAL),
+            ("m", 13, False, ARIAL),
+            ("7", 15, True, ARIAL),
+            ("F", 14, False, ARIAL),
+            ("#", 16, True, ARIAL),
+            ("9", 15, True, ARIAL),
+        ]
+
+    def test_chords_keep_their_places_over_their_syllables(self) -> None:
+        """When a line holds slash, minor and sharp chords, large_print_copy should place each.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        words = "Lorem ipsum dolor sit amet"
+        marks = {0: "G/B", 12: "D/F#", 22: "Am7"}
+        chord = chords(words, marks)
+
+        # Act
+        line = chord_line_of(chord, lyric(words))
+
+        # Assert
+        starts = dict(chord_starts(line))
+        for index, name in marks.items():
+            wanted = run_width(Run(words[:index], LARGE))
+            assert abs(starts[name] - wanted) <= 2 * ALLOWANCE
+
+    def test_numbers_chords_keep_the_flat_in_the_symbol_font(self) -> None:
+        """When a numbers chord line holds 6m7 and 5/flat 7, large_print_copy should style each.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = regular_chords("Am7", "G/Bb", spelling=NUMBERS)
+
+        # Act
+        line = chord_line_of(chord, lyric("Lorem"))
+
+        # Assert
+        assert chord_parts(line) == [
+            ("6", 14, False, ARIAL),
+            ("m", 13, False, ARIAL),
+            ("7", 15, True, ARIAL),
+            ("5/", 14, False, ARIAL),
+            ("\u266d", 13, False, SYMBOL_FONT),
+            ("7", 13, False, ARIAL),
+        ]
+
+    def test_a_bar_and_a_repeat_count_are_bold_14_with_no_note(self) -> None:
+        """When a chord line holds a bar and x2, large_print_copy should make them bold 14.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = chord_line("G | D x2")
+
+        # Act
+        result = large_print_copy(file_of(song(label("Verse 1"), chord, lyric("Lorem"))), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[5]
+        assert {(run.size, run.bold, run.superscript) for run in line.runs} == {(14, True, False)}
+        assert "|" in text_of(line)
+        assert "x2" in text_of(line)
+        assert result.notes == ()
+
+    def test_a_repeat_cue_that_does_not_join_names_an_unreadable_chord_once(self) -> None:
+        """When a repeat cue cannot join a chord line, large_print_copy should note it once.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = chord_line(f"G{NBSP}D" + "  Am7" * 9)
+
+        # Act
+        lines, notes = built(label("Verse 1"), REPEAT_CUE, chord)
+
+        # Assert
+        assert lines[1] == "repeat to Lorem"
+        assert [note for note in notes if UNREADABLE in note] == [f"G D ...: a chord {UNREADABLE}"]
+
+    def test_an_unreadable_mark_keeps_its_old_sizes_and_is_named(self) -> None:
+        """When a mark does not read as a chord, large_print_copy should map it run by run.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = chord_line(f"G{NBSP}D")
+
+        # Act
+        result = large_print_copy(file_of(song(label("Verse 1"), chord, lyric("Lorem"))), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[5]
+        assert chord_parts(line) == [(f"G{NBSP}D", 14, False, ARIAL)]
+        assert result.notes == (f"G D: a chord {UNREADABLE}",)
+
+    def test_chords_of_a_passage_note_are_styled_whole(self) -> None:
+        """When a passage note fits at 14 pt, large_print_copy should style each of its chords.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = regular_note("Interlude: [G] | [Dsus4] lorem [Am7]")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size, r.bold, r.italic, r.superscript) for r in line.runs] == [
+            ("Interlude:", 14, True, True, False),
+            (" ", 14, False, True, False),
+            ("G", 14, True, False, False),
+            (" | ", 14, False, True, False),
+            ("D", 14, True, False, False),
+            ("sus4", 15, True, False, True),
+            (" lorem ", 14, False, True, False),
+            ("A", 14, True, False, False),
+            ("m", 13, True, False, False),
+            ("7", 15, True, False, True),
+        ]
+        assert result.notes == ()
+
+    def test_a_6_sharp_4_chord_of_a_chord_line_is_restyled_whole(self) -> None:
+        """When a chord line holds F6#4, large_print_copy should set it as F and a 15 pt 6#4.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chords = regular_chords("F6#4", "D6#4")
+
+        # Act
+        line = chord_line_of(chords, lyric("Lorem ipsum"))
+
+        # Assert
+        assert [(text, size, raised) for text, size, raised, _ in chord_parts(line)] == [
+            ("F", 14, False),
+            ("6#4", 15, True),
+            ("D", 14, False),
+            ("6#4", 15, True),
+        ]
+
+    def test_a_6_sharp_4_chord_of_a_passage_note_is_read_whole(self) -> None:
+        """When a note holds [F6#4], large_print_copy should style it as one chord, with no note.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = regular_note("Interlude: [F6#4] | [G]")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size, r.superscript) for r in line.runs[2:4]] == [
+            ("F", 14, False),
+            ("6#4", 15, True),
+        ]
+        assert result.notes == ()
+
+    def test_two_chords_that_touch_are_styled_each_as_its_own(self) -> None:
+        """When a note holds [G][D/F#], large_print_copy should style G and D/F# separately.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = regular_note("Interlude: [G][D/F#]")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        # The run GD/ is two chords styled on their own, G and the D/ of D/F#, joined because
+        # they have one look.
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size, r.superscript) for r in line.runs[2:]] == [
+            ("GD/", 14, False),
+            ("F", 13, False),
+            ("#", 14, True),
+        ]
+        assert result.notes == ()
+
+    def test_a_note_too_wide_for_14_pt_keeps_the_regular_chords(self) -> None:
+        """When a note is too wide at 14 pt, large_print_copy should keep every run as it was.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = regular_note("Interlude: " + "[G][D/F#] | [Dsus4] " * 2 + "lorem [Am7]")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        assert result.document.paragraphs[0].lines[4].runs == packet_note.runs
+        assert result.notes == ("note set at 12 pt: Interlude: GD/F# ...",)
+
+    def test_a_cue_on_a_chord_line_is_unchanged(self) -> None:
+        """(guard) When a cue follows a chord, large_print_copy should set it as before.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = cued_chords("G", "1st time only")
+
+        # Act
+        line = chord_line_of(chord, lyric("Lorem"))
+
+        # Assert
+        cue = cue_runs(
+            "1st time only", PACKET_LARGE_PRINT.cue_pt or LARGE, superscript_ordinals=True
+        )
+        assert line.runs[-len(cue) :] == tuple(cue)
+
+    def test_a_bold_10_pt_run_off_a_chord_line_keeps_its_size(self) -> None:
+        """When a bold 10 pt run is on a line that is no chord line, large_print_copy keeps 10 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        other = Line((Run("Lorem", 10, bold=True),), BODY, break_bold=True)
+
+        # Act
+        line = chord_line_of(other)
+
+        # Assert
+        assert [(r.text, r.size, r.superscript) for r in line.runs] == [("Lorem", 10, False)]
+
+    def test_an_unreadable_mark_maps_its_small_words_and_raised_numbers(self) -> None:
+        """When a mark reads as no chord, large_print_copy should set its small words at 15 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        mark = Line(
+            (
+                Run("G", BODY, bold=True),
+                Run("sus", 10, bold=True),
+                Run("2", BODY, bold=True, superscript=True),
+                Run(f"{NBSP}D", BODY, bold=True),
+            ),
+            BODY,
+            break_bold=True,
+        )
+
+        # Act
+        line = chord_line_of(mark, lyric("Lorem"))
+
+        # Assert
+        assert [(r.text, r.size, r.superscript) for r in line.runs] == [
+            ("G", 14, False),
+            ("sus2", 15, True),
+            (f"{NBSP}D", 14, False),
+        ]
+
+    def test_a_date_alone_is_the_date_lines_own(self) -> None:
+        """When the first line is a date, large_print_copy should give date_line's line.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027", 12)))
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        assert result.document.paragraphs[0].lines[0] == date_line(DAY, None, PACKET_LARGE_PRINT)[0]
+        assert result.notes == ()
+
+    def test_a_church_name_is_set_at_12_pt_after_the_date_at_14(self) -> None:
+        """When the date is followed by a name, large_print_copy should set 14 pt then 12 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027  Lorem Ipsum Church", 12)))
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[0].lines[0]
+
+        # Assert
+        assert [(run.text, run.size) for run in line.runs] == [
+            ("January 10, 2027", 14),
+            ("  Lorem Ipsum Church", 12),
+        ]
+
+    def test_one_space_before_the_name_is_written_as_two(self) -> None:
+        """When one space separates the date and the name, large_print_copy should write two.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027 Lorem Ipsum Church", 12)))
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[0].lines[0]
+
+        # Assert
+        assert line == date_line(DAY, "Lorem Ipsum Church", PACKET_LARGE_PRINT)[0]
+        assert line.runs[-1].text == "  Lorem Ipsum Church"
+
+    def test_a_long_name_is_built_from_14_and_12_and_set_smaller(self) -> None:
+        """When the name is long, large_print_copy should step the sizes down and note it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run(f"January 10, 2027  {LONG_CHURCH}", 11)))
+        expected, expected_notes = date_line(DAY, LONG_CHURCH, PACKET_LARGE_PRINT)
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        assert expected_notes
+        assert result.document.paragraphs[0].lines[0] == expected
+        assert result.document.paragraphs[0].lines[0].runs[0].size < 14
+        assert result.notes == expected_notes
+
+    @pytest.mark.parametrize("first", ["Lorem ipsum dolor", "February 30, 2027  Lorem"])
+    def test_a_first_line_that_is_no_date_is_enlarged_run_by_run(self, first: str) -> None:
+        """When the first line is no date, large_print_copy should enlarge its runs as before.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run(first, 12)))
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[0].lines[0]
+
+        # Assert
+        assert line == Line((Run(first, 14),), 14)
+
+    def test_the_other_lines_of_the_paragraph_are_as_before(self) -> None:
+        """When the date line is built again, large_print_copy should leave the next lines alone.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027  Lorem Ipsum Church", 12)))
+
+        # Act
+        lines = large_print_copy(packet, Layout()).document.paragraphs[0].lines
+
+        # Assert
+        assert lines[1:] == (
+            Line((), PACKET_LARGE_PRINT.spacer_pt),
+            Line((Run("Lorem", LARGE),), LARGE),
+        )
+
+    def test_a_date_shaped_line_of_a_later_paragraph_is_enlarged_run_by_run(self) -> None:
+        """When only the second paragraph opens with a date, large_print_copy should not rebuild it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        text = "January 10, 2027  Lorem Ipsum Church"
+        packet = file_of(
+            date_paragraph(Run("Lorem ipsum dolor", 12)),
+            Paragraph((Line((Run(text, 12),), 12),), spacing_after=160),
+        )
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[1].lines[0]
+
+        # Assert
+        assert line == Line((Run(text, 14),), 14)
+
+    def test_a_blank_line_above_the_date_is_padding_and_the_date_is_found(self) -> None:
+        """When a blank line comes first, large_print_copy should drop it and rebuild the date.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        date = Line((Run("January 10, 2027  Lorem Ipsum Church", 12),), 12)
+        paragraph = Paragraph((Line((), 7), date, Line((Run("Lorem", BODY),), BODY)))
+
+        # Act
+        lines = large_print_copy(file_of(paragraph), Layout()).document.paragraphs[0].lines
+
+        # Assert
+        assert lines[0] == date_line(DAY, "Lorem Ipsum Church", PACKET_LARGE_PRINT)[0]
+        assert len(lines) == 2
+
+    def test_an_unreadable_chord_in_a_passage_note_is_named_once_by_the_note(self) -> None:
+        """When a note that fits at 14 pt holds two unreadable marks, large_print_copy notes once.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = unreadable_in(regular_note("Interlude: [G] | [D] lorem"), "G", "D")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        assert result.document.paragraphs[0].lines[4].runs[2].size == 14
+        assert result.notes == (f"Interlude: G? ...: a chord {UNREADABLE}",)
+
+    def test_an_unreadable_chord_in_a_note_set_at_12_pt_is_not_named(self) -> None:
+        """When a note with an unreadable mark falls back to 12 pt, only that is noted.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        text = "Interlude: [G] [D/F#] | [Dsus4] [D/F#] | [Dsus4] lorem [Am7]"
+        packet_note = unreadable_in(regular_note(text), "G")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        assert result.document.paragraphs[0].lines[4].runs == packet_note.runs
+        assert result.notes == ("note set at 12 pt: Interlude: G? ...",)
+
+    def test_a_repeat_cue_that_joins_a_chord_line_names_an_unreadable_chord_once(self) -> None:
+        """When a repeat cue joins a line with an unreadable chord, large_print_copy notes it once.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = chord_line(f"G{NBSP}D")
+
+        # Act
+        lines, notes = built(label("Verse 1"), REPEAT_CUE, chord)
+
+        # Assert
+        assert lines[1].startswith("repeat to Lorem") and "D" in lines[1]
+        assert notes == (f"G D: a chord {UNREADABLE}",)
+
+    def test_touching_chords_where_one_does_not_read_are_divided_at_the_second(self) -> None:
+        """When a note holds a chord touching an unreadable mark, large_print_copy styles the chord.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = unreadable_in(regular_note("Interlude: [Am7][G]"), "G")
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size, r.superscript) for r in line.runs[2:]] == [
+            ("A", 14, False),
+            ("m", 13, False),
+            ("7", 15, True),
+            ("G?", 14, False),
+        ]
+        assert result.notes == (f"Interlude: Am7G?: a chord {UNREADABLE}",)
+
+    @pytest.mark.parametrize(
+        ("after", "text", "sizes"),
+        [
+            pytest.param(Run("7", BODY, bold=True, superscript=True), "7", 15, id="superscript"),
+            pytest.param(Run("D", BODY - 3, bold=True), "D", 10.5, id="smaller-run"),
+        ],
+    )
+    def test_a_capital_or_digit_in_a_raised_or_smaller_run_starts_no_chord(
+        self, after: Run, text: str, sizes: float
+    ) -> None:
+        """When a mark that is no chord follows a chord in such a run, the whole stretch is one.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = Line(
+            (
+                Run("Interlude: ", BODY, bold=True, italic=True),
+                Run("Am", BODY, bold=True),
+                after,
+                Run("?", BODY, bold=True),
+            ),
+            BODY,
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        # No chord starts at the raised 7 or the small D, so Am is not cut off and restyled.
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size) for r in line.runs[1:]] == [("Am", 14), (text, sizes), ("?", 14)]
+        assert result.notes == (f"Interlude: Am{text}?: a chord {UNREADABLE}",)
+
+    def test_a_lowercase_letter_in_a_chord_stretch_starts_no_chord(self) -> None:
+        """When a stretch holds a lowercase word and a mark, it is no chord and is not cut.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = Line(
+            (
+                Run("Interlude: ", BODY, bold=True, italic=True),
+                Run("Amd", BODY, bold=True),
+                Run("?", BODY, bold=True),
+            ),
+            BODY,
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size) for r in line.runs[1:]] == [("Amd?", 14)]
+        assert result.notes == (f"Interlude: Amd?: a chord {UNREADABLE}",)
+
+    def test_a_repeat_count_in_a_passage_note_is_kept_whole(self) -> None:
+        """When a note holds a repeat count such as x2, large_print_copy should style it as one.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = Line(
+            (Run("Interlude: ", BODY, bold=True, italic=True), Run("x2", BODY, bold=True)), BODY
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size) for r in line.runs[1:]] == [("x2", 14)]
+        assert result.notes == ()

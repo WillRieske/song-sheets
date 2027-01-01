@@ -621,8 +621,10 @@ hymnal: TWC
 lyrics-file: skip last 3 songs
 ```
 
-The grammar. Each line is a kind (`date:`, `readings-from:`, `hymnal:`, `song`, `item`,
-`reading`, `lyrics-file:`), then its value, then options separated by ` | `.
+The grammar. Each line is a kind (`date:`, `readings-from:`, `hymnal:`, `church:`, `song`,
+`item`, `reading`, `lyrics-file:`), then its value, then options separated by ` | `. A line
+that starts with `#` is a comment and is skipped. `church:` names the church; the combined
+files print it after the date. (Changed 2026-12-31, large print chord sizes design.)
 
 **Service sections (`item`).** Prayer, Communion, Sermon, CTW (call to worship) and
 Benediction are all service sections. An `item` line is the section's heading, printed
@@ -868,9 +870,10 @@ service line's `hymnal <n>` prints nothing and the run says so. A hymnal song th
 from that line, matched by number). A pasted `chart:` is pasted as it is: it is not given
 the hymnal number, and the run notes that.
 
-The defaults file is plain text, UTF-8, `name: value` lines, `#` comments, and `hymnal` is
-the one name known. It is kept in the church's own folder, so another church's services are
-not given its hymnal, and never in the repository.
+The defaults file is plain text, UTF-8, `name: value` lines, `#` comments, and `hymnal` and
+`church` are the names known. It is read on every run. (Changed 2026-12-31, large print chord sizes design.) It is kept in the
+church's own folder, so another church's services are not given its hymnal, and never in the
+repository.
 
 Every run's first line says which hymnal was used and where the choice came from.
 
@@ -2083,7 +2086,7 @@ All at 12 pt.
 | A words-only source with no `{key}` (imported from a lyrics sheet): `build --lyrics`; `build --key G`; `build --numbers` | the lyrics sheet is built; each chart build stops and says the source has no chords; nothing is written for it |
 | A source with a CCLI number and no `{copyright}`; with `{copyright}` and no CCLI number; with neither | `CCLI Song # 0000000 CCLI License # <profile number>`; `© 0000 Lorem Ipsum Publishing CCLI License # <profile number>`; no CCLI line. The build's output names the missing part each time |
 | A source with `{copyright: Lorem/Ipsum: Public Domain}` and no CCLI number; the same with a number | `© Lorem/Ipsum: Public Domain`, with no note; `CCLI Song # 0000000 © Lorem/Ipsum: Public Domain CCLI License # <profile number>` |
-| A key-change source with `Chorus` written twice (G, then A) with the same words, and road map `V1-C-V2-C` | the chorus's words once, then `(Chorus)`; the second writing adds no slide; the congregation sheet prints the chorus once |
+| A key-change source with `Chorus` written twice (G, then A) with the same words, sung in the order `V1-C-V2-C` | its chorus's words once, then `(Chorus)`; the second writing adds no slide; the congregation sheet prints the chorus once |
 | A source with two `Chorus` sections whose words differ in one line | `build --lyrics` and `build --congregation` stop, name the label, and say to label the second `Chorus 2`; no lyrics sheet is written; charts still build |
 | That key-change source, `build --lyrics --skip Chorus`; and `--skip Chorus,Chorus#2` | the first still prints the chorus's words and `(Chorus)`, since one copy is left; the second prints no chorus and no error about the `C` tokens |
 | Road map `I-V1-C-E-O` on a source with no `Intro`, `Ending` or `Outro` section (each is only a note) | no slide for `I`, `E` or `O`; the build's output says that `E` and `O` have no section; the lyrics sheet is written |

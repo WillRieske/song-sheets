@@ -26,7 +26,7 @@ from songsheets.commands.service import (
 )
 from songsheets.docx_io import Document, Line, Paragraph, Run, from_bytes, to_bytes
 from songsheets.profile import SONGS_ENV
-from songsheets.service import hymnal as hymnal_module
+from songsheets.service import defaults as defaults_module
 from songsheets.service.resolve import combined_file_names
 from songsheets.service.shortcuts import ShortcutState, judge_shortcut, shortcut_bytes
 from tests.service_folder import FIRST_SONG, make_service
@@ -37,13 +37,13 @@ pytestmark = pytest.mark.usefixtures("lorem_license")
 NAMES = combined_file_names(date(2026, 1, 4))
 CHORDS = NAMES.chords
 LYRICS = NAMES.lyrics
-REAL_FIND_DEFAULTS = hymnal_module.find_defaults
+REAL_FIND_DEFAULTS = defaults_module.find
 
 
 @pytest.fixture(autouse=True)
 def no_defaults_file(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ignore any real service-defaults.txt above the temporary folder."""
-    monkeypatch.setattr("songsheets.service.hymnal.find_defaults", lambda folder: None)
+    monkeypatch.setattr("songsheets.service.defaults.find", lambda folder: None)
 
 
 def run(
@@ -970,7 +970,7 @@ class TestRunService:
         (description.parent.parent / "service-defaults.txt").write_text(
             "hymnal: TWC\n", encoding="utf-8"
         )
-        monkeypatch.setattr("songsheets.service.hymnal.find_defaults", REAL_FIND_DEFAULTS)
+        monkeypatch.setattr("songsheets.service.defaults.find", REAL_FIND_DEFAULTS)
 
         # Act
         _, said = run(description, tmp_path)

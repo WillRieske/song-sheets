@@ -46,7 +46,7 @@ changed. Section 3 says what the two share.
 
 | Term | Meaning |
 |---|---|
-| **Large print chart** | A keyed or numbers chart at the sizes of rules 2.6: body 14 pt, title 18 pt, cue 12 pt, small chord words 11 pt, spacer 8 pt, CCLI line 7 pt. |
+| **Large print chart** | A keyed or numbers chart at the sizes of rules 2.6: body 14 pt, title 18 pt, cue 12 pt, small chord words 11 pt (each part of a chord now has its own size: see sections 2.2 and 4.2 of `2026-12-31-large-print-chord-sizes-design.md`), spacer 8 pt, CCLI line 7 pt. (Changed 2026-12-31, large print chord sizes design.) |
 | **Laid out again** | Each chord is placed over its syllable from the song source with the widths of the large sizes; nothing is scaled from the 12 pt chart. |
 | **Column** | One of the page's two text columns; 4.0 in (288 pt) wide on a chart, regular or large print (rules 1.1; `profile.CHART_LARGE_PRINT.column_width`). The 3.8 in column is the combined packet's. |
 | **Too wide** | A printed chord line or lyric line wider than the column. |
@@ -81,7 +81,9 @@ they hang on it:
    is reported. `note_line` reports no width today, so it gains an optional `notes` list and the note
    `<where>: the note is wider than the column and is not cut`, which ends in
    `model.TOO_WIDE` and so prints under `check the layout:`. The 12 pt note itself is a
-   build note: `<where>: note set at 12 pt to stay on one line`.
+   build note: `<where>: note set at 12 pt to stay on one line`. Every other line of a large
+   print chart takes the chord style of 2.2 and the fallback mapping of 4.2 in
+   `2026-12-31-large-print-chord-sizes-design.md`. (Changed 2026-12-31, large print chord sizes design.)
 3. **A cue's ordinal ending** is superscript (`cue_runs(..., superscript_ordinals=True)`)
    wherever a chart prints a cue: the cue after a section label (`chart._section`), a cue
    line, a cue on a chord line, a cue on a chord-only line and a cue at the end of a lyric
@@ -279,7 +281,7 @@ Unit tests (`tests/unit/test_compose_chordline.py`, `test_compose_chart.py`, a n
 | The same wide line on a regular chart | reported and left whole, as today |
 | A passage note too wide at 14 pt | words and chords at 12 pt, small chord words at 10 pt; the "set at 12 pt" note; one that fits stays 14 pt; one too wide even at 12 pt also gets the "wider than the column" note |
 | A cue with `1st` after a label, on a cue line, on a chord line, on a chord-only line, at the end of a lyric line | the `st` is a superscript run on a large print chart, on the line on a regular one |
-| `keyed_chart(..., large_print=True)` on the Lorem sample | title 18 pt, body 14 pt, small words 11 pt, cue 12 pt, spacer 8 pt, CCLI 7 pt; the page setup of `CHART_LARGE_PRINT` |
+| `keyed_chart(..., large_print=True)` on the Lorem sample | title 18 pt, body 14 pt, small words 11 pt (now each part of a chord has its own size: sections 2.2 and 4.2 of `2026-12-31-large-print-chord-sizes-design.md`), cue 12 pt, spacer 8 pt, CCLI 7 pt; the page setup of `CHART_LARGE_PRINT` |
 | `check_options` | the two refusals; `--large-print --key G` accepted |
 | Names | `- G (large print)`, `- # (large print)`, `- G (blues, no bridge, large print)`, `- G (no key change, large print)`; `_check_built_name` runs on the name with the note added (it has no length limit) |
 | `--as` with a name that has no `(large print)` | written under that name, with the note that `sheets check` judges it as a regular chart |

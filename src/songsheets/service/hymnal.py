@@ -8,29 +8,22 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from songsheets.chordpro import ChordProError, Song, parse_hymnal_line
 
-DEFAULTS_NAME = "service-defaults.txt"
-"""A church's defaults file, kept in the church's own folder, above its service folders."""
 NONE = "none"
 """The value that says: print no hymnal numbers."""
 
 __all__ = [
-    "DEFAULTS_NAME",
     "NONE",
     "Choice",
     "HymnalError",
     "check_code",
     "choose",
-    "find_defaults",
-    "read_defaults",
     "song_number",
 ]
 
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
-_SETTING = re.compile(r"^\s*([A-Za-z-]+)\s*:\s*(.*?)\s*$")
 
 
 class HymnalError(ValueError):
@@ -82,61 +75,25 @@ def _checked(value: str, where: str, *, allow_none: bool = True) -> str | None:
     return check_code(value, where)
 
 
-def find_defaults(folder: Path) -> Path | None:
-    """Return the nearest defaults file: in ``folder``, or in the closest folder above it.
-
-    A relative ``folder`` is made absolute first (``.absolute()``, never ``.resolve()``: that
-    can turn a mapped drive into a network path), so ``Path(".")`` from inside the service
-    folder still finds a file above it.
-    """
-    folder = folder.absolute()
-    for place in (folder, *folder.parents):
-        path = place / DEFAULTS_NAME
-        if path.is_file():
-            return path
-    return None
-
-
-def read_defaults(path: Path) -> str | None:
-    """Return the ``hymnal`` value of a defaults file, or None when it has no such line.
-
-    The file is plain text, UTF-8: one ``name: value`` per line, blank lines and lines
-    starting with ``#`` ignored. ``hymnal`` is the only name known today.
-
-    Raises:
-        HymnalError: A line is not ``name: value``, names a setting this command does not
-            know, or sets ``hymnal`` a second time; the message gives the line's number.
-        OSError: The file cannot be read.
-        UnicodeDecodeError: The file is not UTF-8 text.
-
-    """
-    found: str | None = None
-    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        setting = _SETTING.match(line)
-        if setting is None or setting.group(1).lower() != "hymnal":
-            raise HymnalError(
-                f"{path}, line {number}: not a setting this command knows: {line.strip()}"
-            )
-        if found is not None:
-            raise HymnalError(f"{path}, line {number}: hymnal is set twice")
-        found = setting.group(2)
-    return found
-
-
-def choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Path) -> Choice:
+def choose(
+    *,
+    flag: str | None,
+    no_flag: bool,
+    described: str | None,
+    default: str | None,
+    default_source: str,
+) -> Choice:
     """Choose a service's hymnal from the first place that says anything.
 
     The order: ``--hymnal <code>`` or ``--no-hymnal`` on the command line; a ``hymnal:``
-    line in the service description (``described``); the nearest defaults file at or above
-    ``folder``; and when none says anything, no hymnal, so no numbers are printed.
+    line in the service description (``described``); the church's defaults file
+    (``default``, its ``hymnal`` value, which came from ``default_source``); and when none
+    says anything, no hymnal, so no numbers are printed. The caller reads the defaults file.
 
     Raises:
-        HymnalError: Both flags were given, or a code is not a short word (``--hymnal none``
-            is refused: use ``--no-hymnal``), or the defaults file cannot be read as UTF-8
-            text. The defaults file is read only when no earlier place decides, and only the
-            nearest one is read.
+        HymnalError: Both flags were given, or the code that decides is not a short word
+            (``--hymnal none`` is refused: use ``--no-hymnal``). A code in a place that an
+            earlier place overrides is not checked.
 
     """
     if flag is not None and no_flag:
@@ -147,16 +104,8 @@ def choose(*, flag: str | None, no_flag: bool, described: str | None, folder: Pa
         return Choice(_checked(flag, "--hymnal", allow_none=False), "--hymnal")
     if described is not None:
         return Choice(_checked(described, "the service description"), "the service description")
-    path = find_defaults(folder)
-    if path is not None:
-        try:
-            value = read_defaults(path)
-        except UnicodeDecodeError as error:
-            raise HymnalError(f"{path} cannot be read as UTF-8 text") from error
-        except OSError as error:
-            raise HymnalError(f"{path} cannot be read: {error}") from error
-        if value is not None:
-            return Choice(_checked(value, str(path)), str(path))
+    if default is not None:
+        return Choice(_checked(default, default_source), default_source)
     return Choice(None, "no hymnal is set")
 
 

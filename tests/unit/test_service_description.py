@@ -302,7 +302,7 @@ class TestParseDescription:
             pytest.param(
                 ["hymn Lorem | key G"],
                 "line 3: 'hymn' is not a kind of line; a line starts with date:, "
-                "readings-from:, hymnal:, song, item, reading or lyrics-file:",
+                "readings-from:, hymnal:, church:, song, item, reading or lyrics-file:",
                 id="unknown kind",
             ),
             pytest.param(
@@ -1141,6 +1141,59 @@ class TestParseDescription:
         # Assert
         assert problems == ("line 3: hymnal: has no value",)
 
+    def test_reads_the_church_line(self) -> None:
+        """When the description has a church line, parse_description should keep its value.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("church: Lorem Ipsum Church")
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.church == "Lorem Ipsum Church"
+
+    def test_no_church_line_leaves_the_church_none(self) -> None:
+        """When the description has no church line, parse_description should leave it None.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Act
+        service = parse_description(with_lines())
+
+        # Assert
+        assert service.church is None
+
+    def test_two_church_lines_are_an_error_naming_both(self) -> None:
+        """When the description gives church twice, parse_description should name both lines.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("church: Lorem", "church: Ipsum")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 4: a second church: line; the first is line 3",)
+
+    def test_a_church_line_with_no_value_is_an_error(self) -> None:
+        """When the church line has nothing after the colon, parse_description should raise.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = with_lines("church:")
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems == ("line 3: church: has no value",)
+
     @pytest.mark.parametrize("code", ["1TWC", "T W C", "..\\x", "TWC:x", "ABCDEFGHIJKLM"], ids=repr)
     def test_a_hymnal_line_with_a_bad_code_is_an_error_naming_its_line(self, code: str) -> None:
         """When the hymnal line holds a code that is not a short word, parse_description raises.
@@ -1156,6 +1209,70 @@ class TestParseDescription:
         # Assert
         assert len(problems) == 1
         assert problems[0].startswith("line 3: hymnal: the hymnal code")
+
+
+class TestParseDescriptionComments:
+    """Comment lines of :func:`songsheets.service.description.parse_description`."""
+
+    @pytest.mark.parametrize(
+        "comment",
+        ["# Lorem ipsum", "   # lorem", "#"],
+    )
+    def test_comment_line_is_ignored(self, comment: str) -> None:
+        """When a line starts with #, parse_description should ignore it.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = f"{comment}\ndate: 2026-01-04\nsong Lorem | key G\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert [song.name for song in service.songs] == ["Lorem"]
+
+    def test_comment_between_songs_is_ignored(self) -> None:
+        """When a comment sits between two song lines, parse_description should read both songs.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\nsong Lorem | key G\n   # lorem\nsong Ipsum | key A\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert [song.name for song in service.songs] == ["Lorem", "Ipsum"]
+
+    def test_fault_line_number_counts_comments(self) -> None:
+        """When a comment precedes a faulty line, parse_description should count the comment.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "# Lorem\ndate: 2026-01-04\n# ipsum\nsong Lorem | key Zz\n"
+
+        # Act
+        problems = problems_of(text)
+
+        # Assert
+        assert problems[0].startswith("line 4: key:")
+
+    def test_hash_inside_a_name_is_kept(self) -> None:
+        """When # is inside a song's name, parse_description should keep it in the name.
+
+        Function under test: :func:`songsheets.service.description.parse_description`
+        """
+        # Arrange
+        text = "date: 2026-01-04\nsong Lorem # Ipsum | key G\n"
+
+        # Act
+        service = parse_description(text)
+
+        # Assert
+        assert service.songs[0].name == "Lorem # Ipsum"
 
 
 class TestParseDescriptionFaultMessages:

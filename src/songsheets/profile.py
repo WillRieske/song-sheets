@@ -88,6 +88,81 @@ Each value names the kind, not the labels: the spec's table lets ``I`` mean intr
 instrumental, ``C`` also a refrain, ``P`` also a prechorus. Do not match labels against it."""
 
 
+@dataclass(frozen=True, kw_only=True)
+class ChordStyle:
+    """The size of each part of a chord on one kind of sheet, in points.
+
+    ``chords.piece_look`` maps a piece's role to these numbers. Every piece is bold. A field
+    named for an accidental, a number or the words is a superscript; ``word_superscript`` says
+    whether the words (``sus``, ``maj``, ``add``, ``dim``, ``aug``) are.
+
+    Attributes:
+        root_pt: The root's letter or number, the slash and ``N.C.``.
+        root_accidental_pt: The root's sharp or flat, superscript.
+        set_apart_pt: A root accidental that would be read with the alteration after it,
+            superscript.
+        minor_pt: The minor ``m``.
+        word_pt: ``sus``, ``maj``, ``add``, ``dim`` and ``aug``.
+        word_superscript: Whether those words are superscript.
+        number_pt: An alteration's digits, superscript.
+        bass_pt: The bass's letter or number.
+        bass_accidental_pt: The bass's sharp or flat, superscript.
+
+    """
+
+    root_pt: float
+    root_accidental_pt: float
+    set_apart_pt: float
+    minor_pt: float
+    word_pt: float
+    word_superscript: bool
+    number_pt: float
+    bass_pt: float
+    bass_accidental_pt: float
+
+    def formats(self) -> frozenset[tuple[float, bool]]:
+        """Return every (size, superscript) pair a chord in this style can have."""
+        return frozenset(
+            {
+                (self.root_pt, False),
+                (self.minor_pt, False),
+                (self.bass_pt, False),
+                (self.word_pt, self.word_superscript),
+                (self.root_accidental_pt, True),
+                (self.set_apart_pt, True),
+                (self.number_pt, True),
+                (self.bass_accidental_pt, True),
+            }
+        )
+
+
+REGULAR_CHORDS = ChordStyle(
+    root_pt=12,
+    root_accidental_pt=12,
+    set_apart_pt=12,
+    minor_pt=12,
+    word_pt=10,
+    word_superscript=False,
+    number_pt=12,
+    bass_pt=12,
+    bass_accidental_pt=12,
+)
+"""The chord style of a regular chart or packet (rules document 2.4)."""
+
+LARGE_PRINT_CHORDS = ChordStyle(
+    root_pt=14,
+    root_accidental_pt=15,
+    set_apart_pt=16,
+    minor_pt=13,
+    word_pt=15,
+    word_superscript=True,
+    number_pt=15,
+    bass_pt=13,
+    bass_accidental_pt=14,
+)
+"""The chord style of a large print chart or packet (rules document 2.4 and 2.6)."""
+
+
 @dataclass(frozen=True)
 class SheetProfile:
     """Every size and page value for one kind of sheet.
@@ -112,7 +187,8 @@ class SheetProfile:
     margin_right: int
     columns: int
     column_gap: int
-    small_word_pt: float | None = None
+    chord_style: ChordStyle | None = None
+    """How the parts of a chord are sized; None on a sheet with no chords."""
     cue_pt: float | None = None
     repeat_marker_pt: float | None = None
     repeat_marker_break_pt: float | None = None
@@ -123,6 +199,8 @@ class SheetProfile:
     """The size of a reading's translation (``ESV``) in a combined file's reading heading."""
     date_pt: float | None = None
     """The size of the date line that starts a combined file."""
+    church_pt: float | None = None
+    """The size of the church's name after the date; it steps down with the date to fit."""
 
     def __post_init__(self) -> None:
         """Reject a profile with no column, which has no column width.
@@ -155,7 +233,7 @@ CHART = SheetProfile(
     authors_pt=10,
     authors_break_pt=12,
     body_pt=12,
-    small_word_pt=10,
+    chord_style=REGULAR_CHORDS,
     cue_pt=11,
     spacer_pt=7,
     ccli_pt=6,
@@ -177,7 +255,7 @@ CHART_LARGE_PRINT = SheetProfile(
     authors_pt=10,
     authors_break_pt=12,
     body_pt=14,
-    small_word_pt=11,
+    chord_style=LARGE_PRINT_CHORDS,
     cue_pt=12,
     spacer_pt=8,
     ccli_pt=7,
@@ -243,7 +321,7 @@ PACKET = SheetProfile(
     authors_pt=10,
     authors_break_pt=12,
     body_pt=12,
-    small_word_pt=10,
+    chord_style=REGULAR_CHORDS,
     cue_pt=11,
     spacer_pt=7,
     ccli_pt=6,
@@ -251,6 +329,7 @@ PACKET = SheetProfile(
     footer_page_number_pt=12,
     translation_pt=10,
     date_pt=12,
+    church_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -269,7 +348,7 @@ PACKET_LARGE_PRINT = SheetProfile(
     authors_pt=10,
     authors_break_pt=12,
     body_pt=14,
-    small_word_pt=11,
+    chord_style=LARGE_PRINT_CHORDS,
     cue_pt=12,
     spacer_pt=8,
     ccli_pt=7,
@@ -277,6 +356,7 @@ PACKET_LARGE_PRINT = SheetProfile(
     footer_page_number_pt=12,
     translation_pt=10,
     date_pt=14,
+    church_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -308,6 +388,7 @@ PACKET_LYRICS = SheetProfile(
     footer_page_number_pt=12,
     translation_pt=11,
     date_pt=12,
+    church_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,

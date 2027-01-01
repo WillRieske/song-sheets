@@ -42,8 +42,9 @@ _SPOT_LISTS = ("small_spacer_above", "no_spacer_above", "no_gap_after")
 def read_layout(path: Path) -> Layout:
     """Read a layout file: a JSON object of lists, each entry naming a song and a line.
 
-    ``column_breaks`` entries may also hold ``"right_column": true``. A name that is not known,
-    or that is written twice, is refused, so no mark is passed over in silence.
+    A ``comment`` (text, or a list of texts) is allowed and ignored. ``column_breaks`` entries
+    may also hold ``"right_column": true``. A name that is not known, or that is written twice,
+    is refused, so no mark is passed over in silence.
 
     Raises:
         CommandError: the file cannot be read, or does not hold a layout; the message names it.
@@ -59,9 +60,13 @@ def read_layout(path: Path) -> Layout:
         raise CommandError(f"{path.name}: is not a JSON file: {error}") from error
     if not isinstance(loaded, dict):
         raise CommandError(f"{path.name}: must hold a JSON object, such as {{}}")
-    unknown = sorted(set(loaded) - {"column_breaks", *_SPOT_LISTS})
+    unknown = sorted(set(loaded) - {"comment", "column_breaks", *_SPOT_LISTS})
     if unknown:
         raise CommandError(f"{path.name}: unknown name: {', '.join(unknown)}")
+    comment = loaded.get("comment", "")
+    texts = comment if isinstance(comment, list) else [comment]
+    if not all(isinstance(text, str) for text in texts):
+        raise CommandError(f"{path.name}: comment must be text or a list of texts")
     breaks = tuple(
         ColumnBreak(_spot(entry, where), _flag(entry, "right_column", where))
         for entry, where in _entries(loaded, "column_breaks", {"right_column"}, path.name)

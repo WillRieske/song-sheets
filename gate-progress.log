@@ -177,3 +177,13 @@ dcffc12 task 2 (large print plan): test_compose_large_print_chart.py + five comp
 b921a81 task 4 (large print plan): build command files + skill test 323 passed; review fix a35482e 243 passed
 06d747b task 5 (large print plan): test_command_build_rendered.py 11 passed (LibreOffice) and 4 passed (local, OnlyOffice)
 02287ee task 6 (large print plan): markdownlint passed
+4b66556 task 1 (chord sizes plan): 69 chord, 5 test files 1463 passed; review fix 1010 passed
+591b1a6 task 2 (chord sizes plan): roles and chord styles, 11 test files 1627 passed; pin 77 passed before and after
+3830973 task 3 (chord sizes plan): converter styles chords whole, 2 test files 174 passed
+d46520d task 4 (chord sizes plan): defaults file and church, 7 test files 431 passed; review fix 202 + 111 passed
+5b327a6 task 5 (chord sizes plan): church name on the date line, 375 passed; review fix 235 + 2 passed
+587bc0c task 6 (chord sizes plan): converter date line, 2 test files 181 passed; review fix 129 passed
+1556b15 task 7 (chord sizes plan): comments in tool files, 2 test files 232 passed; README fix markdownlint passed
+29ef63b task 8 (chord sizes plan): rendered checks, example, parent specs; full suite 7550 passed 1 skipped
+2f6b8f8 task 9 (chord sizes plan, bulletin-template): church name and comment lines, 2 test files 200 passed; added tests 42 passed
+review fixes (chord sizes plan): 18 minor findings of the branch review; full suite 7574 passed 1 skipped

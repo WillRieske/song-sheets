@@ -12,10 +12,13 @@ from songsheets.profile import (
     CHART,
     CHART_LARGE_PRINT,
     CONGREGATION_LYRICS,
+    LARGE_PRINT_CHORDS,
     PACKET,
     PACKET_LARGE_PRINT,
     PACKET_LYRICS,
+    REGULAR_CHORDS,
     SLIDE_LYRICS,
+    ChordStyle,
     SheetProfile,
 )
 
@@ -35,7 +38,6 @@ SIZE_FIELDS = [
     "authors_pt",
     "authors_break_pt",
     "body_pt",
-    "small_word_pt",
     "cue_pt",
     "spacer_pt",
     "ccli_pt",
@@ -62,7 +64,6 @@ _PACKET_MARGINS: dict[str, float | int | None] = {
     "margin_right": 720,
 }
 _NO_EXTRAS: dict[str, float | int | None] = {
-    "small_word_pt": None,
     "cue_pt": None,
     "repeat_marker_pt": None,
     "repeat_marker_break_pt": None,
@@ -71,6 +72,7 @@ _NO_EXTRAS: dict[str, float | int | None] = {
     "footer_page_number_pt": None,
     "translation_pt": None,
     "date_pt": None,
+    "church_pt": None,
 }
 _CHART_SIZES: dict[str, float | int | None] = {
     "title_pt": 16,
@@ -94,14 +96,12 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         **_NO_EXTRAS,
         **_CHART_SIZES,
         **_SHEET_MARGINS,
-        "small_word_pt": 10,
         "cue_pt": 11,
     },
     "chart-large-print": {
         **_NO_EXTRAS,
         **_LARGE_SIZES,
         **_SHEET_MARGINS,
-        "small_word_pt": 11,
         "cue_pt": 12,
     },
     "slide-lyrics": {
@@ -118,23 +118,23 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         **_NO_EXTRAS,
         **_CHART_SIZES,
         **_PACKET_MARGINS,
-        "small_word_pt": 10,
         "cue_pt": 11,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
         "translation_pt": 10,
         "date_pt": 12,
+        "church_pt": 12,
     },
     "packet-large-print": {
         **_NO_EXTRAS,
         **_LARGE_SIZES,
         **_PACKET_MARGINS,
-        "small_word_pt": 11,
         "cue_pt": 12,
         "footer_license_pt": 6,
         "footer_page_number_pt": 12,
         "translation_pt": 10,
         "date_pt": 14,
+        "church_pt": 12,
     },
     "packet-lyrics": {
         **_NO_EXTRAS,
@@ -151,6 +151,7 @@ HOUSE_VALUES: dict[str, dict[str, float | int | None]] = {
         "footer_page_number_pt": 12,
         "translation_pt": 11,
         "date_pt": 12,
+        "church_pt": 12,
     },
 }
 """Every size and margin of each profile, written out so CI pins the house values. The rules
@@ -222,6 +223,130 @@ class TestColumnWidth:
         assert width == (12240 - 288 - 288) * 50
 
 
+class TestChordStyle:
+    """Tests of :class:`songsheets.profile.ChordStyle` and the chord style of each profile."""
+
+    def test_the_regular_style_holds_the_sizes_of_the_rules(self) -> None:
+        """When the regular style is read, REGULAR_CHORDS should hold rules 2.4's sizes.
+
+        Function under test: :data:`songsheets.profile.REGULAR_CHORDS`
+        """
+        # Arrange
+        expected = ChordStyle(
+            root_pt=12,
+            root_accidental_pt=12,
+            set_apart_pt=12,
+            minor_pt=12,
+            word_pt=10,
+            word_superscript=False,
+            number_pt=12,
+            bass_pt=12,
+            bass_accidental_pt=12,
+        )
+
+        # Act
+        found = REGULAR_CHORDS
+
+        # Assert
+        assert found == expected
+
+    def test_the_large_print_style_holds_the_sizes_of_the_rules(self) -> None:
+        """When the large print style is read, LARGE_PRINT_CHORDS should hold rules 2.6's sizes.
+
+        Function under test: :data:`songsheets.profile.LARGE_PRINT_CHORDS`
+        """
+        # Arrange
+        expected = ChordStyle(
+            root_pt=14,
+            root_accidental_pt=15,
+            set_apart_pt=16,
+            minor_pt=13,
+            word_pt=15,
+            word_superscript=True,
+            number_pt=15,
+            bass_pt=13,
+            bass_accidental_pt=14,
+        )
+
+        # Act
+        found = LARGE_PRINT_CHORDS
+
+        # Assert
+        assert found == expected
+
+    @pytest.mark.parametrize(
+        ("sheet", "style"),
+        [
+            (CHART, REGULAR_CHORDS),
+            (PACKET, REGULAR_CHORDS),
+            (CHART_LARGE_PRINT, LARGE_PRINT_CHORDS),
+            (PACKET_LARGE_PRINT, LARGE_PRINT_CHORDS),
+            (SLIDE_LYRICS, None),
+            (CONGREGATION_LYRICS, None),
+            (PACKET_LYRICS, None),
+        ],
+        ids=lambda value: getattr(value, "name", "style"),
+    )
+    def test_each_profile_names_its_chord_style(
+        self, sheet: SheetProfile, style: ChordStyle | None
+    ) -> None:
+        """When a profile is read, SheetProfile should name the chord style of its kind.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        # (the profile and its style come from the parametrize table)
+
+        # Act
+        found = sheet.chord_style
+
+        # Assert
+        assert found == style
+
+    def test_the_large_print_style_gives_these_formats(self) -> None:
+        """When the large print style is asked for its formats, formats should list each one.
+
+        Function under test: :meth:`songsheets.profile.ChordStyle.formats`
+        """
+        # Arrange
+        style = LARGE_PRINT_CHORDS
+
+        # Act
+        found = style.formats()
+
+        # Assert
+        assert found == {(14, False), (13, False), (15, True), (16, True), (14, True)}
+
+    def test_the_regular_style_gives_these_formats(self) -> None:
+        """When the regular style is asked for its formats, formats should list each one.
+
+        Function under test: :meth:`songsheets.profile.ChordStyle.formats`
+        """
+        # Arrange
+        style = REGULAR_CHORDS
+
+        # Act
+        found = style.formats()
+
+        # Assert
+        assert found == {(12, False), (10, False), (12, True)}
+
+    @pytest.mark.parametrize("sheet", ALL_PROFILES, ids=lambda sheet: sheet.name)
+    def test_no_profile_has_a_small_word_size(self, sheet: SheetProfile) -> None:
+        """When a profile is read, SheetProfile should no longer have small_word_pt.
+
+        Function under test: :class:`songsheets.profile.SheetProfile`
+        """
+        # Arrange
+        # (the profile comes from the parametrize table)
+
+        # Act
+        found = hasattr(sheet, "small_word_pt")
+
+        # Assert
+        assert found is False
+
+
 class TestSheetProfile:
     """Tests of the SheetProfile instances as a whole."""
 
@@ -276,7 +401,7 @@ class TestSheetProfile:
         Function under test: :class:`songsheets.profile.SheetProfile`
         """
         # Arrange
-        fields = ["body_pt", "title_pt", "small_word_pt", "cue_pt", "spacer_pt", "ccli_pt"]
+        fields = ["body_pt", "title_pt", "cue_pt", "spacer_pt", "ccli_pt"]
 
         # Act
         larger = [getattr(CHART_LARGE_PRINT, f) > getattr(CHART, f) for f in fields]

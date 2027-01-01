@@ -299,7 +299,7 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
 
     Built from the kind's profile, so a large print chart allows its own sizes. A chart allows
     the title, authors, road map, tempo, labels, chords and lyrics (bold or regular body size,
-    bold superscript), the small words (``sus``, ``maj``, ``add``), the instrumental note
+    bold superscript), every size of the sheet's chord style (2.4 and 2.6), the instrumental note
     (bold italic and italic body size, 2.7), the cue and the CCLI line; a large print chart
     also the cue's superscript ordinal ending (2.5 item 3: on the line in a regular chart,
     superscript in large print, the user's answer of 2026-12-08). A slide lyrics sheet allows
@@ -309,7 +309,7 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
 
     Raises:
         ValueError: The kind is a combined file, whose run formats are not checked yet, or
-            a chart's profile has no small word or cue size.
+            a chart's profile has no chord style or cue size.
 
     """
     if kind.is_combined:
@@ -323,12 +323,11 @@ def allowed_formats(kind: Kind) -> frozenset[Format]:
         Format(sheet.ccli_pt),
     }
     if kind.is_chart:
-        small_word_pt, cue_pt = sheet.small_word_pt, sheet.cue_pt
-        if small_word_pt is None or cue_pt is None:
-            raise ValueError(f"the {sheet.name} profile has no small word or cue size")
+        style, cue_pt = sheet.chord_style, sheet.cue_pt
+        if style is None or cue_pt is None:
+            raise ValueError(f"the {sheet.name} profile has no chord style or cue size")
+        formats |= {Format(size, bold=True, superscript=raised) for size, raised in style.formats()}
         formats |= {
-            Format(sheet.body_pt, bold=True, superscript=True),
-            Format(small_word_pt, bold=True),
             Format(sheet.body_pt, bold=True, italic=True),
             Format(sheet.body_pt, italic=True),
             Format(cue_pt, bold=True, italic=True),

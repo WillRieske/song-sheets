@@ -740,9 +740,37 @@ class TestAllowedFormats:
         found = allowed_formats(LARGE_KEYED)
 
         # Assert
-        assert {Format(18, bold=True), Format(14), Format(11, bold=True), Format(7)} <= found
+        assert {Format(18, bold=True), Format(14), Format(7)} <= found
         assert Format(12, bold=True, italic=True, superscript=True) in found
         assert Format(12) not in found
+
+    def test_large_print_chart_allows_each_chord_format(self) -> None:
+        """When a large print chart is asked for, allowed_formats should give the chord style's.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act
+        found = allowed_formats(LARGE_KEYED)
+
+        # Assert
+        assert {
+            Format(13, bold=True),
+            Format(14, bold=True, superscript=True),
+            Format(15, bold=True, superscript=True),
+            Format(16, bold=True, superscript=True),
+        } <= found
+        assert Format(11, bold=True) not in found
+
+    def test_regular_chart_allows_the_regular_chord_formats(self) -> None:
+        """When a regular chart is asked for, allowed_formats should keep its chord formats.
+
+        Function under test: :func:`songsheets.check.allowed_formats`
+        """
+        # Act
+        found = allowed_formats(KEYED)
+
+        # Assert
+        assert {Format(10, bold=True), Format(12, bold=True, superscript=True)} <= found
 
     def test_slide_lyrics(self) -> None:
         """When a slide lyrics sheet is asked for, allowed_formats should list its six formats.

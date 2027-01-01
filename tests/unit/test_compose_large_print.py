@@ -115,7 +115,7 @@ class TestLargePrintCopy:
         assert lines[4].runs[-1].size == sheet.cue_pt
 
     def test_small_chord_word(self) -> None:
-        """When a chord holds a small word, large_print_copy should set the word at 11 pt.
+        """When a chord holds a small word, large_print_copy should set it at 15 pt superscript.
 
         Function under test: :func:`songsheets.compose.large_print.large_print_copy`
         """
@@ -126,7 +126,57 @@ class TestLargePrintCopy:
         result = large_print_copy(file_of(song(label("Verse 1"), chord, lyric("Lorem"))), Layout())
 
         # Assert
-        assert [run.size for run in result.document.paragraphs[0].lines[5].runs] == [14, 11]
+        runs = result.document.paragraphs[0].lines[5].runs
+        assert [(run.text, run.size, run.superscript) for run in runs] == [
+            ("D", 14, False),
+            ("sus", 15, True),
+        ]
+
+    def test_a_raised_chord_number_is_15_pt_superscript(self) -> None:
+        """When a chord holds a 12 pt superscript number, large_print_copy should set it at 15 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = Line(
+            (Run("G", BODY, bold=True), Run("7", BODY, bold=True, superscript=True)),
+            BODY,
+            break_bold=True,
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(label("Verse 1"), chord, lyric("Lorem"))), Layout())
+
+        # Assert
+        runs = result.document.paragraphs[0].lines[5].runs
+        assert [(run.text, run.size, run.bold, run.superscript) for run in runs] == [
+            ("G", 14, True, False),
+            ("7", 15, True, True),
+        ]
+
+    def test_no_run_comes_out_bold_11_pt(self) -> None:
+        """When a song with small words and raised numbers is enlarged, no run should be bold 11 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        chord = Line(
+            (
+                Run("D", BODY, bold=True),
+                Run("sus", 10, bold=True),
+                Run("4", BODY, bold=True, superscript=True),
+            ),
+            BODY,
+            break_bold=True,
+        )
+        packet = file_of(song(label("Verse 1"), chord, lyric("Lorem")))
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        runs = [run for line in all_lines(result.document) for run in line.runs]
+        assert not [run for run in runs if run.bold and not run.italic and run.size == 11]
 
     def test_ordinal_in_a_cue(self) -> None:
         """When a cue holds an ordinal, large_print_copy should make its ending superscript.
@@ -942,7 +992,7 @@ class TestLargePrintCopy:
         # Assert
         large = result.document.paragraphs[0].lines[5]
         assert text_of(large) == "G Fmaj7 | Cadd9    D"
-        assert [run.size for run in large.runs] == [14, 11, 14, 11, 14]
+        assert [run.size for run in large.runs] == [14, 15, 14, 15, 14]
 
     @pytest.mark.parametrize(
         ("words", "first"),

@@ -79,9 +79,10 @@ every other chord is within 0.8 pt. The regular worst of 0.70 pt scales with the
 next 50. The user chose this over placing large print to a tighter target, which would keep
 every drawn chord within 0.8 pt and change the spacing of many lines."""
 
-LARGE_PRINT_ONLYOFFICE_OVER_ALLOWANCE: dict[str, int] = {"keyed": 6, "numbers": 1}
+LARGE_PRINT_ONLYOFFICE_OVER_ALLOWANCE: dict[str, int] = {"keyed": 7, "numbers": 1}
 """How many chords of each large print sample OnlyOffice draws more than ``ALLOWANCE`` off,
-measured 2026-12-27. A cap, with no chord named (decision L10)."""
+measured 2026-12-27, the keyed one measured again 2027-01-01 after the chord sizes changed (seven
+chords, worst 0.84 pt, inside the bound). A cap, with no chord named (decision L10)."""
 
 LARGE_PRINT_COMPARED = 91
 """The chords over words in each large print chart of the sample source (no line is cut)."""

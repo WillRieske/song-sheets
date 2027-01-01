@@ -13,6 +13,9 @@ from __future__ import annotations
 import enum
 import re
 from dataclasses import dataclass
+from typing import assert_never
+
+from songsheets.profile import ChordStyle
 
 LETTERS = "CDEFGAB"
 """The seven letter names in scale order from C."""
@@ -427,31 +430,46 @@ def _note(degree: str, key: str) -> str:
     return letter + _ACCIDENTAL[offset]
 
 
-class PieceStyle(enum.Enum):
-    """How one piece of a typeset chord is printed (rules document, section 2.4)."""
+class Role(enum.Enum):
+    """What one part of a typeset chord is (rules document 2.4)."""
 
-    NORMAL = "normal"
-    """On the line at the chord size."""
-    SUPERSCRIPT = "superscript"
-    """Word's superscript setting at the chord size."""
-    SMALL = "small"
-    """On the line at the small word size (``dim`` and ``aug`` by analogy; see ``typeset``)."""
+    ROOT = "root"
+    """The root's letter or number: ``A`` in ``Abmaj7``."""
+    ROOT_ACCIDENTAL = "root accidental"
+    """The root's sharp or flat: ``b`` in ``Abmaj7``."""
+    MINOR = "minor"
+    """The minor ``m``."""
+    ALTERATION_WORD = "alteration word"
+    """``sus``, ``maj``, ``add``, ``dim`` or ``aug``."""
+    ALTERATION_NUMBER = "alteration number"
+    """An alteration's digits, and a sharp or flat among them: ``7``, ``69``, ``7b9``."""
+    SLASH = "slash"
+    """The slash before a bass."""
+    BASS = "bass"
+    """The bass's letter or number: ``B`` in ``G/B``."""
+    BASS_ACCIDENTAL = "bass accidental"
+    """The bass's sharp or flat: ``#`` in ``D/F#``."""
+    NO_CHORD = "no chord"
+    """``N.C.``"""
 
 
 @dataclass(frozen=True)
 class Piece:
-    """A run of a typeset chord that shares one style.
+    """One part of a typeset chord: its text and what it is, with no size or look.
 
     Attributes:
-        text: The characters of the run.
-        style: How the run is printed.
-        symbol_font: Whether the run is the flat sign, drawn from the symbol font.
+        text: The characters of the part.
+        role: What the part is.
+        symbol_font: Whether the part is the flat sign, drawn from the symbol font.
+        set_apart: Whether the part is a root's accidental that would be read with the
+            alteration after it (see ``typeset``); False for every other part.
 
     """
 
     text: str
-    style: PieceStyle
+    role: Role
     symbol_font: bool = False
+    set_apart: bool = False
 
 
 _SMALL_WORDS = ("sus", "maj", "add", "dim", "aug")
@@ -459,68 +477,95 @@ _QUALITY_TOKEN = re.compile("|".join([*_SMALL_WORDS, "m", "[#b]", r"\d+"]))
 
 
 def typeset(chord: Chord) -> tuple[Piece, ...]:
-    """Split ``chord`` into the styled runs the house format prints.
+    """Split ``chord`` into its parts, each named by its role (one piece per part).
 
-    Extension numbers are superscript; ``sus``, ``maj``, ``add``, ``dim`` and ``aug`` are small
-    words on the line, with any number after them superscript; a sharp or flat is superscript,
-    before the number in a numbers chord. A numbers chord's flat is the flat sign in the symbol
-    font, a letter chord's flat a lowercase ``b``; the flat sign before a root or bass number is
-    full size, not superscript (rules 2.4, item 0a). ``m``, the slash and the bass's letter or
-    number are on the line. Neighboring runs of one style are joined.
-
-    Open point: ``dim`` and ``aug`` are styled as small words by analogy with ``sus``, ``maj`` and
-    ``add``; the rules (2.4) do not list them, so this is to be confirmed against a house chart.
+    The pieces hold no size and no superscript setting: :func:`piece_look` gives those from a
+    sheet's chord style. A numbers chord's flat is the flat sign in the symbol font, a letter
+    chord's flat a lowercase ``b`` (rules 2.4, item 0a). ``sus``, ``maj``, ``add``, ``dim`` and
+    ``aug`` are alteration words; the digits after them, and any sharp or flat among the
+    digits, are alteration numbers. A letter root's accidental is ``set_apart`` when it would
+    be read together with the alteration after it (:func:`_is_set_apart`).
     """
     if chord.is_no_chord:
-        return (Piece(chord.root, PieceStyle.NORMAL),)
+        return (Piece(chord.root, Role.NO_CHORD),)
     numbers = chord.is_numbers
-    pieces = _note_pieces(chord.root, numbers)
+    quality: list[Piece] = []
     for token in _QUALITY_TOKEN.findall(chord.quality):
         if token in _SMALL_WORDS:
-            pieces.append(Piece(token, PieceStyle.SMALL))
+            quality.append(Piece(token, Role.ALTERATION_WORD))
         elif token == "m":
-            pieces.append(Piece(token, PieceStyle.NORMAL))
-        elif token in _SHIFT:
-            pieces.append(_sign(token, numbers))
+            quality.append(Piece(token, Role.MINOR))
+        elif token == "b" and numbers:
+            quality.append(Piece(_FLAT_SIGN, Role.ALTERATION_NUMBER, symbol_font=True))
         else:
-            pieces.append(Piece(token, PieceStyle.SUPERSCRIPT))
+            quality.append(Piece(token, Role.ALTERATION_NUMBER))
+    following = quality[0] if quality else None
+    pieces = _note_pieces(chord.root, numbers, Role.ROOT, Role.ROOT_ACCIDENTAL, following)
+    pieces.extend(quality)
     if chord.bass is not None:
-        pieces.append(Piece("/", PieceStyle.NORMAL))
-        pieces.extend(_note_pieces(chord.bass, numbers))
-    return _join(pieces)
+        pieces.append(Piece("/", Role.SLASH))
+        pieces.extend(_note_pieces(chord.bass, numbers, Role.BASS, Role.BASS_ACCIDENTAL, None))
+    return tuple(pieces)
 
 
-def _note_pieces(note: str, numbers: bool) -> list[Piece]:
-    """Return the runs of a root or bass: the accidental before a number, after a letter."""
+def _note_pieces(
+    note: str, numbers: bool, base: Role, sign: Role, following: Piece | None
+) -> list[Piece]:
+    """Return a root's or bass's pieces: the accidental before a number, after a letter."""
     if numbers:
-        accidental, base = note[:-1], note[-1]
-        before = [_sign(accidental, numbers, full_size_flat=True)] if accidental else []
-        return [*before, Piece(base, PieceStyle.NORMAL)]
+        accidental, digit = note[:-1], note[-1]
+        before: list[Piece] = []
+        if accidental:
+            flat = accidental == "b"
+            before = [Piece(_FLAT_SIGN if flat else accidental, sign, symbol_font=flat)]
+        return [*before, Piece(digit, base)]
     accidental = note[1:]
-    after = [_sign(accidental, numbers)] if accidental else []
-    return [Piece(note[0], PieceStyle.NORMAL), *after]
+    after: list[Piece] = []
+    if accidental:
+        apart = sign is Role.ROOT_ACCIDENTAL and _is_set_apart(accidental, following)
+        after = [Piece(accidental, sign, set_apart=apart)]
+    return [Piece(note[0], base), *after]
 
 
-def _sign(accidental: str, numbers: bool, *, full_size_flat: bool = False) -> Piece:
-    """Return the run for ``#`` or ``b``: superscript, but a numbers flat is the flat sign.
+def _is_set_apart(accidental: str, following: Piece | None) -> bool:
+    """Whether a letter root's accidental would be read with the alteration after it (2.4).
 
-    The flat sign before a root or bass number (``full_size_flat``) is full size, because the
-    symbol font's flat sign is too small to read as a superscript (rules 2.4, item 0a). Inside
-    an extension, as in ``7b9``, it stays superscript with the numbers around it.
+    A flat is set apart before an alteration word or number (``Abmaj7``, ``Ab7``), not before
+    the minor ``m`` or nothing. A sharp is set apart before a number that starts with ``4`` or
+    ``9`` (``F#9`` reads as F with a sharp 9 without it), not before ``7``, ``11``, ``13`` or a
+    word.
     """
-    if accidental == "b" and numbers:
-        style = PieceStyle.NORMAL if full_size_flat else PieceStyle.SUPERSCRIPT
-        return Piece(_FLAT_SIGN, style, symbol_font=True)
-    return Piece(accidental, PieceStyle.SUPERSCRIPT)
+    if following is None:
+        return False
+    if accidental == "b":
+        return following.role in (Role.ALTERATION_WORD, Role.ALTERATION_NUMBER)
+    return following.role is Role.ALTERATION_NUMBER and following.text[:1] in ("4", "9")
 
 
-def _join(pieces: list[Piece]) -> tuple[Piece, ...]:
-    """Join neighboring runs that have the same style and font."""
-    joined: list[Piece] = []
-    for piece in pieces:
-        last = joined[-1] if joined else None
-        if last is not None and (last.style, last.symbol_font) == (piece.style, piece.symbol_font):
-            joined[-1] = Piece(last.text + piece.text, piece.style, piece.symbol_font)
-        else:
-            joined.append(piece)
-    return tuple(joined)
+def piece_look(piece: Piece, style: ChordStyle) -> tuple[float, bool]:
+    """Return the size in points of ``piece`` in ``style``, and whether it is superscript.
+
+    The flat sign of a numbers chord before a root or bass number (``symbol_font``) stays on
+    the line at the root or bass size, because it is too small to read as a superscript (rules
+    2.4, item 0a); among an alteration's numbers it is superscript with them.
+    """
+    role = piece.role
+    if role in (Role.ROOT, Role.SLASH, Role.NO_CHORD):
+        return style.root_pt, False
+    if role is Role.MINOR:
+        return style.minor_pt, False
+    if role is Role.BASS:
+        return style.bass_pt, False
+    if role is Role.ALTERATION_WORD:
+        return style.word_pt, style.word_superscript
+    if role is Role.ALTERATION_NUMBER:
+        return style.number_pt, True
+    if role is Role.ROOT_ACCIDENTAL:
+        if piece.symbol_font:
+            return style.root_pt, False
+        return (style.set_apart_pt if piece.set_apart else style.root_accidental_pt), True
+    if role is Role.BASS_ACCIDENTAL:
+        if piece.symbol_font:
+            return style.bass_pt, False
+        return style.bass_accidental_pt, True
+    assert_never(role)

@@ -44,9 +44,11 @@ from songsheets.docx_io import (
 )
 from songsheets.placement import fill_gap
 from songsheets.profile import (
+    LARGE_PRINT_CHORDS,
     MIN_CHORD_GAP_SPACES,
     PACKET,
     PACKET_LARGE_PRINT,
+    REGULAR_CHORDS,
     TIGHT_CHORD_GAP_SPACES,
 )
 
@@ -66,6 +68,7 @@ _SIZES = {
     PACKET.spacer_pt: PACKET_LARGE_PRINT.spacer_pt,
     PACKET.ccli_pt: PACKET_LARGE_PRINT.ccli_pt,
 }
+_REGULAR, _LARGE = REGULAR_CHORDS, LARGE_PRINT_CHORDS
 _HYMNAL_NUMBER = re.compile(r"\s*\((\d+)\)\s*$")
 
 
@@ -261,23 +264,32 @@ def _without_blank_end(lines: Sequence[Line]) -> list[Line]:
 # ---------- sizes ----------
 
 
-def _large_size(size: float, *, bold: bool) -> float:
+def _large_size(size: float) -> float:
     """Return the large print size for a size of the regular file (rules 2.6).
 
-    10 pt is a chord's small word (``sus``) when bold; otherwise it is the authors line or a
-    translation, which keep their size. A size the rules do not name grows with the body.
+    A 10 pt run that is not a bold chord word (``_large_runs`` handles those) is the authors
+    line or a translation, which keep their size. A size the rules do not name grows with the
+    body.
     """
-    if size == PACKET.small_word_pt:
-        return PACKET_LARGE_PRINT.small_word_pt or size if bold else size
+    if size == PACKET.authors_pt:
+        return size
     return _SIZES.get(size) or round(2 * size * _BODY / PACKET.body_pt) / 2
 
 
 def _large_runs(runs: Iterable[Run]) -> list[Run]:
-    """Return ``runs`` at their large print sizes, a cue's ordinal endings superscript (2.5)."""
+    """Return ``runs`` at their large print sizes, a cue's ordinal endings superscript (2.5).
+
+    The fallback mapping of the design's 4.2: a bold chord word (10 pt) and a bold raised
+    chord number (12 pt superscript) become the large print style's 15 pt superscript.
+    """
     large: list[Run] = []
     for run in runs:
-        size = _large_size(run.size, bold=run.bold)
-        if run.bold and run.italic and run.size == PACKET.cue_pt:
+        size = _large_size(run.size)
+        if run.bold and not run.italic and run.size == _REGULAR.word_pt:
+            large.append(replace(run, size=_LARGE.word_pt, superscript=_LARGE.word_superscript))
+        elif run.bold and not run.italic and run.superscript and run.size == _REGULAR.number_pt:
+            large.append(replace(run, size=_LARGE.number_pt))
+        elif run.bold and run.italic and run.size == PACKET.cue_pt:
             large.extend(cue_runs(run.text, size, superscript_ordinals=True))
         else:
             large.append(replace(run, size=size))
@@ -286,8 +298,7 @@ def _large_runs(runs: Iterable[Run]) -> list[Run]:
 
 def _with_runs(line: Line, runs: Iterable[Run]) -> Line:
     """Return ``line`` holding ``runs``, its break at its large print size."""
-    size = _large_size(line.break_size, bold=line.break_bold)
-    return replace(line, runs=merge_runs(runs), break_size=size)
+    return replace(line, runs=merge_runs(runs), break_size=_large_size(line.break_size))
 
 
 def _width(runs: Iterable[Run]) -> int:

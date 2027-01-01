@@ -260,7 +260,12 @@ words before any label; importing one puts those words in a `Verse` section and 
    it stays one line over the words. If not, the chord line keeps the chords over the words
    and every bar that starts the tail, while they fit; the rest moves as one group to the line
    under the words, and that line starts with a chord. Only a bar that does not fit on top
-   goes under with the rest, so nothing is lost. A bar after the last word's chord closes the
+   goes under with the rest, so nothing is lost, and that line then starts with the bar. A
+   tail of bars only has no chord to start with: when a chart is built from the song source,
+   all of it goes under the words; when a finished file is converted, the bars that fit stay
+   on the chord line and the rest go under. In the fewest-spaces pass a converted file keeps
+   one space between the last word's chord and a bar, where a chart built from the source
+   keeps two. A bar after the last word's chord closes the
    measure, so it starts the tail; a second chord over the last word stays over it. When a
    finished file is converted, a bar written inside the last word and followed by another
    chord over that word also reads as the start of the tail. Example, with `Lorem ipsum dolor`

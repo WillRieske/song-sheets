@@ -1,8 +1,8 @@
 {
   "target": "songsheets.compose.arrange",
   "summary": {
-    "total": 53,
-    "zapped": 52,
+    "total": 52,
+    "zapped": 51,
     "unscored": 0,
     "survived": 0,
     "error": 0,
@@ -12,9 +12,9 @@
   },
   "not_zapped": [
     {
-      "gremlin_id": "arrange_g051",
+      "gremlin_id": "arrange_g050",
       "status": "pardoned",
-      "line_number": 382,
+      "line_number": 384,
       "source": "pairs = tuple(zip(built, arranged.printed_names, strict=True))",
       "operator": "boolean",
       "description": "True to False"

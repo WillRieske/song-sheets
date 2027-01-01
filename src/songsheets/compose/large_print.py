@@ -65,6 +65,10 @@ _WIDEST = PACKET_LARGE_PRINT.column_width - DRAWN_MARGIN
 """The widest a line may be, in millipoints. The point kept free covers the difference between
 a measured line and one drawn by a word processor."""
 
+# gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
+_SPACE = run_width(Run(" ", _BODY, bold=True))
+"""The width of one space in the bold body face, in millipoints."""
+
 _SAME_PLACE = 2_000
 """A chord this many millipoints or less before a cut belongs to the word after it."""
 
@@ -627,9 +631,7 @@ def _closed_up(over: Sequence[_Mark], tail: Sequence[_Mark], words_width: int) -
     """
     slides = is_bar(tail[0].runs[0].text)
     wanted = min(words_width, tail[0].at) if slides else words_width
-    # gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
-    space = run_width(Run(" ", _BODY, bold=True))
-    starts = [*range(wanted, 0, -space), 0] if slides else [wanted]
+    starts = [*range(wanted, 0, -_SPACE), 0] if slides else [wanted]
     for bar_spaces in (MIN_CHORD_GAP_SPACES, 0):
         for start in starts:
             line = _tail_line(over, tail, start, bar_spaces)
@@ -647,9 +649,7 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
         return whole
     name = first_words(_text(lyric))
     if runs_width(runs) <= _WIDEST:
-        # gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
-        space = run_width(Run(" ", _BODY, bold=True))
-        edge = runs_width(runs) + space
+        edge = runs_width(runs) + _SPACE
         over, past = _split_tail(marks, runs, edge)
         if over and any(_is_chord(mark) for mark in past):
             words_width = runs_width(_slice(runs, 0, _words_end(runs)))

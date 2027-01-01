@@ -162,11 +162,16 @@ When the words fit and only the chord line is too wide:
 - *Else move the tail as a group.* The chord line keeps the chords over the words, plus
   every bar that starts the tail, in order, while the chord line still fits with it (so
   `| |` then chords keeps both bars up). Everything after goes to one chord-only line under
-  the words, which starts with a chord, never a bar. Exception: a leading bar that does not
-  fit on the chord line goes under with the rest, so nothing is lost; the chord-only line
-  then starts with that bar. Note as before.
+  the words, which starts with a chord, never a bar. Exceptions: a leading bar that does not
+  fit on the chord line goes under with the rest, so nothing is lost, and the chord-only line
+  then starts with that bar; and a tail of bars only has no chord to start with (below).
+  Note as before.
 
-A tail with no chord in it (bars only) keeps the behavior above. Both `_lyric_lines`
+A tail with no chord in it (bars only) keeps the behavior it had before this change: the
+source path puts all of it under the words, and the converter keeps the bars that fit on
+the chord line and puts the rest under. The two paths differ in one more way: in the
+fewest-spaces pass the converter keeps one space (`TIGHT_CHORD_GAP_SPACES`) between the
+last word's chord and a bar, and the source path keeps two. Both `_lyric_lines`
 (`chordline.py`) and `_fitted_pair` (`large_print.py`) do this; they cannot share one
 helper, because one works on source marks laid out by `layout_line` and the other on
 measured marks of a finished file, so the two are kept in step by their tests (one of them

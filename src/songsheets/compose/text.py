@@ -26,7 +26,7 @@ _FACES = {
 
 
 def is_bar(text: str) -> bool:
-    """Whether ``text`` is a bar line: a mark of a chord line that is neither chord nor cue."""
+    """Whether ``text`` is a bar: a chord-line token (not chord or cue) or a lyric character."""
     return text == "|"
 
 

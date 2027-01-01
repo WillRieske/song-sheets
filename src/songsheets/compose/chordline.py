@@ -6,6 +6,7 @@ the arithmetic on widths; this module measures with ``metrics`` and builds the r
 
 import re
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -246,10 +247,10 @@ def _end_cues(line: chordpro.Line) -> list[tuple[int, str]]:
     """Return a line's end-of-line cues: each cue's text and the spaces typed before it."""
     lyric = line.lyric
     words = _words_of(line)
-    bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
+    bars = [index for index in range(len(words), len(lyric)) if is_bar(lyric[index])]
     cues: list[tuple[int, str]] = []
     for mark in line.chords:
-        if mark.annotation and mark.text == "|":
+        if mark.annotation and is_bar(mark.text):
             continue
         if mark.annotation and mark.index >= len(words):
             marks_before = [other.index for other in line.chords if other.index < mark.index]
@@ -288,9 +289,9 @@ def _laid_out(
     lyric = line.lyric
     words = _words_of(line)
     items: list[_Item] = []
-    bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
+    bars = [index for index in range(len(words), len(lyric)) if is_bar(lyric[index])]
     for mark in line.chords:
-        if mark.annotation and mark.text == "|":
+        if mark.annotation and is_bar(mark.text):
             # [*|], a bar over the words (the importers plan writes it): printed as a bar,
             # bold at the body size like a bar after the words, never as a cue (decision 1).
             items.append(_Item(_settle(words, mark.index), (Run("|", body, bold=True),)))
@@ -455,14 +456,17 @@ def _without_run(line: chordpro.Line, kept: Sequence[_RunItem]) -> chordpro.Line
     lyric = line.lyric
     words = _words_of(line)
     typed = {item.at for item in kept if item.order == _IN_LYRIC}
-    marked = {item.at for item in kept if item.order == _AS_MARK}
+    # Two bar marks at one index are counted, so one can stay on top while the other goes under.
+    marked = Counter(item.at for item in kept if item.order == _AS_MARK)
     tail = "".join("|" if index in typed else " " for index in range(len(words), len(lyric)))
-    chords = tuple(
-        mark
-        for mark in line.chords
-        if mark.index < len(words) or (mark.annotation and mark.index in marked)
-    )
-    return replace(line, lyric=words + tail, chords=chords)
+    chords: list[chordpro.ChordMark] = []
+    for mark in line.chords:
+        if mark.index < len(words):
+            chords.append(mark)
+        elif mark.annotation and marked[mark.index] > 0:
+            marked[mark.index] -= 1
+            chords.append(mark)
+    return replace(line, lyric=words + tail, chords=tuple(chords))
 
 
 def _run_under(
@@ -613,7 +617,7 @@ def chords_only_line(
             check_text(token, where)
         items: list[tuple[bool, tuple[Run, ...]]] = []
         for token in line.tokens:
-            if token == "|":
+            if is_bar(token):
                 items.append((False, (Run("|", body, bold=True),)))
             elif token.startswith("*"):
                 items.append(

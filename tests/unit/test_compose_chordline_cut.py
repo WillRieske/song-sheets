@@ -481,6 +481,27 @@ class TestChordsAfterTheLastWord:
         assert text_of(lines[2]) == "A | Fmaj | G6 | A | D | A"
         assert notes == [MOVED_UNDER]
 
+    def test_a_chord_first_tail_too_wide_to_close_up_never_starts_before_the_words_end(
+        self,
+    ) -> None:
+        """When a chord-first tail is too wide at the words end, lyric_lines should not slide it.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        notes: list[str] = []
+        words_width = text_width(PLAIN, CHART_LARGE_PRINT.body_pt)
+
+        # Act
+        lines = printed(
+            f"[G]{WORDS} [A] | [Fmaj] | [G6] | [A] | [D] | [A] | [E] | [F] | [G]", notes
+        )
+
+        # Assert
+        assert text_of(lines[2]).startswith("A | Fmaj")
+        assert notes == [MOVED_UNDER]
+        assert all(start < words_width for _, start in chord_starts(lines[0]))
+
     def test_a_tail_of_bars_only_keeps_the_old_way(self) -> None:
         """When the tail has no chord, lyric_lines should move all its bars under the line.
 
@@ -731,6 +752,27 @@ class TestChordsAfterTheLastWord:
         # Assert
         assert text_of(lines[0]) == text_of(by_character[0])
         assert text_of(lines[2]) == text_of(by_character[2])
+
+    def test_two_bar_marks_at_one_place_can_split_when_only_one_fits_on_top(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When only one of two ``[*|]`` at one place fits on top, lyric_lines should split them.
+
+        Function under test: :func:`songsheets.compose.chordline.lyric_lines`
+        """
+        # Arrange
+        rest = " [A] | [E] | [G6] | [A] | [D] | [A]"
+        one_bar = runs_width(printed(f"[G]{WORDS} [*|]{rest}")[0].runs)
+        notes: list[str] = []
+        narrowed(monkeypatch, one_bar)
+
+        # Act
+        lines = printed(f"[G]{WORDS} [*|][*|]{rest}", notes)
+
+        # Assert
+        assert text_of(lines[0]).count("|") == 1
+        assert text_of(lines[2]) == "| A | E | G6 | A | D | A"
+        assert notes == [MOVED_UNDER]
 
     def test_leading_bars_that_do_not_fit_on_top_move_under_with_the_rest(self) -> None:
         """When the second bar does not fit the chord line, lyric_lines should move it under.

@@ -576,6 +576,27 @@ class TestLargePrintCopy:
         assert lines[3] == "A | Fmaj | G6 | A | D | A"
         assert notes == (MOVED_UNDER,)
 
+    def test_a_chord_first_tail_too_wide_to_close_up_never_starts_before_the_words_end(
+        self,
+    ) -> None:
+        """When a chord-first tail is too wide at the end of the words, it should not slide left.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        run = tail_run("              A | Fmaj | G6 | A | D | A | E | F | G")
+        words_width = run_width(Run(TAIL_WORDS, LARGE))
+
+        # Act
+        lines, notes = built(label("Verse 1"), run, lyric(TAIL_WORDS))
+
+        # Assert
+        assert lines[3].startswith("A | Fmaj")
+        assert notes == (MOVED_UNDER,)
+        assert all(
+            start < words_width for _, start in chord_starts(chord_line_of(run, lyric(TAIL_WORDS)))
+        )
+
     def test_closing_up_is_tried_at_the_column_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """When the column is as wide as a closed up line, large_print_copy should use it.
 

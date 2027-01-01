@@ -572,14 +572,16 @@ def plan_service(
     parts = _parts(resolved, choice, hymns, notes)
     names = combined_file_names(service.date)
     try:
-        outlines = [(names.chords, chords_outline(service.date, parts), fit_chords)]
+        outlines = [(names.chords, chords_outline(service.date, parts, church=church), fit_chords)]
         if service.lyrics_file:
-            outlines.append((names.lyrics, lyrics_outline(service.date, parts), fit_lyrics))
+            outlines.append(
+                (names.lyrics, lyrics_outline(service.date, parts, church=church), fit_lyrics)
+            )
         planned = []
         for name, outline, fit in outlines:
             document, found, renders = fitted_document(outline, fit, measure, fit_note)
             report, layout = split_layout_notes(found)
-            notes.extend(f"{name}: {note}" for note in layout)
+            notes.extend(f"{name}: {note}" for note in (*outline.notes, *layout))
             planned.append(
                 Planned(
                     description.parent / name,

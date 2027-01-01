@@ -119,6 +119,8 @@ class Outline:
     footer: Footer | None
     default_size: float
     sheet: SheetProfile
+    notes: tuple[str, ...] = ()
+    """What building the blocks has to tell the user (the date line's notes)."""
 
     def document(self) -> Document:
         """Return the file: every block's paragraphs, in order."""

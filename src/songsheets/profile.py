@@ -199,6 +199,8 @@ class SheetProfile:
     """The size of a reading's translation (``ESV``) in a combined file's reading heading."""
     date_pt: float | None = None
     """The size of the date line that starts a combined file."""
+    church_pt: float | None = None
+    """The size of the church's name after the date; it steps down with the date to fit."""
 
     def __post_init__(self) -> None:
         """Reject a profile with no column, which has no column width.
@@ -327,6 +329,7 @@ PACKET = SheetProfile(
     footer_page_number_pt=12,
     translation_pt=10,
     date_pt=12,
+    church_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -353,6 +356,7 @@ PACKET_LARGE_PRINT = SheetProfile(
     footer_page_number_pt=12,
     translation_pt=10,
     date_pt=14,
+    church_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,
@@ -384,6 +388,7 @@ PACKET_LYRICS = SheetProfile(
     footer_page_number_pt=12,
     translation_pt=11,
     date_pt=12,
+    church_pt=12,
     page_width=_LETTER_WIDTH,
     page_height=_LETTER_HEIGHT,
     margin_top=432,

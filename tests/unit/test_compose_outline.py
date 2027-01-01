@@ -29,7 +29,7 @@ from songsheets.docx_io import Document, Footer, Line, PageSetup, Paragraph, Run
 from songsheets.profile import PACKET, PACKET_LARGE_PRINT, PACKET_LYRICS
 from songsheets.service.model import Reading, ServiceSection
 from tests.chart_helpers import authors, ccli, chord_line, label, lyric, roadmap, spacer, title
-from tests.compose_helpers import entry, song_of
+from tests.compose_helpers import entry, song_of, text_of
 
 pytestmark = pytest.mark.usefixtures("lorem_license")
 
@@ -165,6 +165,20 @@ class TestChordsOutline:
         # Assert
         assert outline.sheet is PACKET
 
+    def test_a_church_is_on_the_date_block_and_no_notes_come_with_it(self) -> None:
+        """When a church is given, chords_outline should put it on the date line.
+
+        Function under test: :func:`songsheets.compose.combined.chords_outline`
+        """
+        # Arrange & Act
+        outline = chords_outline(DAY, service_parts(), church="Lorem Ipsum Church")
+
+        # Assert
+        date_block = outline.blocks[0]
+        assert date_block.kind == BlockKind.DATE
+        assert text_of(date_block.paragraphs[0].lines[0]) == "January 4, 2026  Lorem Ipsum Church"
+        assert outline.notes == ()
+
 
 class TestLyricsOutline:
     """Tests of :func:`songsheets.compose.combined.lyrics_outline`."""
@@ -237,6 +251,23 @@ PAGE = PageSetup(
     margin_right=PACKET.margin_right,
 )
 FOOTER = Footer((Run("CCLI License # 0000000", 6),), 12)
+
+
+class TestLyricsOutlineChurch:
+    """Tests of the church name in :func:`songsheets.compose.combined.lyrics_outline`."""
+
+    def test_a_church_is_on_the_date_block(self) -> None:
+        """When a church is given, lyrics_outline should put it on the date line.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_outline`
+        """
+        # Arrange & Act
+        outline = lyrics_outline(DAY, service_parts(), church="Lorem Ipsum Church")
+
+        # Assert
+        date_block = outline.blocks[0]
+        assert text_of(date_block.paragraphs[0].lines[0]) == "January 4, 2026  Lorem Ipsum Church"
+        assert outline.notes == ()
 
 
 def date_paragraph() -> Paragraph:

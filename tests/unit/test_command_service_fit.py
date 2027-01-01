@@ -93,9 +93,9 @@ class TestPlanService:
         seen: dict[str, tuple[Any, Any]] = {}
 
         def spy(key: str, real: Callable[..., Any]) -> Callable[..., Any]:
-            def wrapper(day: Any, parts: Any, *rest: Any) -> Any:
+            def wrapper(day: Any, parts: Any, *rest: Any, **named: Any) -> Any:
                 seen[key] = (day, parts)
-                return real(day, parts, *rest)
+                return real(day, parts, *rest, **named)
 
             return wrapper
 

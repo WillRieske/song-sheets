@@ -14,6 +14,7 @@ from songsheets.compose.combined import (
     combined_chords,
     combined_lyrics,
     lyrics_block,
+    lyrics_outline,
 )
 from songsheets.docx_io import Document, Line, Paragraph, Run
 from songsheets.profile import CCLI_LICENSE_ENV, PACKET_LYRICS
@@ -435,6 +436,48 @@ class TestCombinedLyrics:
         assert printed == texts(combined_lyrics(DAY, without).document)
         assert not any(text.startswith("[") for text in printed)
         assert "Dolor sit amet" in printed
+
+
+class TestCombinedLyricsChurch:
+    """Tests of the church name in :func:`songsheets.compose.combined.combined_lyrics`."""
+
+    def test_the_first_line_names_the_church(self) -> None:
+        """When a church is given, combined_lyrics should print it after the date.
+
+        Function under test: :func:`songsheets.compose.combined.combined_lyrics`
+        """
+        # Arrange & Act
+        built = combined_lyrics(DAY, (), church="Lorem Ipsum Church")
+
+        # Assert
+        assert texts(built.document)[0] == "January 4, 2026  Lorem Ipsum Church"
+        assert built.notes == ()
+
+    def test_the_outline_holds_the_date_lines_notes(self) -> None:
+        """When the name is too long, lyrics_outline should keep the date line's notes.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_outline`
+        """
+        # Arrange
+        name = "Lorem Ipsum " * 40
+
+        # Act
+        outline = lyrics_outline(DAY, (), church=name.strip())
+
+        # Assert
+        assert outline.notes == ("the date line is wider than the column",)
+        assert combined_lyrics(DAY, (), church=name.strip()).notes == outline.notes
+
+    def test_no_church_gives_no_notes(self) -> None:
+        """When no church is given, lyrics_outline should hold no notes.
+
+        Function under test: :func:`songsheets.compose.combined.lyrics_outline`
+        """
+        # Arrange & Act
+        outline = lyrics_outline(DAY, ())
+
+        # Assert
+        assert outline.notes == ()
 
 
 class TestLyricsBlock:

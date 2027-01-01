@@ -11,12 +11,15 @@ from songsheets.check import check_document, kind_from_name
 from songsheets.compose.combined import (
     SectionPart,
     SongPart,
+    chords_outline,
     combined_chords,
+    date_line,
     license_footer,
     long_date,
 )
 from songsheets.compose.model import ComposeError
 from songsheets.compose.packet import packet_chart
+from songsheets.compose.text import run_width
 from songsheets.docx_io import Document, Line, Paragraph, Run, from_bytes, to_bytes
 from songsheets.profile import CCLI_LICENSE_ENV, CHART, PACKET, PACKET_LARGE_PRINT, SheetProfile
 from songsheets.service.model import Reading, ServiceSection
@@ -90,6 +93,128 @@ class TestLongDate:
 
         # Assert
         assert text == "January 4, 2026"
+
+
+CHURCH = "Lorem Ipsum Church"
+ON = date(2027, 1, 10)
+
+
+def overflowing_name(sheet: SheetProfile, down: int) -> str:
+    """Return the shortest name whose date line overflows the column at the sheet's sizes.
+
+    The name is cut from repeated Lorem Ipsum words one character at a time. It is the first
+    name too wide at the sheet's sizes, so it is the one that fits after the fewest steps down.
+    """
+    assert sheet.date_pt is not None
+    assert sheet.church_pt is not None
+    words = "Lorem Ipsum Dolor Sit Amet " * 40
+    for length in range(1, len(words)):
+        name = words[:length].strip()
+        runs = [
+            Run(long_date(ON), sheet.date_pt - down),
+            Run("  " + name, sheet.church_pt - down),
+        ]
+        if sum(run_width(run) for run in runs) > sheet.column_width:
+            return name
+    raise AssertionError("no name is wide enough")
+
+
+class TestDateLine:
+    """Tests of :func:`songsheets.compose.combined.date_line`."""
+
+    def test_no_church_gives_the_date_alone(self) -> None:
+        """When there is no church, date_line should give the date at 12 pt and no notes.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange & Act
+        line, notes = date_line(ON, None, PACKET)
+
+        # Assert
+        assert line == Line((Run("January 10, 2027", 12),), 12)
+        assert notes == ()
+
+    def test_a_church_follows_the_date_in_one_run_on_the_packet(self) -> None:
+        """When a church is known, date_line should join it to the date in one 12 pt run.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange & Act
+        line, notes = date_line(ON, CHURCH, PACKET)
+
+        # Assert
+        assert line == Line((Run("January 10, 2027  Lorem Ipsum Church", 12),), 12)
+        assert notes == ()
+
+    def test_a_church_is_set_at_12_pt_after_the_large_print_date(self) -> None:
+        """When a church is known in large print, date_line should set the name at 12 pt.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange & Act
+        line, notes = date_line(ON, CHURCH, PACKET_LARGE_PRINT)
+
+        # Assert
+        assert line == Line((Run("January 10, 2027", 14), Run("  Lorem Ipsum Church", 12)), 14)
+        assert notes == ()
+
+    @pytest.mark.parametrize(
+        ("sheet", "date_pt", "name_pt"),
+        [(PACKET_LARGE_PRINT, 13, 11), (PACKET, 11, 11)],
+    )
+    def test_a_long_name_steps_both_sizes_down_and_says_so(
+        self, sheet: SheetProfile, date_pt: int, name_pt: int
+    ) -> None:
+        """When the line overflows, date_line should step both sizes down until it fits.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange
+        name = overflowing_name(sheet, 0)
+
+        # Act
+        line, notes = date_line(ON, name, sheet)
+
+        # Assert
+        assert line.runs[0].size == date_pt
+        assert line.runs[-1].size == name_pt
+        assert line.break_size == date_pt
+        assert notes == (
+            f"the date line is set at {date_pt} pt and {name_pt} pt to fit the column",
+        )
+
+    def test_a_name_too_long_at_the_floor_is_set_at_the_floor_and_says_so(self) -> None:
+        """When the name does not fit at 8 pt, date_line should stop there and say so.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange
+        name = overflowing_name(PACKET_LARGE_PRINT, 4)
+
+        # Act
+        line, notes = date_line(ON, name, PACKET_LARGE_PRINT)
+
+        # Assert
+        assert [run.size for run in line.runs] == [10, 8]
+        assert notes == ("the date line is wider than the column",)
+
+    def test_a_character_a_word_file_cannot_hold_is_refused(self) -> None:
+        """When the name holds a control character, date_line should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError):
+            date_line(ON, "Lorem\x00 Church", PACKET)
+
+    def test_a_sheet_with_no_date_size_is_refused(self) -> None:
+        """When the sheet has no date or church size, date_line should raise ComposeError.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange & Act & Assert
+        with pytest.raises(ComposeError):
+            date_line(ON, CHURCH, CHART)
 
 
 class TestCombinedChords:
@@ -364,6 +489,48 @@ class TestCombinedChords:
         # Act & Assert
         with pytest.raises(ComposeError, match="CCLI license number is not set"):
             combined_chords(DAY, PARTS)
+
+
+class TestCombinedChordsChurch:
+    """Tests of the church name in :func:`songsheets.compose.combined.combined_chords`."""
+
+    def test_the_first_line_names_the_church(self) -> None:
+        """When a church is given, combined_chords should print it after the date.
+
+        Function under test: :func:`songsheets.compose.combined.combined_chords`
+        """
+        # Arrange & Act
+        built = combined_chords(DAY, PARTS, church=CHURCH)
+
+        # Assert
+        assert texts(built.document)[0] == "January 4, 2026  Lorem Ipsum Church"
+        assert built.notes == ()
+
+    def test_the_outline_holds_the_date_lines_notes(self) -> None:
+        """When the name is too long, chords_outline should keep the date line's notes.
+
+        Function under test: :func:`songsheets.compose.combined.chords_outline`
+        """
+        # Arrange
+        name = overflowing_name(PACKET, 0)
+
+        # Act
+        outline = chords_outline(ON, PARTS, PACKET, church=name)
+
+        # Assert
+        assert outline.notes == ("the date line is set at 11 pt and 11 pt to fit the column",)
+        assert combined_chords(ON, PARTS, PACKET, church=name).notes == outline.notes
+
+    def test_no_church_gives_no_notes(self) -> None:
+        """When no church is given, chords_outline should hold no notes.
+
+        Function under test: :func:`songsheets.compose.combined.chords_outline`
+        """
+        # Arrange & Act
+        outline = chords_outline(DAY, PARTS)
+
+        # Assert
+        assert outline.notes == ()
 
 
 class TestLicenseFooter:

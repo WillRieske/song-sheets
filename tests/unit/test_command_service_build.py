@@ -478,6 +478,55 @@ class TestPlanService:
         # Assert
         assert plan.church is None
 
+    def test_a_church_is_printed_after_the_date_in_both_files(self, tmp_path: Path) -> None:
+        """When a service has a church, plan_service should print it on both files' first line.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        edit_description(description, "date:", "church: Lorem Ipsum Church\ndate:")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert printed_of(plan, 0)[0].endswith("  Lorem Ipsum Church")
+        assert printed_of(plan, 1)[0].endswith("  Lorem Ipsum Church")
+
+    def test_no_church_leaves_the_first_line_as_the_date(self, tmp_path: Path) -> None:
+        """When a service has no church, plan_service should print the date alone.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        assert "Church" not in printed_of(plan, 0)[0]
+        assert not any("date line" in note for note in plan.notes)
+
+    def test_a_date_line_note_is_reported_with_the_files_name(self, tmp_path: Path) -> None:
+        """When a church's name cannot fit, plan_service should report it under the file's name.
+
+        Function under test: :func:`songsheets.commands.service.plan_service`
+        """
+        # Arrange
+        description = make_service(tmp_path)
+        name = "Lorem Ipsum " * 40
+        edit_description(description, "date:", f"church: {name.strip()}\ndate:")
+
+        # Act
+        plan = plan_of(description)
+
+        # Assert
+        wide = "the date line is wider than the column"
+        assert f"{NAMES.chords}: {wide}" in plan.notes
+        assert f"{NAMES.lyrics}: {wide}" in plan.notes
+
     def test_a_relative_description_path_still_finds_the_defaults_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

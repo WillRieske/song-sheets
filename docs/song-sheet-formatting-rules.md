@@ -291,6 +291,7 @@ Files named `(large print)` follow every rule above with these sizes instead:
 | Spacer line break | 7 | 8 |
 | CCLI line | 6 | 7, or smaller to fit |
 | Date, first paragraph of a combined packet (3A item 3) | 12 | 14 |
+| Church name after the date (3A item 3) | 12 | 12 |
 | Reading translation in a combined packet (3A item 4) | 10 | 10 |
 
 The last two rows were added 2026-12-18. The translation stays 10 pt
@@ -450,8 +451,10 @@ One document for a whole service: the readings and the song charts in order.
 2. **Paragraphs:** unlike a single chart, the packet has many paragraphs. Each reading
    heading, each reading text and each song chart is its own paragraph, single spaced with
    Word's default 8 pt after it, which is what separates the items.
-3. **First paragraph:** the date written out (`November 22, 2026`), regular 12 pt, an empty
-   line, then the first heading.
+3. **First paragraph:** the date written out (`November 22, 2026`), regular 12 pt. When the
+   church is known, two spaces and its name follow on the same line, in regular 12 pt. If the
+   line is wider than the column, the date and the name are both set 1 pt smaller at a time
+   until it fits, the name never below 8 pt. Then an empty line, then the first heading.
 4. **Service sections.** `CTW`, `Prayer`, `Communion`, `Sermon` and `Benediction` are all
    service sections: a bold 12 pt heading, one per line. A heading may be followed on its
    line by supplemental text in regular 12 pt (the presenter's name, the sermon's text or
@@ -579,6 +582,7 @@ One document for a whole service: the readings and the song charts in order.
 | `sus` / `maj` / `add` in large print, large print only | yes | | 15 | superscript |
 | Spacer line break | | | 7 | |
 | CCLI line | | | 6 | |
+| Church name after the date, combined file (3A item 3) | | | 12 | after two spaces; 1 pt smaller at a time to fit, never below 8 |
 | CCLI license number, combined file footer (chords or lyrics) | | | 6 | centered |
 | Page number, combined file footer (chords or lyrics) | | | 12 | right-aligned, same line |
 

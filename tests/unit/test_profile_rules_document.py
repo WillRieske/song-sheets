@@ -13,6 +13,7 @@ from songsheets.profile import (
     CONGREGATION_LYRICS,
     LARGE_PRINT_CHORDS,
     PACKET,
+    PACKET_LARGE_PRINT,
     PACKET_LYRICS,
     REGULAR_CHORDS,
     SLIDE_LYRICS,
@@ -208,6 +209,22 @@ class TestSizeTables:
         # Assert
         assert found == (regular, large)
 
+    def test_church_row(self) -> None:
+        """When rules document 2.6 is read, the packet profiles should match its church row.
+
+        Function under test: :data:`songsheets.profile.PACKET_LARGE_PRINT`
+        """
+        # Arrange
+        row = "Church name after the date (3A item 3)"
+        regular = _pt(_cell("2.6", row, 1, 0))
+        large = _pt(_cell("2.6", row, 2, 0))
+
+        # Act
+        found = (PACKET.church_pt, PACKET_LARGE_PRINT.church_pt)
+
+        # Assert
+        assert found == (regular, large)
+
     def test_the_words_are_on_the_line_in_regular_and_superscript_in_large_print(self) -> None:
         """When rules document 2.6 is read, the style should raise the words only in large print.
 
@@ -245,6 +262,8 @@ class TestSizeTables:
             ("CCLI line", CHART, "ccli_pt"),
             ("CCLI license number, combined file footer*", PACKET, "footer_license_pt"),
             ("Page number, combined file footer*", PACKET, "footer_page_number_pt"),
+            ("Church name after the date, combined file*", PACKET, "church_pt"),
+            ("Church name after the date, combined file*", PACKET_LYRICS, "church_pt"),
         ],
     )
     def test_quick_reference_table(self, element: str, sheet: SheetProfile, field: str) -> None:

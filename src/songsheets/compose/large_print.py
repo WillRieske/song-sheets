@@ -35,6 +35,7 @@ from songsheets.compose.text import (
     cue_runs,
     first_run,
     first_words,
+    is_bar,
     label_of,
     line_of,
     merge_runs,
@@ -553,31 +554,34 @@ def _cut_place(runs: Sequence[Run]) -> tuple[int, int] | None:
     return None if best is None else best[2]
 
 
-def _is_bar(mark: _Mark) -> bool:
-    """Whether a mark is a bar line."""
-    return mark.runs[0].text == "|"
-
-
 def _is_chord(mark: _Mark) -> bool:
     """Whether a mark is a chord: not a cue and not a bar."""
-    return not mark.is_cue and not _is_bar(mark)
+    return not mark.is_cue and not is_bar(mark.runs[0].text)
 
 
 def _split_tail(
     marks: Sequence[_Mark], runs: Sequence[Run], edge: int
 ) -> tuple[list[_Mark], list[_Mark]]:
-    """Divide a chord line into the marks up to the last word's chord, and its tail.
+    """Divide a chord line into the marks over the words and its tail.
 
     The chord that belongs to the last word is the first chord that starts at or after the
-    start of that word (less ``_SAME_PLACE``) and no further past the words than ``edge``. The
-    tail is every mark after it: a turnaround, or the bars and chords that follow. With no such
-    chord the marks that start past ``edge`` are the tail.
+    start of that word (less ``_SAME_PLACE``) and no further past the words than ``edge``. When
+    the mark right after it is a bar, the tail is every mark from that bar on: a bar after the
+    last word's chord closes the measure, even where it starts before the end of the words.
+    Otherwise (no such chord, or a chord or a cue follows it) the tail is the marks that start
+    past ``edge``, so a second chord over the last word stays over it.
+
+    Known limit: a bar written inside the last word, followed by another chord over that word,
+    reads here as the start of the tail. The source path knows the syllables and does not.
     """
     text = "".join(run.text for run in runs)[: _words_end(runs)]
     last_start = runs_width(_slice(runs, 0, text.rfind(" ") + 1))
     for number, mark in enumerate(marks):
         if _is_chord(mark) and last_start - _SAME_PLACE <= mark.at <= edge:
-            return list(marks[: number + 1]), list(marks[number + 1 :])
+            after = marks[number + 1 :]
+            if after and is_bar(after[0].runs[0].text):
+                return list(marks[: number + 1]), list(after)
+            break
     return _split_at(marks, edge)
 
 
@@ -586,37 +590,51 @@ def _split_at(marks: Sequence[_Mark], edge: int) -> tuple[list[_Mark], list[_Mar
     return [mark for mark in marks if mark.at <= edge], [mark for mark in marks if mark.at > edge]
 
 
+def _tail_line(over: Sequence[_Mark], tail: Sequence[_Mark], start: int, bar_spaces: int) -> Line:
+    """Return the chord line of ``over`` and ``tail``, the tail's first mark wanted at ``start``.
+
+    The first mark of the tail keeps at least two spaces after the mark before it (rules 2.3
+    item 5); a bar keeps only ``bar_spaces``, or the least spaces. Each later mark is the
+    fewest spaces after the one before it, a bar with ``bar_spaces``.
+    """
+    widths = sheet_widths(PACKET_LARGE_PRINT)
+    runs: list[Run] = list(_chord_line(over).runs)
+    first = tail[0]
+    is_first_bar = is_bar(first.runs[0].text)
+    least = max(bar_spaces, _least_spaces(first)) if is_first_bar else MIN_CHORD_GAP_SPACES
+    gap = fill_gap(max(0, start - runs_width(runs)), widths, min_spaces=least)
+    runs.append(Run(" " * gap.spaces, _BODY, bold=True))
+    if gap.fine_pt is not None:
+        runs.append(Run(" ", gap.fine_pt, bold=True))
+    runs.extend(first.runs)
+    for mark in tail[1:]:
+        spaces = max(_least_spaces(mark), bar_spaces if is_bar(mark.runs[0].text) else 0)
+        runs.append(Run(" " * spaces, _BODY, bold=True))
+        runs.extend(mark.runs)
+    return line_of(runs, _BODY, break_bold=True)
+
+
 def _closed_up(over: Sequence[_Mark], tail: Sequence[_Mark], words_width: int) -> Line | None:
     """Return the chord line with its tail closed up, or None when it is still too wide.
 
     The marks over the words keep their places. The tail is laid out again with the fewest
     spaces: first with two spaces before each bar and one after it (the way a person closes
-    up a line), then with the fewest the rules allow (``_least_spaces``). Its first mark
-    starts no nearer than two spaces (or the least) after the chord before it, and not before
-    the end of the words when it was past them.
+    up a line), then with the fewest the rules allow (``_least_spaces``). Its first mark keeps
+    two spaces after the mark before it. A tail that starts with a chord never starts before the
+    end of the words. A tail that starts with a bar is wanted at the end of the words, or at its
+    own place when that is earlier, but slides left, one space at a time, only as far as the line
+    needs to end within the column limit.
     """
-    widths = sheet_widths(PACKET_LARGE_PRINT)
+    slides = is_bar(tail[0].runs[0].text)
+    wanted = min(words_width, tail[0].at) if slides else words_width
+    # gremlin: pardon[equivalent] a space is as wide in Arial Bold as in Arial
+    space = run_width(Run(" ", _BODY, bold=True))
+    starts = [*range(wanted, 0, -space), 0] if slides else [wanted]
     for bar_spaces in (MIN_CHORD_GAP_SPACES, 0):
-        runs: list[Run] = list(_chord_line(over).runs)
-        first = tail[0]
-        # gremlin: pardon[equivalent] a mark at the end of the words is there either way
-        target = words_width if first.at >= words_width else first.at
-        gap = fill_gap(
-            max(0, target - runs_width(runs)),
-            widths,
-            min_spaces=max(bar_spaces, _least_spaces(first)),
-        )
-        runs.append(Run(" " * gap.spaces, _BODY, bold=True))
-        if gap.fine_pt is not None:
-            runs.append(Run(" ", gap.fine_pt, bold=True))
-        runs.extend(first.runs)
-        for mark in tail[1:]:
-            spaces = max(_least_spaces(mark), bar_spaces if _is_bar(mark) else 0)
-            runs.append(Run(" " * spaces, _BODY, bold=True))
-            runs.extend(mark.runs)
-        line = line_of(runs, _BODY, break_bold=True)
-        if runs_width(line.runs) <= _WIDEST:
-            return line
+        for start in starts:
+            line = _tail_line(over, tail, start, bar_spaces)
+            if runs_width(line.runs) <= _WIDEST:
+                return line
     return None
 
 
@@ -641,10 +659,11 @@ def _fitted_pair(marks: Sequence[_Mark], lyric: Line, notes: list[str]) -> list[
                 return [closed, words]
         else:
             over, past = _split_at(marks, edge)
-        if past and _is_bar(past[0]):  # a bar stays with the chords it closes
-            closed_line = _chord_line([*over, past[0]])
-            if runs_width(closed_line.runs) <= _WIDEST:
-                over.append(past.pop(0))
+        # The bars that start the tail stay with the chords they close, while they fit.
+        while past and is_bar(past[0].runs[0].text):
+            if runs_width(_chord_line([*over, past[0]]).runs) > _WIDEST:
+                break
+            over.append(past.pop(0))
         if over and any(not mark.is_cue for mark in past):
             notes.append(f"chords moved under the line: {name}")
             return [_checked_chord_line(over, notes), words, _chord_run(past, notes)]

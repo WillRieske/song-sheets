@@ -9,7 +9,7 @@ from bisect import bisect_right
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Literal, NamedTuple, get_args
+from typing import NamedTuple
 
 from songsheets import chordpro
 from songsheets.chords import Piece, parse_letters, piece_look, to_numbers, transpose, typeset
@@ -20,6 +20,7 @@ from songsheets.compose.text import (
     SYMBOL_FONT,
     check_text,
     cue_runs,
+    is_bar,
     is_large_print,
     line_of,
     runs_width,
@@ -36,8 +37,9 @@ from songsheets.profile import (
     SheetProfile,
 )
 
-_CloseUp = Literal["spaced bars", "fewest"]
-"""How chords after the last word are closed up: two spaces before each bar, or the fewest."""
+_CLOSE_UPS = ("spaced bars", "fewest")
+"""How chords after the last word are closed up, in the order tried: two spaces before each bar,
+then the fewest spaces."""
 
 
 @dataclass(frozen=True)
@@ -243,7 +245,7 @@ def _lyric_lines(
 def _end_cues(line: chordpro.Line) -> list[tuple[int, str]]:
     """Return a line's end-of-line cues: each cue's text and the spaces typed before it."""
     lyric = line.lyric
-    words = lyric.rstrip(" |")
+    words = _words_of(line)
     bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
     cues: list[tuple[int, str]] = []
     for mark in line.chords:
@@ -267,7 +269,8 @@ def _laid_out(
     report_width: bool = True,
     has_room: bool | None = None,
     cues: list[tuple[int, str]] | None = None,
-    close_up: _CloseUp | None = None,
+    close_up: str | None = None,
+    first_at: int | None = None,
 ) -> tuple[tuple[Line, ...], int]:
     """Lay one source line out; return the printed lines and the width they need.
 
@@ -277,12 +280,13 @@ def _laid_out(
     lays the chords and bars after the last word out again with the fewest spaces: the first
     starts where ``layout_line`` puts a chord past the words that is wanted at the end of the
     words, and each later one is one space after the one before it, a bar with two spaces
-    before it when ``close_up`` is ``"spaced bars"``.
+    before it when ``close_up`` is ``"spaced bars"``. ``first_at`` moves the place the first is
+    wanted at: the end of the words unless it is given.
     """
     body = sheet.body_pt
     large = is_large_print(sheet)
     lyric = line.lyric
-    words = lyric.rstrip(" |")
+    words = _words_of(line)
     items: list[_Item] = []
     bars = [index for index in range(len(words), len(lyric)) if lyric[index] == "|"]
     for mark in line.chords:
@@ -322,7 +326,8 @@ def _laid_out(
         else:
             past = words_width + (item.index - len(words)) * space
             if close_up is not None:
-                past = 0 if any(spot.word is None for spot in spots) else words_width
+                wanted = words_width if first_at is None else first_at
+                past = 0 if any(spot.word is None for spot in spots) else wanted
             spots.append(ChordSpot(width, past, None))
     spec = LineSpec(
         lyric=words,
@@ -345,7 +350,7 @@ def _laid_out(
     # gremlin: pardon[equivalent] layout.chords has one entry per item, so strict never trips
     for item, spot, placed in zip(items, spots, layout.chords, strict=True):
         spaces = placed.gap.spaces
-        if close_up == "spaced bars" and spot.word is None and item.runs[0].text == "|":
+        if close_up == "spaced bars" and spot.word is None and is_bar(item.runs[0].text):
             spaces = max(spaces, MIN_CHORD_GAP_SPACES)
         runs.append(Run(" " * spaces, body, bold=True))
         if placed.gap.fine_pt is not None:
@@ -357,6 +362,12 @@ def _laid_out(
     return (chord_line, line_of(lyric_runs, body)), wide
 
 
+_AS_MARK = 0
+"""A bar of the trailing run written as a mark (``[*|]``)."""
+_IN_LYRIC = 1
+"""A bar of the trailing run typed in the lyric (``|``); it sorts after a mark at its place."""
+
+
 class _RunItem(NamedTuple):
     """One chord or bar of the trailing run: where it sits, its order there, its token."""
 
@@ -365,10 +376,33 @@ class _RunItem(NamedTuple):
     token: str
 
 
+def _words_of(line: chordpro.Line) -> str:
+    """Return a line's words: its lyric without the spaces and bars at the end."""
+    return line.lyric.rstrip(" |")
+
+
 def _has_tail_chord(line: chordpro.Line) -> bool:
     """Whether a line has a chord (not a bar or a cue) after its last word."""
-    words = line.lyric.rstrip(" |")
+    words = _words_of(line)
     return any(mark.index >= len(words) and not mark.annotation for mark in line.chords)
+
+
+def _trailing_run(line: chordpro.Line) -> list[_RunItem]:
+    """Return the chords and bars after the last word (spec 2.1), in the order they print."""
+    lyric = line.lyric
+    words = _words_of(line)
+    run = [
+        _RunItem(mark.index, _AS_MARK, "|" if mark.annotation else mark.text)
+        for mark in line.chords
+        if mark.index >= len(words) and (not mark.annotation or is_bar(mark.text))
+    ]
+    run.extend(
+        _RunItem(index, _IN_LYRIC, "|")
+        for index in range(len(words), len(lyric))
+        if is_bar(lyric[index])
+    )
+    run.sort(key=lambda found: (found.at, found.order))
+    return run
 
 
 def _closed_up(
@@ -383,51 +417,52 @@ def _closed_up(
     Only a line that has a chord after the last word is closed up (the chords and bars after
     the words are laid out again with the fewest spaces, see ``_laid_out``); the chords over
     the words keep their syllables. Two spaces before each bar is tried first, as a person
-    closing up a line leaves them, then the fewest spaces the rules allow.
+    closing up a line leaves them, then the fewest spaces the rules allow. A tail that starts
+    with a bar is wanted at the end of the words but slides left one space at a time, only as
+    far as the chord line needs to fit the column; a tail that starts with a chord never
+    starts before the end of the words.
     """
     if not _has_tail_chord(line):
         return None
-    for close_up in get_args(_CloseUp):
-        scratch: list[str] = []
-        printed, width = _laid_out(
-            line,
-            spelling,
-            sheet,
-            where,
-            scratch,
-            # gremlin: pardon[equivalent] the note is only added to a line wider than the column
-            report_width=False,
-            close_up=close_up,
-        )
-        if width <= sheet.column_width:
-            notes.extend(scratch)
-            notes.append(f"{where}: chords after the last word closed up")
-            return printed
+    slides = is_bar(_trailing_run(line)[0].token)
+    body = sheet.body_pt
+    words_width = text_width(_words_of(line), body)
+    space = text_width(" ", body)
+    starts = [*range(words_width, 0, -space), 0] if slides else [words_width]
+    for close_up in _CLOSE_UPS:
+        for at in starts:
+            scratch: list[str] = []
+            printed, width = _laid_out(
+                line,
+                spelling,
+                sheet,
+                where,
+                scratch,
+                # gremlin: pardon[equivalent] the note is only added to a line wider than the column
+                report_width=False,
+                close_up=close_up,
+                first_at=at,
+            )
+            if width <= sheet.column_width:
+                notes.extend(scratch)
+                notes.append(f"{where}: chords after the last word closed up")
+                return printed
     return None
 
 
-def _without_run(line: chordpro.Line, kept: _RunItem | None) -> chordpro.Line:
-    """Return ``line`` without its trailing run, except the bar ``kept``."""
+def _without_run(line: chordpro.Line, kept: Sequence[_RunItem]) -> chordpro.Line:
+    """Return ``line`` without its trailing run, except the bars ``kept``."""
     lyric = line.lyric
-    words = lyric.rstrip(" |")
-    tail = "".join(
-        "|" if kept is not None and kept.order == 1 and index == kept.at else " "
-        for index in range(len(words), len(lyric))
+    words = _words_of(line)
+    typed = {item.at for item in kept if item.order == _IN_LYRIC}
+    marked = {item.at for item in kept if item.order == _AS_MARK}
+    tail = "".join("|" if index in typed else " " for index in range(len(words), len(lyric)))
+    chords = tuple(
+        mark
+        for mark in line.chords
+        if mark.index < len(words) or (mark.annotation and mark.index in marked)
     )
-    bar = next(
-        (
-            mark
-            for mark in line.chords
-            if kept is not None
-            and kept.order == 0
-            and mark.annotation
-            and mark.text == "|"
-            and mark.index == kept.at
-        ),
-        None,
-    )
-    chords = tuple(mark for mark in line.chords if mark.index < len(words))
-    return replace(line, lyric=words + tail, chords=(*chords, *([bar] if bar else [])))
+    return replace(line, lyric=words + tail, chords=chords)
 
 
 def _run_under(
@@ -441,27 +476,22 @@ def _run_under(
 
     The trailing run is the chords and bars after the last word (spec 2.1). The result is the
     line without the run, then a chord-only line of the run; the end-of-line cues keep the
-    spaces the full line gave them. When the run starts with a bar and a chord follows it, the
-    bar stays on the chord line if it fits there, so the chord-only line starts with a chord.
+    spaces the full line gave them. When the run starts with bars and a chord follows them,
+    the bars stay on the chord line while they fit there (the most of them that fit, in
+    order), so the chord-only line starts with a chord; the bars that do not fit go under with
+    the rest, so none is lost.
     """
-    lyric = line.lyric
-    words = lyric.rstrip(" |")
-    run: list[_RunItem] = [
-        _RunItem(mark.index, 0, "|" if mark.annotation else mark.text)
-        for mark in line.chords
-        if mark.index >= len(words) and (not mark.annotation or mark.text == "|")
-    ]
-    run.extend(
-        _RunItem(index, 1, "|") for index in range(len(words), len(lyric)) if lyric[index] == "|"
-    )
+    run = _trailing_run(line)
     if not run:
         return None
-    run.sort(key=lambda found: (found.at, found.order))
-    keeps_bar = len(run) > 1 and run[0].token == "|" and run[1].token != "|"
-    for kept in ([run[0]] if keeps_bar else []) + [None]:
+    leading = 0
+    if any(not is_bar(item.token) for item in run):
+        while is_bar(run[leading].token):
+            leading += 1
+    for bars in range(leading, -1, -1):
         scratch: list[str] = []
         printed, width = _laid_out(
-            _without_run(line, kept),
+            _without_run(line, run[:bars]),
             spelling,
             sheet,
             where,
@@ -471,10 +501,10 @@ def _run_under(
             cues=_end_cues(line),
         )
         if width <= sheet.column_width:
-            moved = run[1:] if kept else run
             under = chords_only_line(
                 chordpro.Line(
-                    kind=chordpro.LineKind.CHORDS_ONLY, tokens=tuple(found.token for found in moved)
+                    kind=chordpro.LineKind.CHORDS_ONLY,
+                    tokens=tuple(found.token for found in run[bars:]),
                 ),
                 spelling,
                 sheet,
@@ -505,7 +535,7 @@ def _cut(
 ) -> tuple[Line, ...] | None:
     """Return the line cut in two at the best gap between words, or None when none fits (2.2)."""
     lyric = line.lyric
-    words = lyric.rstrip(" |")
+    words = _words_of(line)
     _, whole = _laid_out(line, spelling, sheet, where, [], report_width=False, has_room=True)
     best: _Cut | None = None
     for gap in re.finditer(r" +", words):

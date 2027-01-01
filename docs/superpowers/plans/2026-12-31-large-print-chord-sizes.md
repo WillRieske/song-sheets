@@ -947,7 +947,7 @@ Spec sections 8 (the rest), 9 (the last two bullets), 10 item 5, Amendments.
   `README.md`), `docs/superpowers/specs/2026-11-21-song-sheet-tooling-design.md`,
   `docs/superpowers/specs/2026-12-26-build-large-print-design.md`
 
-- [ ] **Step 1: Write the tests.**
+- [x] **Step 1: Write the tests.**
   - `test_command_build_large_print.py`: build a large print keyed chart from a Lorem Ipsum
     source whose chord lines hold every chord of spec 2.5's letter rows; `check` it (the
     way the file's existing tests run the checker on a built chart): no findings. Then add
@@ -959,29 +959,31 @@ Spec sections 8 (the rest), 9 (the last two bullets), 10 item 5, Amendments.
     the fit step reports no overflow; the first line's runs are the date at 14 and the
     name at 12; the `Abmaj7` runs are spec 2.5's row; no run in the file is bold 11 pt.
 
-- [ ] **Step 2: Run them.** The first is expected to pass already (it proves Task 2); the
+- [x] **Step 2: Run them.** The first is expected to pass already (it proves Task 2); the
   integration test needs LibreOffice and may take minutes: run it in the background with
   `timeout 900`. If either fails, fix the code it shows wrong, in the module the earlier
   task changed, and say so in the commit message.
 
-- [ ] **Step 3: Rebuild the example.** Read `docs/examples/large-print/README.md` for how
+- [x] **Step 3: Rebuild the example.** Read `docs/examples/large-print/README.md` for how
   its files were made, and make them again the same way with the new code (the regular
   file only changes if it holds a `6-9`). Update the README's text where it describes
   chord sizes. Look at the new `before-and-after.png` (Read the image): the chords must be
   legible and sit over their syllables.
 
-- [ ] **Step 4: Amend the parent specs** as the spec's Amendments table says: in the
+- [x] **Step 4: Amend the parent specs** as the spec's Amendments table says: in the
   tooling design's 4.4, add `church:` and the `#` comment line to the list of a
   description's lines, and change "`hymnal` is the only name known" for the defaults file
   to name both and say the file is read on every run; in the build-large-print design,
   where small chord words are given as 11 pt (from 10 pt), point to this spec's 2.2 and
   4.2. Mark each change `(Changed 2026-12-31, large print chord sizes design.)`.
 
-- [ ] **Step 5: Run the whole suite once,** in the background:
+- [x] **Step 5: Run the whole suite once,** in the background:
   `python3 "$HOME/.claude/hooks/run_lock.py" -- timeout 900 uv run pytest --no-testmon -n auto -q -m "not songs_folder"`;
   then the four checks.
 
-- [ ] **Step 6: Commit.** `test(build): check a large print chart and packet in the new sizes`
+- [x] **Step 6: Commit.** `test(build): check a large print chart and packet in the new sizes`
+
+> **As built (`29ef63b`):** diverged — the rendered packet test is in `tests/integration/test_command_service_rendered.py`; the example `.docx` was already current, so only its picture and README were redone; `combined.DRAWN_MARGIN` is public; `_rebuild_date_line` looks at the first line only; one older line of the tooling design (a road map beside a table cell) was reworded because the song-words check matched it; reason: items carried from earlier task reviews, and a repository check.
 
 ---
 
@@ -1065,3 +1067,4 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
 | 3 | `3830973` | touching chords in a note are divided at characters (`_chord_groups`), since the regular file merges them into one run; the unreadable-mark tests use a non-breaking space between two chords, because a line holding `G(hold)` is no chord line; `_large_runs` is the plain size map again and the chord-word fallback is `_fallback_runs`, used only by `_mark_runs`; the example `.docx` was rebuilt again; reason: what the regular file really holds, and a task review finding. |
 | 4 | `d46520d` | `plan_service` returns the church as `Plan.church` (the description's, else the defaults file's); an `OSError` from `defaults.find` becomes a command error naming the folder searched; the rendered service test also keeps to defaults files under `tmp_path`; reason: the brief left where to hold the name open, and task review findings. |
 | 5 | `5b327a6` | the note for a date line still too wide at the floor is `the date line is wider than the column and is not cut` (the shared `TOO_WIDE` text), so the command prints it under "check the layout:"; an empty church name is treated as none; the tmp-only defaults fixture of the service tests lives once in `tests/service_defaults.py`; reason: task review findings. |
+| 8 | `29ef63b` | the rendered packet test is in `tests/integration/test_command_service_rendered.py`; the example `.docx` was already current, so only its picture and README were redone; `combined.DRAWN_MARGIN` is public; `_rebuild_date_line` looks at the first line only; one older line of the tooling design (a road map beside a table cell) was reworded because the song-words check matched it; reason: items carried from earlier task reviews, and a repository check. |

@@ -706,24 +706,6 @@ class TestToNumbers:
         assert message in str(caught.value)
 
 
-class TestToNumbersAndBack:
-    """Tests for :func:`songsheets.chords.to_numbers` with :func:`songsheets.chords.to_letters`."""
-
-    def test_a_69_slash_chord_comes_back_the_same(self) -> None:
-        """When C69/E in C is numbered and lettered again, it should come back as C69/E.
-
-        Function under test: :func:`songsheets.chords.to_letters`
-        """
-        # Arrange
-        chord = parse_letters("C69/E")
-
-        # Act
-        result = format_chord(to_letters(to_numbers(chord, "C"), "C"))
-
-        # Assert
-        assert result == "C69/E"
-
-
 class TestToLetters:
     """Tests for :func:`songsheets.chords.to_letters`."""
 
@@ -891,6 +873,20 @@ class TestToLetters:
 
         # Assert
         assert result == chord
+
+    def test_a_69_slash_chord_comes_back_from_numbers_the_same(self) -> None:
+        """When C69/E in C is numbered, to_letters should bring it back as C69/E.
+
+        Function under test: :func:`songsheets.chords.to_letters`
+        """
+        # Arrange
+        numbered = to_numbers(parse_letters("C69/E"), "C")
+
+        # Act
+        result = format_chord(to_letters(numbered, "C"))
+
+        # Assert
+        assert result == "C69/E"
 
 
 class TestTranspose:

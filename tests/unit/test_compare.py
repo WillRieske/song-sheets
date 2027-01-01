@@ -431,9 +431,30 @@ class TestChartRows:
         # Assert
         names = [[mark.name for mark in row.marks] for row in (*before, *after)]
         assert ["C69", "G"] in names
-        assert [mark.name for row in before for mark in row.marks if mark.chord] == [
-            mark.name for row in after for mark in row.marks if mark.chord
-        ]
+        result = compare_rows(before, after)
+        assert (result.added, result.removed) == ((), ())
+        assert (result.lines_added, result.lines_removed, result.lines_changed) == ((), (), ())
+
+    @pytest.mark.parametrize(
+        ("printed", "expected"),
+        [("C6-9/E  G", ["C69/E", "G"]), ("16-9  5", ["169", "5"])],
+    )
+    def test_a_6_9_chord_of_any_form_is_named_with_69(
+        self, printed: str, expected: list[str]
+    ) -> None:
+        """When a chord line prints a slash or numbers 6-9 chord, chart_rows should name it 69.
+
+        Function under test: :func:`songsheets.compare.chart_rows`
+        """
+        # Arrange
+        document = lorem(label("Verse 1"), chord_line(printed), lyric(WORDS))
+
+        # Act
+        rows = rows_of(document)
+
+        # Assert
+        words = [row for row in rows if row.kind is RowKind.WORDS]
+        assert [mark.name for mark in words[0].marks] == expected
 
     def test_only_a_chord_and_a_bar_outside_a_cue_are_chord_marks(self) -> None:
         """When a chord line has every kind of word, chart_rows should flag only chords as chords.

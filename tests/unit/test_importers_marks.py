@@ -1539,10 +1539,27 @@ class TestNoteText:
         line = styled(text, [BOLD_ITALIC] * 6 + [BOLD] * 9 + [Style(italic=True)] * 2)
 
         # Act
-        result = note_text(line, NUMBERS_IN_G)
+        result = note_text(line, NUMBERS_IN_G, NoteList(), "line 1")
 
         # Assert
         assert result == "intro: [G] [C] [D] x2"
+
+    def test_a_6_9_chord_is_written_69_and_noted_once(self) -> None:
+        """When a note holds two C6-9 chords, note_text should write C69 and note the line once.
+
+        Function under test: :func:`songsheets.importers.marks.note_text`
+        """
+        # Arrange
+        text = "intro:  C6-9 G C6-9"
+        line = styled(text, [BOLD_ITALIC] * 8 + [BOLD] * 11)
+        notes = NoteList()
+
+        # Act
+        result = note_text(line, LETTERS, notes, "line 1")
+
+        # Assert
+        assert result == "intro: [C69] [G] [C69]"
+        assert [note.text for note in notes.all()] == ["line 1: 6-9 was written 69"]
 
     def test_italic_words_are_kept(self) -> None:
         """When a note is all italic, note_text should keep its words, spaces collapsed.
@@ -1554,7 +1571,7 @@ class TestNoteText:
         line = styled(text, [BOLD_ITALIC] * 13 + [Style(italic=True)] * 15)
 
         # Act
-        result = note_text(line, LETTERS)
+        result = note_text(line, LETTERS, NoteList(), "line 1")
 
         # Assert
         assert result == "instrumental: lorem, Chorus"
@@ -1569,8 +1586,8 @@ class TestNoteText:
         numbers = styled("A 2 lorem", [BOLD] * 9)
 
         # Act
-        in_letters = note_text(letters, LETTERS)
-        in_numbers = note_text(numbers, NUMBERS_IN_G)
+        in_letters = note_text(letters, LETTERS, NoteList(), "line 1")
+        in_numbers = note_text(numbers, NUMBERS_IN_G, NoteList(), "line 1")
 
         # Assert
         assert in_letters == "[A] 2 lorem"

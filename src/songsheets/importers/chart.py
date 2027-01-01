@@ -637,7 +637,9 @@ class _Body:
     def note(self, line: SourceLine) -> None:
         """Keep a note line as a comment, after acting on any key change in it."""
         self.floating = None
-        text = self.take_key_change(note_text(line, self.spelling), line, inside=True)
+        text = self.take_key_change(
+            note_text(line, self.spelling, self.notes, self.where(line)), line, inside=True
+        )
         if has_brackets(line.text):
             note_parenthesized(self.notes, self.where(line))
             text = text.replace("{", "(").replace("}", ")")

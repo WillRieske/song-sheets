@@ -678,13 +678,15 @@ def chord_only_line(chords: SourceLine, spelling: Spelling, notes: NoteList, whe
     return Line(kind=LineKind.CHORDS_ONLY, tokens=tuple(tokens))
 
 
-def note_text(line: SourceLine, spelling: Spelling) -> str:
+def note_text(line: SourceLine, spelling: Spelling, notes: NoteList, where: str) -> str:
     """Return a one-line note as comment text, with its bold chords in square brackets.
 
     Italic text is kept as written; each chord in the bold, not italic, text is written
-    ``[G]`` (spec section 4.1, intro notes). Runs of spaces become one.
+    ``[G]`` (spec section 4.1, intro notes). Runs of spaces become one. A chord written ``6-9``
+    is written ``69`` and noted once.
     """
     words: list[str] = []
+    six_nine = False
     text, styles = line.text, line.styles
     position = 0
     while position < len(text):
@@ -694,8 +696,11 @@ def note_text(line: SourceLine, spelling: Spelling) -> str:
             end += 1
         for word in text[position:end].split():
             if not italic and spelling.reads(word):
+                six_nine = six_nine or "6-9" in word
                 words.append(f"[{spelling.name(word, line.number, 0)}]")
             else:
                 words.append(word.replace("[", "(").replace("]", ")"))
         position = end
+    if six_nine:
+        notes.changed(f"{where}: 6-9 was written 69")
     return " ".join(words)

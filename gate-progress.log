@@ -180,3 +180,4 @@ b921a81 task 4 (large print plan): build command files + skill test 323 passed; 
 4b66556 task 1 (chord sizes plan): 69 chord, 5 test files 1463 passed; review fix 1010 passed
 591b1a6 task 2 (chord sizes plan): roles and chord styles, 11 test files 1627 passed; pin 77 passed before and after
 3830973 task 3 (chord sizes plan): converter styles chords whole, 2 test files 174 passed
+d46520d task 4 (chord sizes plan): defaults file and church, 7 test files 431 passed; review fix 202 + 111 passed

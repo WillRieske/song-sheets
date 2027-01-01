@@ -610,7 +610,7 @@ Spec section 5.1.
   `commands/service.py`, `plan_service` works out `church: str | None` (the description's,
   else the defaults') and holds it for Task 5.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
   `test_service_defaults.py`:
   - `find`: the file in the folder; in a folder above; none; a relative folder still finds
@@ -636,9 +636,9 @@ Spec section 5.1.
   `--hymnal TWC`, with the file's message; a defaults file's `church` reaches the plan; the
   description's `church` beats it.
 
-- [ ] **Step 2: Run them and see them fail.**
+- [x] **Step 2: Run them and see them fail.**
 
-- [ ] **Step 3: Implement.** Move `DEFAULTS_NAME`, `find_defaults` (as `find`) and the file
+- [x] **Step 3: Implement.** Move `DEFAULTS_NAME`, `find_defaults` (as `find`) and the file
   reading into `service/defaults.py`; `read` returns `Defaults` and raises `DefaultsError`
   (`f"{path}, line {number}: ..."`) for each fault, an empty value included (`church has no
   value`). `hymnal.py` keeps `check_code`, `Choice`, `HymnalError`, `song_number`; `choose`
@@ -659,9 +659,11 @@ Spec section 5.1.
   defaults.church`. Update the help text that names `service-defaults.txt` only if it says
   the file holds only a hymnal.
 
-- [ ] **Step 4: Run the tests and see them pass;** then the four checks.
+- [x] **Step 4: Run the tests and see them pass;** then the four checks.
 
-- [ ] **Step 5: Commit.** `feat(service): read the church name from the description or the defaults file`
+- [x] **Step 5: Commit.** `feat(service): read the church name from the description or the defaults file`
+
+> **As built (`d46520d`):** diverged — `plan_service` returns the church as `Plan.church` (the description's, else the defaults file's); an `OSError` from `defaults.find` becomes a command error naming the folder searched; the rendered service test also keeps to defaults files under `tmp_path`; reason: the brief left where to hold the name open, and task review findings.
 
 ---
 
@@ -1055,3 +1057,4 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
 | 1 | `4b66556` | `importers.marks.note_text` also adds the `6-9 was written 69` note (it takes `notes` and `where`; `importers/chart.py` passes them); reason: task review finding, a note line rewrote the chord silently. |
 | 2 | `591b1a6` | the large print example `.docx` in `docs/examples/large-print` was rebuilt here, not in Task 8 (a test compares against it), and the cap of chords OnlyOffice draws over the allowance on the keyed large print sample went from 6 to 7 (worst 0.84 pt, inside the unchanged 0.85 pt bound); reason: both follow from the new chord widths; the cap change waits for the user to confirm. |
 | 3 | `3830973` | touching chords in a note are divided at characters (`_chord_groups`), since the regular file merges them into one run; the unreadable-mark tests use a non-breaking space between two chords, because a line holding `G(hold)` is no chord line; `_large_runs` is the plain size map again and the chord-word fallback is `_fallback_runs`, used only by `_mark_runs`; the example `.docx` was rebuilt again; reason: what the regular file really holds, and a task review finding. |
+| 4 | `d46520d` | `plan_service` returns the church as `Plan.church` (the description's, else the defaults file's); an `OSError` from `defaults.find` becomes a command error naming the folder searched; the rendered service test also keeps to defaults files under `tmp_path`; reason: the brief left where to hold the name open, and task review findings. |

@@ -13,10 +13,12 @@ the lines of a finished file already have theirs.
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 from songsheets.check import is_ccli_line, is_chord_line, is_label
 from songsheets.chords import Chord, ChordError, parse_letters, parse_numbers, typeset
 from songsheets.compose.chordline import sheet_widths, styled_runs
+from songsheets.compose.combined import date_line
 from songsheets.compose.cut import capital_at, cut_rank, ends_punctuated
 from songsheets.compose.model import (
     TOO_WIDE,
@@ -71,6 +73,10 @@ _SIZES = {
 }
 _REGULAR, _LARGE = REGULAR_CHORDS, LARGE_PRINT_CHORDS
 _HYMNAL_NUMBER = re.compile(r"\s*\((\d+)\)\s*$")
+_DATE_LINE = re.compile(
+    r"(?P<month>January|February|March|April|May|June|July|August|September|October"
+    r"|November|December) (?P<day>\d{1,2}), (?P<year>\d{4})(?: +(?P<name>\S.*))?"
+)
 
 
 class LayoutError(ComposeError):
@@ -151,9 +157,12 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
     placer = _Placer(layout)
     blocks: list[OutlineBlock] = []
     for paragraph in _rejoined(packet.paragraphs):
-        lines, titles = _enlarged(_without_padding(paragraph), notes)
+        regular = _without_padding(paragraph)
+        lines, titles = _enlarged(regular, notes)
         if not lines:
             continue
+        if not blocks:
+            _rebuild_date_line(regular, lines, notes)
         large = replace(paragraph, lines=tuple(lines), column_break_before=False)
         placed = placer.divided(large, titles)
         if not placed:
@@ -171,6 +180,35 @@ def large_print_outline(packet: Document, layout: Layout) -> tuple[Outline, tupl
         tuple(blocks), packet.page, packet.footer, packet.default_size, PACKET_LARGE_PRINT
     )
     return outline, tuple(notes)
+
+
+def _rebuild_date_line(regular: Sequence[Line], large: list[Line], notes: list[str]) -> None:
+    """Put the date line built again in place of the enlarged first line that is not blank.
+
+    A date line is enlarged to exactly one line, so its index in ``large`` is its index in
+    ``regular``. Only the first line that is not blank is looked at.
+    """
+    index = next((i for i, line in enumerate(regular) if _text(line)), None)
+    if index is None:
+        return
+    again = _date_line_again(regular[index])
+    if again is not None:
+        large[index] = again[0]
+        notes.extend(again[1])
+
+
+def _date_line_again(line: Line) -> tuple[Line, tuple[str, ...]] | None:
+    """Return a regular file's date line built again at large print size, or None."""
+    found = _DATE_LINE.fullmatch(_text(line))
+    if found is None:
+        return None
+    try:
+        day = datetime.strptime(
+            f"{found['month']} {found['day']} {found['year']}", "%B %d %Y"
+        ).date()
+    except ValueError:
+        return None
+    return date_line(day, found["name"], PACKET_LARGE_PRINT)
 
 
 # ---------- reading the regular file ----------

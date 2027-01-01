@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
 from songsheets.check import Kind, Sheet, check_document
 from songsheets.compose.chordline import Spelling, chord_runs, note_line
+from songsheets.compose.combined import date_line
 from songsheets.compose.large_print import (
     ColumnBreak,
     Layout,
@@ -1994,3 +1996,117 @@ class TestFallbackMapping:
             ("sus2", 15, True),
             (f"{NBSP}D", 14, False),
         ]
+
+
+DAY = date(2027, 1, 10)
+LONG_CHURCH = "Lorem Ipsum Dolor Sit Amet Consectetur Adipiscing Elit Sed"
+"""A name too wide for the large print date line at 14 and 12 pt, and not yet at the floor."""
+
+
+def date_paragraph(*runs: Run) -> Paragraph:
+    """Return a first paragraph: a date line of ``runs``, a blank line and a plain line."""
+    return Paragraph(
+        (Line(runs, 12), Line((), PACKET.spacer_pt), Line((Run("Lorem", BODY),), BODY)),
+        spacing_after=160,
+    )
+
+
+class TestDateLineAgain:
+    """large_print_copy: the regular file's date line is built again at large print size."""
+
+    def test_a_date_alone_is_the_date_lines_own(self) -> None:
+        """When the first line is a date, large_print_copy should give date_line's line.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027", 12)))
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        assert result.document.paragraphs[0].lines[0] == date_line(DAY, None, PACKET_LARGE_PRINT)[0]
+        assert result.notes == ()
+
+    def test_a_church_name_is_set_at_12_pt_after_the_date_at_14(self) -> None:
+        """When the date is followed by a name, large_print_copy should set 14 pt then 12 pt.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027  Lorem Ipsum Church", 12)))
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[0].lines[0]
+
+        # Assert
+        assert [(run.text, run.size) for run in line.runs] == [
+            ("January 10, 2027", 14),
+            ("  Lorem Ipsum Church", 12),
+        ]
+
+    def test_one_space_before_the_name_is_written_as_two(self) -> None:
+        """When one space separates the date and the name, large_print_copy should write two.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027 Lorem Ipsum Church", 12)))
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[0].lines[0]
+
+        # Assert
+        assert line == date_line(DAY, "Lorem Ipsum Church", PACKET_LARGE_PRINT)[0]
+        assert line.runs[-1].text == "  Lorem Ipsum Church"
+
+    def test_a_long_name_is_built_from_14_and_12_and_set_smaller(self) -> None:
+        """When the name is long, large_print_copy should step the sizes down and note it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run(f"January 10, 2027  {LONG_CHURCH}", 11)))
+        expected, expected_notes = date_line(DAY, LONG_CHURCH, PACKET_LARGE_PRINT)
+
+        # Act
+        result = large_print_copy(packet, Layout())
+
+        # Assert
+        assert expected_notes
+        assert result.document.paragraphs[0].lines[0] == expected
+        assert result.document.paragraphs[0].lines[0].runs[0].size < 14
+        assert result.notes == expected_notes
+
+    @pytest.mark.parametrize("first", ["Lorem ipsum dolor", "February 30, 2027  Lorem"])
+    def test_a_first_line_that_is_no_date_is_enlarged_run_by_run(self, first: str) -> None:
+        """When the first line is no date, large_print_copy should enlarge its runs as before.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run(first, 12)))
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[0].lines[0]
+
+        # Assert
+        assert line == Line((Run(first, 14),), 14)
+
+    def test_the_other_lines_of_the_paragraph_are_as_before(self) -> None:
+        """When the date line is built again, large_print_copy should leave the next lines alone.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet = file_of(date_paragraph(Run("January 10, 2027  Lorem Ipsum Church", 12)))
+
+        # Act
+        lines = large_print_copy(packet, Layout()).document.paragraphs[0].lines
+
+        # Assert
+        assert lines[1:] == (
+            Line((), PACKET_LARGE_PRINT.spacer_pt),
+            Line((Run("Lorem", LARGE),), LARGE),
+        )

@@ -20,6 +20,8 @@ LibreOffice and Ghostscript through `songsheets.render` for the rendered tests.
 **Spec:** `docs/superpowers/specs/2026-12-31-large-print-chord-sizes-design.md` (section
 numbers below are its sections).
 
+**Status:** implemented 2027-01-01
+
 **Staleness:** written on the branch `feat/six-nine-chord` at `78d1449`, whose base is `main`
 at `ecbd367`. If either has moved, run `/review-plan` on this file before executing it.
 
@@ -1004,11 +1006,11 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
 - Test: `C:\dev\bulletin-template\tests\test_weekly_lyrics.py` (the cases near line 96)
   and that repository's tests of `parse_service_description`
 
-- [ ] **Step 1: Make a branch** in that repository from its `main`:
+- [x] **Step 1: Make a branch** in that repository from its `main`:
   `git switch -c feat/church-name-and-comments`. If its working tree is not clean, stop and
   report.
 
-- [ ] **Step 2: Write the failing tests.**
+- [x] **Step 2: Write the failing tests.**
   - In the parametrized cases near `test_weekly_lyrics.py:96`, keep
     `("January 4, 2026 service", True)` (one space and text is still reported) and add
     `("January 4, 2026  Lorem Ipsum Church", False)`: the date paragraph with a church
@@ -1020,19 +1022,21 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
     accepted and changes nothing in the result (guard: the branch near line 477 already
     skips a header it does not use).
 
-- [ ] **Step 3: Run them and see them fail.**
+- [x] **Step 3: Run them and see them fail.**
 
-- [ ] **Step 4: Implement.** `_DATE_ONLY` accepts, after the date, two or more spaces and
+- [x] **Step 4: Implement.** `_DATE_ONLY` accepts, after the date, two or more spaces and
   then text (`(?:\s{2,}\S.*)?` with no DOTALL, so it cannot run past one line); where it
   is applied to a paragraph's text with its lines joined, apply it only when the paragraph
   has one line. `parse_service_description` skips a line whose first character after
   leading spaces is `#`, before its other tests of the line.
 
-- [ ] **Step 5: Run that repository's tests,** `uv run ruff format .`,
+- [x] **Step 5: Run that repository's tests,** `uv run ruff format .`,
   `uv run ruff check .`, `uv run mypy` and `uv run lint-imports`, and see them pass.
 
-- [ ] **Step 6: Commit** there: `feat(weekly): accept a church name on the date line and comment lines`.
+- [x] **Step 6: Commit** there: `feat(weekly): accept a church name on the date line and comment lines`.
   Do not push; the controller opens the pull request.
+
+> **As built (`2f6b8f8`):** diverged — the commit is in `bulletin-template`; the work is on the branch `feat/church-name-and-comments` in a worktree under `C:\dev\bulletin-template.worktrees\`, not a branch switched to in the main checkout; lines with no visible text are left out before the one-line check, so a date line with a white-space-only line after it is still skipped; reason: the repository keeps its worktrees there, and a task review finding.
 
 ---
 
@@ -1068,3 +1072,12 @@ machine-wide lock as this plan's. The commit rules of Global Constraints apply t
 | 4 | `d46520d` | `plan_service` returns the church as `Plan.church` (the description's, else the defaults file's); an `OSError` from `defaults.find` becomes a command error naming the folder searched; the rendered service test also keeps to defaults files under `tmp_path`; reason: the brief left where to hold the name open, and task review findings. |
 | 5 | `5b327a6` | the note for a date line still too wide at the floor is `the date line is wider than the column and is not cut` (the shared `TOO_WIDE` text), so the command prints it under "check the layout:"; an empty church name is treated as none; the tmp-only defaults fixture of the service tests lives once in `tests/service_defaults.py`; reason: task review findings. |
 | 8 | `29ef63b` | the rendered packet test is in `tests/integration/test_command_service_rendered.py`; the example `.docx` was already current, so only its picture and README were redone; `combined.DRAWN_MARGIN` is public; `_rebuild_date_line` looks at the first line only; one older line of the tooling design (a road map beside a table cell) was reworded because the song-words check matched it; reason: items carried from earlier task reviews, and a repository check. |
+| 9 | `2f6b8f8` | the commit is in `bulletin-template`; the work is on the branch `feat/church-name-and-comments` in a worktree under `C:\dev\bulletin-template.worktrees\`, not a branch switched to in the main checkout; lines with no visible text are left out before the one-line check, so a date line with a white-space-only line after it is still skipped; reason: the repository keeps its worktrees there, and a task review finding. |
+
+## Resume State
+
+- Last completed task: Task 9: The bulletin tool accepts the new lines
+- Commit SHA: ad434e2
+- Checkboxes: 48/48 ticked
+- Next task: none (plan complete)
+- Known-failing tests / caveats: Task 9's commits are in the bulletin-template repository (branch feat/church-name-and-comments), not this one. The rollout steps that touch the user's folders (spec section 10: the two .cho files, the church's service-defaults.txt, rebuilding existing large print charts, the Welcome planning note) are not tasks and are still to do. The cap of chords OnlyOffice draws over the allowance on the keyed large print sample went from 6 to 7 and waits for the user to confirm.

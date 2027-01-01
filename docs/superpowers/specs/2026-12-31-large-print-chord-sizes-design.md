@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31
 
-**Status:** plan written (`docs/superpowers/plans/2026-12-31-large-print-chord-sizes.md`)
+**Status:** implemented 2027-01-01 via `2026-12-31-large-print-chord-sizes.md`
 
 ## Summary
 

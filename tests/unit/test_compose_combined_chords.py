@@ -97,6 +97,8 @@ class TestLongDate:
 
 
 CHURCH = "Lorem Ipsum Church"
+# A name whose date line is a whole number of column steps (50 millipoints) wide at 12 pt.
+SNUG_CHURCH = "Lorem Ipsum Amet Minim Church"
 ON = date(2027, 1, 10)
 
 
@@ -198,6 +200,60 @@ class TestDateLine:
         # Assert
         assert [run.size for run in line.runs] == [10, 8]
         assert notes == ("the date line is wider than the column and is not cut",)
+
+    @staticmethod
+    def _sheet_with_column(sheet: SheetProfile, width: int) -> SheetProfile:
+        """Return ``sheet`` with its page made wide enough for a text column of ``width`` (mpt).
+
+        The page is in twips, 50 millipoints each, so ``width`` must be a multiple of 50.
+        """
+        assert width % 50 == 0
+        gaps = (sheet.columns - 1) * sheet.column_gap
+        page = width // 50 * sheet.columns + gaps + sheet.margin_left + sheet.margin_right
+        narrowed = replace(sheet, page_width=page)
+        assert narrowed.column_width == width
+        return narrowed
+
+    @staticmethod
+    def _width_at_full_size(sheet: SheetProfile) -> int:
+        """Return the width of the date line of ``SNUG_CHURCH`` at the sheet's own sizes."""
+        assert sheet.date_pt is not None
+        assert sheet.church_pt is not None
+        runs = (Run(long_date(ON), sheet.date_pt), Run("  " + SNUG_CHURCH, sheet.church_pt))
+        return sum(run_width(run) for run in runs)
+
+    def test_a_line_exactly_as_wide_as_the_column_less_the_margin_fits(self) -> None:
+        """When the line is as wide as the column less the margin, date_line should not shrink it.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange
+        sheet = self._sheet_with_column(PACKET, self._width_at_full_size(PACKET) + DRAWN_MARGIN)
+
+        # Act
+        line, notes = date_line(ON, SNUG_CHURCH, sheet)
+
+        # Assert
+        assert line.runs == (Run(f"January 10, 2027  {SNUG_CHURCH}", 12),)
+        assert notes == ()
+
+    def test_a_line_wider_than_the_column_less_the_margin_is_stepped_down(self) -> None:
+        """When the line is wider than the column less the margin, date_line should shrink it.
+
+        Function under test: :func:`songsheets.compose.combined.date_line`
+        """
+        # Arrange
+        # One column step (50 millipoints) narrower: the line fits the column itself, not the
+        # column less the margin.
+        width = self._width_at_full_size(PACKET) + DRAWN_MARGIN - 50
+        sheet = self._sheet_with_column(PACKET, width)
+
+        # Act
+        line, notes = date_line(ON, SNUG_CHURCH, sheet)
+
+        # Assert
+        assert line.runs[0].size == 11
+        assert notes == ("the date line is set at 11 pt and 11 pt to fit the column",)
 
     @pytest.mark.parametrize("church", ["", "   "])
     def test_an_empty_name_is_no_church(self, church: str) -> None:

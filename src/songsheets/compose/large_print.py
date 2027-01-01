@@ -11,6 +11,7 @@ the lines of a finished file already have theirs.
 """
 
 import re
+from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -643,14 +644,13 @@ def _chord_groups(runs: Sequence[Run]) -> list[list[Run]]:
             cuts += [
                 position + at
                 for at, letter in enumerate(run.text)
-                if letter.isdigit() or (letter.isalpha() and letter.isupper())
+                if letter.isdigit() or letter.isupper()
             ]
         position += len(run.text)
     groups: list[list[Run]] = []
     start = 0
-    while start < len(text):
-        later = [cut for cut in cuts if cut > start]
-        ends = [*later, len(text)]
+    while text[start:]:
+        ends = [*cuts[bisect_right(cuts, start) :], len(text)]
         end = next((e for e in reversed(ends) if read_chord(text[start:e])), None)
         if end is None:
             end = ends[0]

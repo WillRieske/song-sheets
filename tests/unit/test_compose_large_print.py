@@ -2248,3 +2248,78 @@ class TestLargePrintCopy:
             ("G?", 14, False),
         ]
         assert result.notes == (f"Interlude: Am7G?: a chord {UNREADABLE}",)
+
+    @pytest.mark.parametrize(
+        ("after", "text", "sizes"),
+        [
+            pytest.param(Run("7", BODY, bold=True, superscript=True), "7", 15, id="superscript"),
+            pytest.param(Run("D", BODY - 3, bold=True), "D", 10.5, id="smaller-run"),
+        ],
+    )
+    def test_a_capital_or_digit_in_a_raised_or_smaller_run_starts_no_chord(
+        self, after: Run, text: str, sizes: float
+    ) -> None:
+        """When a mark that is no chord follows a chord in such a run, the whole stretch is one.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = Line(
+            (
+                Run("Interlude: ", BODY, bold=True, italic=True),
+                Run("Am", BODY, bold=True),
+                after,
+                Run("?", BODY, bold=True),
+            ),
+            BODY,
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        # No chord starts at the raised 7 or the small D, so Am is not cut off and restyled.
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size) for r in line.runs[1:]] == [("Am", 14), (text, sizes), ("?", 14)]
+        assert result.notes == (f"Interlude: Am{text}?: a chord {UNREADABLE}",)
+
+    def test_a_lowercase_letter_in_a_chord_stretch_starts_no_chord(self) -> None:
+        """When a stretch holds a lowercase word and a mark, it is no chord and is not cut.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = Line(
+            (
+                Run("Interlude: ", BODY, bold=True, italic=True),
+                Run("Amd", BODY, bold=True),
+                Run("?", BODY, bold=True),
+            ),
+            BODY,
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size) for r in line.runs[1:]] == [("Amd?", 14)]
+        assert result.notes == (f"Interlude: Amd?: a chord {UNREADABLE}",)
+
+    def test_a_repeat_count_in_a_passage_note_is_kept_whole(self) -> None:
+        """When a note holds a repeat count such as x2, large_print_copy should style it as one.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        packet_note = Line(
+            (Run("Interlude: ", BODY, bold=True, italic=True), Run("x2", BODY, bold=True)), BODY
+        )
+
+        # Act
+        result = large_print_copy(file_of(song(packet_note)), Layout())
+
+        # Assert
+        line = result.document.paragraphs[0].lines[4]
+        assert [(r.text, r.size) for r in line.runs[1:]] == [("x2", 14)]
+        assert result.notes == ()

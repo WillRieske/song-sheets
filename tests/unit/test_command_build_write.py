@@ -55,6 +55,27 @@ SIX_LINES = (
     "{end_of_verse}",
 )
 """A source with no road map and a verse of six lines, for the notes every build gives."""
+SIX_NINE = (
+    "{key: C}",
+    "{start_of_verse: Verse 1}",
+    "[G]Lorem ipsum [C69]dolor",
+    "{end_of_verse}",
+)
+"""A source whose last chord is a 69 chord, so the wider ``6-9`` moves no other chord."""
+SIX_NINE_CHARTS = pytest.mark.parametrize(
+    ("options", "name", "chord"),
+    [
+        pytest.param({"keys": ("C",)}, f"{SONG} - C.docx", "C", id="keyed"),
+        pytest.param({"numbers": True}, f"{SONG} - #.docx", "1", id="numbers"),
+        pytest.param(
+            {"keys": ("C",), "large_print": True},
+            f"{SONG} - C (large print).docx",
+            "C",
+            id="large print",
+        ),
+    ],
+)
+"""Each kind of chart: the build's options, the chart's name and its 69 chord's root."""
 
 
 def build(sample_songs: Path, **options: object) -> tuple[int, list[str]]:
@@ -91,6 +112,22 @@ def rewrite_first_paragraph(path: Path, lines: Sequence[Line]) -> None:
     document = read_docx(path)
     first = replace(document.paragraphs[0], lines=tuple(lines))
     path.write_bytes(to_bytes(replace(document, paragraphs=(first, *document.paragraphs[1:]))))
+
+
+def respelled_6_9(path: Path) -> None:
+    """Save the chart at ``path`` with its one ``69`` printed ``6-9``, as charts had it before."""
+    lines = lines_of(path)
+    found = [
+        (i, j)
+        for i, line in enumerate(lines)
+        for j, run in enumerate(line.runs)
+        if run.text == "69"
+    ]
+    ((index, place),) = found
+    runs = list(lines[index].runs)
+    runs[place] = replace(runs[place], text="6-9")
+    lines[index] = replace(lines[index], runs=tuple(runs))
+    rewrite_first_paragraph(path, lines)
 
 
 def with_footer(path: Path) -> None:
@@ -264,6 +301,33 @@ class TestRunBuild:
         start = f"  {KEYED}: the existing file differs from this build: 1 chord moved"
         assert any(line.startswith(start) for line in said)
         assert f'    to write this build beside it: --as "{SONG} - G (new).docx"' in said
+        assert said[-1] == "nothing was written"
+        assert folder_state(sample_songs) == before
+
+    @SIX_NINE_CHARTS
+    def test_a_chart_that_prints_6_9_stops_the_run(
+        self, sample_songs: Path, options: dict[str, object], name: str, chord: str
+    ) -> None:
+        """When the existing chart prints 6-9 for 69, run_build should say so and write nothing.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(sample_songs, SONG, *SIX_NINE)
+        build(sample_songs, **options)
+        respelled_6_9(sample_songs / SONG / name)
+        before = folder_state(sample_songs)
+
+        # Act
+        code, said = build(sample_songs, **options)
+
+        # Assert
+        assert code == 1
+        start = f"  {name}: the existing file differs from this build: "
+        assert f"{start}1 chord added, 1 chord removed" in said
+        assert LEGEND in said
+        assert any(line.endswith(f": {chord}69 removed") for line in said)
+        assert any(line.endswith(f": {chord}6-9 added") for line in said)
         assert said[-1] == "nothing was written"
         assert folder_state(sample_songs) == before
 
@@ -678,6 +742,34 @@ class TestRunBuild:
         )
         assert difference < replaced
         assert not any("--as" in line for line in said)
+
+    @SIX_NINE_CHARTS
+    def test_overwrite_replaces_a_chart_that_prints_6_9(
+        self, sample_songs: Path, options: dict[str, object], name: str, chord: str
+    ) -> None:
+        """When the existing chart prints 6-9 for 69, --overwrite should back it up and replace it.
+
+        Function under test: :func:`songsheets.commands.build.run_build`
+        """
+        # Arrange
+        write_song(sample_songs, SONG, *SIX_NINE)
+        build(sample_songs, **options)
+        target = sample_songs / SONG / name
+        built = target.read_bytes()
+        respelled_6_9(target)
+        old = target.read_bytes()
+
+        # Act
+        code, first = build(sample_songs, **options, overwrite=True)
+        again, said = build(sample_songs, **options, overwrite=True)
+
+        # Assert
+        assert (code, again) == (0, 0)
+        assert any(line.endswith(f": {chord}6-9 added") for line in first)
+        assert target.read_bytes() == built
+        backups = list((sample_songs / SONG / "_backups").iterdir())
+        assert [backup.read_bytes() for backup in backups] == [old]
+        assert f"  {name}: the same as the existing file; left alone" in said
 
     def test_overwrite_a_read_only_target_stops_before_any_write(self, sample_songs: Path) -> None:
         """When a differing target is Read-only, --overwrite should stop with nothing written.

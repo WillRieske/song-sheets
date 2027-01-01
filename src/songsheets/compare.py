@@ -224,14 +224,14 @@ def _chords_only(words: Sequence[str]) -> bool:
     return any(word != "|" for word in words) and all(_is_chord(word) for word in words)
 
 
-def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
+def _marks(line: Line, lefts: Sequence[int], *, exact_spelling: bool) -> tuple[Mark, ...]:
     """Return each word of a chord line with where its first character was drawn.
 
     A word that is not a chord, a bar, a repeat count or part of an italic run (a cue) is
     not named by its text, which may be a song word: its mark is ``word <n>``, ``n`` being its
     place among the line's words, counting from 1. A word counts as italic only when every
     character of it is. A repeat count is a chord's companion and never a song word, so it
-    keeps its text.
+    keeps its text. A chord printed ``6-9`` is named ``69``, unless ``exact_spelling`` keeps it.
     """
     text = _text_of(line)
     italic = [run.italic for run in line.runs for _ in run.text]
@@ -242,7 +242,7 @@ def _marks(line: Line, lefts: Sequence[int]) -> tuple[Mark, ...]:
         cue = all(italic[found.start() : found.end()])
         printable = cue or _is_chord(word) or _REPEAT_COUNT.fullmatch(word)
         chord = _is_chord(word) and not cue
-        name = word.replace("6-9", "69") if chord else word
+        name = word.replace("6-9", "69") if chord and not exact_spelling else word
         marks.append(Mark(name if printable else f"word {number}", lefts[drawn], chord))
         drawn += len(word)
     return tuple(marks)
@@ -273,7 +273,9 @@ def _letters(line: Line, lefts: Sequence[int]) -> tuple[str, tuple[int, ...]]:
     return "".join(kept), tuple(places)
 
 
-def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Row, ...]:
+def chart_rows(
+    document: Document, pages: Sequence[Page], name: str, *, exact_spelling: bool = False
+) -> tuple[Row, ...]:
     """Return a chart's rows: text lines, lyric lines with their chords, chord-only lines.
 
     ``pages`` are the characters of ``document`` as LibreOffice drew it, and ``name`` is the
@@ -284,7 +286,9 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
 
     The marks of a chord line are named by their words, except that a word which is not a
     chord, a bar, a repeat count or italic is named ``word <n>`` (see ``_marks``), so a bold
-    phrase over a lyric never prints song words.
+    phrase over a lyric never prints song words. ``6-9`` and ``69`` are one chord in two
+    spellings, and both are named ``69``. With ``exact_spelling`` each is named as it is
+    printed: ``sheets build`` asks whether the page already prints what the build would print.
 
     A chord line at the bottom of one column and its lyric at the top of the next are one
     row: lines are paired by their order in the file, and each position is measured from its
@@ -321,12 +325,11 @@ def chart_rows(document: Document, pages: Sequence[Page], name: str) -> tuple[Ro
         index += 2 if joined is not None else 1
         if joined is not None:
             key, letters = _letters(joined.line, lefts[current + 1])
-            marks = _marks(numbered.line, lefts[current])
+            marks = _marks(numbered.line, lefts[current], exact_spelling=exact_spelling)
             rows.append(Row(RowKind.WORDS, line_place(joined), key, marks, letters))
         elif chord_line and _chords_only(plain.split()):
-            rows.append(
-                Row(RowKind.CHORDS, line_place(numbered), "", _marks(numbered.line, lefts[current]))
-            )
+            marks = _marks(numbered.line, lefts[current], exact_spelling=exact_spelling)
+            rows.append(Row(RowKind.CHORDS, line_place(numbered), "", marks))
         else:
             rows.append(Row(RowKind.TEXT, line_place(numbered), " ".join(text.split())))
     return tuple(rows)

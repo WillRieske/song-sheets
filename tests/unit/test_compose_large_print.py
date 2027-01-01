@@ -2110,3 +2110,37 @@ class TestDateLineAgain:
             Line((), PACKET_LARGE_PRINT.spacer_pt),
             Line((Run("Lorem", LARGE),), LARGE),
         )
+
+    def test_a_date_shaped_line_of_a_later_paragraph_is_enlarged_run_by_run(self) -> None:
+        """When only the second paragraph opens with a date, large_print_copy should not rebuild it.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        text = "January 10, 2027  Lorem Ipsum Church"
+        packet = file_of(
+            date_paragraph(Run("Lorem ipsum dolor", 12)),
+            Paragraph((Line((Run(text, 12),), 12),), spacing_after=160),
+        )
+
+        # Act
+        line = large_print_copy(packet, Layout()).document.paragraphs[1].lines[0]
+
+        # Assert
+        assert line == Line((Run(text, 14),), 14)
+
+    def test_a_blank_line_above_the_date_is_padding_and_the_date_is_found(self) -> None:
+        """When a blank line comes first, large_print_copy should drop it and rebuild the date.
+
+        Function under test: :func:`songsheets.compose.large_print.large_print_copy`
+        """
+        # Arrange
+        date = Line((Run("January 10, 2027  Lorem Ipsum Church", 12),), 12)
+        paragraph = Paragraph((Line((), 7), date, Line((Run("Lorem", BODY),), BODY)))
+
+        # Act
+        lines = large_print_copy(file_of(paragraph), Layout()).document.paragraphs[0].lines
+
+        # Assert
+        assert lines[0] == date_line(DAY, "Lorem Ipsum Church", PACKET_LARGE_PRINT)[0]
+        assert len(lines) == 2

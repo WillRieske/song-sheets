@@ -177,3 +177,4 @@ dcffc12 task 2 (large print plan): test_compose_large_print_chart.py + five comp
 b921a81 task 4 (large print plan): build command files + skill test 323 passed; review fix a35482e 243 passed
 06d747b task 5 (large print plan): test_command_build_rendered.py 11 passed (LibreOffice) and 4 passed (local, OnlyOffice)
 02287ee task 6 (large print plan): markdownlint passed
+4b66556 task 1 (chord sizes plan): 69 chord, 5 test files 1463 passed; review fix 1010 passed

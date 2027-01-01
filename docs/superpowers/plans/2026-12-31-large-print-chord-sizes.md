@@ -808,7 +808,7 @@ Spec section 5.4.
 
 - Consumes: `date_line` from Task 5.
 
-- [ ] **Step 1: Write the failing tests** (`large_print_outline` on a regular packet whose
+- [x] **Step 1: Write the failing tests** (`large_print_outline` on a regular packet whose
   first paragraph's first line is as given):
   - `January 10, 2027`: the date block's line is `date_line(date(2027, 1, 10), None,
     PACKET_LARGE_PRINT)`'s.
@@ -821,9 +821,9 @@ Spec section 5.4.
   - `February 30, 2027  Lorem` (no such day): enlarged run by run, as today.
   - The paragraph's other lines (the empty line after the date) are as today.
 
-- [ ] **Step 2: Run them and see them fail.**
+- [x] **Step 2: Run them and see them fail.**
 
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
 
   ```python
   _DATE_LINE = re.compile(
@@ -858,9 +858,11 @@ Spec section 5.4.
   `compose/large_print.py` imports `date_line` from `compose/combined.py`; `combined.py`
   does not import `large_print.py`, so there is no cycle.
 
-- [ ] **Step 4: Run the tests and see them pass;** then the four checks.
+- [x] **Step 4: Run the tests and see them pass;** then the four checks.
 
-- [ ] **Step 5: Commit.** `feat(large-print): build the date line again with the church name`
+- [x] **Step 5: Commit.** `feat(large-print): build the date line again with the church name`
+
+> **As built (`587bc0c`):** matches plan.
 
 ---
 

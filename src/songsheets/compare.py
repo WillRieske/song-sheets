@@ -287,8 +287,8 @@ def chart_rows(
     The marks of a chord line are named by their words, except that a word which is not a
     chord, a bar, a repeat count or italic is named ``word <n>`` (see ``_marks``), so a bold
     phrase over a lyric never prints song words. ``6-9`` and ``69`` are one chord in two
-    spellings, and both are named ``69``; with ``exact_spelling`` each is named as it is printed,
-    for a caller that asks whether two pages look the same.
+    spellings, and both are named ``69``. With ``exact_spelling`` each is named as it is
+    printed: ``sheets build`` asks whether the page already prints what the build would print.
 
     A chord line at the bottom of one column and its lyric at the top of the next are one
     row: lines are paired by their order in the file, and each position is measured from its

@@ -220,10 +220,11 @@ print?", and they are two different prints. So:
   both keep seeing no difference on a chord line. A note line with two or more chords is
   compared as text, so there they report a changed line, as before this section.
 - A difference of spelling is then an ordinary difference (2026-12-20 build spec, section 2).
-  The chord in the existing file prints as added and the build's as removed (`line 12 (Lorem
-  ipsum): C69 removed`, `line 12 (Lorem ipsum): C6-9 added`), under the legend that says which file is which. Without
-  `--overwrite` the run stops with exit status 1, writes nothing and proposes a `(new)` name;
-  with it, the old chart is copied into `_backups` and replaced.
+  The chord in the existing file prints as added and the build's as removed:
+  `line 12 (Lorem ipsum): C69 removed`, then `line 12 (Lorem ipsum): C6-9 added`, under the
+  legend that says which file is which. Without `--overwrite` the run stops with exit status 1,
+  writes nothing and proposes a `(new)` name; with it, the old chart is copied into `_backups`
+  and replaced.
 - It applies to keyed, numbers and large print charts. Lyrics sheets hold no chords. A note line
   that holds one chord is read as a chord-only line, so the keyword applies to it; a note line
   with more chords is a text row. Cues, text rows and combined files (`document_difference`)

@@ -85,12 +85,11 @@ def rows_of(
 
 
 def intro_line(chords_text: str) -> Line:
-    """Return a note line as a chart prints one: italic words, then bold chords."""
-    return Line(
-        runs=(Run("Intro: ", 11.0, italic=True), Run(chords_text, 12.0, bold=True)),
-        break_size=12.0,
-        break_bold=True,
-    )
+    """Return a note line as a chart prints one: italic words and spaces, bold chords."""
+    runs = [Run("Intro:", 11.0, italic=True)]
+    for name in chords_text.split():
+        runs += [Run(" ", 11.0, italic=True), Run(name, 12.0, bold=True)]
+    return Line(runs=tuple(runs), break_size=12.0, break_bold=True)
 
 
 def words_row(
@@ -516,23 +515,35 @@ class TestChartRows:
         assert [note.name for note in result.removed] == ["C69"]
         assert result.over() == ()
 
-    @pytest.mark.parametrize("chords_text", ["C6-9", "C6-9 G"])
-    def test_exact_spelling_makes_a_note_with_a_6_9_chord_differ(self, chords_text: str) -> None:
-        """When a note line prints C6-9 and the build C69, exact_spelling should show a difference.
+    @pytest.mark.parametrize(
+        ("chords_text", "exact_spelling", "expected"),
+        [
+            ("C6-9", True, "1 chord added, 1 chord removed"),
+            ("C6-9", False, "the same"),
+            ("C6-9 G", True, "1 line changed"),
+            ("C6-9 G", False, "1 line changed"),
+        ],
+    )
+    def test_a_note_line_with_a_6_9_chord(
+        self, chords_text: str, exact_spelling: bool, expected: str
+    ) -> None:
+        """When a note holds one chord it should compare as a chord, and with more as text.
 
         Function under test: :func:`songsheets.compare.chart_rows`
         """
         # Arrange
-        build = lorem(intro_line(chords_text.replace("6-9", "69")), lyric(WORDS))
-        existing = lorem(intro_line(chords_text), lyric(WORDS))
+        under = (label("Verse 1"), chord_line("G"), lyric(WORDS))
+        build = lorem(intro_line(chords_text.replace("6-9", "69")), *under)
+        existing = lorem(intro_line(chords_text), *under)
 
         # Act
         result = compare_rows(
-            rows_of(build, exact_spelling=True), rows_of(existing, exact_spelling=True)
+            rows_of(build, exact_spelling=exact_spelling),
+            rows_of(existing, exact_spelling=exact_spelling),
         )
 
         # Assert
-        assert not result.same
+        assert result.summary() == expected
 
     def test_only_a_chord_and_a_bar_outside_a_cue_are_chord_marks(self) -> None:
         """When a chord line has every kind of word, chart_rows should flag only chords as chords.

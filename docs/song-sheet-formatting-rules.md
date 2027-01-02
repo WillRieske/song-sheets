@@ -251,6 +251,43 @@ words before any label; importing one puts those words in a `Verse` section and 
    one space apart, bars separated by ` | `. A chord-only line may also sit under a lyric
    line: when the words fit the column but a run of chords after the last word does not, the
    chords that don't fit move to a chord-only line directly under that lyric line.
+   **In large print, close up first** (added 2027-01-01). The chords and bars after the chord
+   of the last word (the tail) are first brought together, two spaces before each bar and one
+   after it, or the fewest spaces the rules allow; the first chord of the tail keeps two
+   spaces after the chord before it. A tail that starts with a chord never starts before the
+   end of the words. A tail that starts with a bar may start before the end of the words, as
+   far left as the line needs to fit the column and no further. If the chord line then fits,
+   it stays one line over the words. If not, the chord line keeps the chords over the words
+   and every bar that starts the tail, while they fit; the rest moves as one group to the line
+   under the words, and that line starts with a chord. Only a bar that does not fit on top
+   goes under with the rest, so nothing is lost, and that line then starts with the bar. A
+   tail of bars only has no chord to start with: when a chart is built from the song source,
+   all of it goes under the words; when a finished file is converted, the bars that fit stay
+   on the chord line and the rest go under. In the fewest-spaces pass a converted file keeps
+   one space between the last word's chord and a bar, where a chart built from the source
+   keeps two. A bar after the last word's chord closes the
+   measure, so it starts the tail; a second chord over the last word stays over it. When a
+   finished file is converted, a bar written inside the last word and followed by another
+   chord over that word also reads as the start of the tail. Example, with `Lorem ipsum dolor`
+   over `A | A`:
+
+   ```text
+   D          G         Bm        A     |                  (too wide: the last A
+   Lorem ipsum dolor sit amet, sed elit dolore                went alone under)
+   A
+
+   D          G         Bm        A  | A                    (closed up: it fits)
+   Lorem ipsum dolor sit amet, sed elit dolore
+   ```
+
+   and a turnaround that still does not fit keeps its leading bars on the chord line and
+   moves the chords after them together under the words:
+
+   ```text
+   D          G         Bm        A   |  |
+   Lorem ipsum dolor sit amet, sed elit dolore
+   Fmaj | G6 | A | D | A | D
+   ```
 
 ### 2.5 Cues (performance notes)
 

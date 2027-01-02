@@ -41,7 +41,7 @@ from songsheets.compose.sections import (
     skipped_sections,
     source_keys,
 )
-from songsheets.compose.text import BRACKET
+from songsheets.compose.text import BRACKET, is_bar
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,9 @@ def _move_line(line: Line, first: str, current: str, where: str) -> Line:
         return replace(line, text=text)
     if line.kind is LineKind.CHORDS_ONLY:
         tokens = tuple(
-            token if token == "|" or token.startswith("*") else _moved(token, first, current, where)
+            token
+            if is_bar(token) or token.startswith("*")
+            else _moved(token, first, current, where)
             for token in line.tokens
         )
         return replace(line, tokens=tokens)

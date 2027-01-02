@@ -32,7 +32,8 @@ What is built:
    2.6.
 2. **Line cuts from the source** (parent section 5 rule 6): a line too wide is laid out with
    its spreads, cut at a natural place, and each half is laid out again as a line of its own.
-3. **Chords past the words that do not fit** move to a chord-only line under the lyric line.
+3. **Chords past the words that do not fit** are closed up first; if that is not enough they
+   move to a chord-only line under the lyric line (2.1, amended 2027-01-01).
 4. **The three large print details** of the rules document: a passage note too wide at 14 pt
    is set at 12 pt; a cue's ordinal ending (`1st`) is superscript; the sizes come from
    `profile.CHART_LARGE_PRINT`.
@@ -126,6 +127,56 @@ lyric line, and a chord-only line of the run's chords and bars one space apart, 
 the run still reads as one. Note: `<where>: chords after the last word moved under the line`.
 If the chord-only line is itself wider than the column, it keeps `chords_only_line`'s
 "the chord line is wider than the column" note.
+
+**Amended 2027-01-01: close up first, and move only from a chord.** The words and the chord
+line of a *tail* are judged apart. The tail is the chords and bars after the last word.
+When the words fit and only the chord line is too wide:
+
+- *Where the tail starts.* In the source path the tail is every mark at or past the end of
+  the words; the syllables are known, so a chord over the last word is never in it. In the
+  converter, which has only a finished chord line, the *anchor* is the first chord that
+  starts at the last word or within one word-space past the words. When the mark right
+  after the anchor is a bar, the tail is every mark from that bar on, even when that bar
+  starts before the end of the words: a bar after the last word's chord closes the measure.
+  Otherwise (no anchor, or a chord or a cue follows it) the tail is the marks that start
+  past that edge, so a second chord over the last word stays over it, and a line whose last
+  chord sits at the end of the words, with no bar anywhere, is cut in two as before.
+  *Known limit:* a bar written inside the last word, followed by another chord over that
+  word, reads as the start of the tail in the converter; the source path does not.
+- *Close up.* The tail is laid out again with the fewest spaces: two before each bar and
+  one after it (how the owner closed up two real lines by hand), or, if that is still too
+  wide, the fewest the rules allow. Chords over the words do not move. The first mark of the
+  tail keeps two spaces after the chord before it when it is a chord, in both passes (a bar
+  keeps two in the first pass, the least in the second). A tail that starts with a chord
+  never starts before the end of the words. A tail that starts with a bar is wanted at the
+  end of the words (or at its own place, if that is earlier) but may slide left, before the
+  end of the words: it starts at the later of the earliest place the gap rules allow after
+  the chord before it, and the smaller of its wanted place and the place that makes the line
+  end exactly at the column limit, so it moves left only as far as the column needs. Example
+  (14 pt, millipoints): the words end at 263760, the column limit is 272600, the last
+  word's chord `A` is 10108 wide, then a bar, then another `A`; with the bar held at the end
+  of the words the line is over the limit and the last `A` went under the line; slid left,
+  the bar starts before the end of the words and one chord line fits. If the chord line now
+  fits, one chord line is printed over the words and nothing under. Note:
+  `<where>: chords after the last word closed up`.
+- *Else move the tail as a group.* The chord line keeps the chords over the words, plus
+  every bar that starts the tail, in order, while the chord line still fits with it (so
+  `| |` then chords keeps both bars up). Everything after goes to one chord-only line under
+  the words, which starts with a chord, never a bar. Exceptions: a leading bar that does not
+  fit on the chord line goes under with the rest, so nothing is lost, and the chord-only line
+  then starts with that bar; and a tail of bars only has no chord to start with (below).
+  Note as before.
+
+A tail with no chord in it (bars only) keeps the behavior it had before this change: the
+source path puts all of it under the words, and the converter keeps the bars that fit on
+the chord line and puts the rest under. The two paths differ in one more way: in the
+fewest-spaces pass the converter keeps one space (`TIGHT_CHORD_GAP_SPACES`) between the
+last word's chord and a bar, and the source path keeps two. Both `_lyric_lines`
+(`chordline.py`) and `_fitted_pair` (`large_print.py`) do this; they cannot share one
+helper, because one works on source marks laid out by `layout_line` and the other on
+measured marks of a finished file, so the two are kept in step by their tests (one of them
+feeds the same line to both paths and compares the printed chord lines). They share only the
+test for a bar (`compose.text.is_bar`).
 
 An end-of-line cue stays on the lyric line, with the spaces it had in the full line (they
 are counted before the run is taken out). When the lyric line with its cue is itself too
@@ -348,3 +399,9 @@ The existing rendered tests of the regular samples pass unchanged.
 - Section 12.4: the three `--large-print` rows lose "waits for build step 7; refused until
   then".
 - README: the `sheets build` row and the status line.
+
+## 9. Amendments
+
+| Date | Section | Change |
+|---|---|---|
+| 2027-01-01 | 2.1, summary item 3 | Chords after the last word are closed up before they move under the line. A tail that starts with a bar may slide left, before the end of the words, as far as the column needs. A tail that moves keeps every leading bar that fits on the chord line, so the chord-only line starts with a chord. In the converter the tail starts at a bar right after the last word's chord, else past the edge (known limit in 2.1). |

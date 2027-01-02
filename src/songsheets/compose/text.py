@@ -25,6 +25,11 @@ _FACES = {
 }
 
 
+def is_bar(text: str) -> bool:
+    """Whether ``text`` is a bar: a chord-line token (not chord or cue) or a lyric character."""
+    return text == "|"
+
+
 def present(value: str | None) -> str | None:
     """Return a directive's ``value`` stripped, or None when it is missing or blank."""
     text = (value or "").strip()

@@ -114,6 +114,24 @@ WIDE_LINE_COMPARED = 6
 MOVED_RUN = ["E", "|", "A", "|", "E", "|", "A", "|", "E"]
 """The trailing run of the last line of ``WIDE_LINE``, as its moved row draws it."""
 
+CLOSED_TAIL = """{title: Lorem Clausus}
+{composer: Consectetur Adipiscing}
+{copyright: 0000 Lorem Ipsum Publishing}
+{meta: ccli 0000000}
+{key: G}
+{tempo: 64}
+{x_roadmap: V1}
+
+{start_of_verse: Verse 1}
+[G]Lorem ipsum [D]dolor sit amet, [Bm]consectet     [A]     | [A]
+{end_of_verse}
+"""
+"""A song of one line whose words fit at 14 pt and whose chords after the last word do not, as
+typed, but fit when closed up."""
+
+CLOSED_TAIL_COMPARED = 3
+"""The chords of ``CLOSED_TAIL`` over words: G, D and Bm."""
+
 KEY_CHANGE = """{title: Lorem Mutatio}
 {composer: Consectetur Adipiscing}
 {copyright: 0000 Lorem Ipsum Publishing}
@@ -515,6 +533,32 @@ class TestLargePrintOwnSyllable:
         assert [m for m in misses if abs(m[3]) > LARGE_PRINT_LIBREOFFICE_BOUND] == []
         assert len(misses) <= WIDE_LINE_OVER_ALLOWANCE, misses
         assert compared == WIDE_LINE_COMPARED
+
+    def test_a_closed_up_tail(self, tmp_path: Path, shared: LibreOfficeProfile) -> None:
+        """When the chords after the last word are closed up, each chord should sit on its syllable.
+
+        Asserted: the build says so, the chord line is the only row over the words, and every
+        chord over a word is within ``LARGE_PRINT_LIBREOFFICE_BOUND`` and no more than
+        ``WIDE_LINE_OVER_ALLOWANCE`` are past 0.8 pt.
+
+        Function under test: :func:`songsheets.compose.keyed_chart`
+
+        Rule under test: spec 2026-12-26-build-large-print-design.md, section 2.1.
+        """
+        # Arrange
+        song = chordpro.read(CLOSED_TAIL)
+        built = compose.keyed_chart(song, ("G",), large_print=True)
+
+        # Act
+        document, pages = draw_document(built.document, tmp_path, in_libreoffice(shared))
+        misses, compared = own_syllable_misses(song, document, pages, large_print=True)
+
+        # Assert
+        print(f"closed tail: compared {compared}, past 0.8 pt {len(misses)}, {misses}")
+        assert built.notes == ("Verse 1, line 1: chords after the last word closed up",)
+        assert [m for m in misses if abs(m[3]) > LARGE_PRINT_LIBREOFFICE_BOUND] == []
+        assert len(misses) <= WIDE_LINE_OVER_ALLOWANCE, misses
+        assert compared == CLOSED_TAIL_COMPARED
 
 
 class TestLargePrintCommand:
